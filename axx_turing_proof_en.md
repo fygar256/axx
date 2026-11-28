@@ -1,6 +1,6 @@
 # Proof that axx as a whole is Turing complete
 
-In practical terms, this proof is merely a playful exercise; however, it serves as a theoretical guarantee that "axx"—which treats pattern files as executable code—is Turing-complete. Note that "axx" on its own cannot process every arbitrary string of symbols (there are some it cannot handle), specifically those containing spaces, semicolons (;), or backslashes (\).
+In practical terms, this proof is merely a playful exercise; however, it serves as a theoretical guarantee that "axx"—which treats pattern files as executable code—is Turing-complete. Note that "axx" on its own can process every arbitrary string of symbols with escape character.
 
 2026-11-25
 
