@@ -27,10 +27,10 @@ defer cond-relocated? ( a u -- f )        \ -o で、リンカが埋める変数
     a idx + c@ 44 = if idx 1+ to idx else
       idx { ib }
       exp-float @ { pf }  undef-flag @ { prior }
-      false exp-float !  false read-float-var !  false undef-flag !
+      false exp-float !  false read-float-var !  false undef-flag !  false expr-missing !
       a u ib expr-pat { uq i2 }
       undef-flag @ uq qundef? or { cu }
-      false { iok }  false { ufl }  q0 { tq }  i2 to idx
+      false { iok }  false { ufl }  q0 { tq }  i2 to idx  i2 { ic }
       idx u < if a idx + c@ 59 = else false then if
         a u idx 1+ expr-pat to idx to tq
         idx u >= if true else a idx + c@ 44 = then
@@ -41,14 +41,21 @@ defer cond-relocated? ( a u -- f )        \ -o で、リンカが埋める変数
       then
       iok 0= if
         true to ufl
-        true exp-float !  false undef-flag !
+        true exp-float !  false undef-flag !  false expr-missing !
         a u ib expr-pat to idx to uq
         undef-flag @ uq qundef? or to cu
+        idx to ic
         idx u < if a idx + c@ 59 = else false then if idx 1+ to idx then
         a u idx expr-pat to idx to tq
       then
       pf exp-float !  prior undef-flag @ or undef-flag !
-      idx ib <= if u to idx else
+      \ 因子の欠けた条件・コード (`a>;3`) と、条件の後ろの `;`・コードの後ろの `,` 以外の
+      \ 文字 (`a>3 x;4`、`a>3;4 5`) はその組を読まずにエラーにする。caxx.c と同じ。
+      idx ib <= { brk }
+      brk 0= if s" error_patterns" a ib + idx ib - pat-missing to brk then
+      brk 0= if s" error_patterns" s" the condition" a u ic s" ;" pat-trailing to brk then
+      brk 0= if s" error_patterns" s" the error code" a u idx s" ," pat-trailing to brk then
+      brk if u to idx else
         uq ufl truthy? { ut }
         ut cu 0= and report? and in-match @ 0= and
         a ib + idx ib - cond-relocated? 0= and if

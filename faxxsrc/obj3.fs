@@ -2,9 +2,12 @@
 
 decimal
 
-: txt-emit-expr ( ea eu kind sb -- ) { ea eu kind sb }
-  undef-flag @ { sv }  false undef-flag !
-  ea eu 0 expr-pat drop qcopy { v }
+\ ia iu は診断に出す `{{ }}` の中身
+: txt-emit-expr ( ea eu kind ia iu sb -- ) { ea eu kind ia iu sb }
+  undef-flag @ { sv }  false undef-flag !  false expr-missing !
+  ea eu 0 expr-pat { v0 vi }  v0 qcopy { v }
+  s" text template" ea vi pat-missing drop
+  s" text template" s" the expression in '{{" ia iu sconcat s" }}'" sconcat ea eu vi s" " pat-trailing drop
   undef-flag @ if true to sv then
   sv undef-flag !
   v qundef? if s" UNDEF" sb sb+ exit then
@@ -92,7 +95,9 @@ decimal
       { nl kind }
       ra ru nl 1+ close-paren { cp }
       cp 0> if
-        ra nl + 2 + cp nl - 2 - kind out txt-emit-expr exit
+        ra nl + 2 + cp nl - 2 - kind ia iu out txt-emit-expr
+        s" '" ra cp 1+ sconcat s" ' in '{{" sconcat ia iu sconcat s" }}'" sconcat { fa fu }
+        s" text template" fa fu ia iu j cp + 1+ s" " pat-trailing drop exit
       then
     then
   then
@@ -102,7 +107,7 @@ decimal
     2dup asym-get if txt-name-text out sb+ exit then
     2drop
   then
-  ia iu -1 out txt-emit-expr ;
+  ia iu -1 ia iu out txt-emit-expr ;
 
 : txt-render ( a u -- a' u' ) { s n } sb-new { out } 0 { i }
   begin i n < while

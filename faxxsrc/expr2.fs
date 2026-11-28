@@ -23,10 +23,25 @@ decimal
     mb-reset s"  error - Exponent " mb+ t q>dec mb+
     s"  exceeds maximum 1024 in ** expression; result set to 0." mb+ mb-get xerr q0 exit
   then
+  \ 結果の絶対値が 2**256 未満なら計算する。|x| >= 2 なら結果は少なくとも
+  \ (ビット数-1)×指数+1 ビットあるので、それが上限を超えれば報告し、超えなければ
+  \ 絶対値を掛けながら溢れを確かめる。caxx.c の expr_term0_0() と同じ規則である。
   t q>n { ti }
   x qnbit { bb }
-  ti 1 max { ef }
-  bb ef * 256 > if
+  false { big }
+  ti 2 >= bb 2 >= and if
+    bb 1- ti * 1+ 256 > if true to big then
+    big 0= if
+      x qabs { m }
+      q0 qnot m qudiv { lim }
+      q1 { r }
+      ti 0 do
+        lim r q-uge? 0= if true to big leave then
+        r m q* to r
+      loop
+    then
+  then
+  big if
     s"  error - ** result would exceed 256 bits (chained exponentiation); result set to 0." xerr q0 exit
   then
   x t qpow ;

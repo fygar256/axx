@@ -147,7 +147,9 @@ lazy-sb txtacc  lazy-sb dispacc  variable txt-any
         then
         a u qs skip-qstr to k
         begin k u < if a k + c@ spc? else false then while k 1+ to k repeat
-        k u < if a k + c@ 44 = else false then if k 1+ to k else true to stp then
+        k u < if a k + c@ 44 = else false then if k 1+ to k else
+          s" binary_list" s" an element" a u k s" " pat-trailing drop  true to stp
+        then
       else
         k 5 + u <= if a k + 5 supper s" .CALL" str=cs else false then
         a k 5 + + c@ corec? 0= k 5 + u >= or and if
@@ -155,14 +157,20 @@ lazy-sb txtacc  lazy-sb dispacc  variable txt-any
           a u k semi drp mini-call to k
           nobj @ w0 = if w0 elf-call-drop then
           -1 trk-widx !
-          k u < if a k + c@ 44 = else false then if k 1+ to k else true to stp then
+          k u < if a k + c@ 44 = else false then if k 1+ to k else
+            s" binary_list" s" an element" a u k s" " pat-trailing drop  true to stp
+          then
         else
           elf-word-begin
           pass @ 1 = if true size-mode ! then
+          k { k0 }  false expr-missing !
           a u k expr-pat to k { x }
+          s" binary_list" a k0 + k k0 - pat-missing drop
           pass @ 1 = if false size-mode !  false undef-flag ! then
           drp 0= semi 0= x q-zero? 0= or and if x obj+ else elf-word-drop then
-          k u < if a k + c@ 44 = else false then if k 1+ to k else true to stp then
+          k u < if a k + c@ 44 = else false then if k 1+ to k else
+            s" binary_list" s" an element" a u k s" " pat-trailing drop  true to stp
+          then
         then
       then
     then

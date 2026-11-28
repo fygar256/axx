@@ -129,6 +129,7 @@ variable wrap-warned
   mb-reset s"  warning - a value overflowed 256 bits in '" mb+ mb+
   s" ' and was wrapped; axx.py keeps the full precision there, so the two implementations disagree above 2**256 (manual 6.4)." mb+ mb-get diag-wf ;
 : xwarn ( a u -- ) diag-w ;
+defer tok-excerpt ( a u -- a' u' )   \ 読めない字句の抜き出し (dirs2.fs で束ねる)
 
 \ ---- ビット演算の前処理 ----
 : safe-bw ( q opname-a opname-u -- q' ) { q oa ou }
@@ -403,7 +404,7 @@ defer recurse-factor
     cur dup 0<> over 44 <> and over 41 <> and over 93 <> and over 32 <> and over 9 <> and
     in-match @ 0= and report? and if
       mb-reset s"  warning - unrecognized token at position " mb+ ep @ mb-n
-      s"  in expression: '" mb+ ex-a @ ep @ + ex-u @ ep @ - 8 min mb+ s" ' (treated as 0)" mb+
+      s"  in expression: " mb+ ex-a @ ep @ + ex-u @ ep @ - tok-excerpt mb+ s"  (treated as 0)" mb+
       mb-get xwarn
     then
     drop

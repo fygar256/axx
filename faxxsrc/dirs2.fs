@@ -54,6 +54,34 @@ lazy-sb rp-b
   rp-b sb$ sdup ;
 bind repr1 pat-repr
 
+\ 読めない字句の警告に出す抜き出し。axx.py の s[idx:idx + 8] と同じく UTF-8 で 8 文字
+\ ぶん (読めないバイトは 1 文字) を repr で出す。終端の NUL も 1 文字に数える
+\ (caxx.c の factor の警告と同じ)。
+create tok-nul 0 c,
+: tok-excerpt-impl ( a u -- a' u' ) { a u } 0 0 { k nc }
+  begin k u < nc 8 < and while a k + u k - utf8-seq-len k + to k  nc 1+ to nc repeat
+  nc 8 < if a k tok-nul 1 sconcat else a k then repr1 ;
+bind tok-excerpt-impl tok-excerpt
+
+\ パターンファイルの式の後ろに残った文字をエラーにする (黙って捨てない)。空白・タブ
+\ だけか、残りが allowed のどれかで始まるなら何もしない。caxx.c の pat_trailing() と
+\ 同じ規則である。
+: pat-trailing ( wa wu fa fu a u idx pa pu -- f ) { wa wu fa fu a u ix pa pu }
+  a u ix u min /string trim { ra ru }
+  ru 0= if false exit then
+  ra c@ pa pu in-str? if false exit then
+  mb-reset s"  error - " mb+ wa wu mb+ s" : unexpected text after " mb+ fa fu mb+ s" : " mb+
+  ra ru repr1 mb+ s" ." mb+ mb-get diag-e
+  true ;
+\ パターンファイルの式で因子のあるべきところに因子が無ければ (`1+` `n|`) エラーにする。
+\ caxx.c の pat_missing() と同じ規則である。
+: pat-missing ( wa wu a u -- f ) { wa wu a u }
+  expr-missing @ 0= if false exit then
+  false expr-missing !
+  mb-reset s"  error - " mb+ wa wu mb+ s" : an operand is missing in the expression " mb+
+  a u trim repr1 mb+ s" ." mb+ mb-get diag-e
+  true ;
+
 lazy-sb gs-b
 : hex-run ( a u k maxn -- val k' n ) { a u k mx } 0 0 { v n }
   begin k u < n mx < and if a k + c@ xdig? else false then while
@@ -129,8 +157,11 @@ lazy-sb gs-b
     then
   loop
   wu 0> if
-    false undef-flag !
-    wa wu 0 expr-pat drop { v }
+    false undef-flag !  false expr-missing !
+    wa wu 0 expr-pat { v vi }
+    s" .bits" wa wu pat-missing { bad }
+    bad 0= if s" .bits" s" the word width" wa wu vi s" " pat-trailing to bad then
+    bad if false undef-flag ! exit then
     undef-flag @ 0= v qundef-derived? 0= and
     v q-neg? 0= and v 64 q-nonneg-gt? 0= and v q-zero? 0= and if
       v @ bts !
