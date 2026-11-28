@@ -88,6 +88,12 @@ SUB_OPEN = chr(0x1e)
 SUB_CLOSE = chr(0x1f)
 VLIW_SEP = chr(0x92)
 VLIW_STOP = chr(0x93)
+# ソース行の `\ ` と `\<TAB>`（caxx.c の ESC_SPACE_CHAR / ESC_TAB_CHAR）。空白の読み飛ばしと
+# 潰しを受けない 1 文字の文字で、パターンの `\ ` に当たる。出すときは空白とタブに戻す。
+ESC_SPACE = chr(0x94)
+ESC_TAB = chr(0x95)
+_SRC_ESC = {' ': ESC_SPACE, '\t': ESC_TAB}
+_SRC_UNESC = str.maketrans({ESC_SPACE: ' ', ESC_TAB: '\t'})
 # caxx.c の VLIW_EMPTY_SLOT_MSG と同じ文面。
 _VLIW_EMPTY_SLOT_MSG = (" error - VLIW: empty slot in the packet "
                         "(nothing before or after a '!!').")
@@ -1751,7 +1757,8 @@ class StringUtils:
     def join_backslash_continuations(raw_lines):
         """行末の `\\` で続く行をつなぐ。つないだぶんは空行を残し、行番号を保つ。
 
-        ファイルの最後で途切れたら、つないだ中身を最後の物理行に置く（caxx.c の m_read_lines()）。
+        行末の `\\` の連なりが偶数なら続けない（`\\\\` は文字の `\\`）。ファイルの最後で
+        途切れたら、つないだ中身を最後の物理行に置く（caxx.c の m_read_lines()）。
         """
         out = []
         pending = ''
@@ -1762,7 +1769,7 @@ class StringUtils:
                 body, ending = body[:-2], '\r\n'
             elif body.endswith(('\n', '\r')):
                 body, ending = body[:-1], body[-1]
-            open_cont = body.endswith('\\')
+            open_cont = (len(body) - len(body.rstrip('\\'))) % 2 == 1
             if open_cont:
                 pending += body[:-1]
                 out.append('')
@@ -1825,14 +1832,16 @@ class StringUtils:
 
     @staticmethod
     def normalize_ws(l):
-        """空白の連なりを 1 個に潰す。`"..."` と `'c'` の中は触らない。"""
+        """空白の連なりを 1 個に潰す。`"..."` と `'c'` の中と、`\\` の次の 1 文字は触らない。"""
         out = []
         in_ws = False
         i = 0
         n = len(l)
         while i < n:
             ch = l[i]
-            if ch == '"':
+            if ch == '\\' and i + 1 < n:
+                j = i + 2
+            elif ch == '"':
                 j = i + 1
                 while j < n and l[j] != '"':
                     j += 2 if l[j] == '\\' and j + 1 < n else 1
@@ -1903,11 +1912,13 @@ class StringUtils:
         return ''.join(out), in_comment
 
     @staticmethod
-    def _scan_escapes(l, esc, on_plain):
-        """`"..."` と `'c'` を避けて読み、文字列の外の `\\esc` を esc に開く共通の走査。
+    def split_comment_asm(l):
+        """アセンブリ行を (コード, `;` コメント) に割る（caxx.c の axx_split_comment_asm()）。
 
-        on_plain(out, i) は文字列の外の 1 文字を見て、進めた位置か、写すだけなら None、
-        そこで止めるなら -1 を返す。返り値は (結果, 止めた位置か None, 文字列が開いたままか)。
+        `"..."` と文字定数 `'c'` の外では `\\` がエスケープで、`\\c` は任意の 1 文字 c
+        そのものになる（`\\;` はコメントを始めず、`\\!` は VLIW の区切りにならず、
+        `\\\\` は文字の `\\`）。`\\ ` と `\\<TAB>` は ESC_SPACE / ESC_TAB にする。`!!!!` と
+        `!!` は内部表現 1 文字に置き換える。落とす空白は caxx.c と同じ文字だけ。
         """
         in_dquote = False
         out = []
@@ -1915,56 +1926,39 @@ class StringUtils:
         n = len(l)
         while i < n:
             ch = l[i]
-            if in_dquote and ch == '\\':
-                out.append(l[i:i + 2])
-                i += 2
-                continue
-            if not in_dquote:
-                if ch == '\\' and l[i + 1:i + 2] == esc:
-                    out.append(esc)
+            if in_dquote:
+                if ch == '\\':
+                    out.append(l[i:i + 2])
                     i += 2
                     continue
-                if ch == '\'':
-                    j = StringUtils.skip_squote_literal(l, i)
-                    out.append(l[i:j])
-                    i = j
-                    continue
-                r = on_plain(out, i)
-                if r == -1:
-                    return out, i, False
-                if r is not None:
-                    i = r
-                    continue
-            if ch == '"':
-                in_dquote = not in_dquote
+                if ch == '"':
+                    in_dquote = False
+            elif ch == '\\' and i + 1 < n:
+                out.append(_SRC_ESC.get(l[i + 1], l[i + 1]))
+                i += 2
+                continue
+            elif ch == '\'':
+                j = StringUtils.skip_squote_literal(l, i)
+                out.append(l[i:j])
+                i = j
+                continue
+            elif ch == ';':
+                return ''.join(out).rstrip(' \t'), l[i:].rstrip(' \t\n\r')
+            elif l.startswith('!!!!', i):
+                out.append(VLIW_STOP)
+                i += 4
+                continue
+            elif l.startswith('!!', i):
+                out.append(VLIW_SEP)
+                i += 2
+                continue
+            elif ch == '"':
+                in_dquote = True
             out.append(ch)
             i += 1
-        return out, None, in_dquote
-
-    @staticmethod
-    def split_comment_asm(l):
-        """アセンブリ行を (コード, `;` コメント) に割る。`\\;` は文字としての `;`。
-
-        落とす空白は caxx.c の axx_split_comment_asm() と同じ文字だけ。
-        """
-        out, stop, open_q = StringUtils._scan_escapes(
-            l, ';', lambda out, i: -1 if l[i] == ';' else None)
-        if stop is not None:
-            return ''.join(out).rstrip(' \t'), l[stop:].rstrip(' \t\n\r')
-        if open_q:
+        if in_dquote:
             diag(f" warning - unterminated string literal in line: {l!r}", set_error=False)
         return ''.join(out).rstrip(' \t\n\r'), ''
-
-    @staticmethod
-    def resolve_vliw_escapes(l):
-        """ソース行の `!!!!` と `!!` を内部表現 1 文字に置き換える（`\\!` は文字の `!`）。"""
-        def plain(out, i):
-            for tok, rep in (('!!!!', VLIW_STOP), ('!!', VLIW_SEP)):
-                if l.startswith(tok, i):
-                    out.append(rep)
-                    return i + len(tok)
-            return None
-        return ''.join(StringUtils._scan_escapes(l, '!', plain)[0])
 
     @staticmethod
     def get_param_to_spc(s, idx):
@@ -5480,8 +5474,9 @@ class PatternMatcher:
                 return True
 
             if a == '\\':
+                # ソースの `\ ` は ESC_SPACE なので、パターンの `\ ` に当たる。
                 idx_t += 1
-                if not (idx_t < len(t) - 1 and t[idx_t] == b):
+                if not (idx_t < len(t) - 1 and t[idx_t] == (' ' if b == ESC_SPACE else b)):
                     return False
                 lit_alnum = t[idx_t] in _AALNUM
                 if lit_alnum and prev_alnum and word_break:
@@ -11512,7 +11507,7 @@ class Assembler:
 
     def _passthru_line(self, l, l2, idx):
         """`.passthru` のとき、当たらなかった行をそのまま出す。"""
-        txt = (l + ' ' + l2) if l2 else l
+        txt = ((l + ' ' + l2) if l2 else l).translate(_SRC_UNESC)
         self.state.error_undefined_label = False
         objl = self._text_words(txt)
         self.state.asmtext = txt
@@ -11529,7 +11524,6 @@ class Assembler:
         st.comment_text = _cmt if st.textmode else ''
         if line == '' and not st.comment_text:
             return False
-        line = StringUtils.resolve_vliw_escapes(line)
 
         if st.hoist_rows and st.hdrsnap is not None:
             self._hdrsnap_restore()

@@ -38,20 +38,24 @@ lazy-sb nws-b
         k 1+ to k
       then
     else
-      a k + c@ 34 = if
-        true to inq  false to inws  34 nws-b sb-c  k 1+ to k
+      a k + c@ 92 = k 1+ u < and if
+        a k + c@ nws-b sb-c  a k 1+ + c@ nws-b sb-c  false to inws  k 2 + to k
       else
-        a k + c@ 39 = if
-          a u k skip-squote { j }
-          a k + j k - nws-b sb+
-          false to inws  j to k
+        a k + c@ 34 = if
+          true to inq  false to inws  34 nws-b sb-c  k 1+ to k
         else
-          a k + c@ ws? if
-            inws 0= if 32 nws-b sb-c  true to inws then
+          a k + c@ 39 = if
+            a u k skip-squote { j }
+            a k + j k - nws-b sb+
+            false to inws  j to k
           else
-            a k + c@ nws-b sb-c  false to inws
+            a k + c@ ws? if
+              inws 0= if 32 nws-b sb-c  true to inws then
+            else
+              a k + c@ nws-b sb-c  false to inws
+            then
+            k 1+ to k
           then
-          k 1+ to k
         then
       then
     then
@@ -60,25 +64,39 @@ lazy-sb nws-b
 
 lazy-sb cmt-b
 : rstrip-ws ( a u -- a' u' ) begin dup 0> while 2dup + 1- c@ ws? while 1- repeat then ;
+\ コードと `;` コメントに割る (split_comment_asm)。文字列と文字定数の外では \c は
+\ 任意の 1 文字 c そのもの (\; \! \\ も)。\ と空白・\ とタブは ESC-SPACE-C / ESC-TAB-C、
+\ !!!! と !! は VLIW-STOP-C / VLIW-SEP-C にする
 : split-comment ( a u -- ca cu ma mu ) { a u } 0 false -1 { k inq cpos }
   cmt-b sb-clear
   begin k u < cpos 0< and while
-    a k + c@ 92 = inq and k 1+ u < and if
-      a k + c@ cmt-b sb-c  a k 1+ + c@ cmt-b sb-c  k 2 + to k
+    a k + c@ { c }
+    c 92 = inq and k 1+ u < and if
+      c cmt-b sb-c  a k 1+ + c@ cmt-b sb-c  k 2 + to k
     else
-      a k + c@ 92 = inq 0= and k 1+ u < and if
-        a k 1+ + c@ 59 = if 59 cmt-b sb-c  k 2 + to k else 92 cmt-b sb-c  k 1+ to k then
+      c 92 = inq 0= and k 1+ u < and if
+        \ else を使わない (ccforth は `dup 32 = if drop 定数 else ... then` を取り違える)
+        a k 1+ + c@ dup 32 = if drop ESC-SPACE-C then dup 9 = if drop ESC-TAB-C then
+        cmt-b sb-c  k 2 + to k
       else
-        a k + c@ 34 = if
+        c 34 = if
           inq 0= to inq  34 cmt-b sb-c  k 1+ to k
         else
-          a k + c@ 39 = inq 0= and if
+          c 39 = inq 0= and if
             a u k skip-squote { j }
             a k + j k - cmt-b sb+
             j to k
           else
-            a k + c@ 59 = inq 0= and if k to cpos
-            else a k + c@ cmt-b sb-c  k 1+ to k then
+            c 59 = inq 0= and if k to cpos
+            else
+              inq 0= if a u k 33 33 at2? a u k 2 + 33 33 at2? and else false then if
+                VLIW-STOP-C cmt-b sb-c k 4 + to k
+              else
+                inq 0= if a u k 33 33 at2? else false then if
+                  VLIW-SEP-C cmt-b sb-c k 2 + to k
+                else c cmt-b sb-c  k 1+ to k then
+              then
+            then
           then
         then
       then
@@ -89,36 +107,6 @@ lazy-sb cmt-b
   then
   cmt-b sb$ cpos 0>= if rstrip else rstrip-ws then sdup
   cpos 0>= if a cpos + u cpos - rstrip-ws sdup else s" " then ;
-
-lazy-sb vle-b
-: resolve-vliw-escapes ( a u -- a' u' ) { a u } 0 false { k inq }
-  vle-b sb-clear
-  begin k u < while
-    a k + c@ { c }
-    c 92 = inq and if
-      k 1+ u < if c vle-b sb-c a k 1+ + c@ vle-b sb-c k 2 + to k else c vle-b sb-c k 1+ to k then
-    else
-      inq 0= c 92 = and k 1+ u < and if a k 1+ + c@ 33 = else false then if
-        33 vle-b sb-c k 2 + to k
-      else
-        c 34 = if inq 0= to inq  c vle-b sb-c k 1+ to k else
-          c 39 = inq 0= and if
-            a u k skip-squote { j }
-            a k + j k - vle-b sb+  j to k
-          else
-            inq 0= if a u k 33 33 at2? a u k 2 + 33 33 at2? and else false then if
-              VLIW-STOP-C vle-b sb-c k 4 + to k
-            else
-              inq 0= if a u k 33 33 at2? else false then if
-                VLIW-SEP-C vle-b sb-c k 2 + to k
-              else c vle-b sb-c k 1+ to k then
-            then
-          then
-        then
-      then
-    then
-  repeat
-  vle-b sb$ ;
 
 \ ---- テキスト置換モードの断片 ----
 lazy-sb label-text

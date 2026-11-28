@@ -577,7 +577,8 @@ is joined to the next line, without the `\` (the same rule as for sources,
 chapter 5). A long `binary_list` can be folded by putting a `\` there. The
 blanks at the start of the next line become part of the text too, so when
 folding in the middle of an expression, do not indent the next line. A line
-folded without the `\` is warned about as a line with no `::`.
+folded without the `\` is warned about as a line with no `::`. A line that
+ends in an even number of `\` (`\\`) is not a continuation.
 
 ### 3.2 Pattern order does not matter
 
@@ -2845,6 +2846,11 @@ turn and inherits the macros defined by the top-level pattern file.
 Expression evaluation stops at the escape character `\`. The escaped part is
 deferred and processed again within the pattern file.
 
+An escaped character in a pattern matches the same character in the source.
+`\ ` is the one way to write a space that must be there: it matches only a
+space escaped as `\ ` in the source (chapter 5), while a plain space in a
+pattern matches zero or more blanks. `\\` matches a source `\\`.
+
 ```
 LEAQ r, [ s + t * !h \+ !i ] :: 0x48,0x8d,0x04,((@h)-1)<<6|t<<3|s,i
 ```
@@ -4191,7 +4197,8 @@ A bundle is one line. These are errors (they used to drop instructions without
 a word): an empty slot, with nothing before or after a `!!` (`ad r1,r2,r3!!`,
 `!!ad r1,r2,r3`, `!!!!` alone); instructions that take more bytes than the
 packet's slots hold; and `!!` after an instruction when the pattern file has no
-`.vliw`. `!!` inside a string is just text.
+`.vliw`. `!!` inside a string is just text, and so is `\!!` (an escaped `!`
+followed by `!`, chapter 5).
 
 ### 4.5 Endianness
 
@@ -4219,8 +4226,28 @@ Comments start with `;`. A comment is dropped, except in text replacement mode
   lines, so the line numbers in diagnostics and in the `-v` listing match the
   file as it looks. A blank or a comment after the `\` stops it from being a
   continuation; the other way round, a `;` comment that ends in `\` takes the
-  next line into the comment as well (`; C:\` and the like). Pattern files
+  next line into the comment as well (`; C:\` and the like). Only an odd
+  number of `\` at the end makes a continuation: a line ending in `\\` ends
+  with a literal `\` (see the escapes below) and is not joined. Pattern files
   (section 3.1) and files taken in with `!include` follow the same rule.
+- **Escapes.** Outside a string `"..."` and a character constant `'c'`, `\` is
+  the escape character of an assembly line: `\c` stands for the one character
+  `c` itself, with whatever special meaning `c` would have taken away.
+
+  | Written | Read as |
+  |---|---|
+  | `\;` | a `;` that does not start a comment |
+  | `\\` | a literal `\` (matched by `\\` in a pattern) |
+  | `\ ` | a literal space: it is not merged with the blanks around it and not skipped by the matcher, so it matches only `\ ` in a pattern |
+  | `\!` | a `!` that does not make `!!` / `!!!!` a VLIW separator (section 4.4) |
+  | `\c` (any other) | the character `c` (`\l\d \a,\2` is `ld a,2`) |
+
+  A `\<TAB>` is a literal tab in the same way. `.passthru` and `.textmode`
+  (sections 3.16 and 3.18) write escaped characters out as the characters
+  themselves (`hello\ \ world\;` comes out as `hello  world;`). Inside
+  `"..."` and `'c'` the escapes of the string or the constant apply instead
+  (section 5.3). A `\` at the very end of the last line of a file, with
+  nothing after it, stays a `\`.
 - **White space.** Only spaces and tabs separate words. `\f` (form feed),
   `\v`, the no-break space (U+00A0), the ideographic space (U+3000) and the
   like are read as ordinary characters, so inside a mnemonic or at the start or

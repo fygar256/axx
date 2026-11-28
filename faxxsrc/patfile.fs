@@ -32,7 +32,10 @@ variable join-cont  true join-cont !
 : count-lines ( a u -- n ) 0 -rot bounds ?do i c@ dup 10 = swap 13 = or if 1+ then loop 1+ ;
 
 lazy-sb pend-b
-: ends-bs? ( a u -- f ) dup 0> if + 1- c@ 92 = else 2drop false then ;
+\ 行末の \ の連なりが奇数か (偶数なら \\ は文字の \ で、続けない)
+: ends-bs? ( a u -- f ) { a u } 0 { k }
+  begin k u < if a u k - 1- + c@ 92 = else false then while k 1+ to k repeat
+  k 1 and 0<> ;
 
 \ ファイルを読み、行末の \ で続く行を結んだ表を返す (結んだぶんの行は空行で残す)
 : text-lines ( da du fa fu -- tab n ) { da du fa fu }

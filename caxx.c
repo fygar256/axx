@@ -2310,6 +2310,11 @@ static AXX_UNUSED void bufmap_free(BufMap*m){
 #define SUB_CLOSE_CHAR ((char)0x1F)
 #define VLIW_SEP_CHAR  ((char)0xFE)
 #define VLIW_STOP_CHAR ((char)0xFF)
+/* ソース行の `\ ` と `\<TAB>`。空白の読み飛ばしと潰しを受けない 1 文字の文字で、
+   パターンの `\ ` に当たる。出すときは空白とタブに戻す。どちらも UTF-8 に現れない
+   バイト。axx.py の ESC_SPACE / ESC_TAB と同じ。 */
+#define ESC_SPACE_CHAR ((char)0xFA)
+#define ESC_TAB_CHAR   ((char)0xFB)
 /* 空の VLIW スロットの診断。axx.py の _VLIW_EMPTY_SLOT_MSG と同じ文面。 */
 #define VLIW_EMPTY_SLOT_MSG " error - VLIW: empty slot in the packet (nothing before or after a '!!').\n"
 #define VLIW_NO_VLIW_MSG " error - '!!' separates VLIW slots, but the pattern file has no .vliw.\n"
@@ -4009,9 +4014,9 @@ static int axx_next_nonspace_is_brace(const char *s, int slen, int idx) {
     return j < slen && s[j] == '{';
 }
 
-/* 空白の連なりを 1 個に潰す。ただし `"..."` と `'c'` の中は触らない。
-   照合は空白の数を問わないので先に潰すが、テキストテンプレートが出す
-   文字列は書いたままでなければならない。 */
+/* 空白の連なりを 1 個に潰す。ただし `"..."` と `'c'` の中と、`\` の次の
+   1 文字は触らない。照合は空白の数を問わないので先に潰すが、テキスト
+   テンプレートが出す文字列は書いたままでなければならない。 */
 static void axx_normalize_ws(char *l) {
     int in_str=0, in_ws=0;
     int i=0, w=0;
@@ -4022,6 +4027,7 @@ static void axx_normalize_ws(char *l) {
             l[w++]=l[i++];
             continue;
         }
+        if(l[i]=='\\' && l[i+1]){ l[w++]=l[i++]; l[w++]=l[i++]; in_ws=0; continue; }
         if(l[i]=='"'){ in_str=1; in_ws=0; l[w++]=l[i++]; continue; }
         if(l[i]=='\''){
             int j=i+1;
@@ -4097,8 +4103,12 @@ static void axx_remove_comment(char *l, int *in_comment) {
     l[w]=0;
 }
 
-/* アセンブリ行を (コード, `;` コメント) に割る。`\;` は文字としての `;`。
-   コメントを捨てずに返すのは、テキスト置換モードが綴りを残すため。 */
+/* アセンブリ行を (コード, `;` コメント) に割る。`"..."` と文字定数 `'c'` の
+   外では `\` がエスケープで、`\c` は任意の 1 文字 c そのものになる（`\;` は
+   コメントを始めず、`\!` は VLIW の区切りにならず、`\\` は文字の `\`）。
+   `\ ` と `\<TAB>` は ESC_SPACE_CHAR / ESC_TAB_CHAR にする。`!!!!` と `!!` は
+   1 文字の内部表現に置き換える。コメントを捨てずに返すのは、テキスト置換
+   モードが綴りを残すため。axx.py の StringUtils.split_comment_asm() と同じ。 */
 static void axx_split_comment_asm(char *l, char **cmt_out) {
     if(cmt_out) *cmt_out = NULL;
     char *orig = strdup(l);
@@ -4110,8 +4120,9 @@ static void axx_split_comment_asm(char *l, char **cmt_out) {
             if(l[i]) l[w++]=l[i++];
             continue;
         }
-        if(!in_str && l[i]=='\\' && l[i+1]==';'){
-            l[w++]=';';
+        if(!in_str && l[i]=='\\' && l[i+1]){
+            char c=l[i+1];
+            l[w++] = c==' ' ? ESC_SPACE_CHAR : c=='\t' ? ESC_TAB_CHAR : c;
             i+=2;
             continue;
         }
@@ -4140,46 +4151,6 @@ static void axx_split_comment_asm(char *l, char **cmt_out) {
             while(j>=0&&(l[j]==' '||l[j]=='\t')) j--;
             l[j+1]=0; free(orig); return;
         }
-        l[w++]=l[i++];
-    }
-    l[w]=0;
-    int j=w-1;
-    while(j>=0&&(l[j]==' '||l[j]=='\t'||l[j]=='\n'||l[j]=='\r')) l[j--]=0;
-    if(in_str){
-        char r[1024]; m_pyrepr(orig?orig:"", r, sizeof(r));
-        axx_diagf(0, 0, " warning - unterminated string literal in line: %s\n", r);
-    }
-    free(orig);
-}
-
-/* ソース行の `!!` と `!!!!` を 1 文字の内部表現に置き換える。
-   `\!` は文字としての `!` なので先に開く。 */
-static void axx_resolve_vliw_escapes(char *l) {
-    int in_str=0;
-    int i=0, w=0;
-    while(l[i]){
-        if(in_str && l[i]=='\\'){
-            l[w++]=l[i++];
-            if(l[i]) l[w++]=l[i++];
-            continue;
-        }
-        if(!in_str && l[i]=='\\' && l[i+1]=='!'){
-            l[w++]='!';
-            i+=2;
-            continue;
-        }
-        if(l[i]=='"'){ in_str=!in_str; l[w++]=l[i++]; continue; }
-        if(l[i]=='\'' && !in_str){
-            int j=i+1;
-            if(l[j]=='\\' && l[j+1] && l[j+2]=='\''){
-                while(i<j+3) l[w++]=l[i++];
-                continue;
-            } else if(l[j] && l[j+1]=='\''){
-                while(i<j+2) l[w++]=l[i++];
-                continue;
-            }
-            l[w++]=l[i++]; continue;
-        }
         if(!in_str && l[i]=='!'&&l[i+1]=='!'&&l[i+2]=='!'&&l[i+3]=='!'){
             l[w++]=VLIW_STOP_CHAR;
             i+=4;
@@ -4193,6 +4164,13 @@ static void axx_resolve_vliw_escapes(char *l) {
         l[w++]=l[i++];
     }
     l[w]=0;
+    int j=w-1;
+    while(j>=0&&(l[j]==' '||l[j]=='\t'||l[j]=='\n'||l[j]=='\r')) l[j--]=0;
+    if(in_str){
+        char r[1024]; m_pyrepr(orig?orig:"", r, sizeof(r));
+        axx_diagf(0, 0, " warning - unterminated string literal in line: %s\n", r);
+    }
+    free(orig);
 }
 
 /* 空白か VLIW スロット境界まで読む。 */
@@ -9852,8 +9830,9 @@ static int pat_match(Assembler *asmb, const char *s_orig, const char *t_orig){
         }
 
         if(a=='\\'){
+            /* ソースの `\ ` は ESC_SPACE_CHAR なので、パターンの `\ ` に当たる。 */
             idx_t++;
-            if(idx_t<tlen && t[idx_t]==b){
+            if(idx_t<tlen && t[idx_t]==(b==ESC_SPACE_CHAR ? ' ' : b)){
                 int lit_alnum = isalnum((unsigned char)t[idx_t]) ? 1 : 0;
                 if(lit_alnum && prev_alnum && word_break){ result=0; break; }
                 idx_t++; idx_s++; n_lit++;
@@ -17099,6 +17078,11 @@ static void passthru_line(Assembler *asmb, const char *l, const char *l2,
     TxtBuf t; txt_init(&t);
     txt_adds(&t, l);
     if(l2 && l2[0]){ txt_addc(&t, ' '); txt_adds(&t, l2); }
+    /* ソースの `\ ` `\<TAB>` の印は空白とタブに戻して出す（axx.py の _SRC_UNESC）。 */
+    for(char *p = t.b; p && *p; p++){
+        if(*p == ESC_SPACE_CHAR) *p = ' ';
+        else if(*p == ESC_TAB_CHAR) *p = '\t';
+    }
     const char *txt = t.b ? t.b : "";
     st->error_undefined_label = 0;
     text_words(st, txt, objl_out);
@@ -17606,7 +17590,6 @@ static int lineassemble(Assembler *asmb, const char *line_in){
     if(!line[0] && !(st->comment_text && st->comment_text[0])){
         free(line); return 0;
     }
-    axx_resolve_vliw_escapes(line);
 
     v2l_forget();
 
@@ -22655,7 +22638,10 @@ static void m_read_lines(MacroPP *mp, FILE *f, const char *display, MSrc *out){
             memcpy(nd, d, (size_t)n * sizeof(MLine));
             d = nd; cap = nc;
         }
-        int continued = (r > 0 && line[r-1] == '\\');
+        /* 行末の `\` の連なりが偶数なら続けない（`\\` は文字の `\`）。 */
+        ssize_t nbs = 0;
+        while(nbs < r && line[r-1-nbs] == '\\') nbs++;
+        int continued = (nbs % 2 == 1);
         size_t body_len = continued ? (size_t)(r - 1) : (size_t)r;
         if(continued){
             char *np = realloc(pending, pending_len + body_len + 1);

@@ -84,7 +84,7 @@ defer macro-reset-pass ( -- )
   comment-text sb-clear
   textmode @ if ma mu comment-text sb+ then
   cu 0= comment-text sb-len 0= and if false exit then
-  ca cu resolve-vliw-escapes { la lu }
+  ca cu { la lu }
   \ 行ごとの表の初期化
   chk-clear-all  enumdefs om-clear  freed-subs om-clear
   lineclear-extra

@@ -9,6 +9,8 @@ variable n-expr  variable n-lit  variable n-sym  variable p-alnum
 variable s-sp  variable t-sp  variable wbrk  variable mca  variable mcb
 30 constant SUB-OPEN
 31 constant SUB-CLOSE
+250 constant ESC-SPACE-C             \ ソースの `\ ` (axx.py の ESC_SPACE、caxx.c の ESC_SPACE_CHAR)
+251 constant ESC-TAB-C               \ ソースの `\<TAB>`
 create span-s 8 cells allot
 create span-e 8 cells allot
 variable nbinds

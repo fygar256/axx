@@ -164,7 +164,8 @@ defer cap-float ( kind -- ok )                 \ !F !D !Q (kind = 文字)
 \ ---- 1 文字ずつの本体 ----
 : step-bs ( -- code )
   1 ti +!
-  0 tcc mcb @ = ti @ mt-u @ < and 0= if 1 exit then
+  mcb @ { b }  b ESC-SPACE-C = if 32 to b then        \ ソースの `\ ` はパターンの `\ ` に当たる
+  0 tcc b = ti @ mt-u @ < and 0= if 1 exit then
   0 tcc alnc? { la }
   la p-alnum @ and wbrk @ and if 1 exit then
   1 ti +!  1 si +!  1 n-lit +!  la p-alnum !

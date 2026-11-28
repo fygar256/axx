@@ -63,7 +63,12 @@ defer cand-end-fail ( -- )
 : l2-done ( idx -- idxs flag idx ) q0 true rot ;
 : l2-fail ( idx -- idxs flag idx ) q0 false rot ;
 : passthru-line ( la lu l2a l2u idx -- idxs flag idx ) { la lu l2a l2u idx }
-  l2u if la lu s"  " sconcat l2a l2u sconcat else la lu then { ta tu }
+  l2u if la lu s"  " sconcat l2a l2u sconcat else la lu then sdup { ta tu }
+  \ ソースの `\ ` `\<TAB>` の印は空白とタブに戻して出す (axx.py の _SRC_UNESC)
+  tu 0 ?do
+    ta i + c@ ESC-SPACE-C = if 32 ta i + c! then
+    ta i + c@ ESC-TAB-C = if 9 ta i + c! then
+  loop
   false undef-flag !
   obj-reset
   ta tu text-warn
