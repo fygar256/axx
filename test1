@@ -193,6 +193,8 @@ caxx $P/as_uerr.axx $S/as_err.s -b b223 2>&1 | grep -v '^raw: wrote ' > b223e
 caxx $P/vliw.axx $S/vliwcont.s -b b224
 caxx $P/itanium.axx $S/vliwcont.s -b b225
 caxx $P/vliw.axx $S/vliwcont.s -v > b226
+caxx $P/vliw.axx < $S/vliwint.s > b227 2>&1
+caxx $P/itanium.axx < $S/vliwint.s > b228 2>&1
 
 # 中核 16 組を他のオプションでも突き合わせる。-b だけでは ELF 出力・DWARF・
 # リスティング・テキスト出力の経路が一度も比較されない。
@@ -432,6 +434,8 @@ paxx $P/as_uerr.axx $S/as_err.s -b a223 2>&1 | grep -v '^raw: wrote ' > a223e
 paxx $P/vliw.axx $S/vliwcont.s -b a224
 paxx $P/itanium.axx $S/vliwcont.s -b a225
 paxx $P/vliw.axx $S/vliwcont.s -v > a226
+paxx $P/vliw.axx < $S/vliwint.s > a227 2>&1
+paxx $P/itanium.axx < $S/vliwint.s > a228 2>&1
 
 paxx $P/4004.axx $S/4004.s -o a31
 paxx $P/z80.axx $S/z80.s -o a32
@@ -630,6 +634,8 @@ check a223e b223e
 check a224 b224
 check a225 b225
 check a226 b226
+check a227 b227
+check a228 b228
 
 if [ $FAIL -eq 0 ]; then
     echo "test all passed"

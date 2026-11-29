@@ -634,11 +634,18 @@ vliwcont.s                          for vliw.axx and itanium.axx: bundles
                                     !! or a leading !! (comments and blank
                                     lines in between, a label on the first
                                     line)
+vliwint.s                           for vliw.axx and itanium.axx: the same
+                                    bundle continuations fed to interactive
+                                    mode on standard input (a leading !!
+                                    reassembles the previous line), and the
+                                    errors of empty slots
 vliw_err.s                          for vliw.axx: empty slots and a packet
                                     whose instructions do not fit, which used
                                     to be dropped or cut down without an error;
                                     a !! line followed by an empty slot and a
-                                    last line ending with !!
+                                    last line ending with !!; the .equ error
+                                    for text after the argument shows !! as
+                                    written
 bf.s                                hello world for the brainfuck virtual CPU
                                     (bf.axx)
 test.s                              test assemble file for test.axx

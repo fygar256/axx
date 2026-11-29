@@ -8571,10 +8571,14 @@ class AssemblyDirectiveProcessor:
         return
 
     def _dir_trailing(self, name, text, idx):
-        """指令の引数の後ろに残った文字（空白とタブ以外）をエラーにする。caxx.c の dir_trailing()。"""
+        """指令の引数の後ろに残った文字（空白とタブ以外）をエラーにする。caxx.c の dir_trailing()。
+
+        VLIW の区切り（内部の文字）は書いたとおりの `!!` / `!!!!` に戻して見せる。
+        """
         rest = text[idx:].strip(' \t')
         if not rest:
             return False
+        rest = rest.replace(VLIW_STOP, '!!!!').replace(VLIW_SEP, '!!')
         self.state.diag(f" error - {name}: unexpected text after the argument: {rest!r}.",
                         set_error=True)
         return True
@@ -13561,17 +13565,29 @@ class Assembler:
         return True
 
     def _interactive(self):
-        """ソースを与えない対話モード（`?` でラベル表、EOF で終わり）。"""
+        """ソースを与えない対話モード（`?` でラベル表、EOF で終わり）。
+
+        VLIW のパケットはファイルと同じく複数の行に分けて書ける。コードが `!!` で終わる行は
+        組まずに持っておき、次の行とつなぐ。`!!` で始まる行は、直前のコードのある行（`!!!!` で
+        終わらない行）とつなぎ、その行の前の番地とラベル表に戻してパケットを組み直す
+        （caxx.c の対話モードと同じ）。
+        """
         st = self.state
         st.pc = 0
         st.relax.pas = 0
         st.ln = 1
         st.current_file = "(stdin)"
+        vpend = None    # 行末の `!!` で続く、まだ組んでいない行の頭
+        vprev = None    # 行頭の `!!` がつながる直前の行の (頭, 番地, ラベル表)
         while True:
             self.printaddr(st.pc)
             try:
                 line = input(">> ")
             except EOFError:
+                if vpend is not None:
+                    # `!!` で終わったままの最後の行は、ファイルと同じく組んでエラーにする。
+                    st.ln -= 1
+                    self.lineassemble0(vpend)
                 break
             line = line.strip()
             if line == "":
@@ -13579,7 +13595,29 @@ class Assembler:
             if line == "?":
                 self.label_manager.printlabels()
                 continue
+            lead = StringUtils.vliw_lead(line)
+            if vpend is not None:
+                line = vpend + ' ' + line
+                vpend = None
+            elif lead == 1 and vprev is not None:
+                line = vprev[0] + ' ' + line
+                st.pc = vprev[1]
+                st.labels = vprev[2]
+            elif lead == -1 and vprev is not None:
+                # コメントだけの行は、直前の行と行頭の `!!` の間を切らない。
+                self.lineassemble0(line)
+                continue
+            vpend = StringUtils.vliw_continued(line)
+            if vpend is not None:
+                st.ln += 1
+                continue
+            pc0, labels0, sec0 = st.pc, dict(st.labels), st.current_section
             self.lineassemble0(line)
+            vprev = None
+            if st.current_section == sec0:
+                head = StringUtils.vliw_continued(line, True)
+                if head is not None:
+                    vprev = (head, pc0, labels0)
 
     def _close_last_section(self):
         """ファイルの終わりで、開いたままのセクションの大きさを確定する。"""

@@ -76,10 +76,24 @@ create range-s 4096 cells allot   create range-l 4096 cells allot
 : cur-section! ( a u -- ) hdup cur-sec-u ! cur-sec-a ! ;
 
 \ ---- ディレクティブの補助 ----
+\ VLIW の区切り (内部の文字) を書いたとおりの !! / !!!! に戻す (解放は呼び手)。
+\ 254 / 255 は line1.fs の VLIW-SEP-C / VLIW-STOP-C (ここより後で読み込む)
+: vliw-unsep ( a u -- a' u' ) { a u }
+  u 4 * 1+ allocate throw 0 { b n }
+  u 0 ?do
+    a i + c@ 254 = if b n + 2 33 fill  n 2 + to n then
+    a i + c@ 255 = if b n + 4 33 fill  n 4 + to n then
+    a i + c@ 254 < if a i + c@ b n + c!  n 1+ to n then
+  loop
+  b n ;
+\ 区切りは !! / !!!! に戻して見せる (axx.py の _dir_trailing())
 : dir-rest-error ( a u idx name-a name-u -- stop? ) { a u idx na nu }
   a u idx over min /string trim { ra ru }
   ru 0= if false exit then
-  mb-reset s"  error - " mb+ na nu mb+ s" : unexpected text after the argument: " mb+ ra ru repr1 mb+ s" ." mb+ mb-get diag-e
+  ra ru vliw-unsep { xa xu }
+  mb-reset s"  error - " mb+ na nu mb+ s" : unexpected text after the argument: " mb+ xa xu repr1 mb+ s" ." mb+
+  xa free throw
+  mb-get diag-e
   true ;
 : arg-eval ( a u -- v idx undef? ) false undef-flag !  0 expr-asm undef-flag @ ;
 

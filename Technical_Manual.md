@@ -70,7 +70,7 @@ All three are intended to produce **byte-identical output** for the same input.
 The bundled pattern files, test sources and the `test1` script exist to check
 exactly that for Paxx and Caxx: `test1` assembles all one hundred and twenty
 bundled pattern/source pairs with both and `cmp`s the results, two hundred and
-twenty-eight runs on each side. Besides the `-b` images it compares the translated
+thirty runs on each side. Besides the `-b` images it compares the translated
 text of `-V` (the `.textmode` pairs, `exprmiss.axx`, `regress.axx`), the `.echo`
 lines written to standard error (`echo.axx`, `ministr.axx`), the diagnostics of
 the `_err.s` files and of the regression tests, the ELF objects of the
@@ -521,6 +521,7 @@ ccforth build takes about 0.2 s, close to Caxx.
 
 With no source file, axx reads assembly lines from the terminal at a `>>`
 prompt. `?` displays the label table. The macro layer is bypassed in this mode.
+VLIW bundles may be split over several lines as in a file (section 4.4).
 
 ---
 
@@ -4224,7 +4225,12 @@ earlier physical lines stay as blank lines, so line numbers in diagnostics and
 in the `-v` listing are those of the file (as with `\` continuation). A
 continuation stays inside one source file (it does not reach into a
 `.include`d file) and applies to the lines after macro expansion. Interactive
-mode (started without a source file) does not continue lines.
+mode (started without a source file, section 2.5) continues lines in the same
+way: a line ending with `!!` is held, not assembled, and joined to the next
+line; a line starting with `!!` is joined to the previous line with code (one
+not ending with `!!!!`), and the bundle is assembled again from that line's
+address and label table (the listing of the joined bundle appears once more,
+at the same address, after the listing of the previous line).
 
 These are errors (they used to drop instructions without a word): an empty
 slot, with nothing before or after a `!!` (a line starting with `!!` that
@@ -5613,8 +5619,8 @@ The x86_64 pattern file is also maintained separately at
 | **endsub.axx** | 1.2 KB | 20 | **endsub.s** | closing a `.sub` block with `.endsub` (3.7.2); test only |
 | **intel2att.axx** | 12 KB | 60 (3,437 expanded) | **intel2att.s** | x86-64 Intel to AT&T source translator; `.textmode`, `!Y`, `!L` and macro-layer pattern generation (3.18). The translated text assembles with GNU as |
 | **a64tox64_axx.axx** | 32 KB | 152 (1,903 expanded) | **bf_aarch64.s** | AArch64 to x86_64 source translator whose output `x86_64.axx` assembles; uses the runtimes `a64rt_axx.s` (Linux) and `a64rt_axx_freebsd.s` (FreeBSD) and the declaration file `a64ext.s` (3.18) |
-| **itanium.axx** | 281 B | 12 | **vliw.s**, **vliwcont.s** | Itanium (EPIC) sketch; incomplete |
-| **vliw.axx** | 192 B | 10 | **vliw.s**, **vliwcont.s**, **vliw_err.s** | Non-EPIC VLIW; test only |
+| **itanium.axx** | 281 B | 12 | **vliw.s**, **vliwcont.s**, **vliwint.s** | Itanium (EPIC) sketch; incomplete |
+| **vliw.axx** | 192 B | 10 | **vliw.s**, **vliwcont.s**, **vliwint.s**, **vliw_err.s** | Non-EPIC VLIW; test only |
 | **bf.axx** | 128 B | 9 | **bf.s** | Brainfuck virtual CPU; hello-world demo |
 
 The `::` lines column counts the lines containing `::` in the file as written.
@@ -5788,7 +5794,7 @@ they do from a file. The `reloctype.s` pair (`x86_64.axx`) compares
 the `-o` relocations of the types chosen with `.reloctype`. The `labelc_err.s` pair
 (`z80.axx`) compares the diagnostics showing that `.labelc` does not reach the
 labels above it. The `vliw_err.s` pair (`vliw.axx`) compares the
-diagnostics of empty slots and of a packet whose instructions do not fit. The `vliwcont.s` pairs (`vliw.axx` and `itanium.axx`) compare bundles split over several lines with trailing and leading `!!` (section 4.4) in the `-b` image and the `-v` listing. The `dirjunk_err.s` pair (`z80.axx`)
+diagnostics of empty slots and of a packet whose instructions do not fit. The `vliwcont.s` pairs (`vliw.axx` and `itanium.axx`) compare bundles split over several lines with trailing and leading `!!` (section 4.4) in the `-b` image and the `-v` listing. The `vliwint.s` pairs (the same two) feed the same continuations to interactive mode on standard input and compare the output and the diagnostics. The `dirjunk_err.s` pair (`z80.axx`)
 compares the diagnostics of text left after the argument of a directive. `datadir.s`
 compares the data directives such as `.db` (section 5.3): the `-v` listing built
 with three pattern files of different byte order and word width (`datadir.axx`,

@@ -576,18 +576,74 @@ create inbuf 1024 allot
     then
   loop ;
 
+\ VLIW のパケットはファイルと同じく複数の行に分けて書ける。コードが !! で終わる行は
+\ 組まずに持っておき (iv-pend)、次の行とつなぐ。!! で始まる行は、直前のコードのある行
+\ (!!!! で終わらない行。iv-prev) とつなぎ、その行の前の番地とラベル表に戻してパケットを
+\ 組み直す。axx.py の _interactive() と同じ
+variable iv-pend-a  variable iv-pend-u     \ a=0 は無し
+variable iv-prev-a  variable iv-prev-u     \ a=0 は無し
+variable iv-prev-pc
+10 lazy-om iv-labels0
+10 lazy-om iv-prev-labels
+: iv-join ( ha hu a u -- ja ju ) { ha hu a u }   \ 頭と行を空白でつなぐ (解放は呼び手)
+  hu u + 1+ allocate throw { ja }
+  ha ja hu move  32 ja hu + c!  a ja hu + 1+ u move
+  ja hu u + 1+ ;
+: iv-line ( a u -- ) { a u }
+  a u vliw-lead 0 0 0 { lead ta tu vc }
+  iv-pend-a @ if
+    iv-pend-a @ iv-pend-u @ a u iv-join to tu to ta
+  then
+  ta 0= lead 1 = and iv-prev-a @ 0<> and if
+    iv-prev-a @ iv-prev-u @ a u iv-join to tu to ta
+    iv-prev-pc @ pc !
+    iv-prev-labels labels om-copy
+  then
+  \ コメントだけの行は、直前の行と行頭の !! の間を切らない
+  ta 0= lead -1 = and iv-prev-a @ 0<> and if a u lineassemble0 drop exit then
+  ta 0= if a u hdup to tu to ta then
+  iv-pend-a @ ?dup if free throw  0 iv-pend-a ! then
+  iv-prev-a @ ?dup if free throw  0 iv-prev-a ! then
+  ta tu false vliw-cut to vc
+  vc 0>= if
+    ta vc hdup iv-pend-u ! iv-pend-a !
+    ta free throw  1 line-no +!  exit
+  then
+  pc @ { pc0 }
+  labels iv-labels0 om-copy
+  cur-section intern { sa su }
+  ta tu lineassemble0 drop
+  cur-section sa su str=cs if
+    ta tu true vliw-cut to vc
+    vc 0>= if
+      ta vc hdup iv-prev-u ! iv-prev-a !
+      pc0 iv-prev-pc !
+      iv-labels0 iv-prev-labels om-copy
+    then
+  then
+  ta free throw ;
+\ !! で終わったままの最後の行は、ファイルと同じく組んでエラーにする
+: iv-eof ( -- )
+  iv-pend-a @ if
+    -1 line-no +!
+    iv-pend-a @ iv-pend-u @ lineassemble0 drop
+    iv-pend-a @ free throw  0 iv-pend-a !
+  then ;
+
 : interactive ( -- )
   0 pc !  0 pass !  1 line-no !  s" (stdin)" file!
+  0 iv-pend-a !  0 iv-prev-a !
   begin
     pc @ 16 hexw s" : " type
-    s" >> " type
+    s" >> " type  stdout-flush drop      \ caxx.c の対話モードの fflush(stdout) と同じ
     inbuf 1024 stdin-line throw
   while
     inbuf swap trim
     dup 0= if 2drop else
-      2dup s" ?" str=cs if 2drop print-labels else lineassemble0 drop then
+      2dup s" ?" str=cs if 2drop print-labels else iv-line then
     then
-  repeat drop ;
+  repeat drop
+  iv-eof ;
 
 : prep-pattern ( -- ok )
   o-pat-a @ o-pat-u @ read-pattern

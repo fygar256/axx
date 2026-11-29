@@ -1035,6 +1035,16 @@ static void lmap_set_full(LabelMap *m, const char *key, uint256_t val,
     e->next=m->buckets[h]; m->buckets[h]=e; m->count++;
     lmap_maybe_grow(m);
 }
+/* ラベル表 src の写しを dst に作る（定義順も写す）。対話モードの VLIW の組み直し用。 */
+static void lmap_copy(LabelMap *dst, LabelMap *src) {
+    lmap_init(dst);
+    int n; LabelEntry **v = lmap_in_order(src, &n);
+    for(int i=0;i<n;i++)
+        lmap_set_full(dst, v[i]->key, v[i]->value, v[i]->section, v[i]->is_equ,
+                      v[i]->is_imported, v[i]->reloc_type_override, v[i]->is_undef);
+    free(v);
+    dst->seq_next = src->seq_next;
+}
 /* ラベルを消す（現在は未使用）。 */
 static AXX_UNUSED void lmap_delete(LabelMap *m, const char *key) {
     uint32_t h=hash_str(key)%(uint32_t)m->nbuckets;
@@ -15758,19 +15768,30 @@ static int adir_endsection(AsmState *st, const char *l){
     return 1;
 }
 /* 指令の引数の後ろに残った文字をエラーにする（黙って捨てない）。空白とタブだけなら
-   何もしない。axx.py の _dir_trailing() と同じ。 */
+   何もしない。VLIW の区切り（内部の文字）は書いたとおりの `!!` / `!!!!` に戻して
+   見せる。axx.py の _dir_trailing() と同じ。 */
 static int dir_trailing(AsmState *st, const char *name, const char *text, int idx){
     while(text[idx]==' '||text[idx]=='\t') idx++;
     int n = (int)strlen(text+idx);
     while(n > 0 && (text[idx+n-1]==' '||text[idx+n-1]=='\t')) n--;
     if(n == 0) return 0;
     if(should_report_errors(st)){
-        size_t rsz = (size_t)n*4 + 8;
+        char *t = malloc((size_t)n*4 + 1);
+        if(!t){ perror("malloc"); exit(1); }
+        size_t tn = 0;
+        for(int i=0; i<n; i++){
+            char c = text[idx+i];
+            if(c==VLIW_SEP_CHAR){ memcpy(t+tn, "!!", 2); tn += 2; }
+            else if(c==VLIW_STOP_CHAR){ memcpy(t+tn, "!!!!", 4); tn += 4; }
+            else t[tn++] = c;
+        }
+        size_t rsz = tn*4 + 8;
         char *r = malloc(rsz);
         if(!r){ perror("malloc"); exit(1); }
-        m_pyrepr_n(text+idx, (size_t)n, r, rsz);
+        m_pyrepr_n(t, tn, r, rsz);
         axx_diagf(1, 0, " error - %s: unexpected text after the argument: %s.\n", name, r);
         free(r);
+        free(t);
     }
     return 1;
 }
@@ -23916,10 +23937,24 @@ int main(int argc, char *argv[]){
         st->pc=u256_zero(); st->pas=0; st->ln=1;
         set_current_file(st, "(stdin)");
         char *line=NULL; size_t lcap=0;
+        /* VLIW のパケットはファイルと同じく複数の行に分けて書ける。コードが `!!` で
+           終わる行は組まずに持っておき（vpend）、次の行とつなぐ。`!!` で始まる行は、
+           直前のコードのある行（`!!!!` で終わらない行。vprev）とつなぎ、その行の前の
+           番地とラベル表に戻してパケットを組み直す。axx.py の _interactive() と同じ。 */
+        char *vpend=NULL, *vprev=NULL;
+        uint256_t vprev_pc=u256_zero();
+        LabelMap vprev_labels; int vprev_has_labels=0;
         while(1){
             printf("%016llx: >> ",(unsigned long long)u256_to_u64(st->pc));
             fflush(stdout);
-            if(getline(&line,&lcap,stdin)==-1) break;
+            if(getline(&line,&lcap,stdin)==-1){
+                if(vpend){
+                    /* `!!` で終わったままの最後の行は、ファイルと同じく組んでエラーにする。 */
+                    st->ln--;
+                    lineassemble0(asmb,vpend);
+                }
+                break;
+            }
             int ll=(int)strlen(line);
             while(ll>0&&(line[ll-1]=='\n'||line[ll-1]=='\r')) line[--ll]=0;
             ll=(int)strlen(line);
@@ -23928,8 +23963,59 @@ int main(int argc, char *argv[]){
             if(start) memmove(line,line+start,ll-start+1);
             if(!line[0]) continue;
             if(strcmp(line,"?")==0){ label_print_all(st); continue; }
-            lineassemble0(asmb,line);
+            int lead=axx_vliw_lead(line);
+            const char *head=NULL;
+            if(vpend) head=vpend;
+            else if(lead==1 && vprev){
+                head=vprev;
+                st->pc=vprev_pc;
+                lmap_free(&st->labels);
+                st->labels=vprev_labels; vprev_has_labels=0;
+            } else if(lead==-1 && vprev){
+                /* コメントだけの行は、直前の行と行頭の `!!` の間を切らない。 */
+                lineassemble0(asmb,line);
+                continue;
+            }
+            char *text;
+            if(head){
+                size_t hl=strlen(head), tl=strlen(line);
+                text=malloc(hl+tl+2);
+                if(!text){ perror("malloc"); exit(1); }
+                memcpy(text,head,hl); text[hl]=' '; memcpy(text+hl+1,line,tl+1);
+            } else {
+                text=strdup(line);
+                if(!text){ perror("strdup"); exit(1); }
+            }
+            free(vpend); vpend=NULL;
+            free(vprev); vprev=NULL;
+            if(vprev_has_labels){ lmap_free(&vprev_labels); vprev_has_labels=0; }
+            int vcut=axx_vliw_continued(text,0);
+            if(vcut>=0){
+                vpend=strndup(text,(size_t)vcut);
+                if(!vpend){ perror("strndup"); exit(1); }
+                free(text);
+                st->ln++;
+                continue;
+            }
+            uint256_t pc0=st->pc;
+            LabelMap labels0; lmap_copy(&labels0,&st->labels);
+            char *sec0=strdup(st->current_section ? st->current_section : "");
+            if(!sec0){ perror("strdup"); exit(1); }
+            lineassemble0(asmb,text);
+            vcut=-1;
+            if(strcmp(sec0, st->current_section ? st->current_section : "")==0)
+                vcut=axx_vliw_continued(text,1);
+            if(vcut>=0){
+                vprev=strndup(text,(size_t)vcut);
+                if(!vprev){ perror("strndup"); exit(1); }
+                vprev_pc=pc0;
+                vprev_labels=labels0; vprev_has_labels=1;
+            } else lmap_free(&labels0);
+            free(sec0);
+            free(text);
         }
+        free(vpend); free(vprev);
+        if(vprev_has_labels) lmap_free(&vprev_labels);
         free(line);
     } else {
 #define MAX_RELAX 16
