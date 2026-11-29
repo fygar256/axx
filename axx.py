@@ -1920,6 +1920,29 @@ class StringUtils:
         `\\\\` は文字の `\\`）。`\\ ` と `\\<TAB>` は ESC_SPACE / ESC_TAB にする。`!!!!` と
         `!!` は内部表現 1 文字に置き換える。落とす空白は caxx.c と同じ文字だけ。
         """
+        code, cut, in_dquote = StringUtils._scan_comment_asm(l)
+        if cut < len(l):
+            return code.rstrip(' \t'), l[cut:].rstrip(' \t\n\r')
+        if in_dquote:
+            diag(f" warning - unterminated string literal in line: {l!r}", set_error=False)
+        return code.rstrip(' \t\n\r'), ''
+
+    @staticmethod
+    def vliw_continued(l):
+        """行のコードが VLIW の区切り `!!` で終わっていれば、`;` コメントを除いた行の頭を返す。
+
+        `!!` で終わる行は次の行へ続く（`!!!!` で終わる行は続かない）。区切りの見分けは
+        split_comment_asm() と同じ（文字列の中と `\\!` は区切りではない）。続かなければ
+        None。caxx.c の axx_vliw_continued() と同じ。
+        """
+        code, cut, _ = StringUtils._scan_comment_asm(l)
+        if code.rstrip(' \t\n\r').endswith(VLIW_SEP):
+            return l[:cut]
+        return None
+
+    @staticmethod
+    def _scan_comment_asm(l):
+        """split_comment_asm() の走査。(置き換えたコード, `;` の位置か len(l), 文字列が開いたままか)。"""
         in_dquote = False
         out = []
         i = 0
@@ -1943,7 +1966,7 @@ class StringUtils:
                 i = j
                 continue
             elif ch == ';':
-                return ''.join(out).rstrip(' \t'), l[i:].rstrip(' \t\n\r')
+                return ''.join(out), i, False
             elif l.startswith('!!!!', i):
                 out.append(VLIW_STOP)
                 i += 4
@@ -1956,9 +1979,7 @@ class StringUtils:
                 in_dquote = True
             out.append(ch)
             i += 1
-        if in_dquote:
-            diag(f" warning - unterminated string literal in line: {l!r}", set_error=False)
-        return ''.join(out).rstrip(' \t\n\r'), ''
+        return ''.join(out), n, in_dquote
 
     @staticmethod
     def get_param_to_spc(s, idx):
@@ -11912,10 +11933,22 @@ class Assembler:
             _expkey = self.state.current_file
             _line_pcs = []
             self.state._macro_line_pcs_cur[_expkey] = _line_pcs
-            for _mtext, _mfile, _mln in self.macro_proc.expand(af, self.state.current_file):
+            _mlines = self.macro_proc.expand(af, self.state.current_file)
+            # 行末の `!!` で続く VLIW のパケットは、`!!!!` の行まで（ファイルの最後で途切れたら
+            # 最後の行まで）つないで組む。つないだぶんは空行にし、行番号を保つ
+            # （caxx.c の fileassemble() と同じ）。
+            _vpend = None
+            for _mk, (_mtext, _mfile, _mln) in enumerate(_mlines):
                 _line_pcs.append(self.state.pc)
                 self.state.current_file = _mfile
                 self.state.ln = _mln
+                if _vpend is not None:
+                    _mtext = _vpend + ' ' + _mtext
+                    _vpend = None
+                if _mk + 1 < len(_mlines):
+                    _vpend = StringUtils.vliw_continued(_mtext)
+                    if _vpend is not None:
+                        _mtext = ''
                 self.lineassemble0(_mtext)
         finally:
             self.state.fnstack.pop()

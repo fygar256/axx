@@ -629,9 +629,15 @@ sparc_reloc2.s                      the relocations sparc_reloc.s does not
 sparc_err.s                         data directives whose value does not fit
 vliw.s                              test assemble file for vliw.axx and
                                     itanium.axx
+vliwcont.s                          for vliw.axx and itanium.axx: bundles
+                                    split over several lines with a trailing
+                                    !! (comments and blank lines in between, a
+                                    label on the first line)
 vliw_err.s                          for vliw.axx: empty slots and a packet
                                     whose instructions do not fit, which used
-                                    to be dropped or cut down without an error
+                                    to be dropped or cut down without an error;
+                                    a !! line followed by an empty slot and a
+                                    last line ending with !!
 bf.s                                hello world for the brainfuck virtual CPU
                                     (bf.axx)
 test.s                              test assemble file for test.axx

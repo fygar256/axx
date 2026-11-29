@@ -66,7 +66,10 @@ lazy-sb cmt-b
 : rstrip-ws ( a u -- a' u' ) begin dup 0> while 2dup + 1- c@ ws? while 1- repeat then ;
 \ コードと `;` コメントに割る (split_comment_asm)。文字列と文字定数の外では \c は
 \ 任意の 1 文字 c そのもの (\; \! \\ も)。\ と空白・\ とタブは ESC-SPACE-C / ESC-TAB-C、
-\ !!!! と !! は VLIW-STOP-C / VLIW-SEP-C にする
+\ !!!! と !! は VLIW-STOP-C / VLIW-SEP-C にする。split-quiet が真なら閉じていない文字列を
+\ 警告しない。`;` の位置 (無ければ -1) を split-cpos に残す (vliw-cut の下調べ)
+variable split-quiet  false split-quiet !
+variable split-cpos
 : split-comment ( a u -- ca cu ma mu ) { a u } 0 false -1 { k inq cpos }
   cmt-b sb-clear
   begin k u < cpos 0< and while
@@ -102,11 +105,23 @@ lazy-sb cmt-b
       then
     then
   repeat
-  cpos 0< inq and if
+  cpos split-cpos !
+  cpos 0< inq and split-quiet @ 0= and if
     mb-reset s"  warning - unterminated string literal in line: " mb+ a u repr1 mb+ mb-get diag-w
   then
   cmt-b sb$ cpos 0>= if rstrip else rstrip-ws then sdup
   cpos 0>= if a cpos + u cpos - rstrip-ws sdup else s" " then ;
+
+\ 行のコードが VLIW の区切り !! で終われば (!!!! は違う) 次の行へ続く (vliw_continued)。
+\ 続くなら `;` コメントを除いた行の頭の長さを、続かなければ -1 を返す
+: vliw-cut ( a u -- n ) { a u } ar-mark -1 { m r }
+  true split-quiet !  a u split-comment 2drop rstrip-ws { ca cu }  false split-quiet !
+  cu 0> if
+    ca cu + 1- c@ VLIW-SEP-C = if
+      split-cpos @ to r  r 0< if u to r then
+    then
+  then
+  m ar-release r ;
 
 \ ---- テキスト置換モードの断片 ----
 lazy-sb label-text

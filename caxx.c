@@ -4108,9 +4108,12 @@ static void axx_remove_comment(char *l, int *in_comment) {
    コメントを始めず、`\!` は VLIW の区切りにならず、`\\` は文字の `\`）。
    `\ ` と `\<TAB>` は ESC_SPACE_CHAR / ESC_TAB_CHAR にする。`!!!!` と `!!` は
    1 文字の内部表現に置き換える。コメントを捨てずに返すのは、テキスト置換
-   モードが綴りを残すため。axx.py の StringUtils.split_comment_asm() と同じ。 */
-static void axx_split_comment_asm(char *l, char **cmt_out) {
+   モードが綴りを残すため。axx.py の StringUtils.split_comment_asm() と同じ。
+   cut_out には `;` の位置（無ければ行の長さ）を返す。warn が 0 なら閉じていない
+   文字列を警告しない（axx_vliw_continued() の下調べ）。 */
+static void axx_split_comment_asm2(char *l, char **cmt_out, int *cut_out, int warn) {
     if(cmt_out) *cmt_out = NULL;
+    if(cut_out) *cut_out = (int)strlen(l);
     char *orig = strdup(l);
     int in_str=0;
     int i=0, w=0;
@@ -4139,6 +4142,7 @@ static void axx_split_comment_asm(char *l, char **cmt_out) {
             l[w++]=l[i++]; continue;
         }
         if(l[i]==';'&&!in_str){
+            if(cut_out) *cut_out = i;
             if(cmt_out){
                 char *c = strdup(l+i);
                 if(!c){ perror("strdup"); exit(1); }
@@ -4166,11 +4170,30 @@ static void axx_split_comment_asm(char *l, char **cmt_out) {
     l[w]=0;
     int j=w-1;
     while(j>=0&&(l[j]==' '||l[j]=='\t'||l[j]=='\n'||l[j]=='\r')) l[j--]=0;
-    if(in_str){
+    if(in_str && warn){
         char r[1024]; m_pyrepr(orig?orig:"", r, sizeof(r));
         axx_diagf(0, 0, " warning - unterminated string literal in line: %s\n", r);
     }
     free(orig);
+}
+
+static void axx_split_comment_asm(char *l, char **cmt_out) {
+    axx_split_comment_asm2(l, cmt_out, NULL, 1);
+}
+
+/* 行のコードが VLIW の区切り `!!` で終わっていれば（`!!!!` は違う）次の行へ続く。
+   続くなら `;` コメントを除いた行の頭の長さを、続かなければ -1 を返す。区切りの
+   見分けは axx_split_comment_asm() と同じ。axx.py の StringUtils.vliw_continued() と同じ。 */
+static int axx_vliw_continued(const char *l) {
+    char *b = strdup(l);
+    if(!b){ perror("strdup"); exit(1); }
+    int cut = 0;
+    axx_split_comment_asm2(b, NULL, &cut, 0);
+    size_t n = strlen(b);
+    while(n>0 && (b[n-1]==' '||b[n-1]=='\t'||b[n-1]=='\n'||b[n-1]=='\r')) n--;
+    int r = (n>0 && b[n-1]==VLIW_SEP_CHAR) ? cut : -1;
+    free(b);
+    return r;
 }
 
 /* 空白か VLIW スロット境界まで読む。 */
@@ -22916,11 +22939,36 @@ static void fileassemble(Assembler *asmb, const char *fn){
         MLineVec _mexp = macro_expand(&g_macro, f, st->current_file);
         fclose(f); f=NULL;
         int _lp = mlp_begin(&st->macro_line_pcs_cur, _expkey);
+        /* 行末の `!!` で続く VLIW のパケットは、`!!!!` の行まで（ファイルの最後で
+           途切れたら最後の行まで）つないで組む。つないだぶんは空行にし、行番号を
+           保つ。axx.py の fileassemble() と同じ。 */
+        char *_vpend = NULL;
         for(int _mi=0; _mi<_mexp.len; _mi++){
             mlp_push(&st->macro_line_pcs_cur, _lp, (long long)u256_to_u64(st->pc));
             set_current_file(st, _mexp.d[_mi].file);
             st->ln = _mexp.d[_mi].line;
-            lineassemble0(asmb, _mexp.d[_mi].text);
+            const char *_mtext = _mexp.d[_mi].text;
+            char *_vjoin = NULL;
+            if(_vpend){
+                size_t _pl = strlen(_vpend), _tl = strlen(_mtext);
+                _vjoin = malloc(_pl + _tl + 2);
+                if(!_vjoin){ perror("malloc"); exit(1); }
+                memcpy(_vjoin, _vpend, _pl);
+                _vjoin[_pl] = ' ';
+                memcpy(_vjoin + _pl + 1, _mtext, _tl + 1);
+                free(_vpend); _vpend = NULL;
+                _mtext = _vjoin;
+            }
+            if(_mi + 1 < _mexp.len){
+                int _vcut = axx_vliw_continued(_mtext);
+                if(_vcut >= 0){
+                    _vpend = strndup(_mtext, (size_t)_vcut);
+                    if(!_vpend){ perror("strndup"); exit(1); }
+                    _mtext = "";
+                }
+            }
+            lineassemble0(asmb, _mtext);
+            free(_vjoin);
         }
         free(_expkey);
     }

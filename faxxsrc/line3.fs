@@ -234,11 +234,29 @@ defer asm-file-hook ( -- )
     tab n fa fu macro-expand { t2 n2 }
     n2 1+ cells allocate throw { pcs }
     fa fu mline-pcs-cur om-put { psl }  pcs psl !  n2 psl cell+ !
+    \ 行末の !! で続く VLIW のパケットは !!!! の行まで (ファイルの最後で途切れたら最後の
+    \ 行まで) つないで組む。つないだぶんは空行にし、行番号を保つ
+    0 0 0 0 0 0 { pa pu ja ta tu vc }
     n2 0 ?do
       pc @ pcs i cells + !
       t2 i tl-file file!
       t2 i tl-ln line-no !
-      t2 i tl@ lineassemble0 drop
+      t2 i tl@ to tu to ta
+      pa if
+        pu tu + 1+ allocate throw to ja
+        pa ja pu move  32 ja pu + c!  ta ja pu + 1+ tu move
+        pa free throw  0 to pa
+        ja to ta  pu tu + 1+ to tu
+      then
+      i 1+ n2 < if
+        ta tu vliw-cut to vc
+        vc 0>= if
+          vc allocate throw to pa  ta pa vc move  vc to pu
+          s" " to tu to ta
+        then
+      then
+      ta tu lineassemble0 drop
+      ja if ja free throw  0 to ja then
     loop
   else 2drop then
   -1 fn-depth +!
