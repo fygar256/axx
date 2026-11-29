@@ -202,6 +202,10 @@ caxx $P/vliwpack.axx $S/vliwmode.s -b b232
 caxx $P/vliwnop.axx $S/vliwmode.s -b b233
 caxx $P/vliwpack.axx $S/vliwmode.s -v > b234
 caxx $P/vliwmode_err.axx $S/vliwmode_err.s -b b235 2>&1 | grep -v '^raw: wrote ' > b235e
+caxx $P/vliwreloc.axx $S/vliwreloc.s -o b236
+caxx $P/vliwrelocp.axx $S/vliwreloc.s -o b237
+caxx $P/vliwrelocf.axx $S/vliwreloc.s -o b238
+caxx $P/vliwrelocx.axx $S/vliwreloc.s -o b239 2>&1 | grep -v '^elf: ' > b239e
 
 # 中核 16 組を他のオプションでも突き合わせる。-b だけでは ELF 出力・DWARF・
 # リスティング・テキスト出力の経路が一度も比較されない。
@@ -450,6 +454,10 @@ paxx $P/vliwpack.axx $S/vliwmode.s -b a232
 paxx $P/vliwnop.axx $S/vliwmode.s -b a233
 paxx $P/vliwpack.axx $S/vliwmode.s -v > a234
 paxx $P/vliwmode_err.axx $S/vliwmode_err.s -b a235 2>&1 | grep -v '^raw: wrote ' > a235e
+paxx $P/vliwreloc.axx $S/vliwreloc.s -o a236
+paxx $P/vliwrelocp.axx $S/vliwreloc.s -o a237
+paxx $P/vliwrelocf.axx $S/vliwreloc.s -o a238
+paxx $P/vliwrelocx.axx $S/vliwreloc.s -o a239 2>&1 | grep -v '^elf: ' > a239e
 
 paxx $P/4004.axx $S/4004.s -o a31
 paxx $P/z80.axx $S/z80.s -o a32
@@ -657,6 +665,10 @@ check a232 b232
 check a233 b233
 check a234 b234
 check a235e b235e
+check a236 b236
+check a237 b237
+check a238 b238
+check a239e b239e
 
 if [ $FAIL -eq 0 ]; then
     echo "test all passed"

@@ -308,6 +308,20 @@ bind v2l-finish elf-cap-finish
 bind trk-line-begin elf-line-begin
 bind trk-line-end elf-line-end
 
+\ -o のパス 2 で、次の VLIW のスロットの参照をバンドルの中のワード位置 base から積む。
+\ full なら行の頭と同じに、積んだ参照も捨てる (axx.py の VLIWProcessor._track_slot() と同じ)。
+: trk-slot-begin ( base full -- ) { base full }
+  pass @ 2 = o-obj-u @ 0<> and 0= if exit then
+  full if 0 nrefs !  0 nhints !  0 ndbreaks !  0 nddfields ! then
+  true trk-on !  -1 trk-widx !  -1 trk-cap !  v2l-clear  base trk-base !
+  \ 前のスロットの欄と、同じラベルを読むこのスロットの欄を 1 つにまとめない
+  base if base dbreak+ then ;
+: trk-slot-end ( -- ) false trk-on !  0 trk-base ! ;
+: trk-has-refs? ( -- f ) false nrefs @ 0 ?do i ref@ ref-widx 0>= if drop true leave then loop ;
+bind trk-slot-begin elf-slot-begin
+bind trk-slot-end elf-slot-end
+bind trk-has-refs? elf-has-refs?
+
 \ ---- 保存と復元 (候補の試行、[[ ]] の組合せ) ----
 16 constant TFRAMES
 create fr-nrefs TFRAMES cells allot
@@ -387,7 +401,7 @@ bind trk-probe-begin-i trk-probe-begin
 bind trk-probe-end-i trk-probe-end
 
 \ ---- 出力語ごと ----
-: trk-word-begin ( -- ) nobj @ trk-widx ! ;
+: trk-word-begin ( -- ) nobj @ trk-base @ + trk-widx ! ;
 : trk-word-drop ( -- )                                 \ その語の参照を捨てる
   nrefs @ 0 ?do i ref@ ref-widx trk-widx @ = if -2 i ref@ 2 cells + ! then loop ;
 : trk-call-drop-i ( w -- ) { w }

@@ -2327,6 +2327,9 @@ static AXX_UNUSED void bufmap_free(BufMap*m){
 #define ESC_TAB_CHAR   ((char)0xFB)
 /* 空の VLIW スロットの診断。axx.py の _VLIW_EMPTY_SLOT_MSG と同じ文面。 */
 #define VLIW_EMPTY_SLOT_MSG " error - VLIW: empty slot in the packet (nothing before or after a '!!').\n"
+#define VLIW_FIXED_RELOC_MSG " error - VLIW: a relocation in this bundle needs its slots laid out " \
+    "byte by byte in source order (the var or pack mode of .vliw, or a " \
+    "big-endian fixed bundle with no template and byte-sized slots).\n"
 #define VLIW_NO_VLIW_MSG " error - '!!' separates VLIW slots, but the pattern file has no .vliw.\n"
 #define EXP_PAT  0
 #define EXP_ASM  1
@@ -2510,6 +2513,9 @@ typedef struct {
        axx.py の _elf_field_breaks と同じ。 */
     int       *elf_breaks;
     int        elf_breaks_len, elf_breaks_cap;
+    /* VLIW のバンドルで、いま組んでいるスロットの頭のバンドルの中のワード位置
+       （elf_current_word_idx に足す。バンドルでない行は 0）。axx.py の ElfState.widx_base。 */
+    int        elf_widx_base;
     /* `.db` などの値が始まる出力ワードの位置。その欄の推測の型は同じ幅の絶対型
        にする（データの欄は式の値そのものなので、命令の変位を見込んだ PC 相対の
        推測をかけない）。行ごとに空にする。axx.py の _elf_data_fields と同じ。 */
@@ -3882,6 +3888,7 @@ static void state_init(AsmState *st) {
     st->data_dir_line = 0;
     st->sec_frame = 0;
     st->elf_breaks = NULL; st->elf_breaks_len = 0; st->elf_breaks_cap = 0;
+    st->elf_widx_base = 0;
     st->elf_dfields = NULL; st->elf_dfields_len = 0; st->elf_dfields_cap = 0;
     st->captext_len = 0;
     st->captext[0] = '\0';
@@ -15236,7 +15243,7 @@ static void makeobj(Assembler *asmb, const char *s_in, IntVec *objl){
            && axx_upper_char(s[idx+3])=='L' && axx_upper_char(s[idx+4])=='L'
            && !(isalnum((unsigned char)s[idx+5]) || s[idx+5]=='_')){
             IntVec callw; iv_init(&callw);
-            int _call_widx = objl->len;
+            int _call_widx = st->elf_widx_base + objl->len;
             st->elf_current_word_idx = _call_widx;
             char *calltxt;
             idx = mini_call_binary(asmb, s, idx, &callw, &calltxt);
@@ -15268,7 +15275,7 @@ static void makeobj(Assembler *asmb, const char *s_in, IntVec *objl){
             pat_trailing(st, "binary_list", "an element", s, idx, NULL);
             break;
         }
-        int cur_widx = objl->len;
+        int cur_widx = st->elf_widx_base + objl->len;
         st->elf_current_word_idx = cur_widx;
         if(st->pas==1) st->pass1_size_mode=1;
         int io;
@@ -15331,6 +15338,52 @@ static void ivv_free(IVVec*v){
 AXX_UNUSED static int int_cmp(const void*a,const void*b){
     int ia=*(const int*)a, ib=*(const int*)b;
     return (ia > ib) - (ia < ib);
+}
+
+static void line_relocations(AsmState *st, IntVec *objlp);
+static void elf_pos_push(int **a, int *len, int *cap, int w);
+
+/* -o のパス2で、次のスロットの参照をバンドルの中のワード位置 base から積む。full なら
+   行の頭と同じに、積んだ参照も捨てる。axx.py の VLIWProcessor._track_slot() と同じ。 */
+static void vliw_track_slot(AsmState *st, int base, int full){
+    if(!(st->elf_objfile[0] && st->pas==2)) return;
+    if(full){
+        for(int ri=0;ri<st->elf_refs_len;ri++) free(st->elf_refs[ri].name);
+        st->elf_refs_len=0;
+        st->elf_breaks_len = 0;
+        st->elf_dfields_len = 0;
+    }
+    st->elf_tracking=1;
+    st->elf_current_word_idx = -1;
+    for(int _vi=0;_vi<NVARS;_vi++){
+        st->elf_var_to_label[_vi].set = 0;
+        free(st->elf_var_to_label[_vi].label_name);
+        st->elf_var_to_label[_vi].label_name = NULL;
+        st->elf_var_to_label[_vi].label_val = 0;
+    }
+    st->elf_capturing_var = -1;
+    st->elf_widx_base = base;
+    /* 前のスロットの欄と、同じラベルを読むこのスロットの欄を 1 つにまとめない。 */
+    if(base) elf_pos_push(&st->elf_breaks, &st->elf_breaks_len, &st->elf_breaks_cap, base);
+}
+
+/* スロットの参照の追跡を止める。 */
+static void vliw_track_end(AsmState *st){
+    st->elf_tracking=0;
+    st->elf_widx_base=0;
+}
+
+/* 積んだ参照のうちワードに付いたものがあるか。 */
+static int vliw_has_refs(const AsmState *st){
+    for(int ri=0;ri<st->elf_refs_len;ri++) if(st->elf_refs[ri].word_idx >= 0) return 1;
+    return 0;
+}
+
+/* バンドルのワード列 values に -o のリロケーションを付ける（積んだ参照があるとき）。
+   axx.py の VLIWProcessor._bundle_relocs() と同じ。 */
+static void vliw_bundle_relocs(AsmState *st, IntVec *values){
+    if(st->elf_objfile[0] && st->pas==2 && values->len>0 && vliw_has_refs(st))
+        line_relocations(st, values);
 }
 
 /* 今の番地で定義したばかりのラベルの記録を捨てる。 */
@@ -15449,11 +15502,14 @@ static int vliw_emit_var(Assembler *asmb, const char *line, IVVec *objs){
         IntVec idxs; iv_init(&idxs);
         IntVec objl; iv_init(&objl);
         int nidx, vi;
+        vliw_track_slot(st,0,1);
         int r=lineassemble2(asmb,line,0,&idxs,&objl,&nidx);
+        vliw_track_end(st);
         if(r) r=vliwprocess(asmb,line,&idxs,&objl,nidx,&vi);
         iv_free(&idxs); iv_free(&objl);
         return r;
     }
+    vliw_bundle_relocs(st,&values);
     for(int i=0;i<values.len;i++) outbin(st,u256_from_u64(pc64+(uint64_t)i),values.data[i]);
     st->pc=u256_from_u64(pc64+(uint64_t)values.len);
     iv_free(&values);
@@ -15501,7 +15557,11 @@ static int vliwprocess(Assembler *asmb, const char *line, IntVec *idxs_in, IntVe
             IntVec new_objl; iv_init(&new_objl);
             int new_idx;
             st->vslot = objs.len;
+            { int _base = 0;
+              for(int oi=0;oi<objs.len;oi++) _base += objs.data[oi].len;
+              vliw_track_slot(st,_base,0); }
             int _slot_ok = lineassemble2(asmb,line,idx,&new_idxs,&new_objl,&new_idx);
+            vliw_track_end(st);
             idx=new_idx;
             if(!_slot_ok){
                 iv_free(&new_idxs); iv_free(&new_objl);
@@ -15598,6 +15658,21 @@ static int vliwprocess(Assembler *asmb, const char *line, IntVec *idxs_in, IntVe
             }
             for(int pi=0;pi<rem;pi++)
                 iv_push(&values, pi<st->vliwnop.len ? st->vliwnop.data[pi] : u256_zero());
+        }
+        if(st->elf_objfile[0] && st->pas==2 && vliw_has_refs(st)){
+            /* スロットがソースの順にバイト単位で並ぶ形（ビッグエンディアンでテンプレートが
+               無く、命令のビット数が 8 の倍数で、バンドルに余りが無い）だけ、ワード位置の
+               ままリロケーションを付けられる。axx.py の vliwprocess() と同じ。 */
+            if(st->vliwtemplatebits==0 && st->vliwinstbits%8==0
+               && vbits==noi*st->vliwinstbits && st->endian_big){
+                vliw_bundle_relocs(st,&values);
+            } else {
+                if(should_report_errors(st)) axx_diagf(1, 0, VLIW_FIXED_RELOC_MSG);
+                iv_free(&values);
+                ivv_free(&objs); free(idxlst);
+                if(idx_out) *idx_out=idx;
+                return 0;
+            }
         }
 
         IntVec v1; iv_init(&v1);
@@ -17856,6 +17931,726 @@ static int elf_ref_cmp(const void *a, const void *b){
     return (x->ord > y->ord) - (x->ord < y->ord);
 }
 
+/* 1 行（VLIW ならバンドル）のワード列 objl に、-o のパス2のリロケーションを付ける。
+   照合中に積んだラベル参照（elf_refs）のワード位置は objl の中の位置。axx.py の
+   _LineRelocs と同じ規則である。RELA では欄を 0 にする（objl の中身を書き換える）。 */
+static void line_relocations(AsmState *st, IntVec *objlp){
+    IntVec objl = *objlp;
+    if(st->elf_objfile[0] && st->pas==2 && objl.len>0 && st->elf_refs_len>0){
+        int bpw = (st->bts+7)/8; if(bpw<1) bpw=1;
+        const char *sec_name = st->current_section;
+        SecEntry *_rse = secmap_find(&st->sections, sec_name);
+        uint64_t sec_completed_words = _rse ? u256_to_u64(_rse->size) : 0;
+        uint64_t sec_entry_pc_cur    = _rse ? u256_to_u64(_rse->entry_pc) : 0;
+        uint64_t cur_pc    = u256_to_u64(st->pc);
+
+        const ElfMachineInfo *_mtbl_rm = elf_machine_effective(st);
+        #define RTYPE_FOR(nb) reloctype_for(st, _mtbl_rm, (nb))
+
+        ElfRef *_valid = (ElfRef*)malloc((size_t)st->elf_refs_len * sizeof(ElfRef));
+        if(!_valid){perror("malloc");exit(1);}
+        int _nvalid = 0;
+        for(int _ri=0; _ri<st->elf_refs_len; _ri++){
+            if(st->elf_refs[_ri].word_idx >= 0){
+                _valid[_nvalid] = (ElfRef){st->elf_refs[_ri].name,
+                                          st->elf_refs[_ri].val,
+                                          st->elf_refs[_ri].word_idx,
+                                          _nvalid,
+                                          st->elf_refs[_ri].rtype,
+                                          st->elf_refs[_ri].addend,
+                                          st->elf_refs[_ri].fmask,
+                                          st->elf_refs[_ri].pair};
+                _nvalid++;
+            }
+        }
+        qsort(_valid, (size_t)_nvalid, sizeof(ElfRef), elf_ref_cmp);
+
+        {
+            int _w2 = 0;
+            for(int _r2 = 0; _r2 < _nvalid; _r2++){
+                int _dup = 0;
+                for(int _k = 0; _k < _w2; _k++){
+                    if(_valid[_k].word_idx == _valid[_r2].word_idx
+                       && strcmp(_valid[_k].name, _valid[_r2].name) == 0){ _dup = 1; break; }
+                }
+                if(_dup) continue;
+                if(_w2 != _r2) _valid[_w2] = _valid[_r2];
+                _w2++;
+            }
+            _nvalid = _w2;
+        }
+        {
+            int _w2 = 0;
+            for(int _r2 = 0; _r2 < _nvalid; _r2++){
+                int _ambig = 0;
+                for(int _k = 0; _k < _nvalid; _k++){
+                    if(_k != _r2
+                       && _valid[_k].word_idx == _valid[_r2].word_idx
+                       && strcmp(_valid[_k].name, _valid[_r2].name) != 0){ _ambig = 1; break; }
+                }
+                if(_ambig) continue;
+                if(_w2 != _r2) _valid[_w2] = _valid[_r2];
+                _w2++;
+            }
+            _nvalid = _w2;
+        }
+
+        int _gi = 0;
+        while(_gi < _nvalid){
+            const char *_lname = _valid[_gi].name;
+            int _widx = _valid[_gi].word_idx;
+            int _gj = _gi + 1;
+            while(_gj < _nvalid
+                  && strcmp(_valid[_gj].name, _lname) == 0
+                  && _valid[_gj].word_idx == _widx + (_gj - _gi)
+                  && !elf_is_field_break(st, _valid[_gj].word_idx))
+                _gj++;
+            int _nwords = _gj - _gi;
+            int _nbytes = _nwords * bpw;
+            /* 加数の単位。byte なら 1 ワードのバイト数を掛け、word ならワードのまま。 */
+            int64_t _scale = (st->elf_decl_unit == 1) ? 1 : (int64_t)bpw;
+
+            {
+                /* ラベル差（名前が「±名前」を \x01 で区切った並び。ラベル名は
+                   `+` `-` で始まらないので先頭の文字で見分ける）。足す項には
+                   足す型、引く項には引く型を同じ位置に出す。axx.py の
+                   lineassemble() のラベル差の処理と同じ規則。 */
+                if(_lname[0] == '+' || _lname[0] == '-'){
+                    if(_widx >= objl.len){ _gi = _gj; continue; }
+                    /* 項を取り出す */
+                    int _nt = 1;
+                    for(const char *q = _lname; *q; q++) if(*q == '\x01') _nt++;
+                    char **_tn = malloc(sizeof(char*) * (size_t)_nt);
+                    int *_ts = malloc(sizeof(int) * (size_t)_nt);
+                    if(!_tn || !_ts){ perror("malloc"); exit(1); }
+                    {
+                        const char *q = _lname; int k = 0;
+                        while(k < _nt){
+                            const char *e2 = strchr(q, '\x01');
+                            size_t l = e2 ? (size_t)(e2 - q) : strlen(q);
+                            _ts[k] = q[0] == '-' ? -1 : 1;
+                            _tn[k] = malloc(l);
+                            if(!_tn[k]){ perror("malloc"); exit(1); }
+                            memcpy(_tn[k], q + 1, l - 1); _tn[k][l-1] = '\0';
+                            k++;
+                            q = e2 ? e2 + 1 : q + l;
+                        }
+                    }
+                    int _drt = _valid[_gi].rtype;
+                    /* 「ラベル − `$$`」（elf_v2l_finish() が `.elfpcguess::1` の機械で
+                       作る）。同じセクションのラベルなら距離は決まっているので
+                       リロケーションを出さず、欄の値をそのまま使う。それ以外は
+                       その幅の PC 相対の型で、加数は定数部。axx.py の
+                       lineassemble() の同じ処理と同じ規則である。 */
+                    if(_nt == 2 && _drt == 0){
+                        int _pl = -1, _pd = -1;
+                        for(int k = 0; k < 2; k++){
+                            if(_ts[k] > 0) _pl = k;
+                            else if(strcmp(_tn[k], "$$") == 0) _pd = k;
+                        }
+                        if(_pl >= 0 && _pd >= 0){
+                            const char *_pname = _tn[_pl];
+                            LabelEntry *_ple = lmap_find(&st->labels, _pname);
+                            int _same = _ple && !_ple->is_imported && _ple->section
+                                        && strcmp(_ple->section, sec_name) == 0;
+                            if(!_same && _widx < objl.len){
+                                int _prt = 0;
+                                if(_ple && _ple->reloc_type_override >= 0
+                                   && !extern_untyped_has(st, _pname)){
+                                    int _ex = elf_machine_reloc_bytes(_mtbl_rm, _ple->reloc_type_override);
+                                    if(_ex == 0 || _ex == _nbytes) _prt = _ple->reloc_type_override;
+                                }
+                                /* その幅の `.elfdiff` があれば足す型・引く型の対にし、
+                                   引く項はこの欄に置くアンカーにする（llvm-mc が
+                                   RISC-V の `.quad ext-.` に付ける形）。 */
+                                int _pda = 0, _pds = 0;
+                                int _ppair = _prt == 0 && elf_diff_of(st, _nbytes, &_pda, &_pds);
+                                if(_prt == 0 && !_ppair) _prt = elf_reloc_data_pcrel(st, _mtbl_rm, _nbytes);
+                                if(_prt == 0 && !_ppair){
+                                    if(st->debug)
+                                        axx_diagf(0, 0, " warning - no PC-relative relocation type "
+                                                   "for a %d-byte reference to '%s'; relocation "
+                                                   "omitted.\n", _nbytes, _pname);
+                                } else {
+                                    if(_mtbl_rm->is_rela)
+                                        for(int _k = 0; _k < _nwords; _k++)
+                                            if(_widx + _k < objl.len) objl.data[_widx + _k] = u256_zero();
+                                    if(st->reloc_count >= st->reloc_cap){
+                                        st->reloc_cap = st->reloc_cap ? st->reloc_cap*2 : 16;
+                                        st->relocations = realloc(st->relocations,
+                                            (size_t)st->reloc_cap * sizeof(st->relocations[0]));
+                                        if(!st->relocations){ perror("realloc"); exit(1); }
+                                    }
+                                    st->relocations[st->reloc_count].section    = strdup(sec_name);
+                                    st->relocations[st->reloc_count].sec_offset =
+                                        (int64_t)((sec_completed_words +
+                                                   (cur_pc + (uint64_t)_widx - sec_entry_pc_cur))
+                                                  * (uint64_t)bpw);
+                                    st->relocations[st->reloc_count].sym        = strdup(_pname);
+                                    st->relocations[st->reloc_count].rtype      = _ppair ? _pda : _prt;
+                                    st->relocations[st->reloc_count].addend     = _valid[_gi].addend * _scale;
+                                    st->relocations[st->reloc_count].nbytes     = _nbytes;
+                                    st->relocations[st->reloc_count].fmask      = 0;
+                                    st->reloc_count++;
+                                    if(_ppair){
+                                        int64_t _poff = st->relocations[st->reloc_count - 1].sec_offset;
+                                        const char *_anc = elf_anchor_at(st, sec_name, _poff);
+                                        if(st->reloc_count >= st->reloc_cap){
+                                            st->reloc_cap = st->reloc_cap ? st->reloc_cap*2 : 16;
+                                            st->relocations = realloc(st->relocations,
+                                                (size_t)st->reloc_cap * sizeof(st->relocations[0]));
+                                            if(!st->relocations){ perror("realloc"); exit(1); }
+                                        }
+                                        st->relocations[st->reloc_count].section    = strdup(sec_name);
+                                        st->relocations[st->reloc_count].sec_offset = _poff;
+                                        st->relocations[st->reloc_count].sym        = strdup(_anc);
+                                        st->relocations[st->reloc_count].rtype      = _pds;
+                                        st->relocations[st->reloc_count].addend     = 0;
+                                        st->relocations[st->reloc_count].nbytes     = _nbytes;
+                                        st->relocations[st->reloc_count].fmask      = 0;
+                                        st->reloc_count++;
+                                    }
+                                }
+                            }
+                            for(int k = 0; k < _nt; k++) free(_tn[k]);
+                            free(_tn); free(_ts);
+                            _gi = _gj;
+                            continue;
+                        }
+                    }
+                    /* 緩和しない機種では、どのラベルも 1 つのセクションで定義され、
+                       足す項と引く項の数が同じ差は定数（距離が変わらない）。
+                       リロケーションを出さず、欄の値をそのまま使う。axx.py の
+                       lineassemble() の同じ処理と同じ規則である。 */
+                    if(!elf_relaxing(st)){
+                        const char *_dsec0 = NULL;
+                        int _dok = 1, _dbal = 0;
+                        for(int k = 0; k < _nt && _dok; k++){
+                            LabelEntry *_dle = lmap_find(&st->labels, _tn[k]);
+                            if(!_dle || _dle->is_imported || !_dle->section || !_dle->section[0]){
+                                _dok = 0; break;
+                            }
+                            if(!_dsec0) _dsec0 = _dle->section;
+                            else if(strcmp(_dsec0, _dle->section) != 0) _dok = 0;
+                            _dbal += _ts[k];
+                        }
+                        if(_dok && _dbal == 0){
+                            for(int k = 0; k < _nt; k++) free(_tn[k]);
+                            free(_tn); free(_ts);
+                            _gi = _gj;
+                            continue;
+                        }
+                    }
+                    /* `.elfpcguess::1` の機械で、その幅の `.elfdiff` が無いとき、
+                       「ラベル − いまのセクションのラベル」はその位置からの
+                       PC 相対（GNU as と llvm-mc の形）。加数は定数部に「欄の位置 −
+                       引くラベルの位置」を足したもの。axx.py の lineassemble() の
+                       同じ処理と同じ規則である。 */
+                    if(_nt == 2 && _drt == 0 && _mtbl_rm->pcrel_guess){
+                        int _da0 = 0, _ds0 = 0;
+                        int _pl = -1, _pm = -1;
+                        for(int k = 0; k < 2; k++){ if(_ts[k] > 0) _pl = k; else _pm = k; }
+                        LabelEntry *_mle = _pm >= 0 ? lmap_find(&st->labels, _tn[_pm]) : NULL;
+                        int64_t _mw = -1;
+                        if(_pl >= 0 && _mle && !_mle->is_imported && _mle->section
+                           && strcmp(_mle->section, sec_name) == 0
+                           && !elf_diff_of(st, _nbytes, &_da0, &_ds0))
+                            _mw = equ_section_relative_offset(st, sec_name, u256_to_u64(_mle->value));
+                        if(_mw >= 0 && _widx < objl.len){
+                            LabelEntry *_lle = lmap_find(&st->labels, _tn[_pl]);
+                            int _prt = 0;
+                            if(_lle && _lle->reloc_type_override >= 0
+                               && !extern_untyped_has(st, _tn[_pl])){
+                                int _ex = elf_machine_reloc_bytes(_mtbl_rm, _lle->reloc_type_override);
+                                if(_ex == 0 || _ex == _nbytes) _prt = _lle->reloc_type_override;
+                            }
+                            if(_prt == 0) _prt = elf_reloc_data_pcrel(st, _mtbl_rm, _nbytes);
+                            if(_prt == 0){
+                                if(st->debug)
+                                    axx_diagf(0, 0, " warning - no PC-relative relocation type "
+                                               "for a %d-byte reference to '%s'; relocation "
+                                               "omitted.\n", _nbytes, _tn[_pl]);
+                            } else {
+                                int64_t _pwo = (int64_t)(sec_completed_words +
+                                                         (cur_pc + (uint64_t)_widx - sec_entry_pc_cur));
+                                if(_mtbl_rm->is_rela)
+                                    for(int _k = 0; _k < _nwords; _k++)
+                                        if(_widx + _k < objl.len) objl.data[_widx + _k] = u256_zero();
+                                if(st->reloc_count >= st->reloc_cap){
+                                    st->reloc_cap = st->reloc_cap ? st->reloc_cap*2 : 16;
+                                    st->relocations = realloc(st->relocations,
+                                        (size_t)st->reloc_cap * sizeof(st->relocations[0]));
+                                    if(!st->relocations){ perror("realloc"); exit(1); }
+                                }
+                                st->relocations[st->reloc_count].section    = strdup(sec_name);
+                                st->relocations[st->reloc_count].sec_offset = _pwo * (int64_t)bpw;
+                                st->relocations[st->reloc_count].sym        = strdup(_tn[_pl]);
+                                st->relocations[st->reloc_count].rtype      = _prt;
+                                st->relocations[st->reloc_count].addend     =
+                                    (_valid[_gi].addend + (_pwo - _mw)) * _scale;
+                                st->relocations[st->reloc_count].nbytes     = _nbytes;
+                                st->relocations[st->reloc_count].fmask      = 0;
+                                st->reloc_count++;
+                            }
+                            for(int k = 0; k < _nt; k++) free(_tn[k]);
+                            free(_tn); free(_ts);
+                            _gi = _gj;
+                            continue;
+                        }
+                    }
+                    int _da = 0, _ds = 0, _okp;
+                    const ElfFieldInfo *_dfd = NULL;
+                    ElfFieldInfo _dfd_ov;
+                    if(_drt > 0){
+                        _okp = elf_diff_t_of(st, _drt, &_da, &_ds);
+                        _dfd = insn_reloc_field_decl(st, _drt);
+                        if(_dfd && _valid[_gi].fmask){
+                            _dfd_ov = *_dfd; _dfd_ov.mask = _valid[_gi].fmask; _dfd = &_dfd_ov;
+                        }
+                    } else {
+                        _okp = elf_diff_of(st, _nbytes, &_da, &_ds);
+                    }
+                    if(!_okp){
+                        if(st->debug){
+                            char _ex[1024]; size_t _ep = 0;
+                            for(int k = 0; k < _nt; k++){
+                                int _w = snprintf(_ex + _ep, sizeof(_ex) - _ep, "%s%s",
+                                                  (_ts[k] < 0) ? "-" : (k ? "+" : ""), _tn[k]);
+                                if(_w > 0 && (size_t)_w < sizeof(_ex) - _ep) _ep += (size_t)_w;
+                            }
+                            axx_diagf(0, 0, " warning - no .elfdiff pair for the difference "
+                                       "'%s'; relocation omitted.\n", _ex);
+                        }
+                        for(int k = 0; k < _nt; k++) free(_tn[k]);
+                        free(_tn); free(_ts);
+                        _gi = _gj;
+                        continue;
+                    }
+                    int64_t _dconst;
+                    int _dw, _dnb;
+                    if(_drt > 0){
+                        /* 型付きの差: 欄は `.elffield` があればその位置と幅、
+                           無ければこの参照のワード列そのもの。 */
+                        _dconst = _valid[_gi].addend * _scale;
+                        _dw = _widx + (_dfd ? _dfd->off / bpw : 0);
+                        if(_dfd){
+                            _dnb = elf_machine_reloc_bytes(_mtbl_rm, _drt);
+                            if(_dnb <= 0) _dnb = _nbytes;
+                        } else _dnb = _nbytes;
+                        if(_dfd && _mtbl_rm->is_rela){
+                            int _nw2 = _dnb / bpw; if(_nw2 < 1) _nw2 = 1;
+                            if(_dw + _nw2 <= objl.len){
+                                uint64_t _wm = axx_word_mask(st->bts);
+                                for(int _k = 0; _k < _nw2; _k++){
+                                    int _sh = st->endian_big ? st->bts * (_nw2 - 1 - _k) : st->bts * _k;
+                                    uint64_t _clr = (_sh < 64) ? ((_dfd->mask >> _sh) & _wm) : 0;
+                                    uint64_t _wv = u256_to_u64(objl.data[_dw + _k]);
+                                    objl.data[_dw + _k] = u256_from_u64((_wv & ~_clr) & _wm);
+                                }
+                            }
+                        }
+                    } else {
+                        int _bts = st->bts;
+                        uint64_t _wm = axx_word_mask(_bts);
+                        uint64_t _rv = 0;
+                        for(int _k = 0; _k < _nwords; _k++){
+                            int _wk = _widx + _k;
+                            if(_wk >= objl.len) continue;
+                            uint64_t _wv = u256_to_u64(objl.data[_wk]) & _wm;
+                            int _sh = st->endian_big ? _bts * (_nwords - 1 - _k) : _bts * _k;
+                            if(_sh < 64) _rv |= _wv << _sh;
+                        }
+                        int _fb = _nwords * _bts;
+                        if(_fb > 0 && _fb < 64 && _rv >= ((uint64_t)1 << (_fb - 1)))
+                            _rv -= ((uint64_t)1 << _fb);
+                        _dconst = ((int64_t)_rv - (int64_t)_valid[_gi].val) * _scale;
+                        _dw = _widx;
+                        _dnb = _nbytes;
+                        if(_mtbl_rm->is_rela)
+                            for(int _k = 0; _k < _nwords; _k++)
+                                if(_widx + _k < objl.len) objl.data[_widx + _k] = u256_zero();
+                    }
+                    int64_t _dsec = (int64_t)((sec_completed_words +
+                                               (cur_pc + (uint64_t)_dw - sec_entry_pc_cur))
+                                              * (uint64_t)bpw);
+                    int _has_plus = 0;
+                    for(int k = 0; k < _nt; k++) if(_ts[k] > 0){ _has_plus = 1; break; }
+                    int _dput = 0;
+                    /* 足す項を先に、引く項を後に並べる。 */
+                    for(int _pass = 0; _pass < 2; _pass++)
+                        for(int k = 0; k < _nt; k++){
+                            if((_pass == 0) != (_ts[k] > 0)) continue;
+                            int64_t _ad = 0;
+                            if(!_dput && (_ts[k] > 0 || !_has_plus)){
+                                _ad = _ts[k] > 0 ? _dconst : -_dconst;
+                                _dput = 1;
+                            }
+                            if(st->reloc_count >= st->reloc_cap){
+                                st->reloc_cap = st->reloc_cap ? st->reloc_cap*2 : 16;
+                                st->relocations = realloc(st->relocations,
+                                    (size_t)st->reloc_cap * sizeof(st->relocations[0]));
+                                if(!st->relocations){ perror("realloc"); exit(1); }
+                            }
+                            st->relocations[st->reloc_count].section    = strdup(sec_name);
+                            st->relocations[st->reloc_count].sec_offset = _dsec;
+                            st->relocations[st->reloc_count].sym        = strdup(_tn[k]);
+                            st->relocations[st->reloc_count].rtype      = _ts[k] > 0 ? _da : _ds;
+                            st->relocations[st->reloc_count].addend     = _ad;
+                            st->relocations[st->reloc_count].nbytes     = _dnb;
+                            st->relocations[st->reloc_count].fmask      = _dfd ? _valid[_gi].fmask : 0;
+                            st->reloc_count++;
+                        }
+                    for(int k = 0; k < _nt; k++) free(_tn[k]);
+                    free(_tn); free(_ts);
+                    _gi = _gj;
+                    continue;
+                }
+            }
+
+            LabelEntry *_le_rt = lmap_find(&st->labels, _lname);
+            int _src_rtype = (_le_rt && _le_rt->reloc_type_override >= 0)
+                           ? _le_rt->reloc_type_override : -1;
+
+            int _forced_rtype = 0;
+            if(_valid[_gi].rtype > 0){
+                int _hint_rtype = (_src_rtype >= 0 && !extern_untyped_has(st, _lname))
+                                ? _src_rtype : _valid[_gi].rtype;
+                const ElfFieldInfo *_fdecl = insn_reloc_field_decl(st, _hint_rtype);
+                /* `.reloc` の第 4 欄があれば、その行の欄のマスクはそれ。 */
+                ElfFieldInfo _fdecl_ov;
+                if(_fdecl && _valid[_gi].fmask){
+                    _fdecl_ov = *_fdecl; _fdecl_ov.mask = _valid[_gi].fmask; _fdecl = &_fdecl_ov;
+                }
+                if(!_fdecl){
+                    _forced_rtype = _hint_rtype;
+                } else {
+                    uint64_t _fmask = _fdecl->mask;
+                    int _foff = _fdecl->off;
+                    int _ibytes = elf_machine_reloc_bytes(_mtbl_rm, _hint_rtype);
+                    if(_ibytes <= 0) _ibytes = 4;
+                    int _iwords = _ibytes / bpw;
+                    if(_iwords < 1) _iwords = 1;
+                    int _fw = _widx + _foff / bpw;
+                    /* `.elfresolve::1`: 同じセクションの局所ラベルへの PC 相対の欄は、
+                       リンカが書く値（ラベル + 加数 + 補正 − 位置）をシフトして
+                       マスクへ詰め、リロケーションは出さない（GNU as と llvm-mc が
+                       自分で解決する形）。欄に収まらなければエラー。axx.py の
+                       lineassemble() の同じ処理と同じ規則である。 */
+                    if(st->elf_resolve_types_len > 0 && !elf_relaxing(st)
+                       && elf_type_in_list(st, st->elf_resolve_types, st->elf_resolve_types_len, _hint_rtype)
+                       && _fw + _iwords <= objl.len){
+                        LabelEntry *_rle = lmap_find(&st->labels, _lname);
+                        int64_t _lw = -1;
+                        if(_rle && !_rle->is_imported && !_rle->is_equ && _rle->section
+                           && _rle->section[0] && strcmp(_rle->section, sec_name) == 0
+                           && !lmap_find(&st->export_labels, _lname)
+                           && !sym_attr_get(st, _lname).weak){
+                            _lw = equ_section_relative_offset(st, sec_name, u256_to_u64(_rle->value));
+                            /* `.section` を書かないソース（既定のセクションだけ）では範囲の
+                               記録が無いので、`$$` と同じく番地をそのまま使う。
+                               axx.py の lineassemble() と同じ規則である。 */
+                            if(_lw < 0) _lw = (int64_t)u256_to_u64(_rle->value);
+                        }
+                        if(_lw >= 0){
+                            int64_t _pw = (int64_t)(sec_completed_words +
+                                                    (cur_pc + (uint64_t)_fw - sec_entry_pc_cur));
+                            int64_t _val = (_lw - _pw) * _scale + _valid[_gi].addend * _scale
+                                           + (int64_t)_fdecl->bias;
+                            int64_t _sv = (_fdecl->shift < 64) ? (_val >> _fdecl->shift)
+                                                               : (_val < 0 ? -1 : 0);
+                            int _nb = 0;
+                            for(int _b = 0; _b < 64; _b++) if((_fmask >> _b) & 1) _nb++;
+                            int _fits = _nb >= 64 || (_sv >= -((int64_t)1 << (_nb - 1))
+                                                      && _sv < ((int64_t)1 << (_nb - 1)));
+                            if(_fdecl->shift > 0 && _fdecl->shift < 63
+                               && (_val & (((int64_t)1 << _fdecl->shift) - 1)) != 0) _fits = 0;
+                            if(!_fits && should_report_errors(st))
+                                axx_diagf(1, 0, " error - the reference to '%s' resolved in "
+                                           "its section does not fit the field.  [%s:%d]\n",
+                                           _lname, st->current_file, (int)st->ln);
+                            uint64_t _wmask_r = axx_word_mask(st->bts);
+                            uint64_t _iv = 0;
+                            for(int _k = 0; _k < _iwords; _k++){
+                                int _sh = st->endian_big ? st->bts * (_iwords - 1 - _k)
+                                                         : st->bts * _k;
+                                if(_sh < 64) _iv |= (u256_to_u64(objl.data[_fw + _k]) & _wmask_r) << _sh;
+                            }
+                            /* 欄の中でビットが並び替わる型（AArch64 の adr、RISC-V の
+                               B / J 形式）は `.elfencode` の関数が (欄の値, 値) から書く。 */
+                            const char *_renc = elf_encode_of(st, _hint_rtype);
+                            if(_renc){
+                                uint256_t _ra[2] = { u256_from_u64(_iv), u256_from_i64(_val) };
+                                uint256_t _rnv;
+                                if(elf_call_func(st, ".elfencode", _renc, _ra, 2, &_rnv))
+                                    _iv = u256_to_u64(_rnv);
+                            } else
+                                _iv = (_iv & ~_fmask) | field_deposit(_fmask, _sv);
+                            for(int _k = 0; _k < _iwords; _k++){
+                                int _sh = st->endian_big ? st->bts * (_iwords - 1 - _k)
+                                                         : st->bts * _k;
+                                objl.data[_fw + _k] = u256_from_u64(_sh < 64 ? ((_iv >> _sh) & _wmask_r) : 0);
+                            }
+                            _gi = _gj;
+                            continue;
+                        }
+                    }
+                    if(_fw + _iwords <= objl.len){
+                        uint64_t _wmask_i = axx_word_mask(st->bts);
+                        for(int _k = 0; _k < _iwords; _k++){
+                            int _sh = st->endian_big
+                                    ? st->bts * (_iwords - 1 - _k)
+                                    : st->bts * _k;
+                            uint64_t _clear = (_sh < 64)
+                                            ? ((_fmask >> _sh) & _wmask_i) : 0;
+                            uint64_t _wv = u256_to_u64(objl.data[_fw + _k]);
+                            objl.data[_fw + _k] =
+                                u256_from_u64((_wv & ~_clear) & _wmask_i);
+                        }
+                    }
+                    int64_t _sec_rel_h =
+                        (int64_t)((sec_completed_words +
+                                   (cur_pc + (uint64_t)_fw - sec_entry_pc_cur))
+                                  * (uint64_t)bpw);
+                    if(st->reloc_count >= st->reloc_cap){
+                        st->reloc_cap = st->reloc_cap ? st->reloc_cap*2 : 16;
+                        st->relocations = realloc(st->relocations,
+                            (size_t)st->reloc_cap * sizeof(st->relocations[0]));
+                        if(!st->relocations){ perror("realloc"); exit(1); }
+                    }
+                    st->relocations[st->reloc_count].section    = strdup(sec_name);
+                    st->relocations[st->reloc_count].sec_offset = _sec_rel_h;
+                    st->relocations[st->reloc_count].sym        = strdup(_lname);
+                    st->relocations[st->reloc_count].rtype      = _hint_rtype;
+                    /* 加数は「オペランドの値 − ラベルの値」に補正を足したもの。 */
+                    st->relocations[st->reloc_count].addend     =
+                        _valid[_gi].addend * _scale + (int64_t)_fdecl->bias;
+                    st->relocations[st->reloc_count].nbytes     = _ibytes;
+                    st->relocations[st->reloc_count].fmask      = _valid[_gi].fmask;
+                    st->reloc_count++;
+                    /* `.reloc` の追加の再配置。同じシンボルを同じ加数（と型の補正）で
+                       指す。`.elfanchor` の型はこの位置に置くアンカーを指し、加数は
+                       補正だけ。 */
+                    int _pr = _valid[_gi].pair;
+                    int _pn = (_pr > 0 && _pr <= st->rex_len) ? st->rex[_pr - 1].n : 0;
+                    for(int _pk = 0; _pk < _pn; _pk++){
+                        int _prt = st->rex[_pr - 1].rt[_pk];
+                        const ElfFieldInfo *_pfd = insn_reloc_field_decl(st, _prt);
+                        if(!_pfd) continue;
+                        int _pw = _widx + st->rex[_pr - 1].off[_pk] / bpw;
+                        int _pbytes = elf_machine_reloc_bytes(_mtbl_rm, _prt);
+                        if(_pbytes <= 0) _pbytes = 4;
+                        int _pwords = _pbytes / bpw; if(_pwords < 1) _pwords = 1;
+                        if(_pw + _pwords > objl.len) continue;
+                        if(_mtbl_rm->is_rela){
+                            uint64_t _wmask_p = axx_word_mask(st->bts);
+                            for(int _k = 0; _k < _pwords; _k++){
+                                int _sh = st->endian_big ? st->bts * (_pwords - 1 - _k)
+                                                         : st->bts * _k;
+                                uint64_t _clear = (_sh < 64) ? ((_pfd->mask >> _sh) & _wmask_p) : 0;
+                                uint64_t _wv = u256_to_u64(objl.data[_pw + _k]);
+                                objl.data[_pw + _k] = u256_from_u64((_wv & ~_clear) & _wmask_p);
+                            }
+                        }
+                        int _panc = elf_is_anchor_type(st, _prt);
+                        const char *_psym = _panc ? elf_anchor_at(st, sec_name, _sec_rel_h) : _lname;
+                        if(st->reloc_count >= st->reloc_cap){
+                            st->reloc_cap = st->reloc_cap ? st->reloc_cap*2 : 16;
+                            st->relocations = realloc(st->relocations,
+                                (size_t)st->reloc_cap * sizeof(st->relocations[0]));
+                            if(!st->relocations){ perror("realloc"); exit(1); }
+                        }
+                        st->relocations[st->reloc_count].section    = strdup(sec_name);
+                        st->relocations[st->reloc_count].sec_offset =
+                            (int64_t)((sec_completed_words +
+                                       (cur_pc + (uint64_t)_pw - sec_entry_pc_cur))
+                                      * (uint64_t)bpw);
+                        st->relocations[st->reloc_count].sym        = strdup(_psym);
+                        st->relocations[st->reloc_count].rtype      = _prt;
+                        st->relocations[st->reloc_count].addend     =
+                            (_panc ? 0 : _valid[_gi].addend * _scale) + (int64_t)_pfd->bias;
+                        st->relocations[st->reloc_count].nbytes     = _pbytes;
+                        st->relocations[st->reloc_count].fmask      = 0;
+                        st->reloc_count++;
+                    }
+                    _gi = _gj;
+                    continue;
+                }
+            }
+
+            int _rtype = 0;
+            int _rtype_is_default_guess = 0;
+            /* ソースの `.reloctype` はその幅の推測の型を上書きする。型を書かない
+               `.extern` の既定の型も推測なので上書きする。上書きした型は、値を見て
+               絶対と PC 相対を選び直す推測にかけない（axx.py と同じ）。 */
+            int _rt_src_ovr = reloctype_overridden(st, _nbytes);
+            if(_forced_rtype > 0){
+                _rtype = _forced_rtype;
+            } else {
+                if(_src_rtype >= 0 && !(_rt_src_ovr && extern_untyped_has(st, _lname))){
+                    int _rt_ov = _src_rtype;
+                    int _expected = elf_machine_reloc_bytes(_mtbl_rm, _rt_ov);
+                    if(_expected == 0 || _expected == _nbytes)
+                        _rtype = _rt_ov;
+                    else {
+                        _rtype = RTYPE_FOR(_nbytes);
+                        _rtype_is_default_guess = !_rt_src_ovr;
+                    }
+                } else {
+                    _rtype = RTYPE_FOR(_nbytes);
+                    _rtype_is_default_guess = !_rt_src_ovr;
+                }
+            }
+            /* `.db` などの欄は式の値そのものなので、推測の型（型を書かない
+               `.extern` の既定の型を含む）は同じ幅の絶対型にする。`.reloctype` と
+               型を書いたラベルはそのまま。axx.py の lineassemble() と同じ規則。 */
+            if(elf_is_data_field(st, _widx) && _forced_rtype <= 0 && !_rt_src_ovr
+               && (_src_rtype < 0 || extern_untyped_has(st, _lname))){
+                int _dabs = elf_reloc_same_width(_mtbl_rm, _nbytes, 0);
+                if(_dabs > 0){
+                    _rtype = _dabs;
+                    _rtype_is_default_guess = 0;
+                }
+            }
+            /* `.db` などの行では -d が無くても知らせる（リンクした結果の値が黙って
+               誤るのを避ける）。axx.py と同じ。 */
+            if(_rtype == 0 && _widx < objl.len && (st->debug || st->data_dir_line))
+                axx_diagf(0, 0, " warning - no relocation type available for a %d-byte "
+                           "reference to '%s'; relocation omitted.\n", _nbytes, _lname);
+            if(_rtype != 0 && _widx < objl.len){
+                int64_t _sec_rel = (int64_t)((sec_completed_words +
+                                               (cur_pc + (uint64_t)_widx - sec_entry_pc_cur))
+                                              * (uint64_t)bpw);
+                int _bts = st->bts;
+                uint64_t _wmask = axx_word_mask(_bts);
+                uint64_t _raw_val = 0;
+                if(!st->endian_big){
+                    for(int _k = 0; _k < _nwords; _k++){
+                        int _wk = _widx + _k;
+                        if(_wk < objl.len){
+                            uint64_t _wv = u256_to_u64(objl.data[_wk]) & _wmask;
+                            int _sh = _bts * _k;
+                            if(_sh < 64) _raw_val |= _wv << _sh;
+                        }
+                    }
+                } else {
+                    for(int _k = 0; _k < _nwords; _k++){
+                        int _wk = _widx + _k;
+                        if(_wk < objl.len){
+                            uint64_t _wv = u256_to_u64(objl.data[_wk]) & _wmask;
+                            if(_bts < 64) _raw_val = (_raw_val << _bts) | _wv;
+                            else _raw_val = _wv;
+                        }
+                    }
+                }
+                {
+                    int _field_bits = _nwords * _bts;
+                    if(_field_bits > 0 && _field_bits < 64
+                       && _raw_val >= ((uint64_t)1 << (_field_bits - 1))){
+                        _raw_val -= ((uint64_t)1 << _field_bits);
+                    }
+                }
+                int64_t _abs_wi = (int64_t)_valid[_gi].val;
+
+                if(_rtype_is_default_guess
+                   && elf_machine_is_pcrel(_mtbl_rm, _rtype)
+                   && (int64_t)_raw_val == _abs_wi){
+                    int _alt = elf_reloc_same_width(_mtbl_rm, _nbytes, 0);
+                    if(_alt > 0) _rtype = _alt;
+                }
+
+                /* 欄がオペランドの値（ラベル＋綴りの定数）を持っていなければ、
+                   パターンが変位を計算したものとして PC 相対の型にする。比べるのは
+                   欄の幅のビットだけ。`.long ext+4` の欄は 4 で、絶対のまま。
+                   axx.py の lineassemble() と同じ規則である。 */
+                uint64_t _pcg_d = (uint64_t)((int64_t)_raw_val
+                                             - (_abs_wi + _valid[_gi].addend));
+                {
+                    int _pcg_b = _nwords * _bts;
+                    if(_pcg_b > 0 && _pcg_b < 64) _pcg_d &= ((uint64_t)1 << _pcg_b) - 1;
+                }
+                if(_rtype_is_default_guess && _mtbl_rm->pcrel_guess
+                   && !elf_machine_is_pcrel(_mtbl_rm, _rtype)
+                   && _pcg_d != 0){
+                    int _alt = elf_reloc_data_pcrel(st, _mtbl_rm, _nbytes);
+                    if(_alt > 0) _rtype = _alt;
+                }
+
+                /* `.elfunaligned`: 欄のセクションの中の位置が欄の幅の倍数でなければ、
+                   宣言された境界に合わない位置用の型にする（SPARC の UA64 など。
+                   llvm-mc と同じ）。axx.py の lineassemble() と同じ規則である。 */
+                {
+                    int _ua = elf_unaligned_of(st, _rtype);
+                    if(_ua >= 0 && _nbytes > 0 && (_sec_rel % _nbytes) != 0) _rtype = _ua;
+                }
+
+                /* `.elfresolve`: この（最終的に決まった）型が同じセクションの
+                   局所ラベル（.global / .weak でない）を指すなら、リロケーション
+                   を出さずに終える。`.elffield` の無い型（x86-64 の pc32/pc8/
+                   plt32 のような、欄がただの連続したバイト列の型）はここで見る。
+                   パターンの行はラベルの値がもう分かっているこのパスで、PC 相対
+                   の変位や絶対値をすでに正しく書き込んでいるので（`-b` と同じ
+                   計算）、そのまま残せばよい。緩和する機種では何もしない。
+                   axx.py の lineassemble() の同じ処理と同じ規則である。 */
+                if(!elf_relaxing(st)
+                   && elf_type_in_list(st, st->elf_resolve_types, st->elf_resolve_types_len, _rtype)){
+                    LabelEntry *_rle0 = lmap_find(&st->labels, _lname);
+                    if(_rle0 && !_rle0->is_imported && !_rle0->is_equ && _rle0->section
+                       && _rle0->section[0] && strcmp(_rle0->section, sec_name) == 0
+                       && !lmap_find(&st->export_labels, _lname)
+                       && !sym_attr_get(st, _lname).weak){
+                        _gi = _gj;
+                        continue;
+                    }
+                }
+
+                int64_t _addend;
+                {
+                /* 加数はワードで求めてから単位（.elfunit）に直す。 */
+                int _is_pcrel = elf_machine_is_pcrel(_mtbl_rm, _rtype);
+                    if(_is_pcrel){
+                        /* 欄は幅で切られているので、位置が欄の幅を超えると
+                           「欄 − ラベル + 位置」が幅の倍数だけずれる。加数のうち綴りの
+                           定数を除いた部分（位置と変位の基点の差）は小さいので、そこを
+                           欄の幅で符号付きに折り返す。axx.py の lineassemble() と同じ。 */
+                        int64_t _cst = _valid[_gi].addend;
+                        int64_t _pd = (int64_t)_raw_val - _abs_wi + _sec_rel / (int64_t)bpw - _cst;
+                        int _fb = _nwords * _bts;
+                        if(_fb > 0 && _fb < 64){
+                            uint64_t _u = (uint64_t)_pd & (((uint64_t)1 << _fb) - 1);
+                            _pd = (_u >= ((uint64_t)1 << (_fb - 1)))
+                                  ? (int64_t)(_u - ((uint64_t)1 << _fb)) : (int64_t)_u;
+                        }
+                        _addend = (_cst + _pd) * _scale;
+                    } else
+                        _addend = ((int64_t)_raw_val - _abs_wi) * _scale;
+                }
+                if(st->reloc_count >= st->reloc_cap){
+                    st->reloc_cap = st->reloc_cap ? st->reloc_cap*2 : 16;
+                    st->relocations = realloc(st->relocations,
+                        (size_t)st->reloc_cap * sizeof(st->relocations[0]));
+                    if(!st->relocations){ perror("realloc"); exit(1); }
+                }
+                /* RELA では加数は項目が持つので、欄は 0 で出す（GNU as と llvm-mc の
+                   形）。REL では書き出しのときに加数を欄へ書き戻す。 */
+                if(_mtbl_rm->is_rela)
+                    for(int _k = 0; _k < _nwords; _k++)
+                        if(_widx + _k < objl.len) objl.data[_widx + _k] = u256_zero();
+                st->relocations[st->reloc_count].section   = strdup(sec_name);
+                st->relocations[st->reloc_count].sec_offset = _sec_rel;
+                st->relocations[st->reloc_count].sym        = strdup(_lname);
+                st->relocations[st->reloc_count].rtype      = _rtype;
+                st->relocations[st->reloc_count].addend     = _addend;
+                st->relocations[st->reloc_count].nbytes     = _nbytes;
+                st->relocations[st->reloc_count].fmask      = 0;
+                st->reloc_count++;
+            }
+            _gi = _gj;
+        }
+        free(_valid);
+        #undef RTYPE_FOR
+    }
+}
+
 /* ソース 1 行を処理する主ループ。
    ラベル定義とソース側ディレクティブを済ませ、`!!` があればバンドルに分け、
    候補のパターンを順に照合して特異度スコア最小のものを採り、error_patterns を
@@ -18089,719 +18884,7 @@ static int lineassemble(Assembler *asmb, const char *line_in){
     }
 
     if(!is_vliw_cont){
-        if(st->elf_objfile[0] && st->pas==2 && objl.len>0 && st->elf_refs_len>0){
-            int bpw = (st->bts+7)/8; if(bpw<1) bpw=1;
-            const char *sec_name = st->current_section;
-            SecEntry *_rse = secmap_find(&st->sections, sec_name);
-            uint64_t sec_completed_words = _rse ? u256_to_u64(_rse->size) : 0;
-            uint64_t sec_entry_pc_cur    = _rse ? u256_to_u64(_rse->entry_pc) : 0;
-            uint64_t cur_pc    = u256_to_u64(st->pc);
-
-            const ElfMachineInfo *_mtbl_rm = elf_machine_effective(st);
-            #define RTYPE_FOR(nb) reloctype_for(st, _mtbl_rm, (nb))
-
-            ElfRef *_valid = (ElfRef*)malloc((size_t)st->elf_refs_len * sizeof(ElfRef));
-            if(!_valid){perror("malloc");exit(1);}
-            int _nvalid = 0;
-            for(int _ri=0; _ri<st->elf_refs_len; _ri++){
-                if(st->elf_refs[_ri].word_idx >= 0){
-                    _valid[_nvalid] = (ElfRef){st->elf_refs[_ri].name,
-                                              st->elf_refs[_ri].val,
-                                              st->elf_refs[_ri].word_idx,
-                                              _nvalid,
-                                              st->elf_refs[_ri].rtype,
-                                              st->elf_refs[_ri].addend,
-                                              st->elf_refs[_ri].fmask,
-                                              st->elf_refs[_ri].pair};
-                    _nvalid++;
-                }
-            }
-            qsort(_valid, (size_t)_nvalid, sizeof(ElfRef), elf_ref_cmp);
-
-            {
-                int _w2 = 0;
-                for(int _r2 = 0; _r2 < _nvalid; _r2++){
-                    int _dup = 0;
-                    for(int _k = 0; _k < _w2; _k++){
-                        if(_valid[_k].word_idx == _valid[_r2].word_idx
-                           && strcmp(_valid[_k].name, _valid[_r2].name) == 0){ _dup = 1; break; }
-                    }
-                    if(_dup) continue;
-                    if(_w2 != _r2) _valid[_w2] = _valid[_r2];
-                    _w2++;
-                }
-                _nvalid = _w2;
-            }
-            {
-                int _w2 = 0;
-                for(int _r2 = 0; _r2 < _nvalid; _r2++){
-                    int _ambig = 0;
-                    for(int _k = 0; _k < _nvalid; _k++){
-                        if(_k != _r2
-                           && _valid[_k].word_idx == _valid[_r2].word_idx
-                           && strcmp(_valid[_k].name, _valid[_r2].name) != 0){ _ambig = 1; break; }
-                    }
-                    if(_ambig) continue;
-                    if(_w2 != _r2) _valid[_w2] = _valid[_r2];
-                    _w2++;
-                }
-                _nvalid = _w2;
-            }
-
-            int _gi = 0;
-            while(_gi < _nvalid){
-                const char *_lname = _valid[_gi].name;
-                int _widx = _valid[_gi].word_idx;
-                int _gj = _gi + 1;
-                while(_gj < _nvalid
-                      && strcmp(_valid[_gj].name, _lname) == 0
-                      && _valid[_gj].word_idx == _widx + (_gj - _gi)
-                      && !elf_is_field_break(st, _valid[_gj].word_idx))
-                    _gj++;
-                int _nwords = _gj - _gi;
-                int _nbytes = _nwords * bpw;
-                /* 加数の単位。byte なら 1 ワードのバイト数を掛け、word ならワードのまま。 */
-                int64_t _scale = (st->elf_decl_unit == 1) ? 1 : (int64_t)bpw;
-
-                {
-                    /* ラベル差（名前が「±名前」を \x01 で区切った並び。ラベル名は
-                       `+` `-` で始まらないので先頭の文字で見分ける）。足す項には
-                       足す型、引く項には引く型を同じ位置に出す。axx.py の
-                       lineassemble() のラベル差の処理と同じ規則。 */
-                    if(_lname[0] == '+' || _lname[0] == '-'){
-                        if(_widx >= objl.len){ _gi = _gj; continue; }
-                        /* 項を取り出す */
-                        int _nt = 1;
-                        for(const char *q = _lname; *q; q++) if(*q == '\x01') _nt++;
-                        char **_tn = malloc(sizeof(char*) * (size_t)_nt);
-                        int *_ts = malloc(sizeof(int) * (size_t)_nt);
-                        if(!_tn || !_ts){ perror("malloc"); exit(1); }
-                        {
-                            const char *q = _lname; int k = 0;
-                            while(k < _nt){
-                                const char *e2 = strchr(q, '\x01');
-                                size_t l = e2 ? (size_t)(e2 - q) : strlen(q);
-                                _ts[k] = q[0] == '-' ? -1 : 1;
-                                _tn[k] = malloc(l);
-                                if(!_tn[k]){ perror("malloc"); exit(1); }
-                                memcpy(_tn[k], q + 1, l - 1); _tn[k][l-1] = '\0';
-                                k++;
-                                q = e2 ? e2 + 1 : q + l;
-                            }
-                        }
-                        int _drt = _valid[_gi].rtype;
-                        /* 「ラベル − `$$`」（elf_v2l_finish() が `.elfpcguess::1` の機械で
-                           作る）。同じセクションのラベルなら距離は決まっているので
-                           リロケーションを出さず、欄の値をそのまま使う。それ以外は
-                           その幅の PC 相対の型で、加数は定数部。axx.py の
-                           lineassemble() の同じ処理と同じ規則である。 */
-                        if(_nt == 2 && _drt == 0){
-                            int _pl = -1, _pd = -1;
-                            for(int k = 0; k < 2; k++){
-                                if(_ts[k] > 0) _pl = k;
-                                else if(strcmp(_tn[k], "$$") == 0) _pd = k;
-                            }
-                            if(_pl >= 0 && _pd >= 0){
-                                const char *_pname = _tn[_pl];
-                                LabelEntry *_ple = lmap_find(&st->labels, _pname);
-                                int _same = _ple && !_ple->is_imported && _ple->section
-                                            && strcmp(_ple->section, sec_name) == 0;
-                                if(!_same && _widx < objl.len){
-                                    int _prt = 0;
-                                    if(_ple && _ple->reloc_type_override >= 0
-                                       && !extern_untyped_has(st, _pname)){
-                                        int _ex = elf_machine_reloc_bytes(_mtbl_rm, _ple->reloc_type_override);
-                                        if(_ex == 0 || _ex == _nbytes) _prt = _ple->reloc_type_override;
-                                    }
-                                    /* その幅の `.elfdiff` があれば足す型・引く型の対にし、
-                                       引く項はこの欄に置くアンカーにする（llvm-mc が
-                                       RISC-V の `.quad ext-.` に付ける形）。 */
-                                    int _pda = 0, _pds = 0;
-                                    int _ppair = _prt == 0 && elf_diff_of(st, _nbytes, &_pda, &_pds);
-                                    if(_prt == 0 && !_ppair) _prt = elf_reloc_data_pcrel(st, _mtbl_rm, _nbytes);
-                                    if(_prt == 0 && !_ppair){
-                                        if(st->debug)
-                                            axx_diagf(0, 0, " warning - no PC-relative relocation type "
-                                                       "for a %d-byte reference to '%s'; relocation "
-                                                       "omitted.\n", _nbytes, _pname);
-                                    } else {
-                                        if(_mtbl_rm->is_rela)
-                                            for(int _k = 0; _k < _nwords; _k++)
-                                                if(_widx + _k < objl.len) objl.data[_widx + _k] = u256_zero();
-                                        if(st->reloc_count >= st->reloc_cap){
-                                            st->reloc_cap = st->reloc_cap ? st->reloc_cap*2 : 16;
-                                            st->relocations = realloc(st->relocations,
-                                                (size_t)st->reloc_cap * sizeof(st->relocations[0]));
-                                            if(!st->relocations){ perror("realloc"); exit(1); }
-                                        }
-                                        st->relocations[st->reloc_count].section    = strdup(sec_name);
-                                        st->relocations[st->reloc_count].sec_offset =
-                                            (int64_t)((sec_completed_words +
-                                                       (cur_pc + (uint64_t)_widx - sec_entry_pc_cur))
-                                                      * (uint64_t)bpw);
-                                        st->relocations[st->reloc_count].sym        = strdup(_pname);
-                                        st->relocations[st->reloc_count].rtype      = _ppair ? _pda : _prt;
-                                        st->relocations[st->reloc_count].addend     = _valid[_gi].addend * _scale;
-                                        st->relocations[st->reloc_count].nbytes     = _nbytes;
-                                        st->relocations[st->reloc_count].fmask      = 0;
-                                        st->reloc_count++;
-                                        if(_ppair){
-                                            int64_t _poff = st->relocations[st->reloc_count - 1].sec_offset;
-                                            const char *_anc = elf_anchor_at(st, sec_name, _poff);
-                                            if(st->reloc_count >= st->reloc_cap){
-                                                st->reloc_cap = st->reloc_cap ? st->reloc_cap*2 : 16;
-                                                st->relocations = realloc(st->relocations,
-                                                    (size_t)st->reloc_cap * sizeof(st->relocations[0]));
-                                                if(!st->relocations){ perror("realloc"); exit(1); }
-                                            }
-                                            st->relocations[st->reloc_count].section    = strdup(sec_name);
-                                            st->relocations[st->reloc_count].sec_offset = _poff;
-                                            st->relocations[st->reloc_count].sym        = strdup(_anc);
-                                            st->relocations[st->reloc_count].rtype      = _pds;
-                                            st->relocations[st->reloc_count].addend     = 0;
-                                            st->relocations[st->reloc_count].nbytes     = _nbytes;
-                                            st->relocations[st->reloc_count].fmask      = 0;
-                                            st->reloc_count++;
-                                        }
-                                    }
-                                }
-                                for(int k = 0; k < _nt; k++) free(_tn[k]);
-                                free(_tn); free(_ts);
-                                _gi = _gj;
-                                continue;
-                            }
-                        }
-                        /* 緩和しない機種では、どのラベルも 1 つのセクションで定義され、
-                           足す項と引く項の数が同じ差は定数（距離が変わらない）。
-                           リロケーションを出さず、欄の値をそのまま使う。axx.py の
-                           lineassemble() の同じ処理と同じ規則である。 */
-                        if(!elf_relaxing(st)){
-                            const char *_dsec0 = NULL;
-                            int _dok = 1, _dbal = 0;
-                            for(int k = 0; k < _nt && _dok; k++){
-                                LabelEntry *_dle = lmap_find(&st->labels, _tn[k]);
-                                if(!_dle || _dle->is_imported || !_dle->section || !_dle->section[0]){
-                                    _dok = 0; break;
-                                }
-                                if(!_dsec0) _dsec0 = _dle->section;
-                                else if(strcmp(_dsec0, _dle->section) != 0) _dok = 0;
-                                _dbal += _ts[k];
-                            }
-                            if(_dok && _dbal == 0){
-                                for(int k = 0; k < _nt; k++) free(_tn[k]);
-                                free(_tn); free(_ts);
-                                _gi = _gj;
-                                continue;
-                            }
-                        }
-                        /* `.elfpcguess::1` の機械で、その幅の `.elfdiff` が無いとき、
-                           「ラベル − いまのセクションのラベル」はその位置からの
-                           PC 相対（GNU as と llvm-mc の形）。加数は定数部に「欄の位置 −
-                           引くラベルの位置」を足したもの。axx.py の lineassemble() の
-                           同じ処理と同じ規則である。 */
-                        if(_nt == 2 && _drt == 0 && _mtbl_rm->pcrel_guess){
-                            int _da0 = 0, _ds0 = 0;
-                            int _pl = -1, _pm = -1;
-                            for(int k = 0; k < 2; k++){ if(_ts[k] > 0) _pl = k; else _pm = k; }
-                            LabelEntry *_mle = _pm >= 0 ? lmap_find(&st->labels, _tn[_pm]) : NULL;
-                            int64_t _mw = -1;
-                            if(_pl >= 0 && _mle && !_mle->is_imported && _mle->section
-                               && strcmp(_mle->section, sec_name) == 0
-                               && !elf_diff_of(st, _nbytes, &_da0, &_ds0))
-                                _mw = equ_section_relative_offset(st, sec_name, u256_to_u64(_mle->value));
-                            if(_mw >= 0 && _widx < objl.len){
-                                LabelEntry *_lle = lmap_find(&st->labels, _tn[_pl]);
-                                int _prt = 0;
-                                if(_lle && _lle->reloc_type_override >= 0
-                                   && !extern_untyped_has(st, _tn[_pl])){
-                                    int _ex = elf_machine_reloc_bytes(_mtbl_rm, _lle->reloc_type_override);
-                                    if(_ex == 0 || _ex == _nbytes) _prt = _lle->reloc_type_override;
-                                }
-                                if(_prt == 0) _prt = elf_reloc_data_pcrel(st, _mtbl_rm, _nbytes);
-                                if(_prt == 0){
-                                    if(st->debug)
-                                        axx_diagf(0, 0, " warning - no PC-relative relocation type "
-                                                   "for a %d-byte reference to '%s'; relocation "
-                                                   "omitted.\n", _nbytes, _tn[_pl]);
-                                } else {
-                                    int64_t _pwo = (int64_t)(sec_completed_words +
-                                                             (cur_pc + (uint64_t)_widx - sec_entry_pc_cur));
-                                    if(_mtbl_rm->is_rela)
-                                        for(int _k = 0; _k < _nwords; _k++)
-                                            if(_widx + _k < objl.len) objl.data[_widx + _k] = u256_zero();
-                                    if(st->reloc_count >= st->reloc_cap){
-                                        st->reloc_cap = st->reloc_cap ? st->reloc_cap*2 : 16;
-                                        st->relocations = realloc(st->relocations,
-                                            (size_t)st->reloc_cap * sizeof(st->relocations[0]));
-                                        if(!st->relocations){ perror("realloc"); exit(1); }
-                                    }
-                                    st->relocations[st->reloc_count].section    = strdup(sec_name);
-                                    st->relocations[st->reloc_count].sec_offset = _pwo * (int64_t)bpw;
-                                    st->relocations[st->reloc_count].sym        = strdup(_tn[_pl]);
-                                    st->relocations[st->reloc_count].rtype      = _prt;
-                                    st->relocations[st->reloc_count].addend     =
-                                        (_valid[_gi].addend + (_pwo - _mw)) * _scale;
-                                    st->relocations[st->reloc_count].nbytes     = _nbytes;
-                                    st->relocations[st->reloc_count].fmask      = 0;
-                                    st->reloc_count++;
-                                }
-                                for(int k = 0; k < _nt; k++) free(_tn[k]);
-                                free(_tn); free(_ts);
-                                _gi = _gj;
-                                continue;
-                            }
-                        }
-                        int _da = 0, _ds = 0, _okp;
-                        const ElfFieldInfo *_dfd = NULL;
-                        ElfFieldInfo _dfd_ov;
-                        if(_drt > 0){
-                            _okp = elf_diff_t_of(st, _drt, &_da, &_ds);
-                            _dfd = insn_reloc_field_decl(st, _drt);
-                            if(_dfd && _valid[_gi].fmask){
-                                _dfd_ov = *_dfd; _dfd_ov.mask = _valid[_gi].fmask; _dfd = &_dfd_ov;
-                            }
-                        } else {
-                            _okp = elf_diff_of(st, _nbytes, &_da, &_ds);
-                        }
-                        if(!_okp){
-                            if(st->debug){
-                                char _ex[1024]; size_t _ep = 0;
-                                for(int k = 0; k < _nt; k++){
-                                    int _w = snprintf(_ex + _ep, sizeof(_ex) - _ep, "%s%s",
-                                                      (_ts[k] < 0) ? "-" : (k ? "+" : ""), _tn[k]);
-                                    if(_w > 0 && (size_t)_w < sizeof(_ex) - _ep) _ep += (size_t)_w;
-                                }
-                                axx_diagf(0, 0, " warning - no .elfdiff pair for the difference "
-                                           "'%s'; relocation omitted.\n", _ex);
-                            }
-                            for(int k = 0; k < _nt; k++) free(_tn[k]);
-                            free(_tn); free(_ts);
-                            _gi = _gj;
-                            continue;
-                        }
-                        int64_t _dconst;
-                        int _dw, _dnb;
-                        if(_drt > 0){
-                            /* 型付きの差: 欄は `.elffield` があればその位置と幅、
-                               無ければこの参照のワード列そのもの。 */
-                            _dconst = _valid[_gi].addend * _scale;
-                            _dw = _widx + (_dfd ? _dfd->off / bpw : 0);
-                            if(_dfd){
-                                _dnb = elf_machine_reloc_bytes(_mtbl_rm, _drt);
-                                if(_dnb <= 0) _dnb = _nbytes;
-                            } else _dnb = _nbytes;
-                            if(_dfd && _mtbl_rm->is_rela){
-                                int _nw2 = _dnb / bpw; if(_nw2 < 1) _nw2 = 1;
-                                if(_dw + _nw2 <= objl.len){
-                                    uint64_t _wm = axx_word_mask(st->bts);
-                                    for(int _k = 0; _k < _nw2; _k++){
-                                        int _sh = st->endian_big ? st->bts * (_nw2 - 1 - _k) : st->bts * _k;
-                                        uint64_t _clr = (_sh < 64) ? ((_dfd->mask >> _sh) & _wm) : 0;
-                                        uint64_t _wv = u256_to_u64(objl.data[_dw + _k]);
-                                        objl.data[_dw + _k] = u256_from_u64((_wv & ~_clr) & _wm);
-                                    }
-                                }
-                            }
-                        } else {
-                            int _bts = st->bts;
-                            uint64_t _wm = axx_word_mask(_bts);
-                            uint64_t _rv = 0;
-                            for(int _k = 0; _k < _nwords; _k++){
-                                int _wk = _widx + _k;
-                                if(_wk >= objl.len) continue;
-                                uint64_t _wv = u256_to_u64(objl.data[_wk]) & _wm;
-                                int _sh = st->endian_big ? _bts * (_nwords - 1 - _k) : _bts * _k;
-                                if(_sh < 64) _rv |= _wv << _sh;
-                            }
-                            int _fb = _nwords * _bts;
-                            if(_fb > 0 && _fb < 64 && _rv >= ((uint64_t)1 << (_fb - 1)))
-                                _rv -= ((uint64_t)1 << _fb);
-                            _dconst = ((int64_t)_rv - (int64_t)_valid[_gi].val) * _scale;
-                            _dw = _widx;
-                            _dnb = _nbytes;
-                            if(_mtbl_rm->is_rela)
-                                for(int _k = 0; _k < _nwords; _k++)
-                                    if(_widx + _k < objl.len) objl.data[_widx + _k] = u256_zero();
-                        }
-                        int64_t _dsec = (int64_t)((sec_completed_words +
-                                                   (cur_pc + (uint64_t)_dw - sec_entry_pc_cur))
-                                                  * (uint64_t)bpw);
-                        int _has_plus = 0;
-                        for(int k = 0; k < _nt; k++) if(_ts[k] > 0){ _has_plus = 1; break; }
-                        int _dput = 0;
-                        /* 足す項を先に、引く項を後に並べる。 */
-                        for(int _pass = 0; _pass < 2; _pass++)
-                            for(int k = 0; k < _nt; k++){
-                                if((_pass == 0) != (_ts[k] > 0)) continue;
-                                int64_t _ad = 0;
-                                if(!_dput && (_ts[k] > 0 || !_has_plus)){
-                                    _ad = _ts[k] > 0 ? _dconst : -_dconst;
-                                    _dput = 1;
-                                }
-                                if(st->reloc_count >= st->reloc_cap){
-                                    st->reloc_cap = st->reloc_cap ? st->reloc_cap*2 : 16;
-                                    st->relocations = realloc(st->relocations,
-                                        (size_t)st->reloc_cap * sizeof(st->relocations[0]));
-                                    if(!st->relocations){ perror("realloc"); exit(1); }
-                                }
-                                st->relocations[st->reloc_count].section    = strdup(sec_name);
-                                st->relocations[st->reloc_count].sec_offset = _dsec;
-                                st->relocations[st->reloc_count].sym        = strdup(_tn[k]);
-                                st->relocations[st->reloc_count].rtype      = _ts[k] > 0 ? _da : _ds;
-                                st->relocations[st->reloc_count].addend     = _ad;
-                                st->relocations[st->reloc_count].nbytes     = _dnb;
-                                st->relocations[st->reloc_count].fmask      = _dfd ? _valid[_gi].fmask : 0;
-                                st->reloc_count++;
-                            }
-                        for(int k = 0; k < _nt; k++) free(_tn[k]);
-                        free(_tn); free(_ts);
-                        _gi = _gj;
-                        continue;
-                    }
-                }
-
-                LabelEntry *_le_rt = lmap_find(&st->labels, _lname);
-                int _src_rtype = (_le_rt && _le_rt->reloc_type_override >= 0)
-                               ? _le_rt->reloc_type_override : -1;
-
-                int _forced_rtype = 0;
-                if(_valid[_gi].rtype > 0){
-                    int _hint_rtype = (_src_rtype >= 0 && !extern_untyped_has(st, _lname))
-                                    ? _src_rtype : _valid[_gi].rtype;
-                    const ElfFieldInfo *_fdecl = insn_reloc_field_decl(st, _hint_rtype);
-                    /* `.reloc` の第 4 欄があれば、その行の欄のマスクはそれ。 */
-                    ElfFieldInfo _fdecl_ov;
-                    if(_fdecl && _valid[_gi].fmask){
-                        _fdecl_ov = *_fdecl; _fdecl_ov.mask = _valid[_gi].fmask; _fdecl = &_fdecl_ov;
-                    }
-                    if(!_fdecl){
-                        _forced_rtype = _hint_rtype;
-                    } else {
-                        uint64_t _fmask = _fdecl->mask;
-                        int _foff = _fdecl->off;
-                        int _ibytes = elf_machine_reloc_bytes(_mtbl_rm, _hint_rtype);
-                        if(_ibytes <= 0) _ibytes = 4;
-                        int _iwords = _ibytes / bpw;
-                        if(_iwords < 1) _iwords = 1;
-                        int _fw = _widx + _foff / bpw;
-                        /* `.elfresolve::1`: 同じセクションの局所ラベルへの PC 相対の欄は、
-                           リンカが書く値（ラベル + 加数 + 補正 − 位置）をシフトして
-                           マスクへ詰め、リロケーションは出さない（GNU as と llvm-mc が
-                           自分で解決する形）。欄に収まらなければエラー。axx.py の
-                           lineassemble() の同じ処理と同じ規則である。 */
-                        if(st->elf_resolve_types_len > 0 && !elf_relaxing(st)
-                           && elf_type_in_list(st, st->elf_resolve_types, st->elf_resolve_types_len, _hint_rtype)
-                           && _fw + _iwords <= objl.len){
-                            LabelEntry *_rle = lmap_find(&st->labels, _lname);
-                            int64_t _lw = -1;
-                            if(_rle && !_rle->is_imported && !_rle->is_equ && _rle->section
-                               && _rle->section[0] && strcmp(_rle->section, sec_name) == 0
-                               && !lmap_find(&st->export_labels, _lname)
-                               && !sym_attr_get(st, _lname).weak){
-                                _lw = equ_section_relative_offset(st, sec_name, u256_to_u64(_rle->value));
-                                /* `.section` を書かないソース（既定のセクションだけ）では範囲の
-                                   記録が無いので、`$$` と同じく番地をそのまま使う。
-                                   axx.py の lineassemble() と同じ規則である。 */
-                                if(_lw < 0) _lw = (int64_t)u256_to_u64(_rle->value);
-                            }
-                            if(_lw >= 0){
-                                int64_t _pw = (int64_t)(sec_completed_words +
-                                                        (cur_pc + (uint64_t)_fw - sec_entry_pc_cur));
-                                int64_t _val = (_lw - _pw) * _scale + _valid[_gi].addend * _scale
-                                               + (int64_t)_fdecl->bias;
-                                int64_t _sv = (_fdecl->shift < 64) ? (_val >> _fdecl->shift)
-                                                                   : (_val < 0 ? -1 : 0);
-                                int _nb = 0;
-                                for(int _b = 0; _b < 64; _b++) if((_fmask >> _b) & 1) _nb++;
-                                int _fits = _nb >= 64 || (_sv >= -((int64_t)1 << (_nb - 1))
-                                                          && _sv < ((int64_t)1 << (_nb - 1)));
-                                if(_fdecl->shift > 0 && _fdecl->shift < 63
-                                   && (_val & (((int64_t)1 << _fdecl->shift) - 1)) != 0) _fits = 0;
-                                if(!_fits && should_report_errors(st))
-                                    axx_diagf(1, 0, " error - the reference to '%s' resolved in "
-                                               "its section does not fit the field.  [%s:%d]\n",
-                                               _lname, st->current_file, (int)st->ln);
-                                uint64_t _wmask_r = axx_word_mask(st->bts);
-                                uint64_t _iv = 0;
-                                for(int _k = 0; _k < _iwords; _k++){
-                                    int _sh = st->endian_big ? st->bts * (_iwords - 1 - _k)
-                                                             : st->bts * _k;
-                                    if(_sh < 64) _iv |= (u256_to_u64(objl.data[_fw + _k]) & _wmask_r) << _sh;
-                                }
-                                /* 欄の中でビットが並び替わる型（AArch64 の adr、RISC-V の
-                                   B / J 形式）は `.elfencode` の関数が (欄の値, 値) から書く。 */
-                                const char *_renc = elf_encode_of(st, _hint_rtype);
-                                if(_renc){
-                                    uint256_t _ra[2] = { u256_from_u64(_iv), u256_from_i64(_val) };
-                                    uint256_t _rnv;
-                                    if(elf_call_func(st, ".elfencode", _renc, _ra, 2, &_rnv))
-                                        _iv = u256_to_u64(_rnv);
-                                } else
-                                    _iv = (_iv & ~_fmask) | field_deposit(_fmask, _sv);
-                                for(int _k = 0; _k < _iwords; _k++){
-                                    int _sh = st->endian_big ? st->bts * (_iwords - 1 - _k)
-                                                             : st->bts * _k;
-                                    objl.data[_fw + _k] = u256_from_u64(_sh < 64 ? ((_iv >> _sh) & _wmask_r) : 0);
-                                }
-                                _gi = _gj;
-                                continue;
-                            }
-                        }
-                        if(_fw + _iwords <= objl.len){
-                            uint64_t _wmask_i = axx_word_mask(st->bts);
-                            for(int _k = 0; _k < _iwords; _k++){
-                                int _sh = st->endian_big
-                                        ? st->bts * (_iwords - 1 - _k)
-                                        : st->bts * _k;
-                                uint64_t _clear = (_sh < 64)
-                                                ? ((_fmask >> _sh) & _wmask_i) : 0;
-                                uint64_t _wv = u256_to_u64(objl.data[_fw + _k]);
-                                objl.data[_fw + _k] =
-                                    u256_from_u64((_wv & ~_clear) & _wmask_i);
-                            }
-                        }
-                        int64_t _sec_rel_h =
-                            (int64_t)((sec_completed_words +
-                                       (cur_pc + (uint64_t)_fw - sec_entry_pc_cur))
-                                      * (uint64_t)bpw);
-                        if(st->reloc_count >= st->reloc_cap){
-                            st->reloc_cap = st->reloc_cap ? st->reloc_cap*2 : 16;
-                            st->relocations = realloc(st->relocations,
-                                (size_t)st->reloc_cap * sizeof(st->relocations[0]));
-                            if(!st->relocations){ perror("realloc"); exit(1); }
-                        }
-                        st->relocations[st->reloc_count].section    = strdup(sec_name);
-                        st->relocations[st->reloc_count].sec_offset = _sec_rel_h;
-                        st->relocations[st->reloc_count].sym        = strdup(_lname);
-                        st->relocations[st->reloc_count].rtype      = _hint_rtype;
-                        /* 加数は「オペランドの値 − ラベルの値」に補正を足したもの。 */
-                        st->relocations[st->reloc_count].addend     =
-                            _valid[_gi].addend * _scale + (int64_t)_fdecl->bias;
-                        st->relocations[st->reloc_count].nbytes     = _ibytes;
-                        st->relocations[st->reloc_count].fmask      = _valid[_gi].fmask;
-                        st->reloc_count++;
-                        /* `.reloc` の追加の再配置。同じシンボルを同じ加数（と型の補正）で
-                           指す。`.elfanchor` の型はこの位置に置くアンカーを指し、加数は
-                           補正だけ。 */
-                        int _pr = _valid[_gi].pair;
-                        int _pn = (_pr > 0 && _pr <= st->rex_len) ? st->rex[_pr - 1].n : 0;
-                        for(int _pk = 0; _pk < _pn; _pk++){
-                            int _prt = st->rex[_pr - 1].rt[_pk];
-                            const ElfFieldInfo *_pfd = insn_reloc_field_decl(st, _prt);
-                            if(!_pfd) continue;
-                            int _pw = _widx + st->rex[_pr - 1].off[_pk] / bpw;
-                            int _pbytes = elf_machine_reloc_bytes(_mtbl_rm, _prt);
-                            if(_pbytes <= 0) _pbytes = 4;
-                            int _pwords = _pbytes / bpw; if(_pwords < 1) _pwords = 1;
-                            if(_pw + _pwords > objl.len) continue;
-                            if(_mtbl_rm->is_rela){
-                                uint64_t _wmask_p = axx_word_mask(st->bts);
-                                for(int _k = 0; _k < _pwords; _k++){
-                                    int _sh = st->endian_big ? st->bts * (_pwords - 1 - _k)
-                                                             : st->bts * _k;
-                                    uint64_t _clear = (_sh < 64) ? ((_pfd->mask >> _sh) & _wmask_p) : 0;
-                                    uint64_t _wv = u256_to_u64(objl.data[_pw + _k]);
-                                    objl.data[_pw + _k] = u256_from_u64((_wv & ~_clear) & _wmask_p);
-                                }
-                            }
-                            int _panc = elf_is_anchor_type(st, _prt);
-                            const char *_psym = _panc ? elf_anchor_at(st, sec_name, _sec_rel_h) : _lname;
-                            if(st->reloc_count >= st->reloc_cap){
-                                st->reloc_cap = st->reloc_cap ? st->reloc_cap*2 : 16;
-                                st->relocations = realloc(st->relocations,
-                                    (size_t)st->reloc_cap * sizeof(st->relocations[0]));
-                                if(!st->relocations){ perror("realloc"); exit(1); }
-                            }
-                            st->relocations[st->reloc_count].section    = strdup(sec_name);
-                            st->relocations[st->reloc_count].sec_offset =
-                                (int64_t)((sec_completed_words +
-                                           (cur_pc + (uint64_t)_pw - sec_entry_pc_cur))
-                                          * (uint64_t)bpw);
-                            st->relocations[st->reloc_count].sym        = strdup(_psym);
-                            st->relocations[st->reloc_count].rtype      = _prt;
-                            st->relocations[st->reloc_count].addend     =
-                                (_panc ? 0 : _valid[_gi].addend * _scale) + (int64_t)_pfd->bias;
-                            st->relocations[st->reloc_count].nbytes     = _pbytes;
-                            st->relocations[st->reloc_count].fmask      = 0;
-                            st->reloc_count++;
-                        }
-                        _gi = _gj;
-                        continue;
-                    }
-                }
-
-                int _rtype = 0;
-                int _rtype_is_default_guess = 0;
-                /* ソースの `.reloctype` はその幅の推測の型を上書きする。型を書かない
-                   `.extern` の既定の型も推測なので上書きする。上書きした型は、値を見て
-                   絶対と PC 相対を選び直す推測にかけない（axx.py と同じ）。 */
-                int _rt_src_ovr = reloctype_overridden(st, _nbytes);
-                if(_forced_rtype > 0){
-                    _rtype = _forced_rtype;
-                } else {
-                    if(_src_rtype >= 0 && !(_rt_src_ovr && extern_untyped_has(st, _lname))){
-                        int _rt_ov = _src_rtype;
-                        int _expected = elf_machine_reloc_bytes(_mtbl_rm, _rt_ov);
-                        if(_expected == 0 || _expected == _nbytes)
-                            _rtype = _rt_ov;
-                        else {
-                            _rtype = RTYPE_FOR(_nbytes);
-                            _rtype_is_default_guess = !_rt_src_ovr;
-                        }
-                    } else {
-                        _rtype = RTYPE_FOR(_nbytes);
-                        _rtype_is_default_guess = !_rt_src_ovr;
-                    }
-                }
-                /* `.db` などの欄は式の値そのものなので、推測の型（型を書かない
-                   `.extern` の既定の型を含む）は同じ幅の絶対型にする。`.reloctype` と
-                   型を書いたラベルはそのまま。axx.py の lineassemble() と同じ規則。 */
-                if(elf_is_data_field(st, _widx) && _forced_rtype <= 0 && !_rt_src_ovr
-                   && (_src_rtype < 0 || extern_untyped_has(st, _lname))){
-                    int _dabs = elf_reloc_same_width(_mtbl_rm, _nbytes, 0);
-                    if(_dabs > 0){
-                        _rtype = _dabs;
-                        _rtype_is_default_guess = 0;
-                    }
-                }
-                /* `.db` などの行では -d が無くても知らせる（リンクした結果の値が黙って
-                   誤るのを避ける）。axx.py と同じ。 */
-                if(_rtype == 0 && _widx < objl.len && (st->debug || st->data_dir_line))
-                    axx_diagf(0, 0, " warning - no relocation type available for a %d-byte "
-                               "reference to '%s'; relocation omitted.\n", _nbytes, _lname);
-                if(_rtype != 0 && _widx < objl.len){
-                    int64_t _sec_rel = (int64_t)((sec_completed_words +
-                                                   (cur_pc + (uint64_t)_widx - sec_entry_pc_cur))
-                                                  * (uint64_t)bpw);
-                    int _bts = st->bts;
-                    uint64_t _wmask = axx_word_mask(_bts);
-                    uint64_t _raw_val = 0;
-                    if(!st->endian_big){
-                        for(int _k = 0; _k < _nwords; _k++){
-                            int _wk = _widx + _k;
-                            if(_wk < objl.len){
-                                uint64_t _wv = u256_to_u64(objl.data[_wk]) & _wmask;
-                                int _sh = _bts * _k;
-                                if(_sh < 64) _raw_val |= _wv << _sh;
-                            }
-                        }
-                    } else {
-                        for(int _k = 0; _k < _nwords; _k++){
-                            int _wk = _widx + _k;
-                            if(_wk < objl.len){
-                                uint64_t _wv = u256_to_u64(objl.data[_wk]) & _wmask;
-                                if(_bts < 64) _raw_val = (_raw_val << _bts) | _wv;
-                                else _raw_val = _wv;
-                            }
-                        }
-                    }
-                    {
-                        int _field_bits = _nwords * _bts;
-                        if(_field_bits > 0 && _field_bits < 64
-                           && _raw_val >= ((uint64_t)1 << (_field_bits - 1))){
-                            _raw_val -= ((uint64_t)1 << _field_bits);
-                        }
-                    }
-                    int64_t _abs_wi = (int64_t)_valid[_gi].val;
-
-                    if(_rtype_is_default_guess
-                       && elf_machine_is_pcrel(_mtbl_rm, _rtype)
-                       && (int64_t)_raw_val == _abs_wi){
-                        int _alt = elf_reloc_same_width(_mtbl_rm, _nbytes, 0);
-                        if(_alt > 0) _rtype = _alt;
-                    }
-
-                    /* 欄がオペランドの値（ラベル＋綴りの定数）を持っていなければ、
-                       パターンが変位を計算したものとして PC 相対の型にする。比べるのは
-                       欄の幅のビットだけ。`.long ext+4` の欄は 4 で、絶対のまま。
-                       axx.py の lineassemble() と同じ規則である。 */
-                    uint64_t _pcg_d = (uint64_t)((int64_t)_raw_val
-                                                 - (_abs_wi + _valid[_gi].addend));
-                    {
-                        int _pcg_b = _nwords * _bts;
-                        if(_pcg_b > 0 && _pcg_b < 64) _pcg_d &= ((uint64_t)1 << _pcg_b) - 1;
-                    }
-                    if(_rtype_is_default_guess && _mtbl_rm->pcrel_guess
-                       && !elf_machine_is_pcrel(_mtbl_rm, _rtype)
-                       && _pcg_d != 0){
-                        int _alt = elf_reloc_data_pcrel(st, _mtbl_rm, _nbytes);
-                        if(_alt > 0) _rtype = _alt;
-                    }
-
-                    /* `.elfunaligned`: 欄のセクションの中の位置が欄の幅の倍数でなければ、
-                       宣言された境界に合わない位置用の型にする（SPARC の UA64 など。
-                       llvm-mc と同じ）。axx.py の lineassemble() と同じ規則である。 */
-                    {
-                        int _ua = elf_unaligned_of(st, _rtype);
-                        if(_ua >= 0 && _nbytes > 0 && (_sec_rel % _nbytes) != 0) _rtype = _ua;
-                    }
-
-                    /* `.elfresolve`: この（最終的に決まった）型が同じセクションの
-                       局所ラベル（.global / .weak でない）を指すなら、リロケーション
-                       を出さずに終える。`.elffield` の無い型（x86-64 の pc32/pc8/
-                       plt32 のような、欄がただの連続したバイト列の型）はここで見る。
-                       パターンの行はラベルの値がもう分かっているこのパスで、PC 相対
-                       の変位や絶対値をすでに正しく書き込んでいるので（`-b` と同じ
-                       計算）、そのまま残せばよい。緩和する機種では何もしない。
-                       axx.py の lineassemble() の同じ処理と同じ規則である。 */
-                    if(!elf_relaxing(st)
-                       && elf_type_in_list(st, st->elf_resolve_types, st->elf_resolve_types_len, _rtype)){
-                        LabelEntry *_rle0 = lmap_find(&st->labels, _lname);
-                        if(_rle0 && !_rle0->is_imported && !_rle0->is_equ && _rle0->section
-                           && _rle0->section[0] && strcmp(_rle0->section, sec_name) == 0
-                           && !lmap_find(&st->export_labels, _lname)
-                           && !sym_attr_get(st, _lname).weak){
-                            _gi = _gj;
-                            continue;
-                        }
-                    }
-
-                    int64_t _addend;
-                    {
-                    /* 加数はワードで求めてから単位（.elfunit）に直す。 */
-                    int _is_pcrel = elf_machine_is_pcrel(_mtbl_rm, _rtype);
-                        if(_is_pcrel){
-                            /* 欄は幅で切られているので、位置が欄の幅を超えると
-                               「欄 − ラベル + 位置」が幅の倍数だけずれる。加数のうち綴りの
-                               定数を除いた部分（位置と変位の基点の差）は小さいので、そこを
-                               欄の幅で符号付きに折り返す。axx.py の lineassemble() と同じ。 */
-                            int64_t _cst = _valid[_gi].addend;
-                            int64_t _pd = (int64_t)_raw_val - _abs_wi + _sec_rel / (int64_t)bpw - _cst;
-                            int _fb = _nwords * _bts;
-                            if(_fb > 0 && _fb < 64){
-                                uint64_t _u = (uint64_t)_pd & (((uint64_t)1 << _fb) - 1);
-                                _pd = (_u >= ((uint64_t)1 << (_fb - 1)))
-                                      ? (int64_t)(_u - ((uint64_t)1 << _fb)) : (int64_t)_u;
-                            }
-                            _addend = (_cst + _pd) * _scale;
-                        } else
-                            _addend = ((int64_t)_raw_val - _abs_wi) * _scale;
-                    }
-                    if(st->reloc_count >= st->reloc_cap){
-                        st->reloc_cap = st->reloc_cap ? st->reloc_cap*2 : 16;
-                        st->relocations = realloc(st->relocations,
-                            (size_t)st->reloc_cap * sizeof(st->relocations[0]));
-                        if(!st->relocations){ perror("realloc"); exit(1); }
-                    }
-                    /* RELA では加数は項目が持つので、欄は 0 で出す（GNU as と llvm-mc の
-                       形）。REL では書き出しのときに加数を欄へ書き戻す。 */
-                    if(_mtbl_rm->is_rela)
-                        for(int _k = 0; _k < _nwords; _k++)
-                            if(_widx + _k < objl.len) objl.data[_widx + _k] = u256_zero();
-                    st->relocations[st->reloc_count].section   = strdup(sec_name);
-                    st->relocations[st->reloc_count].sec_offset = _sec_rel;
-                    st->relocations[st->reloc_count].sym        = strdup(_lname);
-                    st->relocations[st->reloc_count].rtype      = _rtype;
-                    st->relocations[st->reloc_count].addend     = _addend;
-                    st->relocations[st->reloc_count].nbytes     = _nbytes;
-                    st->relocations[st->reloc_count].fmask      = 0;
-                    st->reloc_count++;
-                }
-                _gi = _gj;
-            }
-            free(_valid);
-            #undef RTYPE_FOR
-        }
+        line_relocations(st, &objl);
 
         if(st->gen_debug && st->pas==2 && objl.len>0){
             if(st->line_map_len >= st->line_map_cap){

@@ -1,0 +1,22 @@
+/* VLIW のバンドルの中のリロケーション（-o）。var の組み方（Hexagon の形、小さい桁から並べる 32 ビットの語）。
+/* LDI は 2 語で、2 語目が 32 ビットの絶対番地（abs32）。CALL はパケットの頭（$$）からの 16 ビットの距離（pcrel16）。
+/* 型の番号はテスト用で、本物の Hexagon の型ではない。vliwreloc.s で組む。
+.bits::8
+.elfmachine::164::HEXAGON
+.elfclass::32
+.elfrela::1
+.elftype::abs32::6::4
+.elftype::abs16::5::2
+.elftype::pcrel16::99::2::1
+.elfwidth::4::abs32
+.elfwidth::2::abs16
+.elfextern::abs32
+.elfpcguess::1
+.setsym::R1::1
+.setsym::R2::2
+.setsym::R3::3
+.setsym::R4::4
+.vliw::128::32::0::0::var
+AD a,b,c::a|b<<4,c,(!!#==!!!-1?0xC0:0x80)|!!#,0x01
+LDI d,!a::0x02,d,(!!#==!!!-1?0xC0:0x80)|!!#,0x10,a,a>>8,a>>16,a>>24
+CALL !a::(a-$$),(a-$$)>>8,(!!#==!!!-1?0xC0:0x80)|!!#,0x03

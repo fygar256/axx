@@ -83,6 +83,15 @@ variable vidx-n
   sc vliw-cnt !  ss vliw-slot !
   ok ;
 
+\ バンドルの vbuf-n 語に -o のリロケーションを付ける (axx.py の VLIWProcessor._bundle_relocs())。
+\ elf-emit-relocs は行の出力語 (objl) に付けるので、写して付けてから戻す (RELA は欄を 0 にする)。
+: vliw-bundle-relocs ( -- )
+  vbuf-n @ 0 ?do i vb-q i obj-q q! loop  vbuf-n @ nobj !
+  elf-emit-relocs
+  nobj @ 0 ?do i obj-q i vb-q q! loop ;
+: vliw-fixed-reloc-msg ( -- a u )
+  s"  error - VLIW: a relocation in this bundle needs its slots laid out byte by byte in source order (the var or pack mode of .vliw, or a big-endian fixed bundle with no template and byte-sized slots)." ;
+
 : vliw-build ( k -- ok ) { k }
   vliw-bits @ abs { vbits }
   vliw-instbits @ q-ones { im }
@@ -114,6 +123,15 @@ variable vidx-n
       rem 0 ?do
         i vliw-nopn @ < if vliw-nop i + c@ else 0 then qn  vbuf nv QB * + q!  nv 1+ to nv
       loop
+    then
+  then
+  \ スロットがソースの順にバイト単位で並ぶ形 (ビッグエンディアンでテンプレートが無く、
+  \ 命令のビット数が 8 の倍数で、バンドルに余りが無い) だけ、ワード位置のままリロケーションを付けられる
+  pass @ 2 = o-obj-u @ 0<> and if elf-has-refs? else false then if
+    vliw-tmplbits @ 0= vliw-instbits @ 8 mod 0= and vbits noi vliw-instbits @ * = and endian-big @ 0<> and if
+      nv vbuf-n !  vliw-bundle-relocs
+    else
+      vliw-fixed-reloc-msg diag-e false exit
     then
   then
   0 { cnt } 0 { r }  q0 to r
@@ -178,10 +196,13 @@ variable vidx-n
       pc @ vliw-pend-pc !
     then
     0 vliw-slot !
+    0 true elf-slot-begin
     la lu 0 lineassemble2 { ni nf nidx }
+    elf-slot-end
     nf 0= if false exit then
     la lu ni nf nidx vliw-process exit
   then
+  nv vbuf-n !  vliw-bundle-relocs
   nv 0 ?do pc @ i + i vb-q outbin loop
   nv pc +!
   true ;
@@ -203,7 +224,9 @@ variable vidx-n
         false exit
       then
       ns vliw-slot !
+      vbuf-n @ false elf-slot-begin
       la lu idx lineassemble2 { ni nf nidx }
+      elf-slot-end
       nf 0= if false exit then
       ns 1+ to ns
       nidx to idx

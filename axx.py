@@ -95,6 +95,9 @@ ESC_TAB = chr(0x95)
 _SRC_ESC = {' ': ESC_SPACE, '\t': ESC_TAB}
 _SRC_UNESC = str.maketrans({ESC_SPACE: ' ', ESC_TAB: '\t'})
 # caxx.c の VLIW_EMPTY_SLOT_MSG と同じ文面。
+_VLIW_FIXED_RELOC_MSG = (" error - VLIW: a relocation in this bundle needs its slots laid out "
+                         "byte by byte in source order (the var or pack mode of .vliw, or a "
+                         "big-endian fixed bundle with no template and byte-sized slots).")
 _VLIW_EMPTY_SLOT_MSG = (" error - VLIW: empty slot in the packet "
                         "(nothing before or after a '!!').")
 _VLIW_NO_VLIW_MSG = (" error - '!!' separates VLIW slots, but the pattern file "
@@ -1503,6 +1506,9 @@ class ElfState:
         self.tracking = False
         self.label_refs_seen = []
         self.current_word_idx: int = -1
+        # VLIW のバンドルで、いま組んでいるスロットの頭のバンドルの中のワード位置
+        # （current_word_idx に足す。バンドルでない行は 0）。
+        self.widx_base: int = 0
         self.var_to_label: dict = {}
         self.capturing_var: str | None = None
         self.insn_reloc_hint: dict = {}
@@ -8077,7 +8083,7 @@ class ObjectGenerator:
         """binary_list の `.call f(...)` を 1 つ出す。返り値は次の位置。"""
         st = self.state
         e = st.elf
-        e.current_word_idx = len(objl)
+        e.current_word_idx = e.widx_base + len(objl)
         words, idx = self.mini_call(s, idx)
         if skip(len(words) == 1 and words[0] == 0):
             words = []
@@ -8098,7 +8104,7 @@ class ObjectGenerator:
         """binary_list の式を 1 つ評価して出す。返り値は次の位置。"""
         st = self.state
         e = st.elf
-        e.current_word_idx = len(objl)
+        e.current_word_idx = e.widx_base + len(objl)
         if st.relax.pas == 1:
             st.relax.pass1_size_mode = True
         el = idx
@@ -8352,6 +8358,43 @@ class VLIWProcessor:
         self.state = state
         self.expr_eval = expr_eval
         self.binary_writer = binary_writer
+        self.relocs_func = None         # Assembler._line_relocations（-o のリロケーション）
+
+    def _track_slot(self, base, full=False):
+        """-o のパス2で、次のスロットの参照をバンドルの中のワード位置 base から積む。
+
+        full なら行の頭と同じに、積んだ参照も捨てる（caxx.c の vliw_track_slot() と同じ）。
+        """
+        st = self.state
+        if not (st.elf.objfile and st.relax.pas == 2):
+            return
+        e = st.elf
+        if full:
+            e.label_refs_seen = []
+            e.insn_reloc_hint = {}
+            st._elf_field_breaks = set()
+            st._elf_data_fields = set()
+        e.tracking = True
+        e.current_word_idx = -1
+        e.var_to_label = {}
+        e.capturing_var = None
+        e.widx_base = base
+        if base:
+            # 前のスロットの欄と、同じラベルを読むこのスロットの欄を 1 つにまとめない。
+            st._elf_field_breaks.add(base)
+
+    def _track_end(self):
+        """スロットの参照の追跡を止める。"""
+        e = self.state.elf
+        e.tracking = False
+        e.widx_base = 0
+
+    def _bundle_relocs(self, values):
+        """バンドルのワード列 values に -o のリロケーションを付ける（積んだ参照があるとき）。"""
+        st = self.state
+        if (st.elf.objfile and st.relax.pas == 2 and values
+                and any(r[2] >= 0 for r in st.elf.label_refs_seen)):
+            self.relocs_func(values)
 
     def vliwprocess(self, line, idxs, objl, flag, idx, lineassemble2_func):
         """1 バンドルを組み立てて出力する。
@@ -8384,7 +8427,11 @@ class VLIWProcessor:
                             "advanced yet at this point in the packet).", set_error=True)
                     return False
                 vl.slot = len(objs)
-                idxs, objl, flag, idx = lineassemble2_func(line, idx)
+                self._track_slot(sum(len(o) for o in objs))
+                try:
+                    idxs, objl, flag, idx = lineassemble2_func(line, idx)
+                finally:
+                    self._track_end()
                 if not flag:
                     return False
                 objs.append(objl)
@@ -8433,6 +8480,16 @@ class VLIWProcessor:
             if pad is None:
                 return False
             values += pad + (vl.nop + [0] * rem)[:rem]
+        if st.elf.objfile and st.relax.pas == 2 and any(r[2] >= 0 for r in st.elf.label_refs_seen):
+            # スロットがソースの順にバイト単位で並ぶ形（ビッグエンディアンでテンプレートが
+            # 無く、命令のビット数が 8 の倍数で、バンドルに余りが無い）だけ、ワード位置の
+            # ままリロケーションを付けられる。
+            if (vl.templatebits == 0 and vl.instbits % 8 == 0 and vbits == noi * vl.instbits
+                    and st.endian != 'little'):
+                self._bundle_relocs(values)
+            else:
+                st.diag(_VLIW_FIXED_RELOC_MSG, set_error=True)
+                return False
         order = 'little' if st.endian == 'little' else 'big'
         r = 0
         for j in range(noi):
@@ -8515,10 +8572,15 @@ class VLIWProcessor:
                         e[0] = st.pc
                 st.vliw_pend_at = (st.pc, st.current_section)
             vl.slot = 0
-            idxs, objl, flag, idx = lineassemble2_func(line, 0)
+            self._track_slot(0, full=True)
+            try:
+                idxs, objl, flag, idx = lineassemble2_func(line, 0)
+            finally:
+                self._track_end()
             if not flag:
                 return False
             return self.vliwprocess(line, idxs, objl, flag, idx, lineassemble2_func)
+        self._bundle_relocs(values)
         for cnt, b in enumerate(values):
             self.binary_writer.outbin(st.pc + cnt, b)
         st.pc += len(values)
@@ -11274,6 +11336,7 @@ class Assembler:
         self.pattern_reader = PatternFileReader(self.parser, self.pat_macro_proc)
         self.obj_gen = ObjectGenerator(st, self.expr_eval)
         self.vliw_proc = VLIWProcessor(st, self.expr_eval, self.binary_writer)
+        self.vliw_proc.relocs_func = self._line_relocations
         self.asm_directive_proc = AssemblyDirectiveProcessor(st, self.expr_eval, self.binary_writer,
                                                              self.label_manager, self.parser)
         self.macro_proc = MacroPreprocessor(st)

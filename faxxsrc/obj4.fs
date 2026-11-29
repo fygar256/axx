@@ -155,7 +155,7 @@ lazy-sb txtacc  lazy-sb dispacc  variable txt-any
         a k 5 + + c@ corec? 0= k 5 + u >= or and if
           nobj @ { w0 }  elf-word-begin
           a u k semi drp mini-call to k
-          nobj @ w0 = if w0 elf-call-drop then
+          nobj @ w0 = if w0 trk-base @ + elf-call-drop then
           -1 trk-widx !
           k u < if a k + c@ 44 = else false then if k 1+ to k else
             s" binary_list" s" an element" a u k s" " pat-trailing drop  true to stp

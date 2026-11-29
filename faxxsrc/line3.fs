@@ -11,6 +11,12 @@ defer elf-line-begin ( -- )                              \ -o のパス 2 の追
 : elf-line-begin-nn32 ; bind elf-line-begin-nn32 elf-line-begin
 defer elf-line-end ( -- )
 : elf-line-end-nn33 ; bind elf-line-end-nn33 elf-line-end
+defer elf-slot-begin ( base full -- )                    \ VLIW のスロットの追跡の起点
+: elf-slot-begin-nnv1 2drop ; bind elf-slot-begin-nnv1 elf-slot-begin
+defer elf-slot-end ( -- )
+: elf-slot-end-nnv2 ; bind elf-slot-end-nnv2 elf-slot-end
+defer elf-has-refs? ( -- f )                              \ 語に付いた参照を積んだか
+: elf-has-refs-nnv3 false ; bind elf-has-refs-nnv3 elf-has-refs?
 defer elf-emit-relocs ( -- )                             \ 行の出力語に対するリロケーション
 : elf-emit-relocs-nn34 ; bind elf-emit-relocs-nn34 elf-emit-relocs
 defer elf-shift-refs ( n -- )                            \ 先頭に n 語足したときの参照位置の補正

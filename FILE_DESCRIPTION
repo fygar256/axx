@@ -235,6 +235,17 @@ vliwnop.axx                         test pattern file for a NOP instruction
                                     the empty slots of fixed bundles
 vliwmode_err.axx                    test pattern file for the errors of the
                                     .vliw modes and NOP instructions
+vliwreloc.axx                       test pattern file for -o relocations
+                                    inside VLIW bundles in the var mode
+                                    (Hexagon-style; test relocation numbers)
+vliwrelocp.axx                      the same in the pack mode (the relocations
+                                    of a bundle moved past the padding)
+vliwrelocf.axx                      the same in a fixed bundle whose slots are
+                                    laid out byte by byte in source order
+                                    (big-endian, no template)
+vliwrelocx.axx                      the same in a little-endian fixed bundle,
+                                    where a bundle that reads a label is an
+                                    error
 bf.axx                              brainfuck virtual CPU system
 test.axx                            test pattern file of some CPUs
 
@@ -679,6 +690,11 @@ vliwmode.s                          for vliwvar.axx, vliwpack.axx and
 vliwmode_err.s                      for vliwmode_err.axx: a packet larger
                                     than a fetch packet and a NOP instruction
                                     whose size is not one slot
+vliwreloc.s                         for vliwreloc.axx, vliwrelocp.axx,
+                                    vliwrelocf.axx and vliwrelocx.axx:
+                                    absolute and PC-relative references to an
+                                    external, a local and a data label in the
+                                    second and later slots of bundles
 bf.s                                hello world for the brainfuck virtual CPU
                                     (bf.axx)
 test.s                              test assemble file for test.axx

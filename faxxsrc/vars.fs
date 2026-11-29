@@ -107,6 +107,7 @@ variable nstouch
 \ -o の追跡の状態 (照合から参照するのでここに置く)
 variable trk-on     false trk-on !
 variable trk-widx   -1 trk-widx !
+variable trk-base   0 trk-base !         \ VLIW のスロットの頭のバンドルの中のワード位置 (trk-widx に足す)
 variable trk-cap    -1 trk-cap !
 defer elf-cap-finish ( slot a u -- )               \ 変数の取り込みが終わったところ
 : elf-cap-finish-nn66 2drop drop ; bind elf-cap-finish-nn66 elf-cap-finish
