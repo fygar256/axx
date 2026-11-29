@@ -49,6 +49,40 @@ variable vidx-n
   then
   q pc +! ;
 
+\ 埋める NOP を n 個 vbuf に足す (axx.py の VLIWProcessor._vliw_nops() と同じ)。
+\ .vliw の NOP の欄が命令なら、それを !!# = first, first+1, ...、!!! = total で
+\ パターンから組む。組めないか 1 スロットの長さと違えば偽。
+: vliw-nops ( n first total -- ok ) { n first total }
+  vliw-noptext-n @ 0= if
+    n 0 ?do
+      vliw-nopn @ 0 ?do vliw-nop i + c@ qn  vbuf vbuf-n @ QB * + q!  1 vbuf-n +! loop
+    loop
+    true exit
+  then
+  vliw-instbits @ 7 + 8 / { ibyte }
+  vliw-cnt @ { sc }  vliw-slot @ { ss }
+  total vliw-cnt !
+  true { ok }
+  n 0 ?do
+    ok if
+      first i + vliw-slot !
+      vliw-noptext vliw-noptext-n @ 0 lineassemble2 { ni nf nidx }
+      nf 0= if
+        mb-reset s"  error - VLIW: the NOP instruction '" mb+ vliw-noptext vliw-noptext-n @ mb+
+        s" ' does not assemble." mb+ mb-get diag-e
+        false to ok
+      else nobj @ ibyte <> if
+        mb-reset s"  error - VLIW: the NOP instruction '" mb+ vliw-noptext vliw-noptext-n @ mb+
+        s" ' takes " mb+ nobj @ mb-n s"  byte(s) but a slot holds " mb+ ibyte mb-n s" ." mb+ mb-get diag-e
+        false to ok
+      else
+        vb-append
+      then then
+    then
+  loop
+  sc vliw-cnt !  ss vliw-slot !
+  ok ;
+
 : vliw-build ( k -- ok ) { k }
   vliw-bits @ abs { vbits }
   vliw-instbits @ q-ones { im }
@@ -74,9 +108,8 @@ variable vidx-n
   else
     target nv - { deficit }
     deficit ibyte / { fulls }  deficit ibyte mod { rem }
-    fulls 0 ?do
-      vliw-nopn @ 0 ?do vliw-nop i + c@ qn  vbuf nv QB * + q!  nv 1+ to nv loop
-    loop
+    fulls vliw-ninst @ vliw-ninst @ fulls + vliw-nops 0= if false exit then
+    vbuf-n @ to nv
     rem 0> if
       rem 0 ?do
         i vliw-nopn @ < if vliw-nop i + c@ else 0 then qn  vbuf nv QB * + q!  nv 1+ to nv
@@ -110,6 +143,49 @@ variable vidx-n
 
 : vliw-empty-slot ( -- ) s"  error - VLIW: empty slot in the packet (nothing before or after a '!!')." diag-e ;
 
+\ 埋めた後ろへ、今の番地 old で定義したばかりのラベル a u を移す。
+: vliw-move-label ( a u old -- ) { a u old }
+  a u lab-find dup 0= if drop exit then { sl }
+  sl old qn q= 0= if exit then
+  sl lab-sec cur-section str=cs 0= if exit then
+  pc @ qn sl q! ;
+
+\ var / pack の組み方でバンドルを書き出す (axx.py の VLIWProcessor._vliw_emit_var() と同じ)。
+\ 命令はソースの順に低い番地から並べ、埋めない。pack では、バンドルが今のフェッチ
+\ パケット (.vliw のバンドルのビット数) の境目をまたぐなら、残りを NOP で埋め (NOP の
+\ !!# は 0 から、!!! は NOP の数)、今の番地で定義したばかりのラベルを埋めた後ろへ
+\ 移し、バンドルを次のフェッチパケットの頭で組み直す。
+: vliw-emit-var ( la lu -- ok ) { la lu }
+  vbuf-n @ { nv }
+  vliw-bits @ 8 / { fp }
+  nv fp > if
+    mb-reset s"  error - VLIW: the packet's instructions take " mb+ nv mb-n s"  byte(s) but its slots hold only " mb+ fp mb-n s" ." mb+ mb-get diag-e
+    fp to nv
+  then
+  pc @ fp mod { off }
+  vliw-mode @ 2 = off 0<> and off nv + fp > and if
+    fp off - vliw-instbits @ 8 / /mod { rem full }
+    0 vbuf-n !
+    rem 0 ?do
+      i vliw-nopn @ < if vliw-nop i + c@ else 0 then qn  vbuf vbuf-n @ QB * + q!  1 vbuf-n +!
+    loop
+    full 0 full vliw-nops 0= if false exit then
+    pc @ { old }
+    vbuf-n @ 0 ?do old i + i vb-q outbin loop
+    old vbuf-n @ + pc !
+    vliw-pend-set @ if vliw-pend-pc @ old = if vliw-pend-sa @ vliw-pend-su @ cur-section str=cs else false then else false then if
+      vliw-pend-n @ 0 ?do vliw-pend i 2* cells + s@ old vliw-move-label loop
+      pc @ vliw-pend-pc !
+    then
+    0 vliw-slot !
+    la lu 0 lineassemble2 { ni nf nidx }
+    nf 0= if false exit then
+    la lu ni nf nidx vliw-process exit
+  then
+  nv 0 ?do pc @ i + i vb-q outbin loop
+  nv pc +!
+  true ;
+
 : vliw-process-impl ( la lu idxs flag idx -- vflag ) { la lu idxs flag idx }
   0 vbuf-n !  0 vidx-n !
   vb-append  idxs vidx-add
@@ -135,6 +211,8 @@ variable vidx-n
       true
     else false then then
   0= until
+  vliw-mode @ if la lu vliw-emit-var exit then
+  ns vliw-ninst !
   vliw-tmplbits @ 0= if
     1 arr-new { ia } q0 ia 0 arr-item item-num!
     ia vliw-idx-a !  s" 0" hdup vliw-pat-u ! vliw-pat-a !  1 vliw-set !

@@ -191,6 +191,28 @@ defer equ-sort-om ( om -- arr n )
   ea eu pe mb-reset s" .EQU '" mb+ na nu mb+ s" '" mb+ mb-get sdup dir-rest-error drop
   na nu v cur-section 1 rt lab-put drop ;
 
+bind normalize-ws vliw-normalize
+
+\ 今の番地で定義したばかりのラベル (.vliw の pack で埋めたとき、埋めた後ろへ移す)。
+\ 番地かセクションが変われば前の分は捨てる (axx.py の label_processing() と同じ)。
+1024 constant VPEND-MAX
+create vliw-pend VPEND-MAX 2* cells allot
+variable vliw-pend-n  variable vliw-pend-set  variable vliw-pend-pc
+variable vliw-pend-sa  variable vliw-pend-su
+: vliw-pend-clear ( -- ) 0 vliw-pend-n !  false vliw-pend-set ! ;
+: vliw-pend-here? ( -- f )
+  vliw-pend-set @ 0= if false exit then
+  vliw-pend-pc @ pc @ <> if false exit then
+  vliw-pend-sa @ vliw-pend-su @ cur-section str=cs ;
+: vliw-pend-note ( a u -- ) { a u }
+  vliw-pend-here? 0= if
+    vliw-pend-clear  true vliw-pend-set !  pc @ vliw-pend-pc !
+    cur-section intern vliw-pend-su ! vliw-pend-sa !
+  then
+  vliw-pend-n @ VPEND-MAX < if
+    a u intern vliw-pend vliw-pend-n @ 2* cells + s!  1 vliw-pend-n +!
+  then ;
+
 : label-proc ( a u -- ra ru ) { a u } 0 0 0 { k nl lend }
   u 0= if a u exit then
   a c@ 46 = a c@ digc? 0= a c@ lwc? and or 0= if a u exit then
@@ -210,5 +232,6 @@ defer equ-sort-om ( om -- arr n )
     a 0 exit
   then
   a nl pc @ qn cur-section 0 -1 lab-put 0= if a 0 exit then
+  a nl vliw-pend-note
   label-text sb-clear a lend label-text sb+
   a lend + u lend - ;

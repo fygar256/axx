@@ -222,6 +222,19 @@ vliwslot.axx                        test pattern file for !!# (the number of
 vliwslote.axx                       test pattern file for !!# in an EPIC
                                     bundle with a template (!!# is 0 in the
                                     template expression)
+vliwvar.axx                         test pattern file for the var mode of
+                                    .vliw: Hexagon-style packets of 1 to 4
+                                    words that are not padded
+vliwpack.axx                        test pattern file for the pack mode of
+                                    .vliw and a NOP instruction: TI C62x-style
+                                    execute packets packed into 256-bit fetch
+                                    packets, padded with NOPs assembled from
+                                    the NOP pattern at a boundary
+vliwnop.axx                         test pattern file for a NOP instruction
+                                    ("nop" in the NOP field of .vliw) filling
+                                    the empty slots of fixed bundles
+vliwmode_err.axx                    test pattern file for the errors of the
+                                    .vliw modes and NOP instructions
 bf.axx                              brainfuck virtual CPU system
 test.axx                            test pattern file of some CPUs
 
@@ -657,6 +670,15 @@ vliwslot.s                          for vliwslot.axx and vliwslote.axx: !!#
                                     in bundles written on one line, with a
                                     trailing !! and with a leading !!, and
                                     in a line that is not a bundle
+vliwmode.s                          for vliwvar.axx, vliwpack.axx and
+                                    vliwnop.axx: bundles that cross a fetch
+                                    packet boundary (labels and $$ moved past
+                                    the padding), a label on a line of its
+                                    own, and an .org that starts a packet in
+                                    the middle of a word
+vliwmode_err.s                      for vliwmode_err.axx: a packet larger
+                                    than a fetch packet and a NOP instruction
+                                    whose size is not one slot
 bf.s                                hello world for the brainfuck virtual CPU
                                     (bf.axx)
 test.s                              test assemble file for test.axx

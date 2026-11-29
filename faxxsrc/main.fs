@@ -283,7 +283,7 @@ defer pass-reset-extra ( passno -- )
 : pass-reset-extra-nn41 drop ; bind pass-reset-extra-nn41 pass-reset-extra
 
 : reset-for-pass ( -- )
-  0 pc !  1 line-no !
+  0 pc !  1 line-no !  vliw-pend-clear
   lw-default
   s" .text" cur-section!
   sections om-clear  0 nranges !

@@ -1,0 +1,16 @@
+/* .vliw の組み方と NOP の命令の誤り（vliwmode_err.s で組む）。どの .vliw も誤りなので前の設定が残り、
+/* 最後の正しい行（NOP2 は 2 バイトで 1 スロットの 4 バイトと違う）が効く。
+.setsym::R1::1
+.setsym::R2::2
+.setsym::R3::3
+.setsym::R4::4
+.vliw::256::32::0::"nop::pack
+.vliw::256::32::0::"  "::pack
+.vliw::256::32::0::".db 0"::pack
+.vliw::256::32::0::0::squeeze
+.vliw::256::32::5::0::var
+.vliw::252::32::0::0::pack
+.vliw::256::30::0::0::var
+.vliw::256::32::0::"nop2"::pack
+AD a,b,c::a,b,c,!!#
+NOP2::0x00,!!#

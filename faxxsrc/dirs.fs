@@ -23,6 +23,11 @@ variable unordered-on
 variable vliw-bits  variable vliw-instbits  variable vliw-tmplbits  variable vliw-flag
 variable vliw-nopn                     \ NOP のバイト数
 create vliw-nop 1024 allot
+variable vliw-mode                     \ .vliw の組み方 (0 fixed / 1 var / 2 pack)
+create vliw-noptext 256 allot          \ 埋める NOP をパターンで組むときの命令
+variable vliw-noptext-n                \ その長さ (0 なら NOP のバイトで埋める)
+variable vliw-ninst                    \ fixed のバンドルの命令の数 (埋める NOP の !!# の始まり)
+defer vliw-normalize ( a u -- a' u' )  \ normalize-ws (line1.fs で結ぶ)
 variable vliw-set                      \ EPIC の組の個数
 create vliw-idx-a 256 cells allot      \ 各組の添字リスト (arr ポインタ)
 create vliw-pat-a 256 cells allot

@@ -1408,7 +1408,8 @@ class VLIWState:
     bits バンドルのビット数 / instbits 命令のビット数 / templatebits テンプレート欄
     （0 で非 EPIC、負なら左端）/ nop 埋める NOP / slotset `EPIC::` のスロットの組 /
     cnt `!!` で結んだ命令の数 / stop ストップビット / slot いま組んでいる命令の
-    バンドルの中の番号（0 起点、`!!#`）。
+    バンドルの中の番号（0 起点、`!!#`）/ mode 'fixed'・'var'（埋めない）・'pack'（フェッチ
+    パケットに詰める）/ noptext 埋める NOP をパターンで組むときの命令（空なら nop のバイト）。
     """
 
     def __init__(self):
@@ -1421,11 +1422,14 @@ class VLIWState:
         self.stop = 0
         self.cnt = 1
         self.slot = 0
+        self.mode = 'fixed'
+        self.noptext = ''
 
     def save(self, slotset=True):
         """宣言の部分（stop・cnt・slot を除く）を写し取る。"""
         return (self.bits, self.instbits, self.templatebits, self.flag,
-                list(self.nop), list(self.slotset) if slotset else None)
+                list(self.nop), list(self.slotset) if slotset else None,
+                self.mode, self.noptext)
 
     def load(self, snap):
         """save() で写した宣言の部分を戻す。"""
@@ -1433,6 +1437,7 @@ class VLIWState:
         self.nop = list(snap[4])
         if snap[5] is not None:
             self.slotset = list(snap[5])
+        self.mode, self.noptext = snap[6:8]
 
 
 class ElfState:
@@ -1550,6 +1555,9 @@ class AssemblerState:
 
         self.pc = 0
         self.padding = 0
+        # 今の番地で定義したばかりのラベル（`.vliw` の pack で埋めたとき、埋めた後ろへ移す）。
+        self.vliw_pend = []
+        self.vliw_pend_at = None
         self.pc_instr_start = 0
         self.pc_instr_end = 0
         self._in_binary_list = False
@@ -4087,12 +4095,36 @@ class DirectiveProcessor:
         return True
 
     def vliwp(self, i):
-        """`.vliw` — バンドル幅・命令幅・テンプレート幅・NOP。caxx.c の dir_vliwp() と同じ順と範囲で検査する。"""
+        """`.vliw` — バンドル幅・命令幅・テンプレート幅・NOP・組み方。caxx.c の dir_vliwp() と同じ順と範囲で検査する。
+
+        NOP の欄が `"..."` なら、埋める NOP をその命令としてパターンで組む（NOP のバイトは 0）。
+        第 5 欄は fixed（既定）・var・pack。
+        """
         st = self.state
         if len(i) < 5:
             st.diag(f" error - .vliw directive requires 4 parameters (vliwbits, vliwinstbits, vliwtemplatebits, nop_value), got {len(i) - 1}", set_error=True)
             return False
-        v1, v2, v3, v4 = (self.expr_eval.expression_pat(i[k], 0)[0] for k in range(1, 5))
+        noptext = ''
+        f4 = i[4].strip(' \t')
+        if f4[:1] == '"':
+            if len(f4) < 2 or f4[-1] != '"':
+                st.diag(" error - .vliw: the NOP instruction must be a quoted string.", set_error=True)
+                return True
+            noptext = StringUtils.normalize_ws(f4[1:-1]).strip(' \t')
+            if noptext == '' or noptext[0] == '.':
+                st.diag(" error - .vliw: the NOP instruction must be an instruction "
+                        "(not empty and not a directive).", set_error=True)
+                return True
+            if len(noptext.encode('utf-8', 'surrogateescape')) >= 256:
+                st.diag(" error - .vliw: the NOP instruction is too long (at most 255 characters).", set_error=True)
+                return True
+        mode = StringUtils.upper(i[5].strip(' \t')) if len(i) > 5 else ''
+        if mode not in ('', 'FIXED', 'VAR', 'PACK'):
+            st.diag(f" error - .vliw: the mode must be fixed, var or pack, got '{i[5].strip(' ' + chr(9))}'.", set_error=True)
+            return True
+        mode = mode.lower() or 'fixed'
+        v1, v2, v3 = (self.expr_eval.expression_pat(i[k], 0)[0] for k in range(1, 4))
+        v4 = 0 if noptext else self.expr_eval.expression_pat(i[4], 0)[0]
         try:
             b, n, t = int(v1), int(v2), int(v3)
         except (OverflowError, ValueError):
@@ -4115,9 +4147,19 @@ class DirectiveProcessor:
         if not (-8192 <= t <= 8192):
             st.diag(" error - .vliw: vliwtemplatebits is out of range (must be -8192..8192).", set_error=True)
             return True
+        if mode != 'fixed':
+            if t != 0:
+                st.diag(" error - .vliw: the var and pack modes need vliwtemplatebits 0 "
+                        "(no EPIC template).", set_error=True)
+                return True
+            if b <= 0 or b % 8 or n <= 0 or n % 8:
+                st.diag(" error - .vliw: the var and pack modes need vliwbits and vliwinstbits "
+                        "that are positive multiples of 8.", set_error=True)
+                return True
         vl = st.vliw
         vl.bits, vl.instbits, vl.templatebits, vl.flag = b, n, t, True
         vl.nop = [(v4 >> (8 * k)) & 0xff for k in range((n + 7) // 8)]
+        vl.mode, vl.noptext = mode, noptext
         return True
 
     def epic(self, i):
@@ -8316,6 +8358,7 @@ class VLIWProcessor:
 
         各スロットを lineassemble2_func でアセンブルし、インデックスコードの並びで `EPIC::`
         を引いてテンプレートを決める（幅が正なら右端、負なら左端）。バイト順は `.bits` に従う。
+        `.vliw` の組み方が var / pack なら _vliw_emit_var() が書き出す。
         """
         st = self.state
         vl = st.vliw
@@ -8349,6 +8392,8 @@ class VLIWProcessor:
             else:
                 break
 
+        if vl.mode != 'fixed':
+            return self._vliw_emit_var(line, objs, lineassemble2_func)
         if vl.templatebits == 0:
             vl.slotset = [[[0], "0"]]
         vbits = abs(vl.bits)
@@ -8384,7 +8429,10 @@ class VLIWProcessor:
             values = values[:target_len]
         else:
             full, rem = divmod(target_len - len(values), ibyte)
-            values += vl.nop * full + (vl.nop + [0] * rem)[:rem]
+            pad = self._vliw_nops(full, len(objs), len(objs) + full, lineassemble2_func)
+            if pad is None:
+                return False
+            values += pad + (vl.nop + [0] * rem)[:rem]
         order = 'little' if st.endian == 'little' else 'big'
         r = 0
         for j in range(noi):
@@ -8401,6 +8449,79 @@ class VLIWProcessor:
             for cnt, b in enumerate((res & ((1 << (8 * nb)) - 1)).to_bytes(nb, order)):
                 self.binary_writer.outbin(st.pc + cnt, b)
             st.pc += nb
+        return True
+
+    def _vliw_nops(self, n, first, total, lineassemble2_func):
+        """埋める NOP を n 個作る（caxx.c の vliw_nops() と同じ）。
+
+        `.vliw` の NOP の欄が命令なら、それを `!!#` = first, first+1, ...、`!!!` = total で
+        パターンから組む。組めないか 1 スロットの長さと違えば None。
+        """
+        st = self.state
+        vl = st.vliw
+        if not vl.noptext:
+            return vl.nop * n
+        ibyte = (vl.instbits + 7) // 8
+        out = []
+        saved = (vl.cnt, vl.slot)
+        try:
+            vl.cnt = total
+            for k in range(n):
+                vl.slot = first + k
+                _i, o, ok, _x = lineassemble2_func(vl.noptext, 0)
+                if not ok:
+                    st.diag(f" error - VLIW: the NOP instruction '{vl.noptext}' does not assemble.", set_error=True)
+                    return None
+                if len(o) != ibyte:
+                    st.diag(f" error - VLIW: the NOP instruction '{vl.noptext}' takes {len(o)} "
+                            f"byte(s) but a slot holds {ibyte}.", set_error=True)
+                    return None
+                out += o
+        finally:
+            vl.cnt, vl.slot = saved
+        return out
+
+    def _vliw_emit_var(self, line, objs, lineassemble2_func):
+        """var / pack の組み方でバンドルを書き出す（caxx.c の vliw_emit_var() と同じ）。
+
+        命令はソースの順に低い番地から並べ、埋めない。pack では、バンドルが今の
+        フェッチパケット（`.vliw` のバンドルのビット数）の境目をまたぐなら、残りを NOP で
+        埋め（NOP の `!!#` は 0 から、`!!!` は NOP の数）、今の番地で定義したばかりの
+        ラベルを埋めた後ろへ移し、バンドルを次のフェッチパケットの頭で組み直す。
+        """
+        st = self.state
+        vl = st.vliw
+        values = [m for j in objs for m in j]
+        fp = vl.bits // 8
+        if len(values) > fp:
+            st.diag(f" error - VLIW: the packet's instructions take {len(values)} "
+                    f"byte(s) but its slots hold only {fp}.", set_error=True)
+            values = values[:fp]
+        off = st.pc % fp
+        if vl.mode == 'pack' and off and off + len(values) > fp:
+            full, rem = divmod(fp - off, (vl.instbits + 7) // 8)
+            pad = self._vliw_nops(full, 0, full, lineassemble2_func)
+            if pad is None:
+                return False
+            pad = (vl.nop + [0] * rem)[:rem] + pad
+            old = st.pc
+            for cnt, b in enumerate(pad):
+                self.binary_writer.outbin(old + cnt, b)
+            st.pc = old + len(pad)
+            if st.vliw_pend_at == (old, st.current_section):
+                for name in st.vliw_pend:
+                    e = st.labels.get(name)
+                    if e is not None and e[0] == old and e[1] == st.current_section:
+                        e[0] = st.pc
+                st.vliw_pend_at = (st.pc, st.current_section)
+            vl.slot = 0
+            idxs, objl, flag, idx = lineassemble2_func(line, 0)
+            if not flag:
+                return False
+            return self.vliwprocess(line, idxs, objl, flag, idx, lineassemble2_func)
+        for cnt, b in enumerate(values):
+            self.binary_writer.outbin(st.pc + cnt, b)
+        st.pc += len(values)
         return True
 
 
@@ -8440,6 +8561,10 @@ class AssemblyDirectiveProcessor:
         if e.translate(_AUPPER) != '.EQU':
             if self.label_manager.put_value(label, st.pc, st.current_section, is_equ=False) is False:
                 return ""
+            at = (st.pc, st.current_section)
+            if st.vliw_pend_at != at:
+                st.vliw_pend, st.vliw_pend_at = [], at
+            st.vliw_pend.append(label)
             st.label_text = l[:lidx]
             return l[lidx:]
         reloc_type = None
@@ -13653,6 +13778,7 @@ class Assembler:
         st.sections = {}
         st.current_section = '.text'
         st.section_ranges = []
+        st.vliw_pend, st.vliw_pend_at = [], None
 
     _MAX_RELAX = 16
 

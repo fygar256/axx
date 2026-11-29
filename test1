@@ -197,6 +197,11 @@ caxx $P/vliw.axx < $S/vliwint.s > b227 2>&1
 caxx $P/itanium.axx < $S/vliwint.s > b228 2>&1
 caxx $P/vliwslot.axx $S/vliwslot.s -b b229
 caxx $P/vliwslote.axx $S/vliwslot.s -b b230
+caxx $P/vliwvar.axx $S/vliwmode.s -b b231
+caxx $P/vliwpack.axx $S/vliwmode.s -b b232
+caxx $P/vliwnop.axx $S/vliwmode.s -b b233
+caxx $P/vliwpack.axx $S/vliwmode.s -v > b234
+caxx $P/vliwmode_err.axx $S/vliwmode_err.s -b b235 2>&1 | grep -v '^raw: wrote ' > b235e
 
 # 中核 16 組を他のオプションでも突き合わせる。-b だけでは ELF 出力・DWARF・
 # リスティング・テキスト出力の経路が一度も比較されない。
@@ -440,6 +445,11 @@ paxx $P/vliw.axx < $S/vliwint.s > a227 2>&1
 paxx $P/itanium.axx < $S/vliwint.s > a228 2>&1
 paxx $P/vliwslot.axx $S/vliwslot.s -b a229
 paxx $P/vliwslote.axx $S/vliwslot.s -b a230
+paxx $P/vliwvar.axx $S/vliwmode.s -b a231
+paxx $P/vliwpack.axx $S/vliwmode.s -b a232
+paxx $P/vliwnop.axx $S/vliwmode.s -b a233
+paxx $P/vliwpack.axx $S/vliwmode.s -v > a234
+paxx $P/vliwmode_err.axx $S/vliwmode_err.s -b a235 2>&1 | grep -v '^raw: wrote ' > a235e
 
 paxx $P/4004.axx $S/4004.s -o a31
 paxx $P/z80.axx $S/z80.s -o a32
@@ -642,6 +652,11 @@ check a227 b227
 check a228 b228
 check a229 b229
 check a230 b230
+check a231 b231
+check a232 b232
+check a233 b233
+check a234 b234
+check a235e b235e
 
 if [ $FAIL -eq 0 ]; then
     echo "test all passed"

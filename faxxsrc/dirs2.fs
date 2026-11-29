@@ -177,15 +177,52 @@ lazy-sb gs-b
     0 ?do dup i + c@ 255 and 1 swap sw-tab + c! loop drop
   else 2drop then ;
 
+: vliw-trim ( a u -- a' u' )                      \ 前後のスペースとタブを落とす
+  begin dup 0> if over c@ dup 32 = swap 9 = or else false then while 1 /string repeat
+  begin dup 0> if 2dup + 1- c@ dup 32 = swap 9 = or else false then while 1- repeat ;
+
+\ NOP の欄が "..." なら、埋める NOP をその命令としてパターンで組む (NOP のバイトは 0)。
+\ 第 5 欄は fixed (既定)・var・pack。axx.py の vliwp() と同じ順に調べる。
 : exec-vliw ( row -- ) { r }
+  0 0 { ta tu }
+  r 4 rf vliw-trim { fa fu }
+  fu 0> if fa c@ 34 = else false then if
+    fu 2 < if true else fa fu + 1- c@ 34 <> then if
+      s"  error - .vliw: the NOP instruction must be a quoted string." diag-e exit
+    then
+    fa 1+ fu 2 - vliw-normalize vliw-trim to tu to ta
+    tu 0= if true else ta c@ 46 = then if
+      s"  error - .vliw: the NOP instruction must be an instruction (not empty and not a directive)." diag-e exit
+    then
+    tu 256 >= if
+      s"  error - .vliw: the NOP instruction is too long (at most 255 characters)." diag-e exit
+    then
+  then
+  r 5 rf vliw-trim { ma mu }
+  -1 { mode }
+  mu 0= if 0 to mode then
+  ma mu s" FIXED" str=ci if 0 to mode then
+  ma mu s" VAR" str=ci if 1 to mode then
+  ma mu s" PACK" str=ci if 2 to mode then
+  mode 0< if
+    mb-reset s"  error - .vliw: the mode must be fixed, var or pack, got '" mb+ ma mu mb+ s" '." mb+ mb-get diag-e exit
+  then
   r 1 rf 0 expr-pat drop { v1 }  r 2 rf 0 expr-pat drop { v2 }
-  r 3 rf 0 expr-pat drop { v3 }  r 4 rf 0 expr-pat drop { v4 }
-  v1 @ { b }  v2 @ { n }  v3 @ { t }  v4 @ { nop }
+  r 3 rf 0 expr-pat drop { v3 }
+  tu if 0 else r 4 rf 0 expr-pat drop @ then { nop }
+  v1 @ { b }  v2 @ { n }  v3 @ { t }
   b -8192 < b 8192 > or if s"  error - .vliw: vliwbits is out of range (must be -8192..8192)." diag-e exit then
   n 0< n 8192 > or if
     mb-reset s"  error - .vliw: vliwinstbits " mb+ n mb-n s"  is out of range (must be 0-8192)." mb+ mb-get diag-e exit
   then
   t -8192 < t 8192 > or if s"  error - .vliw: vliwtemplatebits is out of range (must be -8192..8192)." diag-e exit then
+  mode if
+    t if s"  error - .vliw: the var and pack modes need vliwtemplatebits 0 (no EPIC template)." diag-e exit then
+    b 0<= b 8 mod 0<> or n 0<= or n 8 mod 0<> or if
+      s"  error - .vliw: the var and pack modes need vliwbits and vliwinstbits that are positive multiples of 8." diag-e exit
+    then
+  then
+  mode vliw-mode !  ta vliw-noptext tu move  tu vliw-noptext-n !
   b vliw-bits !  n vliw-instbits !  t vliw-tmplbits !  true vliw-flag !
   n 8 / n 8 mod 0= if 0 else 1 then + { nb }
   nb vliw-nopn !

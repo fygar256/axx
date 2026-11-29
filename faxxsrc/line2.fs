@@ -176,6 +176,7 @@ variable snap-need                    \ 最良の後でディレクティブが�
 \ ディレクティブ状態の写し (SNAP_*)
 create sv-sw 256 allot
 create sv-nop 1024 allot
+create sv-ntxt 256 allot  variable sv-ntxtn  variable sv-vmode
 variable sv-endian variable sv-bts variable sv-pad
 variable sv-vb variable sv-vi variable sv-vt variable sv-vf variable sv-vnn variable sv-vset
 create sv-vidx 256 cells allot  create sv-vpa 256 cells allot  create sv-vpu 256 cells allot
@@ -198,6 +199,7 @@ create sv-vidx 256 cells allot  create sv-vpa 256 cells allot  create sv-vpu 256
   sw-tab sv-sw 256 move
   vliw-bits @ sv-vb !  vliw-instbits @ sv-vi !  vliw-tmplbits @ sv-vt !  vliw-flag @ sv-vf !
   vliw-nopn @ sv-vnn !  vliw-nop sv-nop 1024 move
+  vliw-mode @ sv-vmode !  vliw-noptext sv-ntxt 256 move  vliw-noptext-n @ sv-ntxtn !
   vliw-set @ sv-vset !
   vliw-idx-a sv-vidx 256 cells move  vliw-pat-a sv-vpa 256 cells move  vliw-pat-u sv-vpu 256 cells move
   numsyms sv-psyms om-copy
@@ -210,6 +212,7 @@ create sv-vidx 256 cells allot  create sv-vpa 256 cells allot  create sv-vpu 256
   sv-sw sw-tab 256 move
   sv-vb @ vliw-bits !  sv-vi @ vliw-instbits !  sv-vt @ vliw-tmplbits !  sv-vf @ vliw-flag !
   sv-vnn @ vliw-nopn !  sv-nop vliw-nop 1024 move
+  sv-vmode @ vliw-mode !  sv-ntxt vliw-noptext 256 move  sv-ntxtn @ vliw-noptext-n !
   sv-vset @ vliw-set !
   sv-vidx vliw-idx-a 256 cells move  sv-vpa vliw-pat-a 256 cells move  sv-vpu vliw-pat-u 256 cells move
   sv-psyms numsyms om-copy

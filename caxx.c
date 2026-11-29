@@ -2474,6 +2474,13 @@ typedef struct {
     int        vliwstop;
     int        vcnt;
     int        vslot;     /* いま組んでいる命令のバンドルの中の番号（0 起点、`!!#`） */
+    int        vliwmode;  /* `.vliw` の組み方。VLIW_FIXED / VLIW_VAR / VLIW_PACK */
+    char       vliwnoptext[256]; /* 埋める NOP をパターンで組むときの命令（空ならバイト） */
+    /* 今の番地で定義したばかりのラベル（pack で埋めたとき、埋めた後ろへ移す） */
+    char     **vliw_pend;
+    int        vliw_pend_n, vliw_pend_cap, vliw_pend_set;
+    uint256_t  vliw_pend_pc;
+    char      *vliw_pend_sec;
 
     int        expmode;
     const ExprCaps *expcaps;
@@ -3842,6 +3849,12 @@ static void state_init(AsmState *st) {
     st->vliwstop = 0;
     st->vcnt = 1;
     st->vslot = 0;
+    st->vliwmode = 0;
+    st->vliwnoptext[0] = '\0';
+    st->vliw_pend = NULL;
+    st->vliw_pend_n = st->vliw_pend_cap = st->vliw_pend_set = 0;
+    st->vliw_pend_pc = u256_zero();
+    st->vliw_pend_sec = NULL;
     st->expmode = EXP_PAT;
     st->expcaps = &CAPS_PAT;
     st->exp_typ_float = 0;
@@ -7503,10 +7516,67 @@ static int dir_symbolc(Assembler *asmb, PatEntry *e){
 static int dir_vliwp(Assembler *asmb, PatEntry *e){
     if(!e||strcmp(e->f[0],".vliw")!=0) return 0;
     int io;
+    /* NOP の欄が `"..."` なら、埋める NOP をその命令としてパターンで組む（NOP の
+       バイトは 0）。第 5 欄は fixed（既定）・var・pack。axx.py の vliwp() と同じ順に調べる。 */
+    char noptext[256]; noptext[0] = '\0';
+    {
+        const char *f4 = e->f[4];
+        while(*f4==' '||*f4=='\t') f4++;
+        size_t n4 = strlen(f4);
+        while(n4 > 0 && (f4[n4-1]==' '||f4[n4-1]=='\t')) n4--;
+        if(n4 > 0 && f4[0]=='"'){
+            if(n4 < 2 || f4[n4-1] != '"'){
+                axx_diagf(1, 0, " error - .vliw: the NOP instruction must be a quoted string.\n");
+                return 1;
+            }
+            char *t = malloc(n4);
+            if(!t){ perror("malloc"); exit(1); }
+            memcpy(t, f4+1, n4-2); t[n4-2] = '\0';
+            axx_normalize_ws(t);
+            char *a = t; while(*a==' '||*a=='\t') a++;
+            size_t na = strlen(a);
+            while(na > 0 && (a[na-1]==' '||a[na-1]=='\t')) na--;
+            a[na] = '\0';
+            if(na == 0 || a[0] == '.'){
+                axx_diagf(1, 0, " error - .vliw: the NOP instruction must be an instruction "
+                                "(not empty and not a directive).\n");
+                free(t); return 1;
+            }
+            if(na >= sizeof(noptext)){
+                axx_diagf(1, 0, " error - .vliw: the NOP instruction is too long (at most %d characters).\n",
+                          (int)sizeof(noptext) - 1);
+                free(t); return 1;
+            }
+            memcpy(noptext, a, na + 1);
+            free(t);
+        }
+    }
+    int mode = 0;
+    {
+        const char *f5 = e->f[5];
+        while(*f5==' '||*f5=='\t') f5++;
+        size_t n5 = strlen(f5);
+        while(n5 > 0 && (f5[n5-1]==' '||f5[n5-1]=='\t')) n5--;
+        char um[16];
+        if(n5 >= sizeof(um)) mode = -1;
+        else {
+            char raw[16]; memcpy(raw, f5, n5); raw[n5] = '\0';
+            axx_strupr_to(um, raw, sizeof(um));
+            if(n5 == 0 || strcmp(um,"FIXED")==0) mode = 0;
+            else if(strcmp(um,"VAR")==0) mode = 1;
+            else if(strcmp(um,"PACK")==0) mode = 2;
+            else mode = -1;
+        }
+        if(mode < 0){
+            axx_diagf(1, 0, " error - .vliw: the mode must be fixed, var or pack, got '%.*s'.\n",
+                      (int)n5, f5);
+            return 1;
+        }
+    }
     uint256_t v1=expr_expression_pat(asmb,e->f[1],0,&io);
     uint256_t v2=expr_expression_pat(asmb,e->f[2],0,&io);
     uint256_t v3=expr_expression_pat(asmb,e->f[3],0,&io);
-    uint256_t v4=expr_expression_pat(asmb,e->f[4],0,&io);
+    uint256_t v4=noptext[0] ? u256_zero() : expr_expression_pat(asmb,e->f[4],0,&io);
 
     int64_t vb64 = u256_to_i64(v1);
     int64_t vi64 = u256_to_i64(v2);
@@ -7524,6 +7594,20 @@ static int dir_vliwp(Assembler *asmb, PatEntry *e){
         axx_diagf(1, 0, " error - .vliw: vliwtemplatebits is out of range (must be -8192..8192).\n");
         return 1;
     }
+    if(mode != 0){
+        if(vt64 != 0){
+            axx_diagf(1, 0, " error - .vliw: the var and pack modes need vliwtemplatebits 0 "
+                            "(no EPIC template).\n");
+            return 1;
+        }
+        if(vb64 <= 0 || vb64 % 8 || vi64 <= 0 || vi64 % 8){
+            axx_diagf(1, 0, " error - .vliw: the var and pack modes need vliwbits and vliwinstbits "
+                            "that are positive multiples of 8.\n");
+            return 1;
+        }
+    }
+    asmb->st.vliwmode=mode;
+    memcpy(asmb->st.vliwnoptext, noptext, sizeof(noptext));
     asmb->st.vliwbits=(int)vb64;
     asmb->st.vliwinstbits=(int)vi64;
     asmb->st.vliwtemplatebits=(int)vt64;
@@ -15249,6 +15333,133 @@ AXX_UNUSED static int int_cmp(const void*a,const void*b){
     return (ia > ib) - (ia < ib);
 }
 
+/* 今の番地で定義したばかりのラベルの記録を捨てる。 */
+static void vliw_pend_clear(AsmState *st){
+    for(int i=0;i<st->vliw_pend_n;i++) free(st->vliw_pend[i]);
+    st->vliw_pend_n = 0;
+    st->vliw_pend_set = 0;
+    free(st->vliw_pend_sec); st->vliw_pend_sec = NULL;
+}
+
+/* ラベル k を今の番地で定義したことを覚える（番地かセクションが変われば前の分は捨てる）。
+   axx.py の label_processing() と同じ。 */
+static void vliw_pend_note(AsmState *st, const char *k){
+    if(!st->vliw_pend_set || !u256_eq(st->vliw_pend_pc, st->pc)
+       || strcmp(st->vliw_pend_sec, st->current_section) != 0){
+        vliw_pend_clear(st);
+        st->vliw_pend_set = 1;
+        st->vliw_pend_pc = st->pc;
+        st->vliw_pend_sec = strdup(st->current_section);
+        if(!st->vliw_pend_sec){ perror("strdup"); exit(1); }
+    }
+    if(st->vliw_pend_n >= st->vliw_pend_cap){
+        st->vliw_pend_cap = st->vliw_pend_cap ? st->vliw_pend_cap * 2 : 8;
+        st->vliw_pend = realloc(st->vliw_pend, (size_t)st->vliw_pend_cap * sizeof(char*));
+        if(!st->vliw_pend){ perror("realloc"); exit(1); }
+    }
+    st->vliw_pend[st->vliw_pend_n] = strdup(k);
+    if(!st->vliw_pend[st->vliw_pend_n]){ perror("strdup"); exit(1); }
+    st->vliw_pend_n++;
+}
+
+/* 埋める NOP を n 個 out に足す（axx.py の VLIWProcessor._vliw_nops() と同じ）。
+   `.vliw` の NOP の欄が命令なら、それを `!!#` = first, first+1, ...、`!!!` = total で
+   パターンから組む。組めないか 1 スロットの長さと違えば 0。 */
+static int vliw_nops(Assembler *asmb, int n, int first, int total, IntVec *out){
+    AsmState *st=&asmb->st;
+    if(!st->vliwnoptext[0]){
+        for(int k=0;k<n;k++)
+            for(int i=0;i<st->vliwnop.len;i++) iv_push(out, st->vliwnop.data[i]);
+        return 1;
+    }
+    int ibyte=st->vliwinstbits/8+(st->vliwinstbits%8?1:0);
+    int saved_cnt=st->vcnt, saved_slot=st->vslot;
+    int ok=1;
+    st->vcnt=total;
+    for(int k=0;k<n && ok;k++){
+        st->vslot=first+k;
+        IntVec ii; iv_init(&ii);
+        IntVec oo; iv_init(&oo);
+        int ni;
+        if(!lineassemble2(asmb,st->vliwnoptext,0,&ii,&oo,&ni)){
+            if(should_report_errors(st))
+                axx_diagf(1, 0, " error - VLIW: the NOP instruction '%s' does not assemble.\n",
+                          st->vliwnoptext);
+            ok=0;
+        } else if(oo.len != ibyte){
+            if(should_report_errors(st))
+                axx_diagf(1, 0, " error - VLIW: the NOP instruction '%s' takes %d byte(s) "
+                                "but a slot holds %d.\n", st->vliwnoptext, oo.len, ibyte);
+            ok=0;
+        } else {
+            for(int i=0;i<oo.len;i++) iv_push(out, oo.data[i]);
+        }
+        iv_free(&ii); iv_free(&oo);
+    }
+    st->vcnt=saved_cnt; st->vslot=saved_slot;
+    return ok;
+}
+
+static int vliwprocess(Assembler *asmb, const char *line, IntVec *idxs_in, IntVec *objl_in,
+                       int idx, int *idx_out);
+
+/* var / pack の組み方でバンドルを書き出す（axx.py の VLIWProcessor._vliw_emit_var() と同じ）。
+   命令はソースの順に低い番地から並べ、埋めない。pack では、バンドルが今のフェッチ
+   パケット（`.vliw` のバンドルのビット数）の境目をまたぐなら、残りを NOP で埋め（NOP の
+   `!!#` は 0 から、`!!!` は NOP の数）、今の番地で定義したばかりのラベルを埋めた後ろへ
+   移し、バンドルを次のフェッチパケットの頭で組み直す。 */
+static int vliw_emit_var(Assembler *asmb, const char *line, IVVec *objs){
+    AsmState *st=&asmb->st;
+    IntVec values; iv_init(&values);
+    for(int oi=0;oi<objs->len;oi++)
+        for(int mi=0;mi<objs->data[oi].len;mi++) iv_push(&values,objs->data[oi].data[mi]);
+    int fp=st->vliwbits/8;
+    if(values.len > fp){
+        if(should_report_errors(st))
+            axx_diagf(1, 0, " error - VLIW: the packet's instructions take %d byte(s) "
+                            "but its slots hold only %d.\n", values.len, fp);
+        values.len=fp;
+    }
+    uint64_t pc64=u256_to_u64(st->pc);
+    int off=(int)(pc64 % (uint64_t)fp);
+    if(st->vliwmode==2 && off && off+values.len > fp){
+        int ibyte=st->vliwinstbits/8;
+        int full=(fp-off)/ibyte, rem=(fp-off)%ibyte;
+        IntVec pad; iv_init(&pad);
+        for(int i=0;i<rem;i++)
+            iv_push(&pad, i<st->vliwnop.len ? st->vliwnop.data[i] : u256_zero());
+        if(!vliw_nops(asmb,full,0,full,&pad)){
+            iv_free(&pad); iv_free(&values);
+            return 0;
+        }
+        for(int i=0;i<pad.len;i++) outbin(st,u256_from_u64(pc64+(uint64_t)i),pad.data[i]);
+        st->pc=u256_from_u64(pc64+(uint64_t)pad.len);
+        iv_free(&pad); iv_free(&values);
+        if(st->vliw_pend_set && u256_eq(st->vliw_pend_pc,u256_from_u64(pc64))
+           && strcmp(st->vliw_pend_sec,st->current_section)==0){
+            for(int i=0;i<st->vliw_pend_n;i++){
+                LabelEntry *le=lmap_find(&st->labels,st->vliw_pend[i]);
+                if(le && u256_eq(le->value,u256_from_u64(pc64))
+                   && strcmp(le->section,st->current_section)==0)
+                    le->value=st->pc;
+            }
+            st->vliw_pend_pc=st->pc;
+        }
+        st->vslot=0;
+        IntVec idxs; iv_init(&idxs);
+        IntVec objl; iv_init(&objl);
+        int nidx, vi;
+        int r=lineassemble2(asmb,line,0,&idxs,&objl,&nidx);
+        if(r) r=vliwprocess(asmb,line,&idxs,&objl,nidx,&vi);
+        iv_free(&idxs); iv_free(&objl);
+        return r;
+    }
+    for(int i=0;i<values.len;i++) outbin(st,u256_from_u64(pc64+(uint64_t)i),values.data[i]);
+    st->pc=u256_from_u64(pc64+(uint64_t)values.len);
+    iv_free(&values);
+    return 1;
+}
+
 static int vliwprocess(Assembler *asmb, const char *line, IntVec *idxs_in, IntVec *objl_in,
                        int idx, int *idx_out){
     AsmState *st=&asmb->st;
@@ -15304,6 +15515,13 @@ static int vliwprocess(Assembler *asmb, const char *line, IntVec *idxs_in, IntVe
             iv_free(&new_idxs); iv_free(&new_objl);
             continue;
         } else break;
+    }
+
+    if(st->vliwmode != 0){
+        int r=vliw_emit_var(asmb,line,&objs);
+        ivv_free(&objs); free(idxlst);
+        if(idx_out) *idx_out=idx;
+        return r;
     }
 
     if(st->vliwtemplatebits==0){
@@ -15371,12 +15589,15 @@ static int vliwprocess(Assembler *asmb, const char *line, IntVec *idxs_in, IntVe
             values.len=target_len;
         } else {
             int needed=target_len-values.len;
-            for(int pi=0;pi<needed;pi++){
-                uint256_t nv = (st->vliwnop.len > 0)
-                             ? st->vliwnop.data[pi % st->vliwnop.len]
-                             : u256_zero();
-                iv_push(&values, nv);
+            int full=needed/ibyte, rem=needed%ibyte;
+            if(!vliw_nops(asmb,full,objs.len,objs.len+full,&values)){
+                iv_free(&values);
+                ivv_free(&objs); free(idxlst);
+                if(idx_out) *idx_out=idx;
+                return 0;
             }
+            for(int pi=0;pi<rem;pi++)
+                iv_push(&values, pi<st->vliwnop.len ? st->vliwnop.data[pi] : u256_zero());
         }
 
         IntVec v1; iv_init(&v1);
@@ -15559,6 +15780,7 @@ static char *adir_label_processing(Assembler *asmb, const char *l, char *out, si
             out[0]=0; return out;
         } else {
             int _ok = label_put_value(st,label,st->pc,st->current_section,0,-1,0);
+            if(_ok) vliw_pend_note(st,label);
             if(label!=lblbuf) free(label);
             /* 定義できなかった行（二重定義・パターンファイルのシンボルとの衝突
                など）は残りも組まない。axx.py の label_processing() と同じ。 */
@@ -16827,6 +17049,8 @@ typedef struct {
     int       vliwbits, vliwinstbits, vliwtemplatebits, vliwflag;
     IntVec    vliwnop;
     VliwSet   vliwset;
+    int       vliwmode;
+    char      vliwnoptext[256];
     int       error_undefined_label;
 
     char    **diags;
@@ -16922,6 +17146,8 @@ static void best_capture(AsmState *st, BestMatch *b, PatEntry *pat, int pln,
     b->vliwinstbits     = st->vliwinstbits;
     b->vliwtemplatebits = st->vliwtemplatebits;
     b->vliwflag         = st->vliwflag;
+    b->vliwmode         = st->vliwmode;
+    memcpy(b->vliwnoptext, st->vliwnoptext, sizeof(b->vliwnoptext));
     iv_init(&b->vliwnop);
     iv_copy(&b->vliwnop, &st->vliwnop);
     vset_init(&b->vliwset);
@@ -16948,6 +17174,8 @@ static void best_restore_dirstate(AsmState *st, const BestMatch *b){
     st->vliwinstbits     = b->vliwinstbits;
     st->vliwtemplatebits = b->vliwtemplatebits;
     st->vliwflag         = b->vliwflag;
+    st->vliwmode         = b->vliwmode;
+    memcpy(st->vliwnoptext, b->vliwnoptext, sizeof(st->vliwnoptext));
     iv_copy(&st->vliwnop, &b->vliwnop);
     vset_clear(&st->vliwset);
     for(int i=0;i<b->vliwset.len;i++)
@@ -16968,6 +17196,8 @@ typedef struct {
     int       bts, endian_big;
     int       vliwbits, vliwinstbits, vliwtemplatebits, vliwflag;
     IntVec    vliwnop;
+    int       vliwmode;
+    char      vliwnoptext[256];
 } DirSnap;
 
 static DirSnap g_hdrsnap;
@@ -17006,6 +17236,8 @@ static void hdrsnap_take(DirSnap *d, AsmState *st){
     d->vliwinstbits     = st->vliwinstbits;
     d->vliwtemplatebits = st->vliwtemplatebits;
     d->vliwflag         = st->vliwflag;
+    d->vliwmode         = st->vliwmode;
+    memcpy(d->vliwnoptext, st->vliwnoptext, sizeof(d->vliwnoptext));
     iv_init(&d->vliwnop);
     iv_copy(&d->vliwnop, &st->vliwnop);
     d->valid = 1;
@@ -17029,6 +17261,8 @@ static void hdrsnap_restore(DirSnap *d, AsmState *st){
         st->vliwinstbits     = d->vliwinstbits;
         st->vliwtemplatebits = d->vliwtemplatebits;
         st->vliwflag         = d->vliwflag;
+        st->vliwmode         = d->vliwmode;
+        memcpy(st->vliwnoptext, d->vliwnoptext, sizeof(st->vliwnoptext));
         iv_copy(&st->vliwnop, &d->vliwnop);
     }
 }
@@ -24061,6 +24295,7 @@ int main(int argc, char *argv[]){
         for(int relax=0; relax<relax_budget; relax++){
             st->relax_optimistic = (relax == 0);
             st->pc=u256_zero(); st->pas=1; st->ln=1;
+            vliw_pend_clear(st);
             /* ソースの `.reloctype` はパスごとに先頭から効く（前のパスの最後の
                上書きを持ち越さない）。axx.py と同じ。 */
             for(int _rti=0; _rti<4; _rti++) st->reloctype_override[_rti] = -1;
@@ -24201,6 +24436,7 @@ int main(int argc, char *argv[]){
 #undef MAX_RELAX
 
         st->pc=u256_zero(); st->pas=2; st->ln=1;
+        vliw_pend_clear(st);
         for(int _rti=0; _rti<4; _rti++) st->reloctype_override[_rti] = -1;
         strcpy(st->lwordchars, AXX_LWORDCHARS_DEFAULT);
         for(int ri=0;ri<st->reloc_count;ri++){

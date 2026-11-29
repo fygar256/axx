@@ -68,16 +68,16 @@ above.
 
 All three are intended to produce **byte-identical output** for the same input.
 The bundled pattern files, test sources and the `test1` script exist to check
-exactly that for Paxx and Caxx: `test1` assembles all one hundred and twenty-two
+exactly that for Paxx and Caxx: `test1` assembles all one hundred and twenty-six
 bundled pattern/source pairs with both and `cmp`s the results, two hundred and
-thirty-two runs on each side. Besides the `-b` images it compares the translated
+thirty-seven runs on each side. Besides the `-b` images it compares the translated
 text of `-V` (the `.textmode` pairs, `exprmiss.axx`, `regress.axx`), the `.echo`
 lines written to standard error (`echo.axx`, `ministr.axx`), the diagnostics of
 the `_err.s` files and of the regression tests, the ELF objects of the
 relocation tests and the `--elfdesc` output. The sixteen core pairs are run
 under `-o`, `-m 3 -f 32 -o`, `-g -o`, `-v` and `-V` as well, so the ELF32 and
 ELF64 objects, the DWARF, the listing and the text output are compared too, for
-two hundred and sixty-six comparisons in all. Appendix B lists them.
+two hundred and seventy-one comparisons in all. Appendix B lists them.
 
 Faxx is not run by `test1`. Where this manual says "both implementations" it
 means Paxx and Caxx, the pair `test1` checks; Faxx follows the same rules,
@@ -4125,7 +4125,7 @@ first, the directives after them, and the directives are in no particular order.
 ### 4.1 `.vliw`
 
 ```
-.vliw::<bundle bits>::<instruction bits>::<template bits>::<NOP code>
+.vliw::<bundle bits>::<instruction bits>::<template bits>::<NOP code>[::<mode>]
 .vliw::128::41::5::00
 ```
 
@@ -4137,6 +4137,9 @@ instructions (123 bits) plus 5 template bits, with NOP `0x00`.
   places it at the left end, using the absolute value as the width.
 - `.bits::big` reverses the byte order of the output relative to the default
   `little`.
+- Quoting the NOP code field, as in `"nop"`, makes the NOPs that fill empty
+  slots be assembled from that instruction through the patterns. The fifth
+  field, the mode, is `fixed` (the default), `var` or `pack` (section 4.6).
 
 The number of bytes a pattern emits must match
 `(bundle bits − template bits) ÷ 8`, rounded up.
@@ -4265,7 +4268,8 @@ AD a,b,c::0x01,(!!#==!!!-1?0xC0:0x80)|!!#,a<<4|b,c<<1|(!!#+1<!!!)
   reassembles the bundle.
 - On a line with no `!!` (one that is not a bundle) it is 0.
 - The NOPs that fill the empty slots stay the `.vliw` NOP code; `!!#` does not
-  reach them.
+  reach them. When the NOPs are assembled from a NOP instruction instead,
+  `!!#` works in them too (section 4.6).
 - Inside an EPIC template expression (the value of an `EPIC::` line) it is 0.
 - Like `!!!` / `!!!!`, it is available only in pattern-line expressions
   (section 6.3).
@@ -4273,7 +4277,64 @@ AD a,b,c::0x01,(!!#==!!!-1?0xC0:0x80)|!!#,a<<4|b,c<<1|(!!#+1<!!!)
 `vliwslot.axx` (non-EPIC) and `vliwslote.axx` (EPIC), assembled with
 `vliwslot.s`, are bundled as examples.
 
-### 4.6 Endianness
+### 4.6 Modes (fixed / var / pack) and the NOP instruction
+
+The fifth field of `.vliw` chooses how bundles are laid out. Left out, it is
+`fixed` (case does not matter).
+
+| Mode | Layout of a bundle | Fits |
+|---|---|---|
+| `fixed` | Every bundle is the bundle bits long and its empty slots are filled with NOPs (sections 4.1 to 4.3) | Itanium, fixed-length VLIW |
+| `var` | The instructions are placed in source order from the lowest address, with no padding; a bundle is as long as its instructions | Hexagon (packets of 1 to 4 words), TI C64x / C64x+ (execute packets may span fetch packets) |
+| `pack` | Placed as in `var`, with the bundle bits as the size of a fetch packet; only when a bundle would cross a fetch-packet boundary is the rest filled with NOPs and the bundle placed at the start of the next fetch packet | TI C62x / C67x (fetch packets of 8 words) |
+
+- In `var` and `pack` the template bits must be 0 and the bundle bits and the
+  instruction bits positive multiples of 8 (anything else is an error). No
+  `EPIC::` template is used.
+- In `var` and `pack` the bytes of the instructions come out in the order the
+  `binary_list` writes them, as on an ordinary line (`.bits::big` does not
+  reverse them).
+- Instructions that take more than the bundle bits (in `pack`, the size of a
+  fetch packet) are an error.
+- Fetch-packet boundaries are found from the address modulo the bundle size in
+  bytes.
+- When `pack` pads, the bundle is assembled again at the start of the next
+  fetch packet, so `$$` inside it is the address after the padding. Labels just
+  defined at the current address (a label on the same line, and lines that hold
+  only a label right before it) move past the padding too.
+- Padding is put only before a bundle joined with `!!`. A line with no `!!` is
+  placed as it is.
+- When a bundle starts in the middle of a word (after an `.org`, for example),
+  the odd bytes are filled with the bytes of the NOP code before the NOPs.
+
+**The NOP instruction.** Quoting the NOP code field, as in `"nop"`, makes the
+NOPs that fill the empty space be assembled from that instruction through the
+patterns (the NOP code bytes become 0):
+
+```
+.vliw::256::32::0::"nop"::pack
+NOP::0x80|(!!#+1<!!!),!!#,!!!,0x00
+```
+
+- `!!#` and `!!!` in the padding NOPs:
+  - `fixed`: `!!#` continues the numbers of the bundle's instructions, and
+    `!!!` is the number of instructions after padding.
+  - `pack`: `!!#` counts from 0 among the padding NOPs, and `!!!` is the
+    number of padding NOPs. The example gathers the padding NOPs into one
+    execute packet and clears the p bit of the last one.
+- For the instructions in the bundle, `!!!` stays the number of instructions
+  joined by `!!`. Note that in `fixed` NOPs follow the last real instruction
+  when the bundle is padded.
+- The NOP instruction must produce the bytes of one slot (the instruction
+  bits). It is an error when it does not assemble or has another length.
+- An empty instruction, a directive (one starting with `.`) and an instruction
+  longer than 255 bytes are errors.
+
+`vliwvar.axx` (Hexagon-style), `vliwpack.axx` (C62x-style) and `vliwnop.axx`
+(`fixed` with a NOP instruction), assembled with `vliwmode.s`, are bundled as
+examples.
+
+### 4.7 Endianness
 
 Determined by the order in which you write the values in `binary_list`.
 
@@ -5264,6 +5325,9 @@ Diagnostics raised by the assembler itself:
 | Malformed assembler or pattern line | *Illegal syntax in assemble line or pattern line.* |
 | An EPIC template is not set | *No vliw instruction-set defined.* |
 | A malformed VLIW pattern file | reported during interpretation |
+| The `.vliw` mode is not fixed, var or pack | *the mode must be fixed, var or pack* |
+| A template in var / pack, or bit counts that are not positive multiples of 8 | *the var and pack modes need ...* |
+| The NOP instruction does not assemble or is not one slot long | *the NOP instruction '...' does not assemble* / *takes N byte(s) but a slot holds M* |
 | The output (`-b` raw binary, or the contents of the `-o` ELF) exceeds 1 GiB | *output size ... exceeds maximum* (usually a wrong `.org`) |
 
 When a label cannot be defined (the first two rows above), the instruction written
@@ -5655,6 +5719,10 @@ The x86_64 pattern file is also maintained separately at
 | **vliw.axx** | 192 B | 10 | **vliw.s**, **vliwcont.s**, **vliwint.s**, **vliw_err.s** | Non-EPIC VLIW; test only |
 | **vliwslot.axx** | 787 B | 10 | **vliwslot.s** | The slot number `!!#` (section 4.5) in a non-EPIC VLIW, with Hexagon-style parse bits and a TI C6000-style p bit; test only |
 | **vliwslote.axx** | 823 B | 14 | **vliwslot.s** | The EPIC version of the `!!#` test; `!!#` is 0 in the template expression; test only |
+| **vliwvar.axx** | 611 B | 8 | **vliwmode.s** | The var mode of `.vliw` (section 4.6): Hexagon-style packets of 1 to 4 words with no padding; test only |
+| **vliwpack.axx** | 829 B | 8 | **vliwmode.s** | The pack mode of `.vliw` and a NOP instruction (section 4.6): C62x-style packing into 256-bit fetch packets; test only |
+| **vliwnop.axx** | 593 B | 9 | **vliwmode.s** | A NOP instruction filling the empty slots of fixed bundles (section 4.6); test only |
+| **vliwmode_err.axx** | 570 B | 14 | **vliwmode_err.s** | Errors of the `.vliw` modes and NOP instructions; test only |
 | **bf.axx** | 128 B | 9 | **bf.s** | Brainfuck virtual CPU; hello-world demo |
 
 The `::` lines column counts the lines containing `::` in the file as written.
@@ -5731,7 +5799,7 @@ drops the label references it read, so for a symbol only the bytes of the
 immediate field read the label, and the relocation lands on that field). The three-operand `IMUL` with an
 immediate and `MOV` with `[RIP+...]` have their 32 / 16 / 8-bit forms too.
 
-`test1` runs all one hundred and twenty-two pairs through Paxx and Caxx and
+`test1` runs all one hundred and twenty-six pairs through Paxx and Caxx and
 compares the `-b` raw binaries. For the six pairs that use `.textmode`
 (`textmode.axx`, `8080toz80.axx`, `intel2att.axx`, `a64tox64_axx.axx`, `expcap.axx` and `callstr.axx`),
 and for `exprmiss.axx`, which looks at lines let through by `.passthru`, it also compares the translated text each
@@ -5828,7 +5896,7 @@ they do from a file. The `reloctype.s` pair (`x86_64.axx`) compares
 the `-o` relocations of the types chosen with `.reloctype`. The `labelc_err.s` pair
 (`z80.axx`) compares the diagnostics showing that `.labelc` does not reach the
 labels above it. The `vliw_err.s` pair (`vliw.axx`) compares the
-diagnostics of empty slots and of a packet whose instructions do not fit. The `vliwcont.s` pairs (`vliw.axx` and `itanium.axx`) compare bundles split over several lines with trailing and leading `!!` (section 4.4) in the `-b` image and the `-v` listing. The `vliwint.s` pairs (the same two) feed the same continuations to interactive mode on standard input and compare the output and the diagnostics. The `vliwslot.s` pairs (`vliwslot.axx` and `vliwslote.axx`) compare the slot number `!!#` (section 4.5) in the `-b` image. The `dirjunk_err.s` pair (`z80.axx`)
+diagnostics of empty slots and of a packet whose instructions do not fit. The `vliwcont.s` pairs (`vliw.axx` and `itanium.axx`) compare bundles split over several lines with trailing and leading `!!` (section 4.4) in the `-b` image and the `-v` listing. The `vliwint.s` pairs (the same two) feed the same continuations to interactive mode on standard input and compare the output and the diagnostics. The `vliwslot.s` pairs (`vliwslot.axx` and `vliwslote.axx`) compare the slot number `!!#` (section 4.5) in the `-b` image. The `vliwmode.s` pairs (`vliwvar.axx`, `vliwpack.axx` and `vliwnop.axx`) compare the `.vliw` modes and NOP instructions (section 4.6) in the `-b` image, and for `vliwpack.axx` also the labels and `$$` moved past the padding in the `-v` listing; the `vliwmode_err.s` pair (`vliwmode_err.axx`) compares their diagnostics. The `dirjunk_err.s` pair (`z80.axx`)
 compares the diagnostics of text left after the argument of a directive. `datadir.s`
 compares the data directives such as `.db` (section 5.3): the `-v` listing built
 with three pattern files of different byte order and word width (`datadir.axx`,
@@ -5843,7 +5911,7 @@ The sixteen core pairs (`4004` `z80` `6502` `6800` `6809` `8080` `8048` `8051`
 `68000` `vliw` `itanium` `x86_64` `x86_64m` `bf` `8080toz80` `aarch64`) are run
 under `-o` (the ELF of the pattern's machine; x86-64 ELF64 when it has no `.elfmachine`), `-m 3 -f 32 -o` (ELF32), `-g -o` (with DWARF), `-v` (the
 listing) and `-V` (the text output) as well, to exercise the paths `-b` alone
-never compares, for two hundred and sixty-six comparisons in all.
+never compares, for two hundred and seventy-one comparisons in all.
 
 When comparing under `-g`, run both implementations in the same directory: DWARF
 records the working directory in `DW_AT_comp_dir`, so running them in different
@@ -5881,8 +5949,8 @@ reflects where the work has gone, not the limit of what axx can describe.
 | `format_of_exp_imp_file` | Export/import file format |
 | `axx.1.gz` | Man page |
 
-`test1` assembles all one hundred and twenty-two bundled pattern/source pairs with
-Paxx and Caxx and compares the results, two hundred and sixty-six comparisons
+`test1` assembles all one hundred and twenty-six bundled pattern/source pairs with
+Paxx and Caxx and compares the results, two hundred and seventy-one comparisons
 in all (Appendix B lists what each pair compares).
 
 ### C.2 External
