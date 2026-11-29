@@ -16530,13 +16530,8 @@ static int adir_data(Assembler *asmb, const char *l, const char *l2, IntVec *obj
         dir_trailing(st, up, l2, idx);
         break;
     }
-    if(st->vliwflag){
-        for(int i = 0; i < objl->len; i++){
-            outbin(st, st->pc, objl->data[i]);
-            st->pc = u256_add(st->pc, u256_one());
-        }
-        iv_clear(objl);
-    }
+    /* `.vliw` があってもふつうの行と同じく返す（-o のリロケーション・-g・-v が付く）。
+       axx.py の data_directive() と同じ。 */
     return 1;
 }
 /* `.align` — 整列する。引数なしなら前回の値を使う。 */
@@ -18480,6 +18475,11 @@ static void line_relocations(AsmState *st, IntVec *objlp){
                     int _iwords = _ibytes / bpw;
                     if(_iwords < 1) _iwords = 1;
                     int _fw = _widx + _foff / bpw;
+                    /* PC 相対の型の欄の値は、パターンが `$$`（行・バンドルの頭。objl の 0 番目）
+                       から数えたもの。欄が頭に無い（`.elffield` のオフセット、バンドルの 2 つ目
+                       以降のスロット）ときは、リンカが引く位置との差を加数に足す。axx.py の
+                       _LineRelocs._field() と同じ。 */
+                    int64_t _pcd = elf_machine_is_pcrel(_mtbl_rm, _hint_rtype) ? (int64_t)_fw * _scale : 0;
                     /* `.elfresolve::1`: 同じセクションの局所ラベルへの PC 相対の欄は、
                        リンカが書く値（ラベル + 加数 + 補正 − 位置）をシフトして
                        マスクへ詰め、リロケーションは出さない（GNU as と llvm-mc が
@@ -18504,7 +18504,7 @@ static void line_relocations(AsmState *st, IntVec *objlp){
                             int64_t _pw = (int64_t)(sec_completed_words +
                                                     (cur_pc + (uint64_t)_fw - sec_entry_pc_cur));
                             int64_t _val = (_lw - _pw) * _scale + _valid[_gi].addend * _scale
-                                           + (int64_t)_fdecl->bias;
+                                           + (int64_t)_fdecl->bias + _pcd;
                             int64_t _sv = (_fdecl->shift < 64) ? (_val >> _fdecl->shift)
                                                                : (_val < 0 ? -1 : 0);
                             int _nb = 0;
@@ -18570,9 +18570,9 @@ static void line_relocations(AsmState *st, IntVec *objlp){
                     st->relocations[st->reloc_count].sec_offset = _sec_rel_h;
                     st->relocations[st->reloc_count].sym        = strdup(_lname);
                     st->relocations[st->reloc_count].rtype      = _hint_rtype;
-                    /* 加数は「オペランドの値 − ラベルの値」に補正を足したもの。 */
+                    /* 加数は「オペランドの値 − ラベルの値」に補正を足したもの（PC 相対なら _pcd も）。 */
                     st->relocations[st->reloc_count].addend     =
-                        _valid[_gi].addend * _scale + (int64_t)_fdecl->bias;
+                        _valid[_gi].addend * _scale + (int64_t)_fdecl->bias + _pcd;
                     st->relocations[st->reloc_count].nbytes     = _ibytes;
                     st->relocations[st->reloc_count].fmask      = _valid[_gi].fmask;
                     st->reloc_count++;
@@ -18616,7 +18616,8 @@ static void line_relocations(AsmState *st, IntVec *objlp){
                         st->relocations[st->reloc_count].sym        = strdup(_psym);
                         st->relocations[st->reloc_count].rtype      = _prt;
                         st->relocations[st->reloc_count].addend     =
-                            (_panc ? 0 : _valid[_gi].addend * _scale) + (int64_t)_pfd->bias;
+                            (_panc ? 0 : _valid[_gi].addend * _scale) + (int64_t)_pfd->bias
+                            + ((!_panc && elf_machine_is_pcrel(_mtbl_rm, _prt)) ? (int64_t)_pw * _scale : 0);
                         st->relocations[st->reloc_count].nbytes     = _pbytes;
                         st->relocations[st->reloc_count].fmask      = 0;
                         st->reloc_count++;

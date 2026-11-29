@@ -11,6 +11,10 @@ variable h-forced
 
 : weak? ( a u -- f ) SA-WEAK sym-attr@ 0<> ;
 
+\ PC 相対の型 rt の欄が出力の w 番目のワードにあるとき、加数に足す「欄の位置 − 行・バンドルの
+\ 頭 ($$)」。パターンは $$ から数えるので (axx.py の _LineRelocs._field() の _pcd と同じ)。
+: pcd-q ( rt w -- q ) { rt w } q0 rt mt-pc? if drop w qn scale* then ;
+
 \ .elfresolve: 同じセクションの局所ラベルならリロケーションを出さず値を詰める。処理したら true
 : hint-resolve ( na nu -- done? ) { na nu }
   mach-table
@@ -27,7 +31,7 @@ variable h-forced
   na nu weak? if false exit then
   e-sa @ e-su @ rle q>n sec-rel-offset-impl 0= if rle q>n then { lw }
   h-fw @ field-pw { pw }
-  lw qn pw qn q- scale*  h-addq scale* q+  g-fbias @ qn q+ { val }
+  lw qn pw qn q- scale*  h-addq scale* q+  g-fbias @ qn q+  h-rt @ h-fw @ pcd-q q+ { val }
   val g-fsh @ qsar { sv }
   h-field-mask popcount { nb }
   nb 64 >= if true else
@@ -74,7 +78,9 @@ variable h-forced
         panc if e-sa @ e-su @ srh anchor-at else na nu then { sa su2 }
         pw sec-bytes { psp }
         e-sa @ e-su @ psp sa su2 prt
-        panc if q0 else h-addq scale* then pbias qn q+ pbytes 0 rel-add
+        panc if q0 else h-addq scale* then pbias qn q+
+        panc 0= if prt pw pcd-q q+ then
+        pbytes 0 rel-add
       then
     then
   loop ;
@@ -96,7 +102,7 @@ variable h-forced
   g-na @ g-nu @ hint-resolve if true exit then
   h-fw @ h-iw @ + nobj @ <= if h-fw @ h-iw @ g-fm @ words-clear-mask then
   h-fw @ sec-bytes { srh }
-  e-sa @ e-su @ srh g-na @ g-nu @ h-rt @ h-addq scale* g-fbias @ qn q+ h-ib @ h-fm0 @ rel-add
+  e-sa @ e-su @ srh g-na @ g-nu @ h-rt @ h-addq scale* g-fbias @ qn q+ h-rt @ h-fw @ pcd-q q+ h-ib @ h-fm0 @ rel-add
   g-na @ g-nu @ srh hint-pairs
   true ;
 

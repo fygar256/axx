@@ -9012,11 +9012,8 @@ class AssemblyDirectiveProcessor:
                 continue
             self._dir_trailing(name, l2, idx)
             break
-        if st.vliw.flag:
-            for w in objl:
-                self.binary_writer.outbin(st.pc, w)
-                st.pc += 1
-            return []
+        # `.vliw` があってもふつうの行と同じく返す（-o のリロケーション・-g・-v が付く。
+        # 以前は自分で書き出していたので、VLIW のパターンでは .dd ext に型が付かなかった）。
         return objl
 
     def section_processing(self, l1, l2):
@@ -11178,6 +11175,10 @@ class _LineRelocs:
         _insn_bytes = mach['reloc_bytes'].get(rtype, 4)
         _insn_words = max(1, _insn_bytes // bpw)
         _fw = first_widx + _foff // bpw
+        # PC 相対の型の欄の値は、パターンが `$$`（行・バンドルの頭。objl の 0 番目）から
+        # 数えたもの。欄が頭に無い（`.elffield` のオフセット、バンドルの 2 つ目以降の
+        # スロット）ときは、リンカが引く位置との差を加数に足す（caxx.c の lineassemble()）。
+        _pcd = _fw * self.scale if rtype in self.pc_rel else 0
         # `.elfresolve`: 同じセクションの局所ラベルへの PC 相対の欄は、リンカが書く値
         # （ラベル + 加数 + 補正 − 位置）をシフトしてマスクへ詰め、リロケーションは
         # 出さない（収まらなければエラー。caxx.c の lineassemble() と同じ）。
@@ -11193,7 +11194,7 @@ class _LineRelocs:
                     _lw = int(_rle[0])
             if _lw is not None:
                 _pw = self._word_off(_fw)
-                _val = (_lw - _pw) * self.scale + addend * self.scale + _fbias
+                _val = (_lw - _pw) * self.scale + addend * self.scale + _fbias + _pcd
                 _sv = _val >> _fsh
                 _nb = bin(_fmask).count('1')
                 _fits = _nb >= 64 or (-(1 << (_nb - 1)) <= _sv < (1 << (_nb - 1)))
@@ -11222,8 +11223,8 @@ class _LineRelocs:
         if _fw + _insn_words <= len(objl):
             self._clear_mask(_fw, _insn_words, _fmask)
         _sec_rel_h = self._sec_off(_fw)
-        # 加数は「オペランドの値 − ラベルの値」に補正を足したもの。
-        self._put(_sec_rel_h, lname, rtype, addend * self.scale + _fbias, _insn_bytes, fmask)
+        # 加数は「オペランドの値 − ラベルの値」に補正を足したもの（PC 相対なら _pcd も）。
+        self._put(_sec_rel_h, lname, rtype, addend * self.scale + _fbias + _pcd, _insn_bytes, fmask)
         # `.reloc` の追加の再配置（同じシンボルと加数。`.elfanchor` の型はこの位置の
         # アンカーを指し、加数は補正だけ）。
         for _prt_p, _poff_p in (pair or ()):
@@ -11239,8 +11240,9 @@ class _LineRelocs:
                 self._clear_mask(_pw, _pwords, _pfd[0])
             _panc = _prt_p in mach.get('anchor', ())
             _psym = (_elf_anchor_at(st, self.sec, _sec_rel_h) if _panc else lname)
+            _ppcd = _pw * self.scale if (_prt_p in self.pc_rel and not _panc) else 0
             self._put(self._sec_off(_pw), _psym, _prt_p,
-                      (0 if _panc else addend * self.scale) + _pfd[3], _pbytes)
+                      (0 if _panc else addend * self.scale) + _pfd[3] + _ppcd, _pbytes)
 
     def _guess(self, lname, abs_w, first_widx, num_words, num_bytes, forced_rtype, src_rtype):
         """型を `.reloctype` / ラベルの型 / 幅の推測で決める普通の参照。"""

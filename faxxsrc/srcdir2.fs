@@ -255,11 +255,8 @@ variable dd-pc
   begin
     k d-item if d-sep else false then
     swap to k
-  while repeat
-  vliw-flag @ if
-    nobj @ 0 ?do i obj-q q>n put-word loop
-    0 nobj !
-  then ;
+  while repeat ;
+  \ .vliw があってもふつうの行と同じく返す (axx.py の data_directive() と同じ)
 
 \ ---- .section / .endsection ----
 : sec-entry-pc ( slot -- n ) 2 cells + @ ;
