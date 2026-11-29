@@ -1,0 +1,17 @@
+/* .let の誤り（letglobal_err.s で組む）。パターンファイルを読むときに診断を出す。
+.let a=1
+.let b=
+.let c=zz
+.let d=[1,[2]]
+.let e=$$
+.let f=a+
+.let 9=1
+.let g=.call nofunc()
+.sub::t
+.let q=1
+A::1
+.endsub
+.func n()
+.global
+.endfunc
+F :: 0

@@ -68,16 +68,16 @@ above.
 
 All three are intended to produce **byte-identical output** for the same input.
 The bundled pattern files, test sources and the `test1` script exist to check
-exactly that for Paxx and Caxx: `test1` assembles all one hundred and thirty
+exactly that for Paxx and Caxx: `test1` assembles all one hundred and thirty-three
 bundled pattern/source pairs with both and `cmp`s the results, two hundred and
-forty-one runs on each side. Besides the `-b` images it compares the translated
+forty-five runs on each side. Besides the `-b` images it compares the translated
 text of `-V` (the `.textmode` pairs, `exprmiss.axx`, `regress.axx`), the `.echo`
 lines written to standard error (`echo.axx`, `ministr.axx`), the diagnostics of
 the `_err.s` files and of the regression tests, the ELF objects of the
 relocation tests and the `--elfdesc` output. The sixteen core pairs are run
 under `-o`, `-m 3 -f 32 -o`, `-g -o`, `-v` and `-V` as well, so the ELF32 and
 ELF64 objects, the DWARF, the listing and the text output are compared too, for
-two hundred and seventy-five comparisons in all. Appendix B lists them.
+two hundred and seventy-nine comparisons in all. Appendix B lists them.
 
 Faxx is not run by `test1`. Where this manual says "both implementations" it
 means Paxx and Caxx, the pair `test1` checks; Faxx follows the same rules,
@@ -3094,6 +3094,7 @@ f(a)` runs the call and discards its output.
 | `.for <name> in range(...)` / `.next` | Loop over `range(stop)`, `range(start, stop)` or `range(start, stop, step)` |
 | `.for <name> in <array>` / `.next` | Loop over the array's elements (integers or strings) from index 0. The array is copied before the loop starts, so changing it in the body does not change the elements visited |
 | `.nonlocal a, b` | Bind these names to the enclosing call instead of locally |
+| `.global a, b` | Bind these names to the globals made by `.let` (see "Globals" below) |
 | `.return` | Return from the function. May appear anywhere in the body (top level or inside `.if`/`.while`/`.for`), any number of times |
 | `.return <expr>` | Return a value from the function |
 | `.endfunc` | Close the function's body (see above) |
@@ -3375,6 +3376,98 @@ n=n+1
 ```
 
 `.nonlocal` must appear before the name is otherwise used in that function.
+
+#### Globals (`.let` / `.global`)
+
+Local variables disappear when the call returns, so on their own they cannot
+carry a value from one line to the next. Make a **global** with `.let` at the
+top level of the pattern file and declare it with `.global` inside a function;
+reads and writes of that name then go to the global:
+
+```
+.let n=0
+.func cnt()
+.global n
+n = n + 1
+.return n
+.endfunc
+CNT :: .call cnt()
+```
+
+```
+cnt          -> 01
+cnt          -> 02
+cnt          -> 03
+```
+
+- `.let name=expression` is written at the top level (like `.func`, it is not
+  run by the matching scan). The expression is a mini-language expression:
+  numbers, strings, arrays, earlier `.let` names and function calls. Labels,
+  `$$` and `#symbol` cannot be read (the expressions are evaluated in order when
+  the pattern file is read, after all the functions). A second `.let` of the
+  same name replaces the value. `.let` cannot be written inside `.sub`.
+- `.global a, b` inside a function binds the names to the globals instead of
+  making them local. As with `.nonlocal`, it must come before the name is set
+  in that function (a parameter name cannot be declared). A name with no
+  `.let`, or one already declared `.nonlocal`, is an error. A global array can
+  be changed in place with `a[i] = v` or `a[lo:hi] = ...`.
+- A function that does not declare the name does not see the global; a local
+  variable of the same name is a different variable.
+
+**The order in which values advance.** Globals advance **one line (one slot of
+a bundle) at a time in source order**. The assembler evaluates a line several
+times, but every evaluation starts from a fixed value, so the result does not
+depend on how many times it runs:
+
+- At the start of each pass 1 iteration and of pass 2, the globals go back to
+  their `.let` values.
+- The length probe of a line and its real assembly both start from the value
+  before the line. Only the real assembly carries over to the next line; a line
+  that hits its `error_patterns` leaves the values unchanged.
+- When the `pack` mode re-lays a bundle at the next fetch packet (section 4.6),
+  the padding NOPs and the bundle are assembled again from the value before the
+  bundle.
+- When interactive mode (section 2.5) re-assembles a packet from a line that
+  starts with `!!`, the values go back to those before the line it joins.
+- If a `.call` stops with an error, its changes so far remain (the assembly
+  fails).
+
+So a later slot of a bundle can read what an earlier slot did. The bundled
+`letglobal.axx` records the register each slot writes in a global array and,
+like Hexagon's new-value operands, encodes "the distance to the earlier slot
+that wrote this register":
+
+```
+.let wr=[-1,-1,-1,-1]
+.func slot(k, r)
+.global wr
+wr[k] = r
+.endfunc
+.func use(k, r)
+.global wr
+j = k - 1
+.while(j >= 0)
+.if wr[j] == r .then
+wr[k] = -1
+.return 0x80 | (k - j)
+.endif
+j = j - 1
+.endwhile
+.raise 9
+.return 0x80
+.endfunc
+SET r :: .call slot(!!#,r),0x40|r
+USE r :: .call use(!!#,r)
+```
+
+```
+set r3 !! nop !! use r3   -> 43 00 82
+```
+
+`letglobal.s` checks that a serial number advances exactly once per line,
+including a forward reference whose length is fixed by the pass 1 iterations and
+a bundle re-laid by `pack`. The error examples are `letglobal_err.axx`
+(`.global` at run time) and `letdecl_err.axx` (`.let` when the file is read).
 
 #### Example
 
@@ -5752,6 +5845,9 @@ The x86_64 pattern file is also maintained separately at
 | **vliwrelocp.axx** | 900 B | 20 | **vliwreloc.s** | The same in the pack mode, with a bundle moved past the padding; test only |
 | **vliwrelocf.axx** | 902 B | 19 | **vliwreloc.s** | The same in a fixed bundle whose slots are laid out byte by byte in source order; test only |
 | **vliwrelocx.axx** | 931 B | 19 | **vliwreloc.s** | The same in a little-endian fixed bundle, where a bundle that reads a label is an error; test only |
+| **letglobal.axx** | 1.6 KB | 52 | **letglobal.s** | Mini-language globals `.let` / `.global` (section 3.15): a serial number and the distance to an earlier slot of the bundle (Hexagon new-value style); test only |
+| **letglobal_err.axx** | 439 B | 24 | **letglobal_err.s** | Errors of `.global` at run time; test only |
+| **letdecl_err.axx** | 269 B | 16 | **letglobal_err.s** | Errors of `.let` and an empty `.global` found when the file is read; test only |
 | **bf.axx** | 128 B | 9 | **bf.s** | Brainfuck virtual CPU; hello-world demo |
 
 The `::` lines column counts the lines containing `::` in the file as written.
@@ -5828,7 +5924,7 @@ drops the label references it read, so for a symbol only the bytes of the
 immediate field read the label, and the relocation lands on that field). The three-operand `IMUL` with an
 immediate and `MOV` with `[RIP+...]` have their 32 / 16 / 8-bit forms too.
 
-`test1` runs all one hundred and thirty pairs through Paxx and Caxx and
+`test1` runs all one hundred and thirty-three pairs through Paxx and Caxx and
 compares the `-b` raw binaries. For the six pairs that use `.textmode`
 (`textmode.axx`, `8080toz80.axx`, `intel2att.axx`, `a64tox64_axx.axx`, `expcap.axx` and `callstr.axx`),
 and for `exprmiss.axx`, which looks at lines let through by `.passthru`, it also compares the translated text each
@@ -5925,7 +6021,7 @@ they do from a file. The `reloctype.s` pair (`x86_64.axx`) compares
 the `-o` relocations of the types chosen with `.reloctype`. The `labelc_err.s` pair
 (`z80.axx`) compares the diagnostics showing that `.labelc` does not reach the
 labels above it. The `vliw_err.s` pair (`vliw.axx`) compares the
-diagnostics of empty slots and of a packet whose instructions do not fit. The `vliwcont.s` pairs (`vliw.axx` and `itanium.axx`) compare bundles split over several lines with trailing and leading `!!` (section 4.4) in the `-b` image and the `-v` listing. The `vliwint.s` pairs (the same two) feed the same continuations to interactive mode on standard input and compare the output and the diagnostics. The `vliwslot.s` pairs (`vliwslot.axx` and `vliwslote.axx`) compare the slot number `!!#` (section 4.5) in the `-b` image. The `vliwmode.s` pairs (`vliwvar.axx`, `vliwpack.axx` and `vliwnop.axx`) compare the `.vliw` modes and NOP instructions (section 4.6) in the `-b` image, and for `vliwpack.axx` also the labels and `$$` moved past the padding in the `-v` listing; the `vliwmode_err.s` pair (`vliwmode_err.axx`) compares their diagnostics. The `vliwreloc.s` pairs compare relocations inside bundles (section 4.7) in the `-o` ELF of `vliwreloc.axx`, `vliwrelocp.axx` and `vliwrelocf.axx`, and the diagnostics of a layout that cannot have them with `vliwrelocx.axx`. The `dirjunk_err.s` pair (`z80.axx`)
+diagnostics of empty slots and of a packet whose instructions do not fit. The `vliwcont.s` pairs (`vliw.axx` and `itanium.axx`) compare bundles split over several lines with trailing and leading `!!` (section 4.4) in the `-b` image and the `-v` listing. The `vliwint.s` pairs (the same two) feed the same continuations to interactive mode on standard input and compare the output and the diagnostics. The `vliwslot.s` pairs (`vliwslot.axx` and `vliwslote.axx`) compare the slot number `!!#` (section 4.5) in the `-b` image. The `vliwmode.s` pairs (`vliwvar.axx`, `vliwpack.axx` and `vliwnop.axx`) compare the `.vliw` modes and NOP instructions (section 4.6) in the `-b` image, and for `vliwpack.axx` also the labels and `$$` moved past the padding in the `-v` listing; the `vliwmode_err.s` pair (`vliwmode_err.axx`) compares their diagnostics. The `vliwreloc.s` pairs compare relocations inside bundles (section 4.7) in the `-o` ELF of `vliwreloc.axx`, `vliwrelocp.axx` and `vliwrelocf.axx`, and the diagnostics of a layout that cannot have them with `vliwrelocx.axx`. The `letglobal.s` pair compares the mini-language globals (section 3.15) in the `-b` image and the `-v` listing, and the `letglobal_err.s` pairs compare the diagnostics of `letglobal_err.axx` and `letdecl_err.axx`. The `dirjunk_err.s` pair (`z80.axx`)
 compares the diagnostics of text left after the argument of a directive. `datadir.s`
 compares the data directives such as `.db` (section 5.3): the `-v` listing built
 with three pattern files of different byte order and word width (`datadir.axx`,
@@ -5940,7 +6036,7 @@ The sixteen core pairs (`4004` `z80` `6502` `6800` `6809` `8080` `8048` `8051`
 `68000` `vliw` `itanium` `x86_64` `x86_64m` `bf` `8080toz80` `aarch64`) are run
 under `-o` (the ELF of the pattern's machine; x86-64 ELF64 when it has no `.elfmachine`), `-m 3 -f 32 -o` (ELF32), `-g -o` (with DWARF), `-v` (the
 listing) and `-V` (the text output) as well, to exercise the paths `-b` alone
-never compares, for two hundred and seventy-five comparisons in all.
+never compares, for two hundred and seventy-nine comparisons in all.
 
 When comparing under `-g`, run both implementations in the same directory: DWARF
 records the working directory in `DW_AT_comp_dir`, so running them in different
@@ -5978,8 +6074,8 @@ reflects where the work has gone, not the limit of what axx can describe.
 | `format_of_exp_imp_file` | Export/import file format |
 | `axx.1.gz` | Man page |
 
-`test1` assembles all one hundred and thirty bundled pattern/source pairs with
-Paxx and Caxx and compares the results, two hundred and seventy-five comparisons
+`test1` assembles all one hundred and thirty-three bundled pattern/source pairs with
+Paxx and Caxx and compares the results, two hundred and seventy-nine comparisons
 in all (Appendix B lists what each pair compares).
 
 ### C.2 External

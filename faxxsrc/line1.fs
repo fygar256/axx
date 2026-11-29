@@ -2,6 +2,18 @@
 
 decimal
 
+\ ミニ言語のグローバル (.let / .global) の写しと戻し。mini4.fs の gl-hook-impl が結ぶ。axx.py の
+\ _begin_pass()・lineassemble()・_assemble_best()・_vliw_emit_var()・_interactive() と同じ所で使う。
+\ 番号: 1 パスの頭で .let の値へ  2 バンドルの前の値を覚える  3 pack で組み直すときにその値へ
+\       4 1 行の評価の前の値を覚える  5 その値へ  6 対話モードで行の前の値を覚える
+\       7 行頭の !! のために残す  8 残した値へ  9 .let の初期値を評価する
+defer gl-hook ( n -- )
+: gl-hook-nn80 drop ; bind gl-hook-nn80 gl-hook
+: gl-pass-reset 1 gl-hook ;  : gl-line-mark 2 gl-hook ;  : gl-line-back 3 gl-hook ;
+: gl-best-mark 4 gl-hook ;   : gl-best-back 5 gl-hook ;
+: gl-iv-mark 6 gl-hook ;     : gl-iv-keep 7 gl-hook ;    : gl-iv-back 8 gl-hook ;
+: eval-lets 9 gl-hook ;
+
 254 constant VLIW-SEP-C
 255 constant VLIW-STOP-C
 

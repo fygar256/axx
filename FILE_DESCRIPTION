@@ -235,6 +235,19 @@ vliwnop.axx                         test pattern file for a NOP instruction
                                     the empty slots of fixed bundles
 vliwmode_err.axx                    test pattern file for the errors of the
                                     .vliw modes and NOP instructions
+letglobal.axx                       mini-language globals: `.let name=expr`
+                                    at the top level and `.global` in a
+                                    function carry values from line to line
+                                    (a serial number, the distance to the
+                                    slot that wrote a register in a bundle,
+                                    Hexagon new-value style); passes, length
+                                    probes and pack re-layouts restart from
+                                    the value before the line (manual 3.15)
+letglobal_err.axx                   test pattern file for the errors of
+                                    `.global` at run time
+letdecl_err.axx                     test pattern file for the errors of
+                                    `.let` (and an empty `.global`) found
+                                    when the pattern file is read
 vliwreloc.axx                       test pattern file for -o relocations
                                     inside VLIW bundles in the var mode
                                     (Hexagon-style; test relocation numbers)
@@ -717,6 +730,8 @@ callstr.s                           test assemble file for callstr.axx
 expcap.s                            test assemble file for expcap.axx
 exprmiss.s                          test assemble file for exprmiss.axx
 ministr.s                           test assemble file for ministr.axx
+letglobal.s                         test assemble file for letglobal.axx
+letglobal_err.s                     for letglobal_err.axx and letdecl_err.axx
 endsub.s                            test assemble file for endsub.axx
 unordered.s                         test assemble file for unordered.axx
 as.s                                test assemble file for as.axx (-b, and -o

@@ -367,8 +367,11 @@ variable sc-sent  variable sc-idxs
   best-undef @ undef-flag !
   best-diag sb$ pend-replay
   best-row @ { br }
-  br pass1-probe
-  br 1 rf error-eval 0= if br 2 rf makeobj else 0 nobj ! then
+  \ ミニ言語のグローバルは、長さの測定・本番のどちらもこの行の前の値から始める。
+  \ 残るのは本番 (error_patterns が通ったとき) の結果だけ (axx.py の _assemble_best() と同じ)。
+  gl-best-mark
+  gl-best-back br pass1-probe
+  gl-best-back br 1 rf error-eval gl-best-back 0= if br 2 rf makeobj else 0 nobj ! then
   br 3 rf 0 expr-pat drop ;
 
 lazy-sb loc-b

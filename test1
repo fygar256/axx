@@ -206,6 +206,10 @@ caxx $P/vliwreloc.axx $S/vliwreloc.s -o b236
 caxx $P/vliwrelocp.axx $S/vliwreloc.s -o b237
 caxx $P/vliwrelocf.axx $S/vliwreloc.s -o b238
 caxx $P/vliwrelocx.axx $S/vliwreloc.s -o b239 2>&1 | grep -v '^elf: ' > b239e
+caxx $P/letglobal.axx $S/letglobal.s -b b240
+caxx $P/letglobal.axx $S/letglobal.s -v > b241
+caxx $P/letglobal_err.axx $S/letglobal_err.s -b b242 2>&1 | grep -v '^raw: wrote ' > b242e
+caxx $P/letdecl_err.axx $S/letglobal_err.s -b b243 2>&1 | grep -v '^raw: wrote ' > b243e
 
 # 中核 16 組を他のオプションでも突き合わせる。-b だけでは ELF 出力・DWARF・
 # リスティング・テキスト出力の経路が一度も比較されない。
@@ -458,6 +462,10 @@ paxx $P/vliwreloc.axx $S/vliwreloc.s -o a236
 paxx $P/vliwrelocp.axx $S/vliwreloc.s -o a237
 paxx $P/vliwrelocf.axx $S/vliwreloc.s -o a238
 paxx $P/vliwrelocx.axx $S/vliwreloc.s -o a239 2>&1 | grep -v '^elf: ' > a239e
+paxx $P/letglobal.axx $S/letglobal.s -b a240
+paxx $P/letglobal.axx $S/letglobal.s -v > a241
+paxx $P/letglobal_err.axx $S/letglobal_err.s -b a242 2>&1 | grep -v '^raw: wrote ' > a242e
+paxx $P/letdecl_err.axx $S/letglobal_err.s -b a243 2>&1 | grep -v '^raw: wrote ' > a243e
 
 paxx $P/4004.axx $S/4004.s -o a31
 paxx $P/z80.axx $S/z80.s -o a32
@@ -669,6 +677,10 @@ check a236 b236
 check a237 b237
 check a238 b238
 check a239e b239e
+check a240 b240
+check a241 b241
+check a242e b242e
+check a243e b243e
 
 if [ $FAIL -eq 0 ]; then
     echo "test all passed"

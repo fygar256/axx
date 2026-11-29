@@ -1,0 +1,26 @@
+/* .global の誤り（letglobal_err.s で組む）。どの行も診断を出し、出力ファイルは書かれない。
+/* 読むときの .let の誤りは letdecl_err.axx。
+.let a=1
+.func f()
+.global q
+.endfunc
+.func g(p)
+.global p
+.endfunc
+.func h()
+x=1
+.global x
+.endfunc
+.func k()
+.global a
+.nonlocal a
+.endfunc
+.func m()
+.nonlocal a
+.global a
+.endfunc
+F :: .call f()
+G :: .call g(1)
+H :: .call h()
+K :: .call k()
+M :: .call m()

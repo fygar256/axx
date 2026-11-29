@@ -125,6 +125,7 @@ One statement per line.
 | `.break` | Leave the innermost `.while` / `.for` loop |
 | `.continue` | Skip to the next iteration of the innermost `.while` / `.for` loop |
 | `.nonlocal a, b` | Treat these names as belonging to an enclosing call |
+| `.global a, b` | Treat these names as the globals made by `.let` |
 | `.return` | Return from the function. May appear anywhere in the body (top level or inside `.if`/`.while`/`.for`), any number of times |
 | `.return expr` | Return a value from the function |
 | `.func name(params...)` … `.endfunc` | Nested function definition; `.endfunc` closes the body |
@@ -439,6 +440,41 @@ n=n+1
 
 `.nonlocal` must appear before that name is otherwise used in the function. If no
 enclosing call has the name, it is an error.
+
+## Globals (`.let` / `.global`)
+
+Local variables disappear when the call returns. To carry a value from line to
+line, make a global with `.let name=expression` at the top level of the pattern
+file and declare it with `.global` inside a function.
+
+```
+.let n=0
+.func cnt()
+.global n
+n = n + 1
+.return n
+.endfunc
+CNT :: .call cnt()
+```
+
+```
+cnt -> 01
+cnt -> 02
+```
+
+- The `.let` expression is a mini-language expression (numbers, strings, arrays,
+  earlier `.let` names, function calls). It is evaluated in order when the file
+  is read, after all the functions. Labels and `$$` cannot be read.
+- `.global` must come before the name is set, as with `.nonlocal`. A name with
+  no `.let` is an error.
+- The values advance one line (one slot of a bundle) at a time in source order.
+  They go back to their `.let` values at the start of each pass, and every
+  evaluation of a line (the length probe, the pass 1 iterations, a `pack`
+  re-layout) starts again from the value before the line, so the result does
+  not depend on how many times it is evaluated.
+
+See "Globals" in section 3.15 of the technical manual. The example is
+`letglobal.axx` / `letglobal.s`.
 
 ## Return values
 

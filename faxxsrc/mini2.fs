@@ -97,7 +97,7 @@ variable hf-n
 1 constant S-ASSIGN  2 constant S-CALLASSIGN  3 constant S-EMIT  4 constant S-RAISE  5 constant S-ECHO
 6 constant S-CALL  7 constant S-BREAK  8 constant S-CONT  9 constant S-RETURN  10 constant S-NONLOCAL
 11 constant S-IF  12 constant S-WHILE  13 constant S-FOR  14 constant S-FORIN  15 constant S-ASSIGNSL
-16 constant E-SLICET
+16 constant E-SLICET  17 constant S-GLOBAL
 
 variable mp-loop  variable mp-nest
 variable mp-ln-tab  variable mp-ln-n                \ 構文解析中の関数の行
@@ -186,18 +186,18 @@ defer parse-mblock ( i enders -- blk i' )
 : ps-dot-call ( -- s )
   1 ps-call-tail { na nu n p }
   S-CALL make-sn { s }  na nu s 0 sf s!  n s 2 sf !  p s 3 sf !  s ;
-: ps-dot-nonlocal ( -- s )
+: ps-dot-names ( kind la lu -- s ) { kind la lu }   \ .nonlocal / .global の名前の並び
   32 2 * pcells { names } 0 { cnt } 1 { j }
   begin j ntok @ < while
-    j tk-kind 2 <> if ps-err-head s" '.nonlocal' needs variable names" mb+ mini-throw then
+    j tk-kind 2 <> if ps-err-head s" '" mb+ la lu mb+ s" ' needs variable names" mb+ mini-throw then
     j tk-s pstr cnt 2 * cells names + s!  cnt 1+ to cnt  j 1+ to j
     j ntok @ < if
-      j tk-kind 6 <> j tk-s s" ," str=cs 0= or if ps-err-head s" '.nonlocal' names must be separated by ','" mb+ mini-throw then
+      j tk-kind 6 <> j tk-s s" ," str=cs 0= or if ps-err-head s" '" mb+ la lu mb+ s" ' names must be separated by ','" mb+ mini-throw then
       j 1+ to j
     then
   repeat
-  cnt 0= if ps-err-head s" '.nonlocal' needs variable names" mb+ mini-throw then
-  S-NONLOCAL make-sn { s }  cnt s 0 sf !  names s 1 sf !  s ;
+  cnt 0= if ps-err-head s" '" mb+ la lu mb+ s" ' needs variable names" mb+ mini-throw then
+  kind make-sn { s }  cnt s 0 sf !  names s 1 sf !  s ;
 
 : ps-dot ( -- s ) 0 tk-s { va vu }
   va vu s" .RETURN" str=cs if ps-dot-return exit then
@@ -206,7 +206,8 @@ defer parse-mblock ( i enders -- blk i' )
   va vu s" .ECHO" str=cs if ps-dot-echo exit then
   va vu s" .BREAK" str=cs va vu s" .CONTINUE" str=cs or if va vu ps-dot-break exit then
   va vu s" .CALL" str=cs if ps-dot-call exit then
-  va vu s" .NONLOCAL" str=cs if ps-dot-nonlocal exit then
+  va vu s" .NONLOCAL" str=cs if S-NONLOCAL s" .nonlocal" ps-dot-names exit then
+  va vu s" .GLOBAL" str=cs if S-GLOBAL s" .global" ps-dot-names exit then
   ps-err-head s" unknown statement " mb+ va vu slower repr1 mb+ mini-throw 0 ;
 
 \ 代入 `名前[添字] = 値` / `名前 = .call f(...)`
@@ -440,6 +441,21 @@ bind func-handle-impl func-handle
 
 bind mini-func-active? func-active?
 bind mini-func-end-file func-end-file
-: mini-func-reset ( -- ) mfuncs om-clear 0 fs-n ! ;
+\ ---- .let の本文 (axx.py の PatternFileReader.lets と同じ) ----
+\ 1 個 5 セル: 本文 a u、ファイル名 a u、行番号
+variable lets-a  variable lets-n  variable lets-cap
+: lets-add ( a u fa fu ln -- ) { a u fa fu ln }
+  lets-n @ lets-cap @ >= if
+    lets-cap @ 2* 16 max { nc }
+    lets-a @ 0= if 8 allocate throw lets-a ! then      \ ccforth の else を避ける
+    lets-a @ nc 5 * cells resize throw lets-a !
+    nc lets-cap !
+  then
+  lets-n @ 5 * cells lets-a @ + { e }
+  a u pstr e s!  fa fu pstr e 2 cells + s!  ln e 4 cells + !
+  1 lets-n +! ;
+: let-ent ( i -- e ) 5 * cells lets-a @ + ;
+bind lets-add pat-let-add
+: mini-func-reset ( -- ) mfuncs om-clear 0 fs-n !  0 lets-n ! ;
 bind mini-func-reset pat-func-reset
 bind compile-funcs pat-func-compile

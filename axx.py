@@ -1677,6 +1677,11 @@ class AssemblerState:
         self.sub_defs: dict = {}
         self.freed_subs: set = set()
         self.func_defs: dict = {}
+        # ミニ言語のグローバル（`.let`）。mini_let_init は読んだときの値、mini_globals は
+        # いまの値で、パスの頭で mini_let_init に戻す。
+        self.mini_let_init: dict = {}
+        self.mini_globals: dict = {}
+        self.mini_line_snap = None
         self.errors: list = list(ERRORS)
         self.section_ranges: list = []
         self._equ_sections_touched = None
@@ -5861,6 +5866,7 @@ class PatternFileReader:
             else MacroPreprocessor(None, pat_mode=True)
         self.subs = {}
         self.funcs = {}
+        self.lets = []
 
     def readpat(self, fn, base_dir=None, _depth=0, _chain=None):
         """パターンファイル 1 つを読み、パターン行の表を返す。
@@ -5889,6 +5895,7 @@ class PatternFileReader:
             self.macro_proc.reset_pass()
             self.subs = {}
             self.funcs = {}
+            self.lets = []
         try:
             with open(fn, "rt", encoding="utf-8", errors="surrogateescape") as f:
                 raw_lines = f.readlines()
@@ -5911,6 +5918,14 @@ class PatternFileReader:
             _dk = _dot_kw(l)
             if func_stack or _dk == '.FUNC':
                 self._func_line(l, _dk, fn, _mln, func_stack)
+                continue
+
+            if _dk == '.LET':
+                if cur_sub is not None:
+                    diag(f" error - '.let' cannot be written inside "
+                         f"'.sub::{cur_sub}'.", set_error=True)
+                    continue
+                self.lets.append((l.strip()[4:], fn, _mln))
                 continue
 
             if _dk == '.ECHO':
@@ -6695,20 +6710,21 @@ class MiniParser:
             if v == '.CALL':
                 name, args = self._call_tail(toks, pos)
                 return ('call', name, args, pos)
-            if v == '.NONLOCAL':
+            if v in ('.NONLOCAL', '.GLOBAL'):
+                low = v.translate(_ALOWER)
                 names = []
                 j = 1
                 while j < len(toks):
                     if toks[j][0] != 'name':
-                        raise MiniLangError(f"{f}:{ln}: '.nonlocal' needs variable names")
+                        raise MiniLangError(f"{f}:{ln}: '{low}' needs variable names")
                     names.append(toks[j][1])
                     if j + 1 < len(toks) and toks[j + 1] != ('op', ','):
-                        raise MiniLangError(f"{f}:{ln}: '.nonlocal' names must be "
+                        raise MiniLangError(f"{f}:{ln}: '{low}' names must be "
                                             f"separated by ','")
                     j += 2
                 if not names:
-                    raise MiniLangError(f"{f}:{ln}: '.nonlocal' needs variable names")
-                return ('nonlocal', names, pos)
+                    raise MiniLangError(f"{f}:{ln}: '{low}' needs variable names")
+                return (low[1:], names, pos)
             raise MiniLangError(f"{f}:{ln}: unknown statement {v.translate(_ALOWER)!r}")
         if k != 'name':
             raise MiniLangError(f"{f}:{ln}: statement must be a directive or an assignment")
@@ -6745,6 +6761,11 @@ class MiniParser:
         if not p.at_end():
             raise MiniLangError(f"{f}:{ln}: unexpected text after '.call'")
         return name, args
+
+
+def _mini_gcopy(d):
+    """ミニ言語のグローバルの表の写し（配列は複製、数と文字列は共有）。caxx.c の mini_globals_copy()。"""
+    return {k: (list(v) if isinstance(v, list) else v) for k, v in d.items()}
 
 
 def _mini_err(pos, msg):
@@ -6862,8 +6883,11 @@ class MiniInterp:
         return _mini_wrap(-x if neg else x)
 
     def _frame_for(self, name):
-        """その名前を持つスコープ（`.nonlocal` なら外側へたどる。無ければ None）。"""
+        """その名前を持つスコープ（`.nonlocal` なら外側へたどる。`.global` ならグローバル。
+        無ければ None）。"""
         top = self.frames[-1]
+        if name in top['global']:
+            return {'vars': self.state.mini_globals}
         if name not in top['nonlocal']:
             return top
         return next((fr for fr in reversed(self.frames[:-1]) if name in fr['vars']), None)
@@ -7219,7 +7243,20 @@ class MiniInterp:
             for nm in st[1]:
                 if nm in top['vars']:
                     raise _mini_err(pos, f"{nm!r} is already local; '.nonlocal' must come before it is set")
+                if nm in top['global']:
+                    raise _mini_err(pos, f"{nm!r} is already '.global'")
                 top['nonlocal'].add(nm)
+        elif kind == 'global':
+            # `.let` で決めたグローバルをこの関数の中で読み書きする（caxx.c の MS_GLOBAL と同じ）。
+            top = self.frames[-1]
+            for nm in st[1]:
+                if nm in top['vars']:
+                    raise _mini_err(pos, f"{nm!r} is already local; '.global' must come before it is set")
+                if nm in top['nonlocal']:
+                    raise _mini_err(pos, f"{nm!r} is already '.nonlocal'")
+                if self.state is None or nm not in self.state.mini_globals:
+                    raise _mini_err(pos, f"'.global {nm}' needs '.let {nm}=...' in the pattern file")
+                top['global'].add(nm)
         elif kind == 'if':
             _, cond, then_b, else_b, _ = st
             self.exec_block(then_b if self._sint(cond, pos, 'a condition') != 0 else else_b)
@@ -7276,7 +7313,7 @@ class MiniInterp:
         if len(args) != len(func.params):
             raise _mini_err(pos, f"{func.name!r} takes {len(func.params)} argument(s), got {len(args)}")
         self.frames.append({'vars': {nm: self._copy(v) for nm, v in zip(func.params, args)},
-                            'nonlocal': set(), 'func': func})
+                            'nonlocal': set(), 'global': set(), 'func': func})
         try:
             self.exec_block(func.body or [])
         except _MiniReturn as r:
@@ -8557,6 +8594,9 @@ class VLIWProcessor:
         off = st.pc % fp
         if vl.mode == 'pack' and off and off + len(values) > fp:
             full, rem = divmod(fp - off, (vl.instbits + 7) // 8)
+            # 組み直すバンドルと埋める NOP は、バンドルの前のグローバルから（caxx.c と同じ）。
+            if st.mini_line_snap is not None:
+                st.mini_globals = _mini_gcopy(st.mini_line_snap)
             pad = self._vliw_nops(full, 0, full, lineassemble2_func)
             if pad is None:
                 return False
@@ -11685,6 +11725,9 @@ class Assembler:
         st.error_undefined_label = best['error_undefined_label']
         st.diag_replay(best['diags'])
         st.expcaps = CAPS_ASM
+        # ミニ言語のグローバルは、長さの測定・本番・やり直しのどれもこの行の前の値から始める。
+        # 残るのは本番（error_patterns が通ったとき）の結果だけ（caxx.c の lineassemble2_impl() と同じ）。
+        _g0 = _mini_gcopy(st.mini_globals)
 
         try:
             st.pc_instr_start = st.pc
@@ -11695,6 +11738,7 @@ class Assembler:
             _probe_hint_saved = dict(st.elf.insn_reloc_hint)
             st.relax.pass1_size_mode = True
             try:
+                st.mini_globals = _mini_gcopy(_g0)
                 _probe_objl = self.obj_gen.makeobj(i[2])
                 st.pc_instr_end = st.pc_instr_start + len(_probe_objl)
             except Exception:
@@ -11705,7 +11749,9 @@ class Assembler:
                 st.elf.current_word_idx = _probe_widx_saved
                 st.elf.insn_reloc_hint = _probe_hint_saved
                 st.error_undefined_label = best['error_undefined_label']
+            st.mini_globals = _mini_gcopy(_g0)
             err_triggered, _err_code = self.directive_proc.error(i[1])
+            st.mini_globals = _mini_gcopy(_g0)
             if not err_triggered:
                 objl = self.obj_gen.makeobj(i[2])
             idxs, _ = self.expr_eval.expression_pat(i[3], 0)
@@ -11716,6 +11762,7 @@ class Assembler:
                     traceback.print_exc()
                 try:
                     st.relax.pass1_size_mode = True
+                    st.mini_globals = _mini_gcopy(_g0)
                     objl = self.obj_gen.makeobj(i[2])
                     idxs, _ = self.expr_eval.expression_pat(i[3], 0)
                 except self._MATCH_EXC:
@@ -11788,6 +11835,8 @@ class Assembler:
             st._elf_field_breaks = set()
             st._elf_data_fields = set()
 
+        # pack でバンドルを組み直すときに、ミニ言語のグローバルをバンドルの前の値へ戻す。
+        st.mini_line_snap = _mini_gcopy(st.mini_globals)
         try:
             idxs, objl, flag, idx = self.lineassemble2(line, 0)
         finally:
@@ -13733,6 +13782,7 @@ class Assembler:
         st.pat_dirfn = self._build_dir_dispatch(st.pat, st.pat_isdir)
         st.sub_defs = self.pattern_reader.subs
         st.func_defs = self.pattern_reader.funcs
+        self._eval_lets(self.pattern_reader.lets)
         if st.had_error:
             return self._abort('during assembly')
         if st.unordered:
@@ -13773,6 +13823,7 @@ class Assembler:
         st.pc = 0
         st.relax.pas = 0
         st.ln = 1
+        st.mini_globals = _mini_gcopy(st.mini_let_init)
         st.current_file = "(stdin)"
         vpend = None    # 行末の `!!` で続く、まだ組んでいない行の頭
         vprev = None    # 行頭の `!!` がつながる直前の行の (頭, 番地, ラベル表)
@@ -13800,6 +13851,7 @@ class Assembler:
                 line = vprev[0] + ' ' + line
                 st.pc = vprev[1]
                 st.labels = vprev[2]
+                st.mini_globals = _mini_gcopy(vprev[3])
             elif lead == -1 and vprev is not None:
                 # コメントだけの行は、直前の行と行頭の `!!` の間を切らない。
                 self.lineassemble0(line)
@@ -13809,12 +13861,43 @@ class Assembler:
                 st.ln += 1
                 continue
             pc0, labels0, sec0 = st.pc, dict(st.labels), st.current_section
+            g0 = _mini_gcopy(st.mini_globals)
             self.lineassemble0(line)
             vprev = None
             if st.current_section == sec0:
                 head = StringUtils.vliw_continued(line, True)
                 if head is not None:
-                    vprev = (head, pc0, labels0)
+                    vprev = (head, pc0, labels0, g0)
+
+    def _eval_lets(self, lets):
+        """`.let 名前=式` をファイルの順に評価し、グローバルの初期値にする（caxx.c の eval_lets()）。
+
+        式はミニ言語の式。前の `.let` の名前と関数は使えるが、ラベルと `$$` は使えない。
+        """
+        st = self.state
+        st.mini_globals = {}
+        saved_reclimit = sys.getrecursionlimit()
+        if saved_reclimit < _MINI_RECLIMIT:
+            sys.setrecursionlimit(_MINI_RECLIMIT)
+        try:
+            for text, fn, ln in lets:
+                pos = (fn, ln)
+                try:
+                    toks = _mini_lex(text, pos)
+                    if len(toks) < 3 or toks[0][0] != 'name' or toks[1] != ('op', '='):
+                        raise MiniLangError(f"{fn}:{ln}: '.let' needs 'name=expression'")
+                    expr = _MiniExprParser(toks[2:], pos).parse()
+                    mi = MiniInterp(st, None)
+                    mi.frames = [{'vars': st.mini_globals, 'nonlocal': set(), 'global': set(),
+                                  'func': None}]
+                    st.mini_globals[toks[0][1]] = mi._copy(mi.eval(expr, pos))
+                except MiniLangError as e:
+                    st.diag(f" error - {e}", set_error=True)
+                except RecursionError:
+                    st.diag(f" error - {fn}:{ln}: '.let': expression nesting too deep.", set_error=True)
+        finally:
+            sys.setrecursionlimit(saved_reclimit)
+        st.mini_let_init = _mini_gcopy(st.mini_globals)
 
     def _close_last_section(self):
         """ファイルの終わりで、開いたままのセクションの大きさを確定する。"""
@@ -13842,6 +13925,8 @@ class Assembler:
         st.current_section = '.text'
         st.section_ranges = []
         st.vliw_pend, st.vliw_pend_at = [], None
+        # ミニ言語のグローバルはパスごとに `.let` の値から（caxx.c と同じ）。
+        st.mini_globals = _mini_gcopy(st.mini_let_init)
 
     _MAX_RELAX = 16
 

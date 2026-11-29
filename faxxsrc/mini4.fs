@@ -56,6 +56,7 @@ decimal
     S-CONT of 2 ctl-m ! endof
     S-RETURN of s 0 sf @ ?dup if mi-eval else 0 then mini-ret ! 3 ctl-m ! endof
     S-NONLOCAL of s mi-nonlocal endof
+    S-GLOBAL of s mi-global endof
     S-IF of s mi-if endof
     S-WHILE of s mi-while endof
     S-FOR of s mi-for endof
@@ -69,7 +70,53 @@ bind mi-exec-impl mi-exec
   0 nout !  0 steps !  0 nframes !  0 ctl-m !
   fallback-names om-clear
   f mf-file drop f mf-file nip f mf-line set-rt
-  f args n mi-call ;
+  false gl-loaded !
+  \ .global で書いたグローバルは、誤りで抜けたときもヒープへ書き戻す (axx.py と同じ)
+  f args n ['] mi-call catch ?dup if >r gl-store r> throw then
+  gl-store ;
+
+\ ---- .let の初期値 (axx.py の Assembler._eval_lets() と同じ) ----
+\ 式はミニ言語の式。前の .let の名前と関数は使えるが、ラベルと $$ は使えない。
+1 lazy-om let-nl
+: eval-let ( i -- ) { i }
+  i let-ent { e }
+  e 2 cells + s@ e 4 cells + @ { fa fu ln }
+  fa fu ln set-pos  fa fu ln set-rt
+  e s@ fa fu ln mini-lex
+  ntok @ 3 < { bad }                     \ ccforth の else を避ける
+  bad 0= if 0 tk-kind 2 <> 1 tk-kind 6 <> or 1 tk-s s" =" str=cs 0= or to bad then
+  bad if ps-err-head s" '.let' needs 'name=expression'" mb+ mini-throw then
+  0 tk-s pstr { na nu }
+  2 xp-start xp-parse-all { ex }
+  ex mi-eval mi-copy  na nu gl-work om-put ! ;
+: eval-lets-impl ( -- )
+  gl-heap gl-free-vals
+  lets-n @ 0 ?do
+    0 mia-top !  0 nout !  0 steps !  0 ctl-m !
+    true letmode !  false gl-loaded !  gl-load
+    \ 一番外の枠はグローバルの表そのもの
+    gl-work fr-vars !  let-nl fr-nl !  0 fr-gl !  0 fr-func !  1 nframes !
+    i ['] eval-let catch ?dup if
+      nip dup X-MINI <> if throw then drop
+      mb-reset s"  error - " mb+ merr-buf merr-u @ mb+ mb-get diag-e
+    then
+    gl-store  false letmode !  0 nframes !
+  loop
+  gl-heap gl-init gl-copy ;
+variable gl-line-set
+: gl-hook-impl ( n -- )
+  case
+    1 of gl-init gl-heap gl-copy endof
+    2 of gl-heap gl-line gl-copy  true gl-line-set ! endof
+    3 of gl-line-set @ if gl-line gl-heap gl-copy then endof
+    4 of gl-heap gl-best gl-copy endof
+    5 of gl-best gl-heap gl-copy endof
+    6 of gl-heap gl-iv0 gl-copy endof
+    7 of gl-iv0 gl-ivprev gl-copy endof
+    8 of gl-ivprev gl-heap gl-copy endof
+    9 of eval-lets-impl endof
+  endcase ;
+bind gl-hook-impl gl-hook
 
 \ ---- .call の引数 ----
 : skip-str ( a u k -- k' ) { a u k }                     \ "..." の次の位置

@@ -284,6 +284,7 @@ defer pass-reset-extra ( passno -- )
 
 : reset-for-pass ( -- )
   0 pc !  1 line-no !  vliw-pend-clear
+  gl-pass-reset                      \ ミニ言語のグローバルはパスごとに .let の値から
   lw-default
   s" .text" cur-section!
   sections om-clear  0 nranges !
@@ -598,6 +599,7 @@ variable iv-prev-pc
     iv-prev-a @ iv-prev-u @ a u iv-join to tu to ta
     iv-prev-pc @ pc !
     iv-prev-labels labels om-copy
+    gl-iv-back
   then
   \ コメントだけの行は、直前の行と行頭の !! の間を切らない
   ta 0= lead -1 = and iv-prev-a @ 0<> and if a u lineassemble0 drop exit then
@@ -611,6 +613,7 @@ variable iv-prev-pc
   then
   pc @ { pc0 }
   labels iv-labels0 om-copy
+  gl-iv-mark
   cur-section intern { sa su }
   ta tu lineassemble0 drop
   cur-section sa su str=cs if
@@ -619,6 +622,7 @@ variable iv-prev-pc
       ta vc hdup iv-prev-u ! iv-prev-a !
       pc0 iv-prev-pc !
       iv-labels0 iv-prev-labels om-copy
+      gl-iv-keep
     then
   then
   ta free throw ;
@@ -632,6 +636,7 @@ variable iv-prev-pc
 
 : interactive ( -- )
   0 pc !  0 pass !  1 line-no !  s" (stdin)" file!
+  gl-pass-reset
   0 iv-pend-a !  0 iv-prev-a !
   begin
     pc @ 16 hexw s" : " type
@@ -649,6 +654,7 @@ variable iv-prev-pc
   o-pat-a @ o-pat-u @ read-pattern
   build-pat-index
   unordered-plan
+  eval-lets
   nrows @ 0 ?do loop
   had-error @ if
     s"  error - one or more errors were reported during assembly; output would be incomplete or wrong." diag-wf

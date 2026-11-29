@@ -824,7 +824,7 @@ typedef struct MExpr {
 
 typedef enum {
     MS_ASSIGN, MS_EMIT, MS_ECHO, MS_CALL, MS_CALLASSIGN, MS_RETURN, MS_IF,
-    MS_WHILE, MS_FOR, MS_NONLOCAL, MS_RAISE, MS_BREAK, MS_CONTINUE
+    MS_WHILE, MS_FOR, MS_NONLOCAL, MS_RAISE, MS_BREAK, MS_CONTINUE, MS_GLOBAL
 } MSKind;
 
 typedef struct MStmt {
@@ -11601,11 +11601,14 @@ static MStmt *msp_simple(MSP *p, int li){
             ms_call_tail(c, toks, n, &s->name, &s->args, &s->nargs);
             return s;
         }
-        if(strcmp(kw, ".NONLOCAL") == 0){
-            MStmt *s = ms_new(MS_NONLOCAL, p, li);
+        if(strcmp(kw, ".NONLOCAL") == 0 || strcmp(kw, ".GLOBAL") == 0){
+            /* `.global` は `.nonlocal` と同じ形（axx.py の MiniParser._simple() と同じ）。 */
+            int isglob = strcmp(kw, ".GLOBAL") == 0;
+            const char *low = isglob ? ".global" : ".nonlocal";
+            MStmt *s = ms_new(isglob ? MS_GLOBAL : MS_NONLOCAL, p, li);
             int cap = 0, j = 1;
             while(j < n){
-                if(toks[j].k != MT_NAME) mini_fail(c, "'.nonlocal' needs variable names");
+                if(toks[j].k != MT_NAME) mini_fail(c, "'%s' needs variable names", low);
                 if(s->nnames >= cap){
                     cap = cap ? cap * 2 : 8;
                     s->names = realloc(s->names, (size_t)cap * sizeof(char*));
@@ -11615,11 +11618,11 @@ static MStmt *msp_simple(MSP *p, int li){
                 j++;
                 if(j < n){
                     if(!(toks[j].k == MT_OP && strcmp(toks[j].s, ",") == 0))
-                        mini_fail(c, "'.nonlocal' names must be separated by ','");
+                        mini_fail(c, "'%s' names must be separated by ','", low);
                     j++;
                 }
             }
-            if(s->nnames == 0) mini_fail(c, "'.nonlocal' needs variable names");
+            if(s->nnames == 0) mini_fail(c, "'%s' needs variable names", low);
             return s;
         }
         { char _kl[256]; size_t _ki = 0;
@@ -11828,8 +11831,19 @@ typedef struct { char *name; MiniVal v; } MiniBind;
 typedef struct {
     MiniBind  *vars;   int nvars, cvars;
     char     **nonloc; int nnonloc, cnonloc;
+    char     **glob;   int nglob, cglob;     /* `.global` で宣言した名前 */
     MiniFunc  *func;
 } MiniFrame;
+
+/* ミニ言語のグローバル（`.let` / `.global`）。g_mini_let_init は `.let` を読んだときの
+   値、g_mini_globals はいまの値。パスの頭で初期値に戻し、1 行（1 スロット）を評価する
+   たびにその行の前の値から始め直す。g_mini_line_snap はバンドルの前の値で、pack で
+   組み直すときに戻す。axx.py の State.mini_let_init / mini_globals / mini_line_snap と同じ。 */
+static MiniFrame g_mini_globals, g_mini_let_init, g_mini_line_snap;
+static int g_mini_line_snap_set;
+/* 読んだ `.let` の本文（`.let` の後ろ）と位置。 */
+static char **g_let_text, **g_let_file;
+static int *g_let_line, g_nlet, g_clet;
 
 typedef struct {
     Assembler *asmb;
@@ -11843,6 +11857,7 @@ typedef struct {
     /* この呼び出しが前方参照のラベルとして許した名前（式の節の名前を指す）。 */
     const char **fb; int nfb, cfb;
     int        has_ret;
+    int        letmode;   /* `.let` の式（ラベル・`$$` は使えない） */
 } MiniRun;
 
 static MiniVal mini_eval(MiniRun *r, MExpr *e);
@@ -12028,6 +12043,10 @@ static uint256_t mini_str_to_int(MiniRun *r, MiniVal v){
 static MiniFrame *mini_frame_for(MiniRun *r, const char *name, int *found){
     MiniFrame *top = &r->frames[r->nframes - 1];
     *found = 1;
+    /* `.let` の式の一番外の枠はグローバルの表そのもの（axx.py の _eval_lets() と同じ）。 */
+    if(r->letmode && r->nframes == 1) return &g_mini_globals;
+    for(int i = 0; i < top->nglob; i++)
+        if(strcmp(top->glob[i], name) == 0) return &g_mini_globals;
     int is_nl = 0;
     for(int i = 0; i < top->nnonloc; i++)
         if(strcmp(top->nonloc[i], name) == 0){ is_nl = 1; break; }
@@ -12062,7 +12081,7 @@ static MiniBind *mini_bind_new(MiniFrame *fr, const char *name){
 /* 本体の式評価器に委譲する（ラベル・`$$`・`#記号` を読むため）。未定義ラベル
    由来の値は 0 にして、巨大な番兵をミニ言語の演算へ流し込まない。 */
 static uint256_t mini_core_eval(MiniRun *r, const char *text){
-    if(!r->asmb) mini_fail(&r->c, "'%s' is not available here", text);
+    if(!r->asmb || r->letmode) mini_fail(&r->c, "'%s' is not available here", text);
     int io = 0;
     uint256_t v = expr_expression_caps(r->asmb, text, 0, &CAPS_MINI, &io);
     if(u256_is_undef_derived(v)) return u256_zero();
@@ -12091,6 +12110,7 @@ static MiniVal mini_get(MiniRun *r, const char *name){
     if(!found)
         mini_fail(&r->c, "'.nonlocal %s' found no enclosing definition of '%s'", name, name);
     MiniBind *b = mini_find(fr, name);
+    if(!b && r->letmode) mini_fail(&r->c, "'%s' is used before it is set", name);
     if(!b){
         /* 本体側に無い名前を前方参照のラベルとして許すのは、ラベルがまだ揃って
            いないパス 1 の最初の反復だけ。2 回目からは前回の反復の値が全部あるので、
@@ -12629,12 +12649,38 @@ static void mini_exec(MiniRun *r, MStmt *s){
             if(mini_find(top, s->names[i]))
                 mini_fail(&r->c, "'%s' is already local; '.nonlocal' must come "
                           "before it is set", s->names[i]);
+            for(int g = 0; g < top->nglob; g++)
+                if(strcmp(top->glob[g], s->names[i]) == 0)
+                    mini_fail(&r->c, "'%s' is already '.global'", s->names[i]);
             if(top->nnonloc >= top->cnonloc){
                 top->cnonloc = top->cnonloc ? top->cnonloc * 2 : 8;
                 top->nonloc = realloc(top->nonloc, (size_t)top->cnonloc * sizeof(char*));
                 if(!top->nonloc){ perror("realloc"); exit(1); }
             }
             top->nonloc[top->nnonloc++] = mini_strdup(s->names[i]);
+        }
+        return;
+    }
+    case MS_GLOBAL: {
+        /* `.let` で決めたグローバルをこの関数の中で読み書きする（axx.py の
+           MiniInterp.exec の 'global' と同じ）。 */
+        MiniFrame *top = &r->frames[r->nframes - 1];
+        for(int i = 0; i < s->nnames; i++){
+            if(mini_find(top, s->names[i]))
+                mini_fail(&r->c, "'%s' is already local; '.global' must come "
+                          "before it is set", s->names[i]);
+            for(int g = 0; g < top->nnonloc; g++)
+                if(strcmp(top->nonloc[g], s->names[i]) == 0)
+                    mini_fail(&r->c, "'%s' is already '.nonlocal'", s->names[i]);
+            if(!mini_find(&g_mini_globals, s->names[i]))
+                mini_fail(&r->c, "'.global %s' needs '.let %s=...' in the pattern file",
+                          s->names[i], s->names[i]);
+            if(top->nglob >= top->cglob){
+                top->cglob = top->cglob ? top->cglob * 2 : 8;
+                top->glob = realloc(top->glob, (size_t)top->cglob * sizeof(char*));
+                if(!top->glob){ perror("realloc"); exit(1); }
+            }
+            top->glob[top->nglob++] = mini_strdup(s->names[i]);
         }
         return;
     }
@@ -12720,7 +12766,40 @@ static void mini_frame_clear(MiniFrame *fr){
     free(fr->vars);
     for(int i = 0; i < fr->nnonloc; i++) free(fr->nonloc[i]);
     free(fr->nonloc);
+    for(int i = 0; i < fr->nglob; i++) free(fr->glob[i]);
+    free(fr->glob);
     memset(fr, 0, sizeof(*fr));
+}
+
+/* 読んだ `.let` を捨てる。 */
+static void lets_free(void){
+    for(int i = 0; i < g_nlet; i++){ free(g_let_text[i]); free(g_let_file[i]); }
+    g_nlet = 0;
+}
+
+/* `.let` の本文 text（`.let` の後ろ）を位置といっしょに覚える。 */
+static void lets_add(const char *text, const char *file, int line){
+    if(g_nlet >= g_clet){
+        g_clet = g_clet ? g_clet * 2 : 8;
+        g_let_text = realloc(g_let_text, (size_t)g_clet * sizeof(char*));
+        g_let_file = realloc(g_let_file, (size_t)g_clet * sizeof(char*));
+        g_let_line = realloc(g_let_line, (size_t)g_clet * sizeof(int));
+        if(!g_let_text || !g_let_file || !g_let_line){ perror("realloc"); exit(1); }
+    }
+    g_let_text[g_nlet] = mini_strdup(text);
+    g_let_file[g_nlet] = mini_strdup(file);
+    g_let_line[g_nlet] = line;
+    g_nlet++;
+}
+
+/* グローバルの表 src を dst へ写す（値は複製）。axx.py の _mini_gcopy() と同じ。 */
+static void mini_globals_copy(MiniFrame *dst, const MiniFrame *src){
+    if(dst == src) return;
+    mini_frame_clear(dst);
+    for(int i = 0; i < src->nvars; i++){
+        MiniBind *b = mini_bind_new(dst, src->vars[i].name);
+        b->v = mini_val_copy(&src->vars[i].v);
+    }
 }
 
 /* 関数を 1 回呼ぶ。新しいスコープを積み、入れ子の深さを検査する。 */
@@ -12799,6 +12878,55 @@ static void mfv_free(MiniFuncVec *v){
     for(int i = 0; i < v->len; i++) mini_func_free(v->data[i]);
     free(v->data);
     mfv_init(v);
+}
+
+/* `.let 名前=式` をファイルの順に評価し、グローバルの初期値にする。式はミニ言語の式で、
+   前の `.let` の名前と関数は使えるが、ラベルと `$$` は使えない。axx.py の
+   Assembler._eval_lets() と同じ。 */
+static void eval_lets(Assembler *asmb){
+    mini_frame_clear(&g_mini_globals);
+    for(int k = 0; k < g_nlet; k++){
+        MiniRun r;
+        memset(&r, 0, sizeof(r));
+        r.asmb = asmb;
+        r.letmode = 1;
+        iv_init(&r.out);
+        r.c.file = g_let_file[k];
+        r.c.line = g_let_line[k];
+        r.c.jb_active = 1;
+        r.cframes = 16;
+        r.frames = calloc((size_t)r.cframes, sizeof(MiniFrame));
+        if(!r.frames){ perror("calloc"); exit(1); }
+        r.nframes = 1;
+        MExpr *volatile e = NULL;
+        char *volatile name = NULL;
+        if(setjmp(r.c.jb) == 0){
+            MiniLexBuf *tb = mini_tokbuf();
+            int n = mini_lex(&r.c, g_let_text[k], tb);
+            MTok *t = tb->tok;
+            if(n < 3 || t[0].k != MT_NAME || !(t[1].k == MT_OP && strcmp(t[1].s, "=") == 0))
+                mini_fail(&r.c, "'.let' needs 'name=expression'");
+            name = mini_strdup(t[0].s);
+            MXP ep; ep.t = t + 2; ep.n = n - 2; ep.i = 0; ep.c = &r.c;
+            e = mxp_full(&ep);
+            MiniVal v = mini_eval(&r, e);
+            MiniBind *b = mini_find(&g_mini_globals, name);
+            if(!b) b = mini_bind_new(&g_mini_globals, name);
+            else mini_val_free(&b->v);
+            b->v = v;
+        } else {
+            axx_diagf(1, 0, " error - %s\n", r.c.err ? r.c.err : "?");
+        }
+        for(int i = 0; i < r.nframes; i++) mini_frame_clear(&r.frames[i]);
+        free(r.frames);
+        free(r.fb);
+        free(r.c.err);
+        mini_drop_ret(&r);
+        free(r.out.data);
+        mini_expr_free(e);
+        free(name);
+    }
+    mini_globals_copy(&g_mini_let_init, &g_mini_globals);
 }
 
 /* 関数定義を名前で引く。 */
@@ -13594,6 +13722,7 @@ static void readpat(Assembler *asmb, const char *fn){
         macro_reset_pass_pattern();
         subv_free(&asmb->st.subs);
         mfv_free(&asmb->st.funcs);
+        lets_free();
     }
 
     int nexp = 0;
@@ -13760,6 +13889,15 @@ static void readpat(Assembler *asmb, const char *fn){
                     int nb = axx_skipspc(line, 0);
                     if(line[nb]) mini_func_addline(cur, line, fn, expln[li]);
                 }
+                continue;
+            }
+            if(strcmp(dk, ".LET") == 0){
+                if(cur_sub){
+                    axx_diagf(1, 0, " error - '.let' cannot be written inside "
+                               "'.sub::%s'.\n", cur_sub->name);
+                    continue;
+                }
+                lets_add(line + axx_skipspc(line, 0) + 4, fn, expln[li]);
                 continue;
             }
             if(strcmp(dk, ".ECHO") == 0){
@@ -15481,6 +15619,8 @@ static int vliw_emit_var(Assembler *asmb, const char *line, IVVec *objs){
         IntVec pad; iv_init(&pad);
         for(int i=0;i<rem;i++)
             iv_push(&pad, i<st->vliwnop.len ? st->vliwnop.data[i] : u256_zero());
+        /* 組み直すバンドルと埋める NOP は、バンドルの前のグローバルから（axx.py と同じ）。 */
+        if(g_mini_line_snap_set) mini_globals_copy(&g_mini_globals, &g_mini_line_snap);
         if(!vliw_nops(asmb,full,0,full,&pad)){
             iv_free(&pad); iv_free(&values);
             return 0;
@@ -17818,6 +17958,11 @@ static int lineassemble2_impl(Assembler *asmb, const char *line, int idx,
         diag_replay(st, best.diags, best.diag_seterr, best.diags_len);
         st->expmode = EXP_ASM;
         st->expcaps = &CAPS_ASM;
+        /* ミニ言語のグローバルは、長さの測定・本番のどちらもこの行の前の値から始める。
+           残るのは本番（error_patterns が通ったとき）の結果だけ（axx.py の
+           _assemble_best() と同じ）。 */
+        MiniFrame _g0; memset(&_g0, 0, sizeof(_g0));
+        mini_globals_copy(&_g0, &g_mini_globals);
 
         st->pc_instr_start = st->pc;
         st->pc_instr_end   = st->pc_instr_start;
@@ -17829,6 +17974,7 @@ static int lineassemble2_impl(Assembler *asmb, const char *line, int idx,
             IntVec _probe_objl; iv_init(&_probe_objl);
             int _probe_err_undef_saved = st->error_undefined_label;
             st->error_undefined_label = 0;
+            mini_globals_copy(&g_mini_globals, &_g0);
             makeobj(asmb, i->f[2], &_probe_objl);
             uint256_t _probe_sz = u256_from_i64((int64_t)_probe_objl.len);
             st->pc_instr_end = u256_add(st->pc_instr_start, _probe_sz);
@@ -17840,7 +17986,10 @@ static int lineassemble2_impl(Assembler *asmb, const char *line, int idx,
             st->pass1_size_mode     = _probe_sm_saved;
             st->error_undefined_label = _probe_err_undef_saved;
         }
+        mini_globals_copy(&g_mini_globals, &_g0);
         int err_triggered = dir_error(asmb,i->f[1]);
+        mini_globals_copy(&g_mini_globals, &_g0);
+        mini_frame_clear(&_g0);
         if(!err_triggered){
             makeobj(asmb,i->f[2],objl_out);
             if(st->pas==2 && st->error_undefined_label){
@@ -18775,6 +18924,9 @@ static int lineassemble(Assembler *asmb, const char *line_in){
     IntVec idxs; iv_init(&idxs);
     IntVec objl; iv_init(&objl);
     int new_idx;
+    /* pack でバンドルを組み直すときに、ミニ言語のグローバルをバンドルの前の値へ戻す。 */
+    mini_globals_copy(&g_mini_line_snap, &g_mini_globals);
+    g_mini_line_snap_set = 1;
     int flag=lineassemble2(asmb,processed,0,&idxs,&objl,&new_idx);
 
     st->elf_tracking=0;
@@ -24217,6 +24369,7 @@ int main(int argc, char *argv[]){
     pat_hoist_scan(&st->pat);
     pat_unordered_plan(&st->pat);
     patidx_build(&g_patidx, &st->pat);
+    eval_lets(asmb);
     if(st->had_error){
         fprintf(stderr," error - one or more errors were reported during assembly; "
                        "output would be incomplete or wrong.\n");
@@ -24260,6 +24413,7 @@ int main(int argc, char *argv[]){
 
     if(!sourcefile){
         st->pc=u256_zero(); st->pas=0; st->ln=1;
+        mini_globals_copy(&g_mini_globals, &g_mini_let_init);
         set_current_file(st, "(stdin)");
         char *line=NULL; size_t lcap=0;
         /* VLIW のパケットはファイルと同じく複数の行に分けて書ける。コードが `!!` で
@@ -24269,6 +24423,7 @@ int main(int argc, char *argv[]){
         char *vpend=NULL, *vprev=NULL;
         uint256_t vprev_pc=u256_zero();
         LabelMap vprev_labels; int vprev_has_labels=0;
+        MiniFrame vprev_g; memset(&vprev_g, 0, sizeof(vprev_g));
         while(1){
             printf("%016llx: >> ",(unsigned long long)u256_to_u64(st->pc));
             fflush(stdout);
@@ -24296,6 +24451,7 @@ int main(int argc, char *argv[]){
                 st->pc=vprev_pc;
                 lmap_free(&st->labels);
                 st->labels=vprev_labels; vprev_has_labels=0;
+                mini_globals_copy(&g_mini_globals, &vprev_g);
             } else if(lead==-1 && vprev){
                 /* コメントだけの行は、直前の行と行頭の `!!` の間を切らない。 */
                 lineassemble0(asmb,line);
@@ -24324,6 +24480,8 @@ int main(int argc, char *argv[]){
             }
             uint256_t pc0=st->pc;
             LabelMap labels0; lmap_copy(&labels0,&st->labels);
+            MiniFrame g0; memset(&g0, 0, sizeof(g0));
+            mini_globals_copy(&g0, &g_mini_globals);
             char *sec0=strdup(st->current_section ? st->current_section : "");
             if(!sec0){ perror("strdup"); exit(1); }
             lineassemble0(asmb,text);
@@ -24335,12 +24493,15 @@ int main(int argc, char *argv[]){
                 if(!vprev){ perror("strndup"); exit(1); }
                 vprev_pc=pc0;
                 vprev_labels=labels0; vprev_has_labels=1;
+                mini_globals_copy(&vprev_g, &g0);
             } else lmap_free(&labels0);
+            mini_frame_clear(&g0);
             free(sec0);
             free(text);
         }
         free(vpend); free(vprev);
         if(vprev_has_labels) lmap_free(&vprev_labels);
+        mini_frame_clear(&vprev_g);
         free(line);
     } else {
 #define MAX_RELAX 16
@@ -24379,6 +24540,8 @@ int main(int argc, char *argv[]){
             st->relax_optimistic = (relax == 0);
             st->pc=u256_zero(); st->pas=1; st->ln=1;
             vliw_pend_clear(st);
+            /* ミニ言語のグローバルはパスごとに `.let` の値から（axx.py と同じ）。 */
+            mini_globals_copy(&g_mini_globals, &g_mini_let_init);
             /* ソースの `.reloctype` はパスごとに先頭から効く（前のパスの最後の
                上書きを持ち越さない）。axx.py と同じ。 */
             for(int _rti=0; _rti<4; _rti++) st->reloctype_override[_rti] = -1;
@@ -24520,6 +24683,7 @@ int main(int argc, char *argv[]){
 
         st->pc=u256_zero(); st->pas=2; st->ln=1;
         vliw_pend_clear(st);
+        mini_globals_copy(&g_mini_globals, &g_mini_let_init);
         for(int _rti=0; _rti<4; _rti++) st->reloctype_override[_rti] = -1;
         strcpy(st->lwordchars, AXX_LWORDCHARS_DEFAULT);
         for(int ri=0;ri<st->reloc_count;ri++){
@@ -24703,6 +24867,11 @@ int main(int argc, char *argv[]){
     #undef WRITE_EXPORT
 
 cleanup:
+    mini_frame_clear(&g_mini_globals);
+    mini_frame_clear(&g_mini_let_init);
+    mini_frame_clear(&g_mini_line_snap);
+    lets_free();
+    free(g_let_text); free(g_let_file); free(g_let_line);
     if(st->stdin_tmp_path[0]){
         unlink(st->stdin_tmp_path);
         st->stdin_tmp_path[0] = '\0';

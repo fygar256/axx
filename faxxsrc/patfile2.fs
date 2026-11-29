@@ -47,6 +47,8 @@ defer func-end-file ( fa fu -- )
 : func-end-file-nn56 2drop ; bind func-end-file-nn56 func-end-file
 defer pat-func-reset ( -- )
 : pat-func-reset-nn57 ; bind pat-func-reset-nn57 pat-func-reset
+defer pat-let-add ( a u fa fu ln -- )            \ .let の本文を覚える (mini2.fs の lets-add)
+: pat-let-add-nn79 2drop 2drop drop ; bind pat-let-add-nn79 pat-let-add
 defer pat-func-compile ( -- )
 : pat-func-compile-nn58 ; bind pat-func-compile-nn58 pat-func-compile
 
@@ -153,6 +155,12 @@ defer echo-validate ( a u -- )                   \ .echo の引数を検査 (誤
   a u reduce-spaces { ra ru }
   ra ru dot-kw { ka ku }
   func-active? ka ku s" .FUNC" str=cs or if ra ru ka ku fa fu ln func-handle exit then
+  ka ku s" .LET" str=cs if
+    in-sub @ if
+      mb-reset s"  error - '.let' cannot be written inside '.sub::" mb+ cur-sub-a @ cur-sub-u @ mb+ s" '." mb+ mb-get diag-e exit
+    then
+    ra ru trim 4 /string fa fu ln pat-let-add exit
+  then
   ka ku s" .ECHO" str=cs if
     in-sub @ if
       mb-reset s"  error - '.echo' cannot be written inside '.sub::" mb+ cur-sub-a @ cur-sub-u @ mb+ s" '." mb+ mb-get diag-e exit

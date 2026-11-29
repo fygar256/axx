@@ -1,0 +1,66 @@
+/* ミニ言語のグローバル（.let と .global）。行をまたいで値を持ち越す。letglobal.s で組む。
+/* .let の値は各パスの頭に戻り、ソースの順に 1 行（1 スロット）1 回だけ進む。長さの測定や
+/* パス 1 の反復、pack の組み直しで同じ行を何度評価しても、その行の前の値から始め直す。
+.vliw::32::8::0::"nop"::pack
+.error::9::"No producer in the bundle."
+.let n=0
+.let wr=[-1,-1,-1,-1]
+.let tag="ab"
+.let base=0x10+2
+.let both=[base,base*2]
+.setsym::R0::0
+.setsym::R1::1
+.setsym::R2::2
+.setsym::R3::3
+.check::r::R0,R1,R2,R3
+
+/* 通し番号
+.func cnt()
+.global n
+n = n + 1
+.return n
+.endfunc
+
+/* JMP: 届けば 2 バイト、届かなければ 3 バイト。最後に通し番号。
+.func jmp(d)
+.global n
+n = n + 1
+.if d >= -128 && d <= 127 .then
+.return [0x20, d & 0xff, n]
+.endif
+.return [0x21, d & 0xff, (d >> 8) & 0xff, n]
+.endfunc
+
+/* スロット k が書くレジスタ r（書かなければ -1）を覚える。
+.func slot(k, r)
+.global wr
+wr[k] = r
+.endfunc
+
+/* r を書いた前のスロットまでの距離（Hexagon の new-value の形）。
+.func use(k, r)
+.global wr
+j = k - 1
+.while(j >= 0)
+.if wr[j] == r .then
+wr[k] = -1
+.return 0x80 | (k - j)
+.endif
+j = j - 1
+.endwhile
+.raise 9
+.return 0x80
+.endfunc
+
+/* グローバルの値を出す。
+.func get()
+.global n, tag, base, both
+.return [n, .len(tag), base, both[1]]
+.endfunc
+
+CNT :: .call cnt()
+JMP !a :: .call jmp(a-$$)
+SET r :: .call slot(!!#,r),0x40|r
+USE r :: .call use(!!#,r)
+NOP :: .call slot(!!#,-1),0x00
+GET :: .call get()

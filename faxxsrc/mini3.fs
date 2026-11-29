@@ -54,6 +54,67 @@ variable nframes
 create fr-vars 130 cells allot
 create fr-nl 130 cells allot
 create fr-func 130 cells allot
+create fr-gl 130 cells allot                  \ .global の名前 (無ければ 0)
+variable letmode                              \ .let の式 (ラベル・$$ は使えない)
+
+\ ---- グローバル (.let / .global) ----
+\ gl-heap はいまの値、gl-init は .let を読んだときの値で、どちらもヒープに置く。.call の
+\ 間は gl-work (値は値の領域) で読み書きし、最初の .global で gl-heap から作り、終わりに
+\ ヒープへ書き戻す。axx.py の State.mini_globals / mini_let_init と同じ。
+\ .global の名前は枠の番号 129 (fr-vars の空き) で gl-work を指す。
+129 constant GL-FRAME
+1 lazy-om gl-heap   1 lazy-om gl-init   1 lazy-om gl-work
+1 lazy-om gl-line   1 lazy-om gl-best   1 lazy-om gl-iv0   1 lazy-om gl-ivprev
+variable gl-loaded
+: pv-dup ( v -- pv ) { v }                \ ヒープへの深い写し
+  v v-arr? if
+    v ma-len { n }  n 4 max { cap }
+    4 cap + cells allocate throw { d }
+    2 d !  d 4 cells + d cell+ !  n d 2 cells + !  cap d 3 cells + !
+    n 0 ?do v i ma-ref recurse d i ma-set loop d exit
+  then
+  v v-str? if
+    v v-str { a u }
+    3 cells u + 1+ allocate throw { d }
+    1 d !  d 3 cells + { p }  a p u move  0 p u + c!  p d cell+ !  u d 2 cells + !  d exit
+  then
+  5 cells allocate throw { d }  v d 5 cells move  d ;
+: pv-free ( pv -- ) { d }
+  d v-arr? if d ma-len 0 ?do d i ma-ref recurse loop then
+  d free throw ;
+: av-dup ( pv -- v ) { d }                \ 値の領域への深い写し
+  d v-arr? if
+    d ma-len mi-arr { r }
+    d ma-len 0 ?do d i ma-ref recurse r ma-push loop r exit
+  then
+  d v-str? if d v-str mi-s exit then
+  d v-q mi-int ;
+: gl-free-vals ( om -- ) { om }
+  om om-used 0 ?do i om om-live? if i om om-val @ pv-free then loop
+  om om-clear ;
+: gl-copy ( src dst -- ) { src dst }                \ ヒープの表の写し (axx.py の _mini_gcopy())
+  src dst = if exit then
+  dst gl-free-vals
+  src om-used 0 ?do
+    i src om-live? if i src om-val @ pv-dup  i src om-key dst om-put ! then
+  loop ;
+: gl-load ( -- )                                     \ この .call の gl-work を作る
+  gl-loaded @ if exit then
+  gl-work om-clear
+  gl-heap om-used 0 ?do
+    i gl-heap om-live? if i gl-heap om-val @ av-dup  i gl-heap om-key gl-work om-put ! then
+  loop
+  gl-work GL-FRAME cells fr-vars + !  true gl-loaded ! ;
+: gl-store ( -- )                                    \ gl-work をヒープへ書き戻す
+  gl-loaded @ 0= if exit then
+  gl-work om-used 0 ?do
+    i gl-work om-live? if
+      i gl-work om-val @ pv-dup { nv }
+      i gl-work om-key gl-heap om-put { slot }
+      slot @ ?dup if pv-free then  nv slot !
+    then
+  loop
+  false gl-loaded ! ;
 QB MAX-EMIT * lazy mout
 create mout-str 1 cells allot                 \ (未使用)
 variable nout
@@ -77,6 +138,7 @@ variable ctl-m                                 \ 0 なし 1 break 2 continue 3 r
 : top-frame ( -- n ) nframes @ 1- ;
 : frame-for ( a u -- fr|-1 ) { a u }
   top-frame { t }
+  t cells fr-gl + @ ?dup if a u rot om-find if GL-FRAME exit then then
   a u t cells fr-nl + @ om-find 0= if t exit then
   t 0 ?do
     a u t 1- i - cells fr-vars + @ om-find if t 1- i - unloop exit then
@@ -84,6 +146,7 @@ variable ctl-m                                 \ 0 なし 1 break 2 continue 3 r
 
 : core-eval ( a u -- v )                              \ 本体の式評価器でラベル・$$・#名前を読む
   { a u }
+  letmode @ if rt-head a u repr1 mb+ s"  is not available here" mb+ mini-throw then
   a u 0 expr-mini { q pos }
   q qundef-derived? if q0 else q then mi-int ;
 : core-name? ( a u -- f ) { a u }
@@ -98,6 +161,7 @@ variable ctl-m                                 \ 0 なし 1 break 2 continue 3 r
   a u frame-for { fr }
   fr 0< if rt-head s" '.nonlocal " mb+ a u mb+ s" ' found no enclosing definition of " mb+ a u repr1 mb+ mini-throw then
   a u fr cells fr-vars + @ om-find ?dup if @ exit then
+  letmode @ if rt-head a u repr1 mb+ s"  is used before it is set" mb+ mini-throw then
   permissive? { perm }
   perm if a u mini-suspects om-find 0<> if false to perm then then
   a u core-name? perm or if
@@ -449,12 +513,14 @@ variable echo-cur
   1 om-new { vars }  1 om-new { nl }
   n 0 ?do args i cells + @ mi-copy f i mf-pname vars om-put ! loop
   vars nframes @ cells fr-vars + !  nl nframes @ cells fr-nl + !  f nframes @ cells fr-func + !
+  0 nframes @ cells fr-gl + !
   1 nframes +!
   0 mini-ret !  0 ctl-m !
   f mf-body ?dup if mi-block then
   ctl-m @ 3 = if mini-ret @ else 0 then
   0 ctl-m !
   -1 nframes +!
+  nframes @ cells fr-gl + @ ?dup if om-free then
   vars om-free nl om-free ;
 bind mi-call-impl mi-call
 
@@ -474,7 +540,27 @@ bind mi-call-impl mi-call
     na nu top-frame cells fr-vars + @ om-find if
       rt-head na nu repr1 mb+ s"  is already local; '.nonlocal' must come before it is set" mb+ mini-throw
     then
+    top-frame cells fr-gl + @ ?dup if na nu rot om-find if
+      rt-head na nu repr1 mb+ s"  is already '.global'" mb+ mini-throw
+    then then
     na nu top-frame cells fr-nl + @ om-put drop
+  loop ;
+\ .let で決めたグローバルをこの関数の中で読み書きする (axx.py の MiniInterp.exec の 'global')
+: mi-global ( s -- ) { s }
+  gl-load
+  s 0 sf @ 0 ?do
+    s 1 sf @ i 2 * cells + s@ { na nu }
+    na nu top-frame cells fr-vars + @ om-find if
+      rt-head na nu repr1 mb+ s"  is already local; '.global' must come before it is set" mb+ mini-throw
+    then
+    na nu top-frame cells fr-nl + @ om-find if
+      rt-head na nu repr1 mb+ s"  is already '.nonlocal'" mb+ mini-throw
+    then
+    na nu gl-work om-find 0= if
+      rt-head s" '.global " mb+ na nu mb+ s" ' needs '.let " mb+ na nu mb+ s" =...' in the pattern file" mb+ mini-throw
+    then
+    top-frame cells fr-gl + @ 0= if 1 om-new top-frame cells fr-gl + ! then
+    na nu top-frame cells fr-gl + @ om-put drop
   loop ;
 
 : mi-for-body ( s body-idx -- brk? ) { s bi }

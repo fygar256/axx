@@ -187,6 +187,7 @@ variable vidx-n
     rem 0 ?do
       i vliw-nopn @ < if vliw-nop i + c@ else 0 then qn  vbuf vbuf-n @ QB * + q!  1 vbuf-n +!
     loop
+    gl-line-back                     \ 組み直すバンドルと埋める NOP はバンドルの前のグローバルから
     full 0 full vliw-nops 0= if false exit then
     pc @ { old }
     vbuf-n @ 0 ?do old i + i vb-q outbin loop
