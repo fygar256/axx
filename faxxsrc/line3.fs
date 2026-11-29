@@ -91,7 +91,7 @@ defer macro-reset-pass ( -- )
   nsym-reset
   label-text sb-clear
   la lu label-proc to lu to la
-  la lu vliw-parts vliw-cnt !
+  la lu vliw-parts vliw-cnt !  0 vliw-slot !
   elf-line-begin
   la lu 0 lineassemble2 { idxs flag idx }
   elf-line-end  false sec-frame !

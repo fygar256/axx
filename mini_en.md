@@ -260,11 +260,11 @@ capability descriptor). Called from the mini language it looks like this:
 | `$$` / `$.` | yes | yes |
 | `#symbol` | yes | yes |
 | Pattern variables | yes | **no** |
-| `!!!` / `!!!!` | yes | **no** |
+| `!!!` / `!!!!` / `!!#` | yes | **no** |
 
 Pattern variables are dropped because nothing has bound them at the time a
 `.func` body runs; pass them in at the call site instead, as `.call f(a,b)`.
-`!!!` is dropped for the same kind of reason — it only means anything on a VLIW
+`!!!` and `!!#` are dropped for the same kind of reason — they only mean anything on a VLIW
 pattern line.
 
 A value derived from an undefined label comes through as 0, the same treatment

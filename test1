@@ -195,6 +195,8 @@ caxx $P/itanium.axx $S/vliwcont.s -b b225
 caxx $P/vliw.axx $S/vliwcont.s -v > b226
 caxx $P/vliw.axx < $S/vliwint.s > b227 2>&1
 caxx $P/itanium.axx < $S/vliwint.s > b228 2>&1
+caxx $P/vliwslot.axx $S/vliwslot.s -b b229
+caxx $P/vliwslote.axx $S/vliwslot.s -b b230
 
 # 中核 16 組を他のオプションでも突き合わせる。-b だけでは ELF 出力・DWARF・
 # リスティング・テキスト出力の経路が一度も比較されない。
@@ -436,6 +438,8 @@ paxx $P/itanium.axx $S/vliwcont.s -b a225
 paxx $P/vliw.axx $S/vliwcont.s -v > a226
 paxx $P/vliw.axx < $S/vliwint.s > a227 2>&1
 paxx $P/itanium.axx < $S/vliwint.s > a228 2>&1
+paxx $P/vliwslot.axx $S/vliwslot.s -b a229
+paxx $P/vliwslote.axx $S/vliwslot.s -b a230
 
 paxx $P/4004.axx $S/4004.s -o a31
 paxx $P/z80.axx $S/z80.s -o a32
@@ -636,6 +640,8 @@ check a225 b225
 check a226 b226
 check a227 b227
 check a228 b228
+check a229 b229
+check a230 b230
 
 if [ $FAIL -eq 0 ]; then
     echo "test all passed"

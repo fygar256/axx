@@ -9,7 +9,7 @@ decimal
 variable ex-a  variable ex-u  variable ep
 variable exp-float                 \ 浮動小数点モードか (exp_typ == 'f')
 variable caps-pat                  \ パターン変数を読めるか
-variable caps-vliw                 \ !!! / !!!! を読めるか
+variable caps-vliw                 \ !!! / !!!! / !!# を読めるか
 variable undef-flag                \ error_undefined_label
 variable expr-missing
 variable expr-depth
@@ -18,6 +18,7 @@ variable fdiv0-defer
 variable fdiv0-seen
 variable read-float-var            \ _expr_read_float_var
 variable vliw-cnt  variable vliw-stop
+variable vliw-slot                 \ いま組んでいる命令のバンドルの中の番号 (0 起点、!!#)
 variable in-binlist
 \ パターンの照合 (オペランドの取り込みと error_patterns) と .db などの式を読んでいる
 \ 間だけ立つ印。-o / -E では binary_list の中と同じく、同じセクションのラベルと
@@ -371,6 +372,7 @@ defer recurse-factor
   skipsp
   s" !!!!" qtxt? caps-vliw @ and if 4 adv vliw-stop @ qn exp-float @ if qi>dq then skipsp exit then
   s" !!!" qtxt? caps-vliw @ and if 3 adv vliw-cnt @ qn exp-float @ if qi>dq then skipsp exit then
+  s" !!#" qtxt? caps-vliw @ and if 3 adv vliw-slot @ qn exp-float @ if qi>dq then skipsp exit then
   cur 45 = if
     1 adv recurse-factor dup qundef? 0= if
       exp-float @ if qd fnegate dq else qneg then

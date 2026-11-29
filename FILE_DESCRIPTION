@@ -215,6 +215,13 @@ sparc.axx                           SPARC: V7 / V8 / V9, VIS 1-3, the
                                     the mini language
 vliw.axx                            test pattern file for VLIW
 itanium.axx                         test pattern file for Itanium-style EPIC
+vliwslot.axx                        test pattern file for !!# (the number of
+                                    the instruction in its bundle) in a
+                                    non-EPIC VLIW: Hexagon-style parse bits
+                                    and a TI C6000-style p bit
+vliwslote.axx                       test pattern file for !!# in an EPIC
+                                    bundle with a template (!!# is 0 in the
+                                    template expression)
 bf.axx                              brainfuck virtual CPU system
 test.axx                            test pattern file of some CPUs
 
@@ -646,6 +653,10 @@ vliw_err.s                          for vliw.axx: empty slots and a packet
                                     last line ending with !!; the .equ error
                                     for text after the argument shows !! as
                                     written
+vliwslot.s                          for vliwslot.axx and vliwslote.axx: !!#
+                                    in bundles written on one line, with a
+                                    trailing !! and with a leading !!, and
+                                    in a line that is not a bundle
 bf.s                                hello world for the brainfuck virtual CPU
                                     (bf.axx)
 test.s                              test assemble file for test.axx

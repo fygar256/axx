@@ -68,16 +68,16 @@ above.
 
 All three are intended to produce **byte-identical output** for the same input.
 The bundled pattern files, test sources and the `test1` script exist to check
-exactly that for Paxx and Caxx: `test1` assembles all one hundred and twenty
+exactly that for Paxx and Caxx: `test1` assembles all one hundred and twenty-two
 bundled pattern/source pairs with both and `cmp`s the results, two hundred and
-thirty runs on each side. Besides the `-b` images it compares the translated
+thirty-two runs on each side. Besides the `-b` images it compares the translated
 text of `-V` (the `.textmode` pairs, `exprmiss.axx`, `regress.axx`), the `.echo`
 lines written to standard error (`echo.axx`, `ministr.axx`), the diagnostics of
 the `_err.s` files and of the regression tests, the ELF objects of the
 relocation tests and the `--elfdesc` output. The sixteen core pairs are run
 under `-o`, `-m 3 -f 32 -o`, `-g -o`, `-v` and `-V` as well, so the ELF32 and
 ELF64 objects, the DWARF, the listing and the text output are compared too, for
-two hundred and sixty-four comparisons in all. Appendix B lists them.
+two hundred and sixty-six comparisons in all. Appendix B lists them.
 
 Faxx is not run by `test1`. Where this manual says "both implementations" it
 means Paxx and Caxx, the pair `test1` checks; Faxx follows the same rules,
@@ -3187,7 +3187,7 @@ d = target - $.
 .endfunc
 ```
 
-Pattern variables and `!!!` are *not* available there: nothing has
+Pattern variables, `!!!` and `!!#` are *not* available there: nothing has
 bound them while a `.func` body runs, so pass them in at the call site as
 `.call f(a,b)`. [Section 6.3](#63-what-is-available-where) has the full table.
 A value derived from an undefined label comes through as 0, the same treatment
@@ -4192,7 +4192,8 @@ ad r1,r2,r3 !! lod r4,[0x1234]
 ```
 
 In `binary_list`, `!!!` is the number of instructions joined by `!!`, and
-`!!!!` at the end of a bundle sets the stop bit.
+`!!!!` at the end of a bundle sets the stop bit. `!!#` reads the position of
+the instruction being assembled within its bundle (section 4.5).
 
 A bundle may be split over several lines. A line whose code (the part before
 any `;` comment) ends with `!!` continues on the next line, and the bundle
@@ -4242,7 +4243,37 @@ with `!!`); instructions that take more bytes than the packet's slots hold; and
 string is just text, and so is `\!!` (an escaped `!` followed by `!`,
 chapter 5), so a line ending with either does not continue.
 
-### 4.5 Endianness
+### 4.5 The slot number `!!#`
+
+`!!#` in `binary_list` is the position of the instruction being assembled
+within its bundle, counted from 0. In
+`ad r1,r2,r3 !! lod r4,[0x12] !! jmp 0x34 !!!!`, `ad` is 0, `lod` is 1 and
+`jmp` is 2. Together with `!!!` (the number of instructions) it writes bits
+that depend on where the instruction sits:
+
+```
+/* Hexagon-style parse bits (11 on the last instruction, 10 on the others)
+AD a,b,c::0x01,(!!#==!!!-1?0xC0:0x80)|!!#,a<<4|b,c<<1|(!!#+1<!!!)
+```
+
+- `!!#==!!!-1` is 1 on the last instruction (the shape of Hexagon's parse bits).
+- `!!#+1<!!!` is 1 when the next instruction is in the same bundle (the shape of
+  TI C6000's p bit).
+- The number follows the order of the instructions joined by `!!`, and stays the
+  same when the bundle is split over several lines with a trailing or a leading
+  `!!` (section 4.4). Interactive mode counts again when a leading `!!`
+  reassembles the bundle.
+- On a line with no `!!` (one that is not a bundle) it is 0.
+- The NOPs that fill the empty slots stay the `.vliw` NOP code; `!!#` does not
+  reach them.
+- Inside an EPIC template expression (the value of an `EPIC::` line) it is 0.
+- Like `!!!` / `!!!!`, it is available only in pattern-line expressions
+  (section 6.3).
+
+`vliwslot.axx` (non-EPIC) and `vliwslote.axx` (EPIC), assembled with
+`vliwslot.s`, are bundled as examples.
+
+### 4.6 Endianness
 
 Determined by the order in which you write the values in `binary_list`.
 
@@ -4745,6 +4776,7 @@ pattern variables cannot be referenced from an assembly line.**
 | Term | Meaning |
 |---|---|
 | `!!!` | Number of instructions joined by `!!` |
+| `!!#` | Position of the instruction being assembled within its bundle (from 0, section 4.5) |
 | `%%` | Number of times `%%` has appeared so far (index from 0) |
 | `$$` | Current location counter |
 | `$.` | Start address of the following instruction |
@@ -4827,12 +4859,12 @@ decides, so the feature set changes with the moment of the call:
 | `$$` / `$.` | yes | yes | yes | `$` / `$$`, previous iteration |
 | `#symbol` | yes | yes | yes | — |
 | Pattern variables | yes | uppercase only | no | no |
-| `!!!` / `!!!!` | yes | no | no | no |
+| `!!!` / `!!!!` / `!!#` | yes | no | no | no |
 | `@`, `'`, `*(x,y)` | yes | yes | no | yes |
 
 Pattern variables are dropped for the mini language because nothing has bound
 them while a `.func` body runs — pass them in at the call site instead. `!!!`
-only means anything on a VLIW pattern line. In a pattern file the macro layer
+and `!!#` only mean anything on a VLIW pattern line. In a pattern file the macro layer
 runs before any source is assembled, so it has no labels and no location
 counter to read at all.
 
@@ -5621,6 +5653,8 @@ The x86_64 pattern file is also maintained separately at
 | **a64tox64_axx.axx** | 32 KB | 152 (1,903 expanded) | **bf_aarch64.s** | AArch64 to x86_64 source translator whose output `x86_64.axx` assembles; uses the runtimes `a64rt_axx.s` (Linux) and `a64rt_axx_freebsd.s` (FreeBSD) and the declaration file `a64ext.s` (3.18) |
 | **itanium.axx** | 281 B | 12 | **vliw.s**, **vliwcont.s**, **vliwint.s** | Itanium (EPIC) sketch; incomplete |
 | **vliw.axx** | 192 B | 10 | **vliw.s**, **vliwcont.s**, **vliwint.s**, **vliw_err.s** | Non-EPIC VLIW; test only |
+| **vliwslot.axx** | 787 B | 10 | **vliwslot.s** | The slot number `!!#` (section 4.5) in a non-EPIC VLIW, with Hexagon-style parse bits and a TI C6000-style p bit; test only |
+| **vliwslote.axx** | 823 B | 14 | **vliwslot.s** | The EPIC version of the `!!#` test; `!!#` is 0 in the template expression; test only |
 | **bf.axx** | 128 B | 9 | **bf.s** | Brainfuck virtual CPU; hello-world demo |
 
 The `::` lines column counts the lines containing `::` in the file as written.
@@ -5697,7 +5731,7 @@ drops the label references it read, so for a symbol only the bytes of the
 immediate field read the label, and the relocation lands on that field). The three-operand `IMUL` with an
 immediate and `MOV` with `[RIP+...]` have their 32 / 16 / 8-bit forms too.
 
-`test1` runs all one hundred and twenty pairs through Paxx and Caxx and
+`test1` runs all one hundred and twenty-two pairs through Paxx and Caxx and
 compares the `-b` raw binaries. For the six pairs that use `.textmode`
 (`textmode.axx`, `8080toz80.axx`, `intel2att.axx`, `a64tox64_axx.axx`, `expcap.axx` and `callstr.axx`),
 and for `exprmiss.axx`, which looks at lines let through by `.passthru`, it also compares the translated text each
@@ -5794,7 +5828,7 @@ they do from a file. The `reloctype.s` pair (`x86_64.axx`) compares
 the `-o` relocations of the types chosen with `.reloctype`. The `labelc_err.s` pair
 (`z80.axx`) compares the diagnostics showing that `.labelc` does not reach the
 labels above it. The `vliw_err.s` pair (`vliw.axx`) compares the
-diagnostics of empty slots and of a packet whose instructions do not fit. The `vliwcont.s` pairs (`vliw.axx` and `itanium.axx`) compare bundles split over several lines with trailing and leading `!!` (section 4.4) in the `-b` image and the `-v` listing. The `vliwint.s` pairs (the same two) feed the same continuations to interactive mode on standard input and compare the output and the diagnostics. The `dirjunk_err.s` pair (`z80.axx`)
+diagnostics of empty slots and of a packet whose instructions do not fit. The `vliwcont.s` pairs (`vliw.axx` and `itanium.axx`) compare bundles split over several lines with trailing and leading `!!` (section 4.4) in the `-b` image and the `-v` listing. The `vliwint.s` pairs (the same two) feed the same continuations to interactive mode on standard input and compare the output and the diagnostics. The `vliwslot.s` pairs (`vliwslot.axx` and `vliwslote.axx`) compare the slot number `!!#` (section 4.5) in the `-b` image. The `dirjunk_err.s` pair (`z80.axx`)
 compares the diagnostics of text left after the argument of a directive. `datadir.s`
 compares the data directives such as `.db` (section 5.3): the `-v` listing built
 with three pattern files of different byte order and word width (`datadir.axx`,
@@ -5809,7 +5843,7 @@ The sixteen core pairs (`4004` `z80` `6502` `6800` `6809` `8080` `8048` `8051`
 `68000` `vliw` `itanium` `x86_64` `x86_64m` `bf` `8080toz80` `aarch64`) are run
 under `-o` (the ELF of the pattern's machine; x86-64 ELF64 when it has no `.elfmachine`), `-m 3 -f 32 -o` (ELF32), `-g -o` (with DWARF), `-v` (the
 listing) and `-V` (the text output) as well, to exercise the paths `-b` alone
-never compares, for two hundred and sixty-four comparisons in all.
+never compares, for two hundred and sixty-six comparisons in all.
 
 When comparing under `-g`, run both implementations in the same directory: DWARF
 records the working directory in `DW_AT_comp_dir`, so running them in different
@@ -5847,8 +5881,8 @@ reflects where the work has gone, not the limit of what axx can describe.
 | `format_of_exp_imp_file` | Export/import file format |
 | `axx.1.gz` | Man page |
 
-`test1` assembles all one hundred and twenty bundled pattern/source pairs with
-Paxx and Caxx and compares the results, two hundred and sixty-four comparisons
+`test1` assembles all one hundred and twenty-two bundled pattern/source pairs with
+Paxx and Caxx and compares the results, two hundred and sixty-six comparisons
 in all (Appendix B lists what each pair compares).
 
 ### C.2 External

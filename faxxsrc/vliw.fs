@@ -54,6 +54,7 @@ variable vidx-n
   vliw-instbits @ q-ones { im }
   vliw-tmplbits @ abs q-ones { tm }
   vbits q-ones { pm }
+  0 vliw-slot !                  \ テンプレートの式では !!# は 0 (axx.py と同じ)
   undef-flag @ { prior }  false undef-flag !
   vliw-pat-a k cells + @ vliw-pat-u k cells + @ 0 expr-pat drop
   undef-flag @ report? and if true had-error ! then
@@ -112,7 +113,7 @@ variable vidx-n
 : vliw-process-impl ( la lu idxs flag idx -- vflag ) { la lu idxs flag idx }
   0 vbuf-n !  0 vidx-n !
   vb-append  idxs vidx-add
-  0 vliw-stop !
+  0 vliw-stop !  1 { ns }       \ ns は次の命令の番号 (!!#)
   begin
     la lu idx vliw-skip-sp to idx
     idx lu < if la idx + c@ VLIW-STOP-C = else false then if
@@ -125,8 +126,10 @@ variable vidx-n
         s"  error - directives (e.g. .section/.endsection/.INCLUDE) are not allowed inside VLIW slots (the packet's PC has not advanced yet at this point in the packet)." diag-e
         false exit
       then
+      ns vliw-slot !
       la lu idx lineassemble2 { ni nf nidx }
       nf 0= if false exit then
+      ns 1+ to ns
       nidx to idx
       vb-append  ni vidx-add
       true

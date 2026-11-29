@@ -2473,6 +2473,7 @@ typedef struct {
     int        vliwtemplatebits;
     int        vliwstop;
     int        vcnt;
+    int        vslot;     /* いま組んでいる命令のバンドルの中の番号（0 起点、`!!#`） */
 
     int        expmode;
     const ExprCaps *expcaps;
@@ -3840,6 +3841,7 @@ static void state_init(AsmState *st) {
     st->vliwtemplatebits = 0;
     st->vliwstop = 0;
     st->vcnt = 1;
+    st->vslot = 0;
     st->expmode = EXP_PAT;
     st->expcaps = &CAPS_PAT;
     st->exp_typ_float = 0;
@@ -6085,7 +6087,7 @@ static uint256_t expr_expression_esc(Assembler *asmb, const char *s, int idx, ch
 }
 
 
-/* 単項演算子と組み込み項（`*(x,y)`、`!!!`、`!!!!`）。 */
+/* 単項演算子と組み込み項（`*(x,y)`、`!!!`、`!!!!`、`!!#`）。 */
 static uint256_t expr_factor(Assembler *asmb, const char *s, int idx, int *idx_out){
     AsmState *st=&asmb->st;
     if(st->expr_depth >= EXPR_MAX_DEPTH){
@@ -6113,6 +6115,9 @@ static uint256_t expr_factor_impl(Assembler *asmb, const char *s, int idx, int *
     } else if(idx+3<=slen && strncmp(s+idx,"!!!",3)==0 && st->expcaps->vliw){
         x=u256_from_i64(st->vcnt); idx+=3;
         if(asmb->st.exp_typ_float) x=double_to_u256((double)st->vcnt);
+    } else if(idx+3<=slen && strncmp(s+idx,"!!#",3)==0 && st->expcaps->vliw){
+        x=u256_from_i64(st->vslot); idx+=3;
+        if(asmb->st.exp_typ_float) x=double_to_u256((double)st->vslot);
     } else if(s[idx]=='-'){
         x=expr_factor(asmb,s,idx+1,&idx);
         if(u256_is_undef(x)){
@@ -15284,6 +15289,7 @@ static int vliwprocess(Assembler *asmb, const char *line, IntVec *idxs_in, IntVe
             IntVec new_idxs; iv_init(&new_idxs);
             IntVec new_objl; iv_init(&new_objl);
             int new_idx;
+            st->vslot = objs.len;
             int _slot_ok = lineassemble2(asmb,line,idx,&new_idxs,&new_objl,&new_idx);
             idx=new_idx;
             if(!_slot_ok){
@@ -15328,6 +15334,7 @@ static int vliwprocess(Assembler *asmb, const char *line, IntVec *idxs_in, IntVe
         if(!match && st->vliwtemplatebits!=0) continue;
 
         int io;
+        st->vslot = 0;          /* テンプレートの式では `!!#` は 0（axx.py と同じ） */
         int _tmpl_prior_undef = st->error_undefined_label;
         st->error_undefined_label = 0;
         uint256_t xv=expr_expression_pat(asmb,k->templ,0,&io);
@@ -17717,6 +17724,7 @@ static int lineassemble(Assembler *asmb, const char *line_in){
         }
         if(_has_content) _vcnt++;
         st->vcnt = _vcnt ? _vcnt : 1;
+        st->vslot = 0;
     }
 
     if(st->elf_objfile[0] && st->pas==2){

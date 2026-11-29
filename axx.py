@@ -1407,7 +1407,8 @@ class VLIWState:
 
     bits バンドルのビット数 / instbits 命令のビット数 / templatebits テンプレート欄
     （0 で非 EPIC、負なら左端）/ nop 埋める NOP / slotset `EPIC::` のスロットの組 /
-    cnt `!!` で結んだ命令の数 / stop ストップビット。
+    cnt `!!` で結んだ命令の数 / stop ストップビット / slot いま組んでいる命令の
+    バンドルの中の番号（0 起点、`!!#`）。
     """
 
     def __init__(self):
@@ -1419,9 +1420,10 @@ class VLIWState:
         self.templatebits = 0x00
         self.stop = 0
         self.cnt = 1
+        self.slot = 0
 
     def save(self, slotset=True):
-        """宣言の部分（stop と cnt を除く）を写し取る。"""
+        """宣言の部分（stop・cnt・slot を除く）を写し取る。"""
         return (self.bits, self.instbits, self.templatebits, self.flag,
                 list(self.nop), list(self.slotset) if slotset else None)
 
@@ -3061,7 +3063,7 @@ class ExpressionEvaluator:
     state.exp_typ が 'f' なら浮動小数点で計算する。優先順位（緩いものが外側）:
       term11 ?:   term10 ||   term9 &&   term8 （素通し）  term7 <= < >= > == !=
       term6 '（符号拡張）  term5 ^   term4 |   term3 &   term2 << >>   term1 + -
-      term0 * / // %   term0_0 **   factor 単項 - ~ @・`*(x,y)`・`!!!` `!!!!`   factor1 項
+      term0 * / // %   term0_0 **   factor 単項 - ~ @・`*(x,y)`・`!!!` `!!!!` `!!#`   factor1 項
     """
 
     def __init__(self, state, var_manager, label_manager, symbol_manager, parser):
@@ -3085,7 +3087,8 @@ class ExpressionEvaluator:
             st.expr_depth -= 1
 
     def _factor_impl(self, s, idx):
-        """単項演算子・`*(x,y)`・VLIW の `!!!`（命令の数）と `!!!!`（ストップビット）。残りは factor1。
+        """単項演算子・`*(x,y)`・VLIW の `!!!`（命令の数）・`!!!!`（ストップビット）・`!!#`
+        （命令のバンドルの中の番号）。残りは factor1。
 
         factor1 が進めなければ expr_missing を立て、区切り文字でもなければ警告する。
         """
@@ -3098,6 +3101,9 @@ class ExpressionEvaluator:
             idx += 4
         elif s.startswith('!!!', idx) and st.expcaps.vliw:
             x = st.vliw.cnt
+            idx += 3
+        elif s.startswith('!!#', idx) and st.expcaps.vliw:
+            x = st.vliw.slot
             idx += 3
         elif c == '-':
             x, idx = self.factor(s, idx + 1)
@@ -8334,6 +8340,7 @@ class VLIWProcessor:
                             "are not allowed inside VLIW slots (the packet's PC has not "
                             "advanced yet at this point in the packet).", set_error=True)
                     return False
+                vl.slot = len(objs)
                 idxs, objl, flag, idx = lineassemble2_func(line, idx)
                 if not flag:
                     return False
@@ -8353,6 +8360,7 @@ class VLIWProcessor:
         if k is None:
             st.diag(" error - No vliw instruction-set defined.", set_error=True)
             return False
+        vl.slot = 0             # テンプレートの式では `!!#` は 0（caxx.c と同じ）
         prior = st.error_undefined_label
         st.error_undefined_label = False
         x, _ = self.expr_eval.expression_pat(k[1], 0)
@@ -11579,6 +11587,7 @@ class Assembler:
 
         _vparts = line.replace(VLIW_STOP, VLIW_SEP).split(VLIW_SEP)
         st.vliw.cnt = sum(1 for _p in _vparts if _p != '')
+        st.vliw.slot = 0
 
         if st.elf.objfile and st.relax.pas == 2:
             e = st.elf
