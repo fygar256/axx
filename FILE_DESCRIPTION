@@ -631,8 +631,9 @@ vliw.s                              test assemble file for vliw.axx and
                                     itanium.axx
 vliwcont.s                          for vliw.axx and itanium.axx: bundles
                                     split over several lines with a trailing
-                                    !! (comments and blank lines in between, a
-                                    label on the first line)
+                                    !! or a leading !! (comments and blank
+                                    lines in between, a label on the first
+                                    line)
 vliw_err.s                          for vliw.axx: empty slots and a packet
                                     whose instructions do not fit, which used
                                     to be dropped or cut down without an error;

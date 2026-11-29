@@ -1928,17 +1928,30 @@ class StringUtils:
         return code.rstrip(' \t\n\r'), ''
 
     @staticmethod
-    def vliw_continued(l):
-        """行のコードが VLIW の区切り `!!` で終わっていれば、`;` コメントを除いた行の頭を返す。
+    def vliw_continued(l, next_lead=False):
+        """行が VLIW のパケットの途中で次の行へ続くなら、`;` コメントを除いた行の頭を返す。
 
-        `!!` で終わる行は次の行へ続く（`!!!!` で終わる行は続かない）。区切りの見分けは
+        コードが `!!` で終わる行は続く。next_lead（次のコードのある行が `!!` で始まる）が
+        真なら、コードのある行も続く（`!!!!` で終わる行は続かない）。区切りの見分けは
         split_comment_asm() と同じ（文字列の中と `\\!` は区切りではない）。続かなければ
         None。caxx.c の axx_vliw_continued() と同じ。
         """
         code, cut, _ = StringUtils._scan_comment_asm(l)
-        if code.rstrip(' \t\n\r').endswith(VLIW_SEP):
+        c = code.rstrip(' \t\n\r')
+        if c.endswith(VLIW_SEP) or (next_lead and c and not c.endswith(VLIW_STOP)):
             return l[:cut]
         return None
+
+    @staticmethod
+    def vliw_lead(l):
+        """行のコードが `!!` で始まれば 1、ほかのコードなら 0、コードが無ければ -1（caxx.c の axx_vliw_lead()）。
+
+        `!!!!` で始まる行は `!!` で始まる行ではない。
+        """
+        t = l.lstrip(' \t\n\r')
+        if t == '' or t[0] == ';':
+            return -1
+        return 1 if t.startswith('!!') and not t.startswith('!!!!') else 0
 
     @staticmethod
     def _scan_comment_asm(l):
@@ -11934,9 +11947,17 @@ class Assembler:
             _line_pcs = []
             self.state._macro_line_pcs_cur[_expkey] = _line_pcs
             _mlines = self.macro_proc.expand(af, self.state.current_file)
-            # 行末の `!!` で続く VLIW のパケットは、`!!!!` の行まで（ファイルの最後で途切れたら
-            # 最後の行まで）つないで組む。つないだぶんは空行にし、行番号を保つ
-            # （caxx.c の fileassemble() と同じ）。
+            # 行末の `!!` で続く VLIW のパケットと、次のコードのある行が `!!` で始まる行は、
+            # パケットの最後の行まで（ファイルの最後で途切れたら最後の行まで）つないで組む。
+            # つないだぶんは空行にし、行番号を保つ（caxx.c の fileassemble() と同じ）。
+            # _vnext[k] は k より後ろで最初にコードのある行が `!!` で始まるか。
+            _vnext = [False] * len(_mlines)
+            _vl = False
+            for _mk in range(len(_mlines) - 1, -1, -1):
+                _vnext[_mk] = _vl
+                _vk = StringUtils.vliw_lead(_mlines[_mk][0])
+                if _vk >= 0:
+                    _vl = _vk == 1
             _vpend = None
             for _mk, (_mtext, _mfile, _mln) in enumerate(_mlines):
                 _line_pcs.append(self.state.pc)
@@ -11946,7 +11967,7 @@ class Assembler:
                     _mtext = _vpend + ' ' + _mtext
                     _vpend = None
                 if _mk + 1 < len(_mlines):
-                    _vpend = StringUtils.vliw_continued(_mtext)
+                    _vpend = StringUtils.vliw_continued(_mtext, _vnext[_mk])
                     if _vpend is not None:
                         _mtext = ''
                 self.lineassemble0(_mtext)

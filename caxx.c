@@ -4181,19 +4181,30 @@ static void axx_split_comment_asm(char *l, char **cmt_out) {
     axx_split_comment_asm2(l, cmt_out, NULL, 1);
 }
 
-/* 行のコードが VLIW の区切り `!!` で終わっていれば（`!!!!` は違う）次の行へ続く。
-   続くなら `;` コメントを除いた行の頭の長さを、続かなければ -1 を返す。区切りの
-   見分けは axx_split_comment_asm() と同じ。axx.py の StringUtils.vliw_continued() と同じ。 */
-static int axx_vliw_continued(const char *l) {
+/* 行が VLIW のパケットの途中で次の行へ続くか。コードが `!!` で終わる行は続く。
+   next_lead（次のコードのある行が `!!` で始まる）が真なら、コードのある行も続く
+   （`!!!!` で終わる行は続かない）。続くなら `;` コメントを除いた行の頭の長さを、
+   続かなければ -1 を返す。区切りの見分けは axx_split_comment_asm() と同じ。
+   axx.py の StringUtils.vliw_continued() と同じ。 */
+static int axx_vliw_continued(const char *l, int next_lead) {
     char *b = strdup(l);
     if(!b){ perror("strdup"); exit(1); }
     int cut = 0;
     axx_split_comment_asm2(b, NULL, &cut, 0);
     size_t n = strlen(b);
     while(n>0 && (b[n-1]==' '||b[n-1]=='\t'||b[n-1]=='\n'||b[n-1]=='\r')) n--;
-    int r = (n>0 && b[n-1]==VLIW_SEP_CHAR) ? cut : -1;
+    int r = -1;
+    if(n>0 && (b[n-1]==VLIW_SEP_CHAR || (next_lead && b[n-1]!=VLIW_STOP_CHAR))) r = cut;
     free(b);
     return r;
+}
+
+/* 行のコードが `!!` で始まれば 1、ほかのコードなら 0、コードが無ければ -1
+   （`!!!!` で始まる行は `!!` で始まる行ではない）。axx.py の StringUtils.vliw_lead() と同じ。 */
+static int axx_vliw_lead(const char *l) {
+    while(*l==' '||*l=='\t'||*l=='\n'||*l=='\r') l++;
+    if(!*l || *l==';') return -1;
+    return (l[0]=='!' && l[1]=='!' && !(l[2]=='!' && l[3]=='!')) ? 1 : 0;
 }
 
 /* 空白か VLIW スロット境界まで読む。 */
@@ -22939,10 +22950,22 @@ static void fileassemble(Assembler *asmb, const char *fn){
         MLineVec _mexp = macro_expand(&g_macro, f, st->current_file);
         fclose(f); f=NULL;
         int _lp = mlp_begin(&st->macro_line_pcs_cur, _expkey);
-        /* 行末の `!!` で続く VLIW のパケットは、`!!!!` の行まで（ファイルの最後で
-           途切れたら最後の行まで）つないで組む。つないだぶんは空行にし、行番号を
-           保つ。axx.py の fileassemble() と同じ。 */
+        /* 行末の `!!` で続く VLIW のパケットと、次のコードのある行が `!!` で始まる
+           行は、パケットの最後の行まで（ファイルの最後で途切れたら最後の行まで）
+           つないで組む。つないだぶんは空行にし、行番号を保つ。axx.py の
+           fileassemble() と同じ。_vnext[i] は i より後ろで最初にコードのある行が
+           `!!` で始まるか。 */
         char *_vpend = NULL;
+        char *_vnext = calloc((size_t)_mexp.len + 1, 1);
+        if(!_vnext){ perror("calloc"); exit(1); }
+        {
+            char _vl = 0;
+            for(int _mi=_mexp.len-1; _mi>=0; _mi--){
+                _vnext[_mi] = _vl;
+                int _vk = axx_vliw_lead(_mexp.d[_mi].text);
+                if(_vk >= 0) _vl = (char)(_vk == 1);
+            }
+        }
         for(int _mi=0; _mi<_mexp.len; _mi++){
             mlp_push(&st->macro_line_pcs_cur, _lp, (long long)u256_to_u64(st->pc));
             set_current_file(st, _mexp.d[_mi].file);
@@ -22960,7 +22983,7 @@ static void fileassemble(Assembler *asmb, const char *fn){
                 _mtext = _vjoin;
             }
             if(_mi + 1 < _mexp.len){
-                int _vcut = axx_vliw_continued(_mtext);
+                int _vcut = axx_vliw_continued(_mtext, _vnext[_mi]);
                 if(_vcut >= 0){
                     _vpend = strndup(_mtext, (size_t)_vcut);
                     if(!_vpend){ perror("strndup"); exit(1); }
@@ -22970,6 +22993,7 @@ static void fileassemble(Assembler *asmb, const char *fn){
             lineassemble0(asmb, _mtext);
             free(_vjoin);
         }
+        free(_vnext);
         free(_expkey);
     }
     if(f) fclose(f);

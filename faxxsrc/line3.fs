@@ -213,6 +213,17 @@ defer asm-file-hook ( -- )
   { da du }
   da du fa fu text-lines true ;
 
+\ 表の i 番目に、i より後ろで最初にコードのある行が !! で始まるかを入れる (解放は呼び手)
+: vliw-next-tab ( tab n -- arr ) { tab n }
+  n 1+ cells allocate throw false 0 0 { vn vl vi vk }
+  n 0 ?do
+    n 1- i - to vi
+    vl vn vi cells + !
+    tab vi tl@ vliw-lead to vk
+    vk 0>= if vk 1 = to vl then
+  loop
+  vn ;
+
 : fileassemble ( a u -- ) { fa fu }
   fn-depth @ 0= if macro-reset-pass then
   fn-depth @ fn-depth-max >= if
@@ -234,9 +245,11 @@ defer asm-file-hook ( -- )
     tab n fa fu macro-expand { t2 n2 }
     n2 1+ cells allocate throw { pcs }
     fa fu mline-pcs-cur om-put { psl }  pcs psl !  n2 psl cell+ !
-    \ 行末の !! で続く VLIW のパケットは !!!! の行まで (ファイルの最後で途切れたら最後の
-    \ 行まで) つないで組む。つないだぶんは空行にし、行番号を保つ
+    \ 行末の !! で続く VLIW のパケットと、次のコードのある行が !! で始まる行は、パケットの
+    \ 最後の行まで (ファイルの最後で途切れたら最後の行まで) つないで組む。つないだぶんは
+    \ 空行にし、行番号を保つ
     0 0 0 0 0 0 { pa pu ja ta tu vc }
+    t2 n2 vliw-next-tab { vn }
     n2 0 ?do
       pc @ pcs i cells + !
       t2 i tl-file file!
@@ -249,7 +262,7 @@ defer asm-file-hook ( -- )
         ja to ta  pu tu + 1+ to tu
       then
       i 1+ n2 < if
-        ta tu vliw-cut to vc
+        ta tu vn i cells + @ vliw-cut to vc
         vc 0>= if
           vc allocate throw to pa  ta pa vc move  vc to pu
           s" " to tu to ta
@@ -258,6 +271,7 @@ defer asm-file-hook ( -- )
       ta tu lineassemble0 drop
       ja if ja free throw  0 to ja then
     loop
+    vn free throw
   else 2drop then
   -1 fn-depth +!
   cfa cfu file!  cln line-no ! ;

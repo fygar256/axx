@@ -4205,10 +4205,21 @@ jmp 0x9999 !!!!
 ```
 
 This is the same as the single line
-`ad r1,r2,r3 !! lod r4,[0x1234] !! jmp 0x9999 !!!!`. The `;` comment after a
-`!!` is dropped, and blank or comment-only lines in between are skipped. A line
-may join several instructions with `!!` before it continues, and the first line
-may carry a label. The joined bundle counts as the last physical line, and the
+`ad r1,r2,r3 !! lod r4,[0x1234] !! jmp 0x9999 !!!!`. The `!!` may also open
+the next line instead: a line continues when the next line with code starts
+with `!!` (a line ending with `!!!!` does not continue, and a line starting
+with `!!!!` does not start with `!!`):
+
+```
+ad r1,r2,r3
+!!lod r4,[0x1234]
+!!jmp 0x9999 !!!!
+```
+
+This is the same single line again, and trailing and leading `!!` may be mixed.
+`;` comments are dropped, and blank or comment-only lines in between are
+skipped. A line may join several instructions with `!!` before it continues,
+and the first line may carry a label. The joined bundle counts as the last physical line, and the
 earlier physical lines stay as blank lines, so line numbers in diagnostics and
 in the `-v` listing are those of the file (as with `\` continuation). A
 continuation stays inside one source file (it does not reach into a
@@ -4216,7 +4227,8 @@ continuation stays inside one source file (it does not reach into a
 mode (started without a source file) does not continue lines.
 
 These are errors (they used to drop instructions without a word): an empty
-slot, with nothing before or after a `!!` (`!!ad r1,r2,r3`,
+slot, with nothing before or after a `!!` (a line starting with `!!` that
+follows the first code line of the file or a line ending with `!!!!`,
 `ad r1,r2,r3!! !!!!`, `!!!!` alone, a line ending with `!!` followed by a line
 that starts with `!!` or is `!!!!` alone, and a last line of the file that ends
 with `!!`); instructions that take more bytes than the packet's slots hold; and
@@ -4254,8 +4266,8 @@ Comments start with `;`. A comment is dropped, except in text replacement mode
   number of `\` at the end makes a continuation: a line ending in `\\` ends
   with a literal `\` (see the escapes below) and is not joined. Pattern files
   (section 3.1) and files taken in with `!include` follow the same rule.
-  A VLIW bundle can also go on to the next line with a trailing `!!` and no
-  `\` (section 4.4).
+  A VLIW bundle can also go on to the next line with a `!!` at the end of the
+  line or at the start of the next one, and no `\` (section 4.4).
 - **Escapes.** Outside a string `"..."` and a character constant `'c'`, `\` is
   the escape character of an assembly line: `\c` stands for the one character
   `c` itself, with whatever special meaning `c` would have taken away.
@@ -5776,7 +5788,7 @@ they do from a file. The `reloctype.s` pair (`x86_64.axx`) compares
 the `-o` relocations of the types chosen with `.reloctype`. The `labelc_err.s` pair
 (`z80.axx`) compares the diagnostics showing that `.labelc` does not reach the
 labels above it. The `vliw_err.s` pair (`vliw.axx`) compares the
-diagnostics of empty slots and of a packet whose instructions do not fit. The `vliwcont.s` pairs (`vliw.axx` and `itanium.axx`) compare bundles split over several lines with a trailing `!!` (section 4.4) in the `-b` image and the `-v` listing. The `dirjunk_err.s` pair (`z80.axx`)
+diagnostics of empty slots and of a packet whose instructions do not fit. The `vliwcont.s` pairs (`vliw.axx` and `itanium.axx`) compare bundles split over several lines with trailing and leading `!!` (section 4.4) in the `-b` image and the `-v` listing. The `dirjunk_err.s` pair (`z80.axx`)
 compares the diagnostics of text left after the argument of a directive. `datadir.s`
 compares the data directives such as `.db` (section 5.3): the `-v` listing built
 with three pattern files of different byte order and word width (`datadir.axx`,

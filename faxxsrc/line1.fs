@@ -112,16 +112,29 @@ variable split-cpos
   cmt-b sb$ cpos 0>= if rstrip else rstrip-ws then sdup
   cpos 0>= if a cpos + u cpos - rstrip-ws sdup else s" " then ;
 
-\ 行のコードが VLIW の区切り !! で終われば (!!!! は違う) 次の行へ続く (vliw_continued)。
-\ 続くなら `;` コメントを除いた行の頭の長さを、続かなければ -1 を返す
-: vliw-cut ( a u -- n ) { a u } ar-mark -1 { m r }
+\ 行が VLIW のパケットの途中で次の行へ続くか (vliw_continued)。コードが !! で終わる行は
+\ 続く。nl (次のコードのある行が !! で始まる) が真なら、コードのある行も続く (!!!! で
+\ 終わる行は続かない)。続くなら `;` コメントを除いた行の頭の長さを、続かなければ -1
+: vliw-cut ( a u nl -- n ) { a u nl } ar-mark -1 false { m r c }
   true split-quiet !  a u split-comment 2drop rstrip-ws { ca cu }  false split-quiet !
   cu 0> if
-    ca cu + 1- c@ VLIW-SEP-C = if
-      split-cpos @ to r  r 0< if u to r then
-    then
+    ca cu + 1- c@ VLIW-SEP-C = to c
+    nl if ca cu + 1- c@ VLIW-STOP-C <> if true to c then then
   then
+  c if split-cpos @ to r  r 0< if u to r then then
   m ar-release r ;
+
+\ 行のコードが !! で始まれば 1、ほかのコードなら 0、コードが無ければ -1 (vliw_lead)。
+\ !!!! で始まる行は !! で始まる行ではない
+: vliw-lead ( a u -- n ) { a u } 0 0 { k r }
+  begin k u < if a k + c@ ws? else false then while k 1+ to k repeat
+  k u >= if -1 exit then
+  a k + c@ 59 = if -1 exit then
+  a u k 33 33 at2? if
+    1 to r
+    a u k 2 + 33 33 at2? if 0 to r then
+  then
+  r ;
 
 \ ---- テキスト置換モードの断片 ----
 lazy-sb label-text
