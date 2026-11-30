@@ -352,6 +352,16 @@ a[1:2] = []            /* [1, 3] — the element is removed */
 
 (Each line shows the result when written against `a = [1, 2, 3]`.)
 
+`+` of two arrays is a new array holding both in order; neither operand
+changes. An array cannot be added to a number or a string (an error). The
+length limit is the array limit, 1,048,576.
+
+```
+a = [1, 2]
+c = a + [3] + [] + ["xy"]   /* [1, 2, 3, "xy"]; a stays [1, 2] */
+r = r + [x]                 /* append one element */
+```
+
 Reading a name before it is assigned is an error, so a misspelling does not
 silently read as 0.
 

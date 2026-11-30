@@ -12342,6 +12342,21 @@ static MiniVal mini_eval(MiniRun *r, MExpr *e){
         MiniVal av = mini_eval(r, e->a);
         MiniVal bv = mini_eval(r, e->b);
         if(av.is_str || bv.is_str) return mini_str_binop(r, e->op, av, bv);
+        if(strcmp(e->op, "+") == 0 && av.is_arr && bv.is_arr){
+            /* 配列どうしの `+` はつないだ新しい配列。axx.py の MiniInterp._binop() と同じ。 */
+            long long nn = (long long)av.n + bv.n;
+            if(nn > MINI_MAX_ARRAY){
+                mini_val_free(&av); mini_val_free(&bv);
+                mini_fail(&r->c, "array longer than the maximum length %d", MINI_MAX_ARRAY);
+            }
+            MiniVal v; memset(&v, 0, sizeof(v));
+            v.is_arr = 1;
+            if(nn > 0) mini_arr_reserve(&v, (int)nn);
+            for(int i = 0; i < av.n; i++){ v.n++; mini_arr_put(&v, v.n - 1, mini_arr_get(&av, i)); }
+            for(int i = 0; i < bv.n; i++){ v.n++; mini_arr_put(&v, v.n - 1, mini_arr_get(&bv, i)); }
+            mini_val_free(&av); mini_val_free(&bv);
+            return v;
+        }
         if(av.is_arr) mini_val_free(&bv);
         uint256_t a = mini_need_num(r, av, "an operand");
         uint256_t b = mini_need_num(r, bv, "an operand");
@@ -15902,7 +15917,10 @@ static char *adir_label_processing(Assembler *asmb, const char *l, char *out, si
     int idx;
     idx=axx_get_label_word(l,0,st->lwordchars,label,lblsz);
     int lidx=idx;
-    if(label[0]&&lidx>0&&l[lidx-1]==':'){
+    /* `:` の直後が行末・空白・コメントのときだけラベル（`r1:0 = ...` はラベルでない）。
+       axx.py の label_processing() と同じ。 */
+    if(label[0]&&lidx>0&&l[lidx-1]==':'
+       &&(l[lidx]==0||l[lidx]==' '||l[lidx]=='\t'||l[lidx]==';')){
         idx=axx_skipspc(l,idx);
         char e[256]; idx=axx_get_param_to_spc(l,idx,e,sizeof(e));
         char ue[256]; axx_strupr_to(ue,e,sizeof(ue));

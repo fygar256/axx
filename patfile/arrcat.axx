@@ -1,0 +1,24 @@
+/* ミニ言語の配列どうしの +（arrcat.s で組む）。つないだ新しい配列を作り、元の配列は変えない。
+.func cat()
+a = [1, 2]
+b = [3]
+c = a + b + [] + ["xy", 4]
+c[0] = 9
+.return [.len(c)] + c + a
+.endfunc
+.func grow(n)
+r = []
+.for i in range(n)
+r = r + [i * 3]
+.next
+.return r
+.endfunc
+.let tbl=[0x10, 0x20] + [0x30]
+.func gtbl()
+.global tbl
+tbl = tbl + [.len(tbl)]
+.return tbl
+.endfunc
+CAT :: .call cat()
+GROW !n :: .call grow(n)
+TBL :: .call gtbl()

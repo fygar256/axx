@@ -7015,6 +7015,12 @@ class MiniInterp:
         b = self.eval(e[3], pos)
         if self._is_str(a) or self._is_str(b):
             return self._str_binop(op, a, b, pos)
+        if op == '+' and self._is_arr(a) and self._is_arr(b):
+            # 配列どうしの `+` はつないだ新しい配列（caxx.c の mini_eval() の MX_BIN と同じ）。
+            r = a + b
+            if len(r) > self.MAX_ARRAY:
+                raise _mini_err(pos, f"array longer than the maximum length {self.MAX_ARRAY}")
+            return r
         a = self._need_int(a, pos, 'an operand')
         b = self._need_int(b, pos, 'an operand')
         sa, sb = _mini_signed(a), _mini_signed(b)
@@ -8658,6 +8664,10 @@ class AssemblyDirectiveProcessor:
         label, idx = self.parser.get_label_word(l, 0)
         lidx = idx
         if not (label != "" and idx > 0 and l[idx - 1] == ':'):
+            return l
+        # `:` の直後が行末・空白・コメントのときだけラベル（`r1:0 = ...` はラベルでない）。
+        # caxx.c の adir_label_processing() と同じ。
+        if idx < len(l) and l[idx] not in ' \t;':
             return l
         e, idx = StringUtils.get_param_to_spc(l, StringUtils.skipspc(l, idx))
         if e.translate(_AUPPER) != '.EQU':

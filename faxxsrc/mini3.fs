@@ -257,6 +257,13 @@ lazy-sb mi-sb
   then
   rt-head s" an operand of '" mb+ opid op-text mb+ s" ' must be a number, not a string" mb+ mini-throw 0 ;
 
+\ 配列どうしの + はつないだ新しい配列 (axx.py の MiniInterp._binop() と同じ)
+: arr-concat ( a b -- v ) { a b }
+  a ma-len b ma-len + MAX-ARRAY > if rt-head s" array longer than the maximum length 1048576" mb+ mini-throw then
+  a ma-len b ma-len + mi-arr { r }
+  a ma-len 0 ?do a i ma-ref r ma-push loop
+  b ma-len 0 ?do b i ma-ref r ma-push loop
+  r ;
 : binop ( e -- v ) { e }
   e 0 ef @ { opid }
   opid 2 = if
@@ -269,6 +276,7 @@ lazy-sb mi-sb
   then
   e 1 ef @ mi-eval { a }  e 2 ef @ mi-eval { b }
   a v-str? b v-str? or if opid a b str-binop exit then
+  opid 14 = a v-arr? and b v-arr? and if a b arr-concat exit then
   opid a s" an operand" need-int  b s" an operand" need-int  int-binop ;
 
 \ ---- `.int(文字列)` ----

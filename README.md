@@ -94,7 +94,7 @@ For an imperative assembly language, axx can process the assembly of any process
 
 ## Supported ISAs
 
-`patfile/` ships 61 pattern files. The major ISAs are checked byte for byte against external reference assemblers, and their ELF output links directly.
+`patfile/` ships 83 pattern files. The major ISAs are checked byte for byte against external reference assemblers, and their ELF output links directly.
 
 | ISA | Coverage | Checked against / links with |
 | --- | --- | --- |
@@ -104,6 +104,7 @@ For an imperative assembly language, axx can process the assembly of any process
 | RISC-V | All of RV64: I/M/A/F/D/Q/Zfh/C, bit manipulation, scalar crypto, H, V 1.0 | llvm-mc, `ld -m elf64lriscv` |
 | MIPS | MIPS I to MIPS64 Release 6, BE/LE, o32/n64, DSP, MSA and other extensions | GNU as / llvm-mc, GNU ld |
 | SPARC | V7/V8/V9, VIS 1–3, UA2005/2007, LEON | llvm-mc, ld.lld |
+| Hexagon | V5 to V73 scalar instructions (not HVX), packets, constant extenders, new-value, endloop | llvm-mc 19 / ld.lld 19 |
 | Legacy | 68000, 6809, 6800, 6502, Z80, 8080, 8051, 8048, 4004 | capstone, objdump, MAME, ucsim; edge-case and error tests |
 | Special | VLIW, Itanium-style EPIC, a Brainfuck virtual CPU | Cross-checked between the implementations |
 
@@ -115,9 +116,9 @@ axx has three independent implementations that produce byte-identical output for
 
 | Implementation | Source | Size | Notes |
 | --- | --- | --- | --- |
-| Paxx (Python) | `axx.py` | 13,985 lines | The reference implementation; new features land here first |
-| Caxx (C) | `caxx.c` | 24,078 lines | Fast: the x86\_64 hello world against about 24,000 patterns in about 0.1 s |
-| Faxx (Forth) | `faxx.fs`, `faxxsrc/` (69 files) | 15,072 lines | Runs on gforth, or compiles to an executable with ccforth |
+| Paxx (Python) | `axx.py` | 14,301 lines | The reference implementation; new features land here first |
+| Caxx (C) | `caxx.c` | 24,922 lines | Fast: the x86\_64 hello world against about 24,000 patterns in about 0.1 s |
+| Faxx (Forth) | `faxx.fs`, `faxxsrc/` (69 files) | 15,799 lines | Runs on gforth, or compiles to an executable with ccforth |
 
 The C and Forth versions carry their own 256-bit integer type, so expressions and the mini language wrap around exactly as the Python version does.
 
@@ -133,7 +134,7 @@ make faxx                                                # or build ./faxx with 
 
 ### Testing
 
-`test1` assembles every pattern file / source pair with caxx and paxx, 245 runs on each side, and compares the results with `cmp`. Besides the `-b` images it compares ELF objects (`-o`, ELF64 and ELF32), DWARF (`-g`), listings (`-v`), translated text (`-V`) and the diagnostics on standard error, including the `_err.s` files of lines a pattern file must refuse and the `_edge.s` files of lines at the edges of the ranges.
+`test1` assembles every pattern file / source pair with caxx and paxx, 251 runs on each side, and compares the results with `cmp`. Besides the `-b` images it compares ELF objects (`-o`, ELF64 and ELF32), DWARF (`-g`), listings (`-v`), translated text (`-V`) and the diagnostics on standard error, including the `_err.s` files of lines a pattern file must refuse and the `_edge.s` files of lines at the edges of the ranges.
 
 The two implementations are also checked against each other by differential fuzzing; the disagreements found that way are kept in `regress.axx` and `regress*.s`.
 

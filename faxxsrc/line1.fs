@@ -233,6 +233,8 @@ variable vliw-pend-sa  variable vliw-pend-su
   k to nl
   k u < if a k + c@ 58 = else false then 0= if a u exit then
   k 1+ u < if a k 1+ + c@ 61 = else false then if a u exit then
+  \ : の直後が行末・空白・コメントのときだけラベル (r1:0 = ... はラベルでない。axx.py と同じ)
+  k 1+ u < if a k 1+ + c@ { c2 } c2 32 <> c2 9 <> and c2 59 <> and if a u exit then then
   nl 1+ to lend
   a lend + u lend - param-spc { ra ru ta tu }
   ta tu s" .EQU" str=ci if

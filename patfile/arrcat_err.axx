@@ -1,0 +1,17 @@
+/* 配列どうしの + の誤り（arrcat_err.s で組む）。配列と数、文字列と配列は足せない。
+.func an()
+.return [1] + 2
+.endfunc
+.func na()
+.return 2 + [1]
+.endfunc
+.func sa()
+.return "s" + [1]
+.endfunc
+.func am()
+.return [1] - [2]
+.endfunc
+AN :: .call an()
+NA :: .call na()
+SA :: .call sa()
+AM :: .call am()

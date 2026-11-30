@@ -68,16 +68,16 @@ above.
 
 All three are intended to produce **byte-identical output** for the same input.
 The bundled pattern files, test sources and the `test1` script exist to check
-exactly that for Paxx and Caxx: `test1` assembles all one hundred and thirty-three
+exactly that for Paxx and Caxx: `test1` assembles all one hundred and thirty-nine
 bundled pattern/source pairs with both and `cmp`s the results, two hundred and
-forty-five runs on each side. Besides the `-b` images it compares the translated
+fifty-one runs on each side. Besides the `-b` images it compares the translated
 text of `-V` (the `.textmode` pairs, `exprmiss.axx`, `regress.axx`), the `.echo`
 lines written to standard error (`echo.axx`, `ministr.axx`), the diagnostics of
 the `_err.s` files and of the regression tests, the ELF objects of the
 relocation tests and the `--elfdesc` output. The sixteen core pairs are run
 under `-o`, `-m 3 -f 32 -o`, `-g -o`, `-v` and `-V` as well, so the ELF32 and
 ELF64 objects, the DWARF, the listing and the text output are compared too, for
-two hundred and seventy-nine comparisons in all. Appendix B lists them.
+two hundred and eighty-five comparisons in all. Appendix B lists them.
 
 Faxx is not run by `test1`. Where this manual says "both implementations" it
 means Paxx and Caxx, the pair `test1` checks; Faxx follows the same rules,
@@ -3301,6 +3301,16 @@ a[1:2] = []            /* [1, 3] — the element is removed */
 
 (Each line shows the result when written against `a = [1, 2, 3]`.)
 
+`+` of two arrays is a new array holding both in order; neither operand
+changes. An array cannot be added to a number or a string (an error). The
+length limit is the array limit, 1,048,576.
+
+```
+a = [1, 2]
+c = a + [3] + [] + ["xy"]   /* [1, 2, 3, "xy"]; a stays [1, 2] */
+r = r + [x]                 /* append one element */
+```
+
 #### Strings
 
 Besides integers and arrays, a value can be a **string**. It is written `"..."`
@@ -4446,6 +4456,17 @@ within the bundle.
   type, use `.elfpcguess::1` or a `.reloc` type, as on an ordinary line. The
   addend is chosen so that after linking the field holds the value the
   pattern computed.
+- The same holds for PC-relative types with `.elffield` (instruction fields).
+  The pattern counts the field's value from `$$` (the start of the packet), so
+  when the field is not at the start of the packet (a later slot, or a field
+  in a later word through a `.elffield` offset or an extra `@4` relocation),
+  the difference is added to the addend. When `.elfresolve` lets axx resolve
+  a local label of the same section, the field gets the same value. On an
+  ordinary machine, whose field is at the start of the line, the difference
+  is 0.
+- In a pattern file with `.vliw`, a data directive line such as `.dd ext` gets
+  relocations like an ordinary line (and appears in the `-g` line table and
+  the `-v` listing).
 
 `vliwreloc.axx` (var), `vliwrelocp.axx` (pack), `vliwrelocf.axx` (fixed) and
 `vliwrelocx.axx` (a layout that cannot have them), assembled with
@@ -4454,6 +4475,52 @@ within the bundle.
 ### 4.8 Endianness
 
 Determined by the order in which you write the values in `binary_list`.
+
+### 4.9 Example: Qualcomm Hexagon (`hexagon.axx`)
+
+`hexagon.axx` is a pattern file for practical use covering the Hexagon V5 to
+V73 scalar instructions (not HVX). It was generated mechanically from the LLVM
+19 instruction tables (`HexagonDepInstrInfo.td`, and `HexagonDepMappings.td`
+for the aliases), and every row of its 1,688 instructions, 147 aliases and 21
+pseudo instructions that llvm-mc expands itself was checked byte for byte
+against llvm-mc 19 (`-triple=hexagon -mattr=-duplex`) with random operands.
+Its `-o` ELF32 objects (RELA, `R_HEX_*`) link with ld.lld 19 to the same result
+as llvm-mc's objects. The syntax follows llvm-mc, with these differences:
+
+| llvm-mc | `hexagon.axx` |
+|---|---|
+| `{ r0 = r1; r2 = memw(r3) }` | `r0 = r1 !! r2 = memw(r3)` |
+| `{ a; b }:endloop0` (`:endloop1`, `:endloop01`) | `endloop0 !! a !! b` (the first slot of the packet) |
+| a compound instruction `p0 = cmp.eq(r1,#1); if (p0.new) jump:t L` | write the `;` as `\;` (`;` starts a comment) |
+| a number as a branch target (`jump 0x40`) is a distance from the PC | an address (a label works the same in both) |
+| a conditional branch to an external symbol is extended automatically | not extended (write `##` for the same result) |
+| `immext(#x)` | not written (use `##x`) |
+
+- Packets are laid out by the `var` mode of `.vliw` (section 4.6), 1 to 4
+  words with no padding. Parse bits are set per word: 11 on the last word,
+  and 10 on the first word for `endloop0` (on the second for `endloop1`). Too
+  few words are filled with `nop`, as llvm-mc does.
+- An extendable immediate gets a constant-extender word in front when it does
+  not fit its field or contains a label; `##` always extends.
+  `combine(#a,#b)` chooses which operand to extend by value, as llvm-mc does.
+- A new-value operand (`memw(r0) = r1.new`, `if (cmp.eq(r1.new,r2)) jump
+  ...`) gets the distance to the earlier slot of the same packet that wrote
+  `r1`, found by recording each slot's register in a mini-language global
+  (section 3.15). It is an error when there is no such slot.
+- Three things differ from llvm-mc on purpose. `r0 = add(pc,##sym)` gives
+  R_HEX_6_PCREL_X (llvm-mc gives R_HEX_6_X, and the linked value is wrong). An
+  immediate that is not aligned (`memw(r0+#2)`) is put in exactly with an
+  extender (llvm-mc silently drops its low bits). An immediate wider than 32
+  bits is an error (llvm-mc silently truncates it).
+- The instructions of a packet are laid out in the order written. llvm-mc
+  reorders them to meet the slot constraints, so a packet may come out in a
+  different order (with the same meaning).
+- ld.lld 19 cannot handle the GP-relative R_HEX_GPREL16_0 to _3.
+- Register names such as `sa0`, `gp`, `usr` and `elr` cannot be labels.
+
+The tests are `hexagon.s` (an even sample of the instruction table; the whole
+file matches llvm-mc), `hexagon_reloc.s` (`-o`) and `hexagon_err.s` (lines to
+refuse).
 
 ---
 
@@ -4521,6 +4588,13 @@ label4: .equ label1
 A label is a sequence of letters, digits and some symbols, starting with a
 non-digit. A label defined with `.equ` loses its relocation information and is
 treated as a constant.
+
+A `name:` at the start of a line is a label only when the `:` is followed by
+the end of the line, a space, a tab or a `;` comment. A line where any other
+character follows (`r1:0 = combine(r2,r3)`, `a:b`) defines no label and is
+matched as an instruction as a whole, so an instruction cannot follow a label
+without a space (`label:nop`). The example is `labelcolon.axx` /
+`labelcolon.s`.
 
 `.equ` may refer to a label defined further on. Forward references are settled
 by the pass 1 iterations (relaxation), so a chain such as `a: .equ b+1` /
@@ -5760,7 +5834,7 @@ minutes).
 `68000.axx`, `z80.axx`, `8080.axx`, `8048.axx`, `8051.axx`, `6502.axx`,
 `6800.axx`, `6809.axx`, `4004.axx`, `riscv64full.axx`, `mips.axx`, `mipsel.axx`,
 `mips64.axx`, `mips64el.axx`, `mipsr6.axx`, `mipsr6el.axx`, `mips64r6.axx`,
-`mips64r6el.axx` and `sparc.axx` are for practical use;
+`mips64r6el.axx`, `sparc.axx` and `hexagon.axx` are for practical use;
 `riscv64.axx` within the RV64I base integer subset, and `aarch64_logical.axx` and
 `aarch64_logical_mini.axx` within the one instruction group they cover. The rest
 are test fixtures.
@@ -5834,6 +5908,7 @@ The x86_64 pattern file is also maintained separately at
 | **intel2att.axx** | 12 KB | 60 (3,437 expanded) | **intel2att.s** | x86-64 Intel to AT&T source translator; `.textmode`, `!Y`, `!L` and macro-layer pattern generation (3.18). The translated text assembles with GNU as |
 | **a64tox64_axx.axx** | 32 KB | 152 (1,903 expanded) | **bf_aarch64.s** | AArch64 to x86_64 source translator whose output `x86_64.axx` assembles; uses the runtimes `a64rt_axx.s` (Linux) and `a64rt_axx_freebsd.s` (FreeBSD) and the declaration file `a64ext.s` (3.18) |
 | **itanium.axx** | 281 B | 12 | **vliw.s**, **vliwcont.s**, **vliwint.s** | Itanium (EPIC) sketch; incomplete |
+| **hexagon.axx** | 510 KB | 4,469 | **hexagon.s**, **hexagon_reloc.s**, **hexagon_err.s** | Qualcomm Hexagon V5 to V73 scalar instructions (not HVX): 1,688 instructions, 147 aliases and 21 pseudo instructions, packets with `!!`, parse bits, constant extenders, new-value operands and `:endloop` (section 4.9). `-o` gives ELF32 (RELA, `R_HEX_*`). Generated from the LLVM 19 instruction tables, every row checked against llvm-mc 19, linked with ld.lld 19 |
 | **vliw.axx** | 192 B | 10 | **vliw.s**, **vliwcont.s**, **vliwint.s**, **vliw_err.s** | Non-EPIC VLIW; test only |
 | **vliwslot.axx** | 787 B | 10 | **vliwslot.s** | The slot number `!!#` (section 4.5) in a non-EPIC VLIW, with Hexagon-style parse bits and a TI C6000-style p bit; test only |
 | **vliwslote.axx** | 823 B | 14 | **vliwslot.s** | The EPIC version of the `!!#` test; `!!#` is 0 in the template expression; test only |
@@ -5848,6 +5923,9 @@ The x86_64 pattern file is also maintained separately at
 | **letglobal.axx** | 1.6 KB | 52 | **letglobal.s** | Mini-language globals `.let` / `.global` (section 3.15): a serial number and the distance to an earlier slot of the bundle (Hexagon new-value style); test only |
 | **letglobal_err.axx** | 439 B | 24 | **letglobal_err.s** | Errors of `.global` at run time; test only |
 | **letdecl_err.axx** | 269 B | 16 | **letglobal_err.s** | Errors of `.let` and an empty `.global` found when the file is read; test only |
+| **arrcat.axx** | 483 B | 23 | **arrcat.s** | `+` of two arrays in the mini language (section 3.15); test only |
+| **arrcat_err.axx** | 332 B | 16 | **arrcat_err.s** | Errors of `+` between an array and a number or string; test only |
+| **labelcolon.axx** | 301 B | 4 | **labelcolon.s** | When a `name:` at the start of a line is a label (section 5.1); test only |
 | **bf.axx** | 128 B | 9 | **bf.s** | Brainfuck virtual CPU; hello-world demo |
 
 The `::` lines column counts the lines containing `::` in the file as written.
@@ -5924,7 +6002,7 @@ drops the label references it read, so for a symbol only the bytes of the
 immediate field read the label, and the relocation lands on that field). The three-operand `IMUL` with an
 immediate and `MOV` with `[RIP+...]` have their 32 / 16 / 8-bit forms too.
 
-`test1` runs all one hundred and thirty-three pairs through Paxx and Caxx and
+`test1` runs all one hundred and thirty-nine pairs through Paxx and Caxx and
 compares the `-b` raw binaries. For the six pairs that use `.textmode`
 (`textmode.axx`, `8080toz80.axx`, `intel2att.axx`, `a64tox64_axx.axx`, `expcap.axx` and `callstr.axx`),
 and for `exprmiss.axx`, which looks at lines let through by `.passthru`, it also compares the translated text each
@@ -6021,7 +6099,7 @@ they do from a file. The `reloctype.s` pair (`x86_64.axx`) compares
 the `-o` relocations of the types chosen with `.reloctype`. The `labelc_err.s` pair
 (`z80.axx`) compares the diagnostics showing that `.labelc` does not reach the
 labels above it. The `vliw_err.s` pair (`vliw.axx`) compares the
-diagnostics of empty slots and of a packet whose instructions do not fit. The `vliwcont.s` pairs (`vliw.axx` and `itanium.axx`) compare bundles split over several lines with trailing and leading `!!` (section 4.4) in the `-b` image and the `-v` listing. The `vliwint.s` pairs (the same two) feed the same continuations to interactive mode on standard input and compare the output and the diagnostics. The `vliwslot.s` pairs (`vliwslot.axx` and `vliwslote.axx`) compare the slot number `!!#` (section 4.5) in the `-b` image. The `vliwmode.s` pairs (`vliwvar.axx`, `vliwpack.axx` and `vliwnop.axx`) compare the `.vliw` modes and NOP instructions (section 4.6) in the `-b` image, and for `vliwpack.axx` also the labels and `$$` moved past the padding in the `-v` listing; the `vliwmode_err.s` pair (`vliwmode_err.axx`) compares their diagnostics. The `vliwreloc.s` pairs compare relocations inside bundles (section 4.7) in the `-o` ELF of `vliwreloc.axx`, `vliwrelocp.axx` and `vliwrelocf.axx`, and the diagnostics of a layout that cannot have them with `vliwrelocx.axx`. The `letglobal.s` pair compares the mini-language globals (section 3.15) in the `-b` image and the `-v` listing, and the `letglobal_err.s` pairs compare the diagnostics of `letglobal_err.axx` and `letdecl_err.axx`. The `dirjunk_err.s` pair (`z80.axx`)
+diagnostics of empty slots and of a packet whose instructions do not fit. The `vliwcont.s` pairs (`vliw.axx` and `itanium.axx`) compare bundles split over several lines with trailing and leading `!!` (section 4.4) in the `-b` image and the `-v` listing. The `vliwint.s` pairs (the same two) feed the same continuations to interactive mode on standard input and compare the output and the diagnostics. The `vliwslot.s` pairs (`vliwslot.axx` and `vliwslote.axx`) compare the slot number `!!#` (section 4.5) in the `-b` image. The `vliwmode.s` pairs (`vliwvar.axx`, `vliwpack.axx` and `vliwnop.axx`) compare the `.vliw` modes and NOP instructions (section 4.6) in the `-b` image, and for `vliwpack.axx` also the labels and `$$` moved past the padding in the `-v` listing; the `vliwmode_err.s` pair (`vliwmode_err.axx`) compares their diagnostics. The `vliwreloc.s` pairs compare relocations inside bundles (section 4.7) in the `-o` ELF of `vliwreloc.axx`, `vliwrelocp.axx` and `vliwrelocf.axx`, and the diagnostics of a layout that cannot have them with `vliwrelocx.axx`. The `letglobal.s` pair compares the mini-language globals (section 3.15) in the `-b` image and the `-v` listing, and the `letglobal_err.s` pairs compare the diagnostics of `letglobal_err.axx` and `letdecl_err.axx`. The `arrcat.s` pair compares `+` of two arrays in the `-b` image, the `arrcat_err.s` pair its errors, and the `labelcolon.s` pair the label rule in the `-v` listing. The `hexagon.s` pair compares a sample of the Hexagon instructions in the `-b` image, the `hexagon_reloc.s` pair the `-o` ELF, and the `hexagon_err.s` pair the diagnostics of the lines to refuse. The `dirjunk_err.s` pair (`z80.axx`)
 compares the diagnostics of text left after the argument of a directive. `datadir.s`
 compares the data directives such as `.db` (section 5.3): the `-v` listing built
 with three pattern files of different byte order and word width (`datadir.axx`,
@@ -6036,7 +6114,7 @@ The sixteen core pairs (`4004` `z80` `6502` `6800` `6809` `8080` `8048` `8051`
 `68000` `vliw` `itanium` `x86_64` `x86_64m` `bf` `8080toz80` `aarch64`) are run
 under `-o` (the ELF of the pattern's machine; x86-64 ELF64 when it has no `.elfmachine`), `-m 3 -f 32 -o` (ELF32), `-g -o` (with DWARF), `-v` (the
 listing) and `-V` (the text output) as well, to exercise the paths `-b` alone
-never compares, for two hundred and seventy-nine comparisons in all.
+never compares, for two hundred and eighty-five comparisons in all.
 
 When comparing under `-g`, run both implementations in the same directory: DWARF
 records the working directory in `DW_AT_comp_dir`, so running them in different
@@ -6074,8 +6152,8 @@ reflects where the work has gone, not the limit of what axx can describe.
 | `format_of_exp_imp_file` | Export/import file format |
 | `axx.1.gz` | Man page |
 
-`test1` assembles all one hundred and thirty-three bundled pattern/source pairs with
-Paxx and Caxx and compares the results, two hundred and seventy-nine comparisons
+`test1` assembles all one hundred and thirty-nine bundled pattern/source pairs with
+Paxx and Caxx and compares the results, two hundred and eighty-five comparisons
 in all (Appendix B lists what each pair compares).
 
 ### C.2 External

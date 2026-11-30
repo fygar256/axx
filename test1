@@ -210,6 +210,12 @@ caxx $P/letglobal.axx $S/letglobal.s -b b240
 caxx $P/letglobal.axx $S/letglobal.s -v > b241
 caxx $P/letglobal_err.axx $S/letglobal_err.s -b b242 2>&1 | grep -v '^raw: wrote ' > b242e
 caxx $P/letdecl_err.axx $S/letglobal_err.s -b b243 2>&1 | grep -v '^raw: wrote ' > b243e
+caxx $P/arrcat.axx $S/arrcat.s -b b244
+caxx $P/arrcat_err.axx $S/arrcat_err.s -b b245 2>&1 | grep -v '^raw: wrote ' > b245e
+caxx $P/labelcolon.axx $S/labelcolon.s -v > b246
+caxx $P/hexagon.axx $S/hexagon.s -b b247
+caxx $P/hexagon.axx $S/hexagon_reloc.s -o b248
+caxx $P/hexagon.axx $S/hexagon_err.s -b b249 2>&1 | grep -v '^raw: wrote ' > b249e
 
 # 中核 16 組を他のオプションでも突き合わせる。-b だけでは ELF 出力・DWARF・
 # リスティング・テキスト出力の経路が一度も比較されない。
@@ -466,6 +472,12 @@ paxx $P/letglobal.axx $S/letglobal.s -b a240
 paxx $P/letglobal.axx $S/letglobal.s -v > a241
 paxx $P/letglobal_err.axx $S/letglobal_err.s -b a242 2>&1 | grep -v '^raw: wrote ' > a242e
 paxx $P/letdecl_err.axx $S/letglobal_err.s -b a243 2>&1 | grep -v '^raw: wrote ' > a243e
+paxx $P/arrcat.axx $S/arrcat.s -b a244
+paxx $P/arrcat_err.axx $S/arrcat_err.s -b a245 2>&1 | grep -v '^raw: wrote ' > a245e
+paxx $P/labelcolon.axx $S/labelcolon.s -v > a246
+paxx $P/hexagon.axx $S/hexagon.s -b a247
+paxx $P/hexagon.axx $S/hexagon_reloc.s -o a248
+paxx $P/hexagon.axx $S/hexagon_err.s -b a249 2>&1 | grep -v '^raw: wrote ' > a249e
 
 paxx $P/4004.axx $S/4004.s -o a31
 paxx $P/z80.axx $S/z80.s -o a32
@@ -681,6 +693,12 @@ check a240 b240
 check a241 b241
 check a242e b242e
 check a243e b243e
+check a244 b244
+check a245e b245e
+check a246 b246
+check a247 b247
+check a248 b248
+check a249e b249e
 
 if [ $FAIL -eq 0 ]; then
     echo "test all passed"

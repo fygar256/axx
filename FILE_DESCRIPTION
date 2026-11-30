@@ -213,6 +213,17 @@ sparc.axx                           SPARC: V7 / V8 / V9, VIS 1-3, the
                                     the GOT / TLS ones); ELF64 SPARCV9 objects
                                     with -o. written with the macro layer and
                                     the mini language
+hexagon.axx                         Qualcomm Hexagon V5 to V73 scalar
+                                    instructions (no HVX), generated from the
+                                    LLVM 19 instruction tables: 1,688
+                                    instructions, 147 aliases and 21
+                                    assembler pseudo instructions, packets
+                                    with !!, parse bits, constant extenders
+                                    (##), new-value operands and :endloop
+                                    (mini-language globals); ELF32 objects
+                                    with -o (R_HEX_*), every row checked
+                                    against llvm-mc 19 and linked with ld.lld
+                                    19
 vliw.axx                            test pattern file for VLIW
 itanium.axx                         test pattern file for Itanium-style EPIC
 vliwslot.axx                        test pattern file for !!# (the number of
@@ -248,6 +259,16 @@ letglobal_err.axx                   test pattern file for the errors of
 letdecl_err.axx                     test pattern file for the errors of
                                     `.let` (and an empty `.global`) found
                                     when the pattern file is read
+arrcat.axx                          `+` of two arrays in the mini language:
+                                    a new array holding both, the operands
+                                    unchanged (also on a .let global)
+arrcat_err.axx                      test pattern file for the errors of `+`
+                                    between an array and a number or string
+labelcolon.axx                      a `name:` at the start of a line is a
+                                    label only when the `:` is followed by
+                                    the end of the line, a space or a
+                                    comment; `r1:0 = ...` and `a:b` are
+                                    matched as instructions (manual 5.1)
 vliwreloc.axx                       test pattern file for -o relocations
                                     inside VLIW bundles in the var mode
                                     (Hexagon-style; test relocation numbers)
@@ -671,6 +692,19 @@ sparc_reloc2.s                      the relocations sparc_reloc.s does not
                                     (R_SPARC_DISP*), checked against llvm-mc
                                     19 and ld.lld 19
 sparc_err.s                         data directives whose value does not fit
+hexagon.s                           test assemble file for hexagon.axx: an
+                                    even sample of the instruction table
+                                    (every 12th) plus packets, endloop,
+                                    new-value, extenders and the pseudo
+                                    instructions; the whole file matches
+                                    llvm-mc 19 byte for byte
+hexagon_reloc.s                     the relocating operands of hexagon.axx
+                                    against an external symbol, for -o
+                                    (branches in later slots, extenders,
+                                    .dd in a VLIW file); the types, offsets
+                                    and addends match llvm-mc 19 and the
+                                    objects link with ld.lld 19
+hexagon_err.s                       lines hexagon.axx must refuse
 vliw.s                              test assemble file for vliw.axx and
                                     itanium.axx
 vliwcont.s                          for vliw.axx and itanium.axx: bundles
@@ -732,6 +766,9 @@ exprmiss.s                          test assemble file for exprmiss.axx
 ministr.s                           test assemble file for ministr.axx
 letglobal.s                         test assemble file for letglobal.axx
 letglobal_err.s                     for letglobal_err.axx and letdecl_err.axx
+arrcat.s                            test assemble file for arrcat.axx
+arrcat_err.s                        test assemble file for arrcat_err.axx
+labelcolon.s                        test assemble file for labelcolon.axx
 endsub.s                            test assemble file for endsub.axx
 unordered.s                         test assemble file for unordered.axx
 as.s                                test assemble file for as.axx (-b, and -o
