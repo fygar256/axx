@@ -32,7 +32,7 @@ variable d-builtin  -1 d-builtin !
 1 lazy-om d-extra                           \ 型の綴り -> om (添える型の綴り -> シンボル)
 4 lazy-om d-diff                            \ 幅 -> 足す型 a u, 引く型 a u
 4 lazy-om d-diff-t
-2 lazy-om d-encode                          \ 型の綴り -> 関数名
+3 lazy-om d-encode                          \ 型の綴り -> 関数名, 範囲を関数に任せるか
 1 lazy-om d-anchor
 1 lazy-om d-resolve
 2 lazy-om d-unaligned
@@ -317,11 +317,16 @@ defer mt-named-find ( a u -- rt true | false )
   ua uu sl dstr ;
 
 : de-encode ( row -- ) { r }
-  r 1 rf strip-st { ta tu }  r 2 rf strip-st { fa fu }
+  r 1 rf strip-st { ta tu }  r 2 rf strip-st { fa fu }  r 3 rf strip-st { ra ru }
   tu 0= fu 0= or if s"  error - .elfencode: a relocation type and a function name are required." diag-e exit then
-  ta tu d-encode om-find ?dup if dstr@ fa fu str=cs if exit then then
-  ta tu d-encode om-put { sl }  0 sl ! 0 sl cell+ !
-  fa fu sl dstr ;
+  \ 第 3 欄（0 か 1）: 1 なら .elfresolve の「欄に収まるか」の検査を関数に任せる
+  false { rg }  false { bad }
+  ru 1 = if ra c@ 49 = to rg  ra c@ 48 <> rg 0= and to bad then
+  ru 1 > if true to bad then
+  bad if s"  error - .elfencode: the third field must be 0 or 1." diag-e exit then
+  ta tu d-encode om-find ?dup if { s0 } fa fu s0 dstr  rg s0 2 cells + dset exit then
+  ta tu d-encode om-put { sl }  0 sl ! 0 sl cell+ ! 0 sl 2 cells + !
+  fa fu sl dstr  rg sl 2 cells + dset ;
 
 : de-rinfo ( row -- ) decl-fields 2drop strip-st
   dup 0= if 2drop s"  error - .elfrinfo: a function name is required." diag-e exit then

@@ -224,6 +224,19 @@ hexagon.axx                         Qualcomm Hexagon V5 to V73 scalar
                                     with -o (R_HEX_*), every row checked
                                     against llvm-mc 19 and linked with ld.lld
                                     19
+c6000.axx                           TI TMS320C6000 (C674x: the 32-bit
+                                    instructions of the C62x, C64x, C64x+,
+                                    C67x and C67x+), generated from the GNU
+                                    binutils 2.43.1 instruction table: 415
+                                    entries, 235 mnemonics, execute packets
+                                    with !! and the p bit, predicates,
+                                    PREFER ranks, the SPLOOP ii
+                                    (mini-language globals) and SPMASK
+                                    (.enum); ELF32 objects with -o
+                                    (R_C6000_*, local branches resolved in
+                                    place with .elfencode ::1), every line
+                                    checked against tic6x-elf-as 2.43.1 and
+                                    linked with tic6x-elf-ld
 vliw.axx                            test pattern file for VLIW
 itanium.axx                         test pattern file for Itanium-style EPIC
 vliwslot.axx                        test pattern file for !!# (the number of
@@ -705,6 +718,23 @@ hexagon_reloc.s                     the relocating operands of hexagon.axx
                                     and addends match llvm-mc 19 and the
                                     objects link with ld.lld 19
 hexagon_err.s                       lines hexagon.axx must refuse
+c6000.s                             test assemble file for c6000.axx: an
+                                    even sample of the instruction table
+                                    (every 16th) plus execute packets,
+                                    predicates, addressing forms, SPLOOP,
+                                    SPMASK, control registers and branches;
+                                    the whole file matches tic6x-elf-as
+                                    2.43.1 byte for byte
+c6000_reloc.s                       the relocating operands of c6000.axx for
+                                    -o (branches to external and global
+                                    symbols, a later slot, mvkl/mvkh/mvk,
+                                    DP-relative loads and addaw, .dd); the
+                                    types, offsets and addends match
+                                    tic6x-elf-as 2.43.1 and the objects link
+                                    with tic6x-elf-ld
+c6000_err.s                         lines c6000.axx must refuse, under -b
+                                    and -o (a constant out of range is an
+                                    error under -o too)
 vliw.s                              test assemble file for vliw.axx and
                                     itanium.axx
 vliwcont.s                          for vliw.axx and itanium.axx: bundles

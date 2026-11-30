@@ -113,13 +113,15 @@ bind dir-clrreloc-impl dir-clrreloc
     then
   loop false ;
 
+\ 変数の綴りがラベルを含むとき（.islabel と同じ判定）だけ。数だけの綴りなら欄はパターンが埋める
+: rcon-labeled? ( i -- f ) rcon om-key false vslot vtext captext-has-label? ;
 : cond-reloc-var? ( a u -- f ) { a u }
   o-obj-u @ 0= if false exit then
   rcon om-used 0 ?do
     i rcon om-live? if
       i rcon om-val @ mt-field? if
         2drop 2drop
-        a u i rcon om-key cw-in? if true unloop exit then
+        a u i rcon om-key cw-in? if i rcon-labeled? if true unloop exit then then
       then
     then
   loop false ;

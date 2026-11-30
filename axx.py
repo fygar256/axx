@@ -248,6 +248,39 @@ def _lead_caps(pat_text):
     return pat_text[:i].replace(' ', ''), (pat_text[i] if i < n else '') not in _PFX_OPEN
 
 
+# 行頭の `[...]`（TI C6000 の述語 `[a1]` など）の後ろの大文字列を鍵にするときの印。
+_BRK_KEY = '\x01'
+
+
+@functools.lru_cache(maxsize=None)
+def _bracket_caps(pat_text):
+    """命令書式が `[...]`（`[[` ではない）で始まるとき、最初の `]` の後ろの大文字の連なりと、
+    そこで閉じるか。`{{ }}` の中は飛ばし、`]` より前に `[[` か `]]` があれば鍵にしない。"""
+    n = len(pat_text)
+    if n < 2 or pat_text[0] != '[' or pat_text[1] == '[':
+        return '', True
+    i = 1
+    while i < n:
+        if pat_text.startswith('{{', i):
+            j = pat_text.find('}}', i + 2)
+            if j < 0:
+                return '', True
+            i = j + 2
+            continue
+        c = pat_text[i]
+        if c == '\\':
+            i += 2
+            continue
+        if c == '[' and pat_text.startswith('[[', i):
+            return '', True
+        if c == ']':
+            if pat_text.startswith(']]', i):
+                return '', True
+            return _lead_caps(pat_text[i + 1:])
+        i += 1
+    return '', True
+
+
 # 位置によらず効き方が変わらないディレクティブ（_pat_hoist_scan() が先に処理する）。
 _HOIST_TEXT_ONLY = ('.check', '.clrcheck', '.reloc', '.clrreloc', '.as',
                     '.symbolc', '.passthru', '.eol', '.textmode',
@@ -507,12 +540,17 @@ def _build_pat_index(pat, isdir):
     """先頭の大文字列を鍵にしたパターン索引 (index, always, maxkey) を作る。
 
     鍵ごとに ([続く書式], [そこで閉じる書式])。鍵の無い行とディレクティブは always。
+    `[...]` で始まる書式は、`]` の後ろの大文字列に印 _BRK_KEY を前に付けて鍵にする。
     """
     index = {}
     always = []
     maxkey = 0
     for row, i in enumerate(pat):
         pfx, closed = _lead_caps(i[0]) if i and i[0] else ('', True)
+        if not pfx and i and i[0] and not isdir[row]:
+            pfx, closed = _bracket_caps(i[0])
+            if pfx:
+                pfx = _BRK_KEY + pfx
         if not pfx or isdir[row]:
             always.append(row)
             continue
@@ -530,8 +568,24 @@ def _pat_candidates(index, maxkey, lin):
     if not maxkey:
         return ()
     cand = []
-    key = ''
-    for ci, ch in enumerate(lin):
+    _pat_cand_scan(index, maxkey, lin, 0, '', cand)
+    # 行頭が `[` なら、`]` のそれぞれの後ろからも `[...]` で始まる書式の鍵を引く。
+    s0 = len(lin) - len(lin.lstrip(' '))
+    brk = lin[s0:s0 + 1] == '['
+    if brk:
+        j = lin.find(']', s0 + 1)
+        while j >= 0:
+            _pat_cand_scan(index, maxkey, lin, j + 1, _BRK_KEY, cand)
+            j = lin.find(']', j + 1)
+    if len(cand) > 1:
+        cand = sorted(set(cand)) if brk else sorted(cand)
+    return cand
+
+
+def _pat_cand_scan(index, maxkey, lin, start, key, cand):
+    """lin の start から、空白を飛ばして大文字化した文字を key に足しながら索引を引く。"""
+    for ci in range(start, len(lin)):
+        ch = lin[ci]
         if ch == ' ':
             continue
         key += _AUP1.get(ch, ch)
@@ -542,9 +596,6 @@ def _pat_candidates(index, maxkey, lin):
                 cand.extend(ent[1])
         if len(key) >= maxkey:
             break
-    if len(cand) > 1:
-        cand.sort()
-    return cand
 
 
 # 文字クラス。パターンの命令欄では大文字が文字定数、小文字がパターン変数。
@@ -984,10 +1035,13 @@ def elf_machine_table(state):
         if rt is not None and ra is not None and rb is not None:
             diff_t.setdefault(rt, (ra, rb))
     encode = {}
+    encode_rng = set()
     for text, fn in e.decl_encode.items():
         rt = ty(text)
-        if rt is not None:
-            encode.setdefault(rt, fn)
+        if rt is not None and rt not in encode:
+            encode[rt] = fn
+            if e.decl_encode_rng.get(text):
+                encode_rng.add(rt)
     unaligned = {}
     for text, utext in e.decl_unaligned.items():
         rt, urt = ty(text), ty(utext)
@@ -1004,6 +1058,7 @@ def elf_machine_table(state):
                pcrel_guess=(base['pcrel_guess'] if e.decl_pcguess is None
                             else bool(e.decl_pcguess)),
                field=field, extra=extra, diff=diff, diff_t=diff_t, encode=encode,
+               encode_rng=encode_rng,
                anchor={rt for rt in map(ty, e.decl_anchor) if rt is not None},
                resolve={rt for rt in map(ty, e.decl_resolve) if rt is not None},
                unaligned=unaligned, rinfo=e.decl_rinfo, unit=e.decl_unit or 'byte')
@@ -1477,6 +1532,7 @@ class ElfState:
         self.decl_diff = {}
         self.decl_diff_t = {}
         self.decl_encode = {}
+        self.decl_encode_rng = {}
         self.decl_anchor = []
         self.decl_resolve = []
         self.decl_unaligned = {}
@@ -3952,6 +4008,18 @@ def _captext_words(txt, lw):
             i += 1
 
 
+def _captext_has_label(st, txt):
+    """綴りがラベル（再配置を持たない `.equ` は除く）か未定義の名前を含むか。caxx.c の captext_has_label()。"""
+    for w in _captext_words(txt, st.lwordchars):
+        le = st.labels.get(w)
+        if le is not None:
+            if not le[2] or _lbl_rtype(le) is not None:
+                return True
+        elif StringUtils.upper(w) not in st.symbols:
+            return True
+    return False
+
+
 def _check_syms(elems):
     """`.check` の候補の並び（空文字は CHECK_OMIT として 1 度だけ）。"""
     syms = []
@@ -4196,11 +4264,17 @@ class DirectiveProcessor:
         return True
 
     def _cond_tests_relocated_var(self, cond_src):
-        """そのエラー条件が、リンカが埋める命令欄の変数を見ているか（-o では報告しない）。"""
+        """そのエラー条件が、リンカが埋める命令欄の変数を見ているか（-o では報告しない）。
+
+        変数の綴りがラベルを含むとき（`.islabel` と同じ判定）だけ。数だけの綴りなら
+        リロケーションは出ず、欄はパターンが埋めるので、ふだんどおり判定する。
+        caxx.c の cond_tests_relocated_var() と同じ。
+        """
         st = self.state
         if not st.elf.objfile or not st.reloc_constraints:
             return False
         return any(insn_reloc_field_mask(st, rtype) is not None and _word_occurs(var, cond_src)
+                   and _captext_has_label(st, st.vars_text.get(var, ''))
                    for var, rtype in st.reloc_constraints.items())
 
     def _captext_has_linked_label(self, txt):
@@ -4668,13 +4742,20 @@ class DirectiveProcessor:
         return True
 
     def elfencode_processing(self, i):
-        """`.elfencode::<型>::<関数>` — REL で加数を欄へ書き戻す関数（欄の値, 加数）→ 欄。caxx.c の dir_elfencode()。"""
-        t, f = self._fld(i, 1), self._fld(i, 2)
+        """`.elfencode::<型>::<関数>[::<0|1>]` — REL で加数を欄へ書き戻す関数（欄の値, 加数）→ 欄。
+
+        第 3 欄が 1 なら、`.elfresolve` で解決するときの「欄に収まるか」の検査を axx は
+        せず、関数に任せる（関数は `.raise` で誤りにする）。caxx.c の dir_elfencode()。
+        """
+        t, f, r = self._fld(i, 1), self._fld(i, 2), self._fld(i, 3)
         if not t or not f:
             self.state.diag(" error - .elfencode: a relocation type and a function name are required.",
                             set_error=True)
+        elif r not in ('', '0', '1'):
+            self.state.diag(" error - .elfencode: the third field must be 0 or 1.", set_error=True)
         else:
             self._elf_decl_put(self.state.elf.decl_encode, t, f)
+            self._elf_decl_put(self.state.elf.decl_encode_rng, t, r == '1')
         return True
 
     def elfrinfo_processing(self, i):
@@ -7584,15 +7665,7 @@ class ObjectGenerator:
 
     def _captext_has_label(self, txt):
         """綴りがラベル（再配置を持たない `.equ` は除く）か未定義の名前を含むか。caxx.c の captext_has_label()。"""
-        st = self.state
-        for w in _captext_words(txt, st.lwordchars):
-            le = st.labels.get(w)
-            if le is not None:
-                if not le[2] or _lbl_rtype(le) is not None:
-                    return True
-            elif StringUtils.upper(w) not in st.symbols:
-                return True
-        return False
+        return _captext_has_label(self.state, txt)
 
     def _mini_var_arg(self, t, a, kwlen, what, name):
         """`.islabel(変数)` / `.exp(変数)` の変数名を読む。返り値は (変数名, 次の位置) か (None, 末尾)。"""
@@ -11210,6 +11283,9 @@ class _LineRelocs:
                 _fits = _nb >= 64 or (-(1 << (_nb - 1)) <= _sv < (1 << (_nb - 1)))
                 if 0 < _fsh < 63 and (_val & ((1 << _fsh) - 1)) != 0:
                     _fits = False
+                # `.elfencode` の第 3 欄が 1 の型は、収まるかを関数が確かめる。
+                if rtype in mach['encode_rng']:
+                    _fits = True
                 if not _fits and st.should_report_errors():
                     st.diag(
                         f" error - the reference to '{lname}' resolved in its "
@@ -12043,7 +12119,8 @@ class Assembler:
             for crt, csym in tbl['extra'][rt]:
                 out.append(".elfextra::%s::%s::%d" % (tname(rt), tname(crt), csym))
         for rt in sorted(tbl['encode']):
-            out.append(".elfencode::%s::%s" % (tname(rt), tbl['encode'][rt]))
+            out.append(".elfencode::%s::%s%s" % (tname(rt), tbl['encode'][rt],
+                                                 '::1' if rt in tbl['encode_rng'] else ''))
         if tbl['rinfo']:
             out.append(".elfrinfo::%s" % tbl['rinfo'])
         if e.decl_cfi is not None:

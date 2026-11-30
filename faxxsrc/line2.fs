@@ -103,6 +103,42 @@ lazy-sb lc-b
   k u < if a k + c@ pfx-open? 0= else true then
   lc-b sb$ rot ;
 
+\ `[...]`（`[[` ではない）で始まる書式は、最初の `]` の後ろの大文字列に 1 を前に付けて鍵に
+\ する（TI C6000 の述語 `[a1]` など）。`{{ }}` の中は飛ばし、`]` より前に `[[` か `]]` が
+\ あれば鍵にしない。axx.py の _bracket_caps() と同じ。
+: brace-end ( a u j -- e ) { a u j }
+  begin j 1+ u < while
+    a j + c@ 125 = a j 1+ + c@ 125 = and if j 2 + exit then
+    j 1+ to j
+  repeat -1 ;
+: brk-close ( a u -- i ) { a u }
+  u 2 < if -1 exit then
+  a c@ 91 <> if -1 exit then
+  a 1+ c@ 91 = if -1 exit then
+  1 { k }
+  begin k u < while
+    a k + c@ { c }
+    0 { c2 }  k 1+ u < if a k 1+ + c@ to c2 then
+    0 { done }
+    c 123 = c2 123 = and if
+      a u k 2 + brace-end dup 0< if drop -1 exit then to k  true to done
+    then
+    done 0= c 92 = and if k 2 + to k  true to done then
+    done 0= c 91 = c2 91 = and and if -1 exit then
+    done 0= c 93 = and if c2 93 = if -1 exit then k exit then
+    done 0= if k 1+ to k then
+  repeat -1 ;
+lazy-sb lc-k
+: row-key ( a u -- pa pu closed ) { a u }
+  a u lead-caps { closed } { pa pu }
+  pu 0> if pa pu closed exit then
+  a u brk-close { r }
+  r 0< if pa pu closed exit then
+  a r 1+ + u r 1+ - lead-caps { c2 } { qa qu }
+  qu 0= if pa pu closed exit then
+  lc-k sb-clear  1 lc-k sb-c  qa qu lc-k sb+
+  lc-k sb$ c2 ;
+
 : row-blank? ( r -- f ) true { b } 6 0 ?do dup i rf nip 0<> if false to b then loop drop b ;
 
 : build-pat-index ( -- )
@@ -112,7 +148,7 @@ lazy-sb lc-b
     i risdir @ if
       i row-blank? 0= if i palways npalways @ cells + ! 1 npalways +! then
     else
-      i rf0 lead-caps { closed } { pa pu }
+      i rf0 row-key { closed } { pa pu }
       pu 0= if
         i row-blank? 0= if i palways npalways @ cells + ! 1 npalways +! then
       then
@@ -121,7 +157,7 @@ lazy-sb lc-b
   \ 索引は降順に積んで、先頭から読むと昇順になるようにする
   nrows @ 0> if 0 nrows @ 1- do
     i risdir @ 0= if
-      i rf0 lead-caps { closed } { pa pu }
+      i rf0 row-key { closed } { pa pu }
       pu 0> if
         pa pu pidx om-put { sl }
         closed if 1 else 0 then { w }
@@ -145,6 +181,34 @@ lazy-sb lc-b
 
 create keybuf 64 allot
 create nextraw 64 allot
+\ 並べた候補から重なりを除く（`]` の後ろを何度も引くと同じ行が入りうる）
+: dedup-cand ( -- ) 1 { w }
+  ncand @ 1 ?do
+    cand i cells + @ cand w 1- cells + @ <> if
+      cand i cells + @ cand w cells + !  w 1+ to w
+    then
+  loop
+  w ncand ! ;
+\ a u の j から、鍵の頭に 1 を置いて gather-cands と同じに引く
+: gather-brk ( a u j -- ) { a u j }
+  1 keybuf c!  0 nextraw c!  1 { nk }
+  u j ?do
+    a i + c@ 32 <> if
+      nk pmaxkey @ < if
+        a i + c@ uc keybuf nk + c!
+        0 { nx }  i 1+ u < if a i 1+ + c@ to nx then
+        nx nextraw nk + c!
+        nk 1+ to nk
+      then
+    then
+  loop
+  nk 1 ?do
+    keybuf i 1+ pidx om-find ?dup if
+      { sl }
+      sl @ push-list
+      nextraw i + c@ pfx-word? 0= if sl cell+ @ push-list then
+    then
+  loop ;
 : gather-cands ( a u -- ) { a u } 0 ncand !
   pmaxkey @ 0= if exit then
   0 { nk }
@@ -163,7 +227,15 @@ create nextraw 64 allot
       nextraw i + c@ pfx-word? 0= if sl cell+ @ push-list then
     then
   loop
-  ncand @ 1 > if sort-cand then ;
+  \ 行頭が `[` なら、`]` のそれぞれの後ろからも `[...]` で始まる書式の鍵を引く
+  0 { s0 }  begin s0 u < if a s0 + c@ 32 = else false then while s0 1+ to s0 repeat
+  false { brk }
+  s0 u < if a s0 + c@ 91 = to brk then
+  brk if
+    u s0 1+ ?do a i + c@ 93 = if a u i 1+ gather-brk then loop
+  then
+  ncand @ 1 > if sort-cand then
+  brk ncand @ 1 > and if dedup-cand then ;
 
 \ ---- 候補の中の最良 ----
 variable best-row

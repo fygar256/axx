@@ -47,7 +47,7 @@ s" elfmach.fs" included
 1 lazy-om mt-extra                          \ rt -> 配列 [n][crt sym]*
 2 lazy-om mt-diff                           \ 幅 -> ra rb
 2 lazy-om mt-diff-t                         \ rt -> ra rb
-2 lazy-om mt-encode                         \ rt -> 関数名
+3 lazy-om mt-encode                         \ rt -> 関数名, 範囲を関数に任せるか
 1 lazy-om mt-anchor
 1 lazy-om mt-resolve
 1 lazy-om mt-unal                           \ rt -> 代わりの rt
@@ -200,6 +200,7 @@ bind mt-named-find-impl mt-named-find
         rt rtk mt-encode om-find 0= if
           rt rtk mt-encode om-put { ds }  0 ds ! 0 ds cell+ !
           i d-encode om-val dstr@ ds dstr
+          i d-encode om-val 2 cells + @ ds 2 cells + !
         then
       then
     then

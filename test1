@@ -216,6 +216,10 @@ caxx $P/labelcolon.axx $S/labelcolon.s -v > b246
 caxx $P/hexagon.axx $S/hexagon.s -b b247
 caxx $P/hexagon.axx $S/hexagon_reloc.s -o b248
 caxx $P/hexagon.axx $S/hexagon_err.s -b b249 2>&1 | grep -v '^raw: wrote ' > b249e
+caxx $P/c6000.axx $S/c6000.s -b b250
+caxx $P/c6000.axx $S/c6000_reloc.s -o b251
+caxx $P/c6000.axx $S/c6000_err.s -b b252 2>&1 | grep -v '^raw: wrote ' > b252e
+caxx $P/c6000.axx $S/c6000_err.s -o b253 2>&1 | grep -v '^elf: wrote ' > b253e
 
 # 中核 16 組を他のオプションでも突き合わせる。-b だけでは ELF 出力・DWARF・
 # リスティング・テキスト出力の経路が一度も比較されない。
@@ -478,6 +482,10 @@ paxx $P/labelcolon.axx $S/labelcolon.s -v > a246
 paxx $P/hexagon.axx $S/hexagon.s -b a247
 paxx $P/hexagon.axx $S/hexagon_reloc.s -o a248
 paxx $P/hexagon.axx $S/hexagon_err.s -b a249 2>&1 | grep -v '^raw: wrote ' > a249e
+paxx $P/c6000.axx $S/c6000.s -b a250
+paxx $P/c6000.axx $S/c6000_reloc.s -o a251
+paxx $P/c6000.axx $S/c6000_err.s -b a252 2>&1 | grep -v '^raw: wrote ' > a252e
+paxx $P/c6000.axx $S/c6000_err.s -o a253 2>&1 | grep -v '^elf: wrote ' > a253e
 
 paxx $P/4004.axx $S/4004.s -o a31
 paxx $P/z80.axx $S/z80.s -o a32
@@ -699,6 +707,10 @@ check a246 b246
 check a247 b247
 check a248 b248
 check a249e b249e
+check a250 b250
+check a251 b251
+check a252e b252e
+check a253e b253e
 
 if [ $FAIL -eq 0 ]; then
     echo "test all passed"

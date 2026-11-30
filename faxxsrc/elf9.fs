@@ -41,6 +41,8 @@ variable h-forced
   g-fsh @ 0> g-fsh @ 63 < and if
     val g-fsh @ mask-q qand q-zero? 0= if false to fits then
   then
+  \ .elfencode の第 3 欄が 1 の型は、収まるかを関数が確かめる
+  h-rt @ rtk mt-encode om-find ?dup if 2 cells + @ if true to fits then then
   fits 0= report? and if
     mb-reset s"  error - the reference to '" mb+ na nu mb+ s" ' resolved in its section does not fit the field.  [" mb+ file@ mb+ s" :" mb+ line-no @ mb-n s" ]" mb+
     mb-get diag-e

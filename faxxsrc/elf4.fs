@@ -157,7 +157,8 @@ bind register-elfdecls-impl register-elfdecls
   mt-encode sort-om-num { ar n }
   n 0 ?do
     ar i cells + @ { ix }
-    s" .elfencode::" ou ix mt-encode om-key parse-int0 drop tname ou s" ::" ou ix mt-encode om-val dstr@ ou dnl
+    s" .elfencode::" ou ix mt-encode om-key parse-int0 drop tname ou s" ::" ou ix mt-encode om-val dstr@ ou
+    ix mt-encode om-val 2 cells + @ if s" ::1" ou then dnl
   loop ar free throw ;
 : desc-cfi ( -- )
   d-cfi? @ if

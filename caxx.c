@@ -1205,6 +1205,8 @@ static int64_t addr_to_word_offset(SecRangeVec*ranges, const char*name, uint64_t
 
 
 #define PAT_FIELDS 6
+#define PATIDX_BRK '\x01'   /* パターン索引: `[...]` で始まる書式の鍵の頭の印 */
+
 typedef struct {
     char *f[PAT_FIELDS];
     int       is_dir;
@@ -1557,6 +1559,41 @@ static void pat_mark_static(PatVec *v){
                 else if(*q == ' ') continue;
                 else break;
             }
+            /* `[...]`（`[[` ではない）で始まる書式は、最初の `]` の後ろの大文字列に
+               印 PATIDX_BRK を前に付けて鍵にする（TI C6000 の述語 `[a1]` など）。
+               `{{ }}` の中は飛ばし、`]` より前に `[[` か `]]` があれば鍵にしない。
+               axx.py の _bracket_caps() と同じ。 */
+            const char *f0 = e->f[0] ? e->f[0] : "";
+            if(np == 0 && !e->is_dir && f0[0] == '[' && f0[1] && f0[1] != '['){
+                const char *r = f0 + 1;
+                const char *close = NULL;
+                while(*r){
+                    if(r[0] == '{' && r[1] == '{'){
+                        const char *z = strstr(r + 2, "}}");
+                        if(!z) break;
+                        r = z + 2;
+                        continue;
+                    }
+                    if(*r == '\\'){ r++; if(*r) r++; continue; }
+                    if(r[0] == '[' && r[1] == '[') break;
+                    if(*r == ']'){ if(r[1] != ']') close = r; break; }
+                    r++;
+                }
+                if(close){
+                    int nb = 1;
+                    const char *q2 = close + 1;
+                    for(; *q2 && nb < (int)sizeof(e->pfx)-1; q2++){
+                        if(*q2 >= 'A' && *q2 <= 'Z') e->pfx[nb++] = *q2;
+                        else if(*q2 == ' ') continue;
+                        else break;
+                    }
+                    if(nb > 1){
+                        e->pfx[0] = PATIDX_BRK;
+                        np = nb;
+                        q = q2;
+                    }
+                }
+            }
             e->pfx[np]  = '\0';
             e->pfxlen   = np;
             int closed = 1;
@@ -1664,19 +1701,43 @@ static int patidx_cmp_int(const void *a, const void *b){
    鍵を 1 文字ずつ伸ばして引く。ニーモニックがそこで終わっている書式は、
    ソース側の次の文字が語を続ける文字でないときだけ候補にする。これを外すと
    `ADD` のパターンが `ADDS` の行に当たってしまう。 */
+static int patidx_scan(PatIndex *ix, const char *lin, int brk, int cnt);
+
 static int patidx_candidates(PatIndex *ix, const char *lin, int **out){
+    int cnt = patidx_scan(ix, lin, 0, 0);
+    /* 行頭が `[` なら、`]` のそれぞれの後ろからも `[...]` で始まる書式の鍵を引く。 */
+    const char *s0 = lin;
+    while(*s0 == ' ') s0++;
+    int brk = (*s0 == '[');
+    if(brk)
+        for(const char *j = strchr(s0 + 1, ']'); j; j = strchr(j + 1, ']'))
+            cnt = patidx_scan(ix, j + 1, 1, cnt);
+    if(cnt > 1) qsort(ix->cand, (size_t)cnt, sizeof(int), patidx_cmp_int);
+    if(brk && cnt > 1){
+        int w = 1;
+        for(int r = 1; r < cnt; r++)
+            if(ix->cand[r] != ix->cand[w-1]) ix->cand[w++] = ix->cand[r];
+        cnt = w;
+    }
+    *out = ix->cand;
+    return cnt;
+}
+
+/* lin から鍵を 1 文字ずつ伸ばして引き、候補を ix->cand[cnt..] に足す。brk なら鍵の頭に
+   PATIDX_BRK を置く。 */
+static int patidx_scan(PatIndex *ix, const char *lin, int brk, int cnt){
     char key[64];
     char nextraw[65];
     int  n = 0;
     int  lim = ix->maxkeylen < (int)sizeof(key) ? ix->maxkeylen : (int)sizeof(key)-1;
+    if(brk && lim > 0){ key[0] = PATIDX_BRK; nextraw[0] = 0; n = 1; }
     for(const char *q=lin; *q && n<lim; q++){
         if(*q == ' ') continue;
         key[n]     = (*q >= 'a' && *q <= 'z') ? (char)(*q - 32) : *q;
         nextraw[n] = q[1];
         n++;
     }
-    int cnt = 0;
-    for(int k=1; k<=n; k++){
+    for(int k=1 + brk; k<=n; k++){
         PatIdxNode *nd = patidx_node(ix, key, k, 0);
         if(!nd) continue;
         char nx = nextraw[k-1];
@@ -1692,8 +1753,6 @@ static int patidx_candidates(PatIndex *ix, const char *lin, int **out){
         if(take_closed)
             for(int j=0;j<nd->closed.n;j++) ix->cand[cnt++] = nd->closed.rows[j];
     }
-    if(cnt > 1) qsort(ix->cand, (size_t)cnt, sizeof(int), patidx_cmp_int);
-    *out = ix->cand;
     return cnt;
 }
 
@@ -2667,7 +2726,7 @@ typedef struct {
     /* `.elfunaligned`: 型の綴りと、欄の位置が幅の倍数でないときに代わりに使う型の綴り。 */
     struct { char *type; char *ua; } *elf_unaligned;
     int        elf_unaligned_len, elf_unaligned_cap;
-    struct { char *type; char *fn; } *elf_encodes;
+    struct { char *type; char *fn; int rng; } *elf_encodes;
     int        elf_encodes_len, elf_encodes_cap;
     char      *elf_decl_rinfo;
     int        elf_decl_unit;
@@ -3599,6 +3658,16 @@ static const char *elf_encode_of(const AsmState *st, int rtype){
         if(elf_decl_type_in(m->named, st->elf_encodes[i].type) == rtype)
             return st->elf_encodes[i].fn;
     return NULL;
+}
+
+/* その型の `.elfencode` の第 3 欄が 1 か（elf_encode_of() と同じく最初に当たった宣言）。 */
+static int elf_encode_rng_of(const AsmState *st, int rtype){
+    if(st->elf_encodes_len == 0) return 0;
+    const ElfMachineInfo *m = elf_machine_effective(st);
+    for(int i = 0; i < st->elf_encodes_len; i++)
+        if(elf_decl_type_in(m->named, st->elf_encodes[i].type) == rtype)
+            return st->elf_encodes[i].rng;
+    return 0;
 }
 
 /* 型の付いていない外部シンボルとして登録されているか。 */
@@ -8432,22 +8501,33 @@ static int dir_elfdiff(Assembler *asmb, PatEntry *e){
 }
 
 /* `.elfencode` — REL で加数を欄へ書き戻す関数を型ごとに決める。
+   `.elfencode::<型>::<関数>[::<0|1>]`。第 3 欄が 1 なら、`.elfresolve` で解決するときの
+   「欄に収まるか」の検査をせず、関数に任せる（関数は `.raise` で誤りにする）。
    axx.py の elfencode_processing() と同じ規則である。 */
 static int dir_elfencode(Assembler *asmb, PatEntry *e){
     if(!e || strcmp(e->f[0], ".elfencode") != 0) return 0;
     AsmState *st = &asmb->st;
     char *t = elf_decl_trim_dup(e->f[1]);
     char *f = elf_decl_trim_dup(e->f[2]);
+    char *r = elf_decl_trim_dup(e->f[3]);
     if(!t[0] || !f[0]){
         axx_diagf(1, 0, " error - .elfencode: a relocation type and a function name are required.\n");
-        free(t); free(f);
+        free(t); free(f); free(r);
         return 1;
     }
+    if(r[0] && strcmp(r, "0") != 0 && strcmp(r, "1") != 0){
+        axx_diagf(1, 0, " error - .elfencode: the third field must be 0 or 1.\n");
+        free(t); free(f); free(r);
+        return 1;
+    }
+    int rng = strcmp(r, "1") == 0;
+    free(r);
     for(int i = 0; i < st->elf_encodes_len; i++)
         if(strcmp(st->elf_encodes[i].type, t) == 0){
-            if(strcmp(st->elf_encodes[i].fn, f) != 0){
+            if(strcmp(st->elf_encodes[i].fn, f) != 0 || st->elf_encodes[i].rng != rng){
                 free(st->elf_encodes[i].fn);
                 st->elf_encodes[i].fn = f;
+                st->elf_encodes[i].rng = rng;
                 st->elf_decl_gen++;
             } else free(f);
             free(t);
@@ -8457,6 +8537,7 @@ static int dir_elfencode(Assembler *asmb, PatEntry *e){
                                     st->elf_encodes_len, sizeof(st->elf_encodes[0]));
     st->elf_encodes[st->elf_encodes_len].type = t;
     st->elf_encodes[st->elf_encodes_len].fn   = f;
+    st->elf_encodes[st->elf_encodes_len].rng  = rng;
     st->elf_encodes_len++;
     st->elf_decl_gen++;
     return 1;
@@ -9483,6 +9564,11 @@ static int dir_echo(Assembler *asmb, PatEntry *e){
 /* そのエラー条件が、リンカが埋める変数を見ているか。`-o` では命令欄の値を
    まだ 0 にしてあるので、その変数への範囲検査は意味を持たない。真になった
    条件は報告しない。そうしないとリンク後には正しいコードが落ちてしまう。 */
+static int captext_has_label(AsmState *st, const char *txt);
+
+/* 変数の綴りがラベルを含むとき（`.islabel` と同じ判定）だけ。数だけの綴りならリロケーションは
+   出ず、欄はパターンが埋めるので、ふだんどおり判定する。axx.py の
+   _cond_tests_relocated_var() と同じ。 */
 static int cond_tests_relocated_var(AsmState *st, const char *cond, size_t len){
     if(!st->elf_objfile[0]) return 0;
     for(int vi = 0; vi < g_nvars; vi++){
@@ -9490,6 +9576,11 @@ static int cond_tests_relocated_var(AsmState *st, const char *cond, size_t len){
         if(rtype == 0 || insn_reloc_field_mask(st, rtype) == 0) continue;
         const char *nm = g_varnames[vi];
         if(!nm || !*nm) continue;
+        {
+            int off = st->vars[vi].text_off;
+            const char *txt = (off < 0 || off >= st->captext_len) ? "" : st->captext + off;
+            if(!captext_has_label(st, txt)) continue;
+        }
         size_t nl = strlen(nm);
         if(nl > len) continue;
         for(size_t b = 0; b + nl <= len; b++){
@@ -18531,6 +18622,8 @@ static void line_relocations(AsmState *st, IntVec *objlp){
                                                       && _sv < ((int64_t)1 << (_nb - 1)));
                             if(_fdecl->shift > 0 && _fdecl->shift < 63
                                && (_val & (((int64_t)1 << _fdecl->shift) - 1)) != 0) _fits = 0;
+                            /* `.elfencode` の第 3 欄が 1 の型は、収まるかを関数が確かめる。 */
+                            if(elf_encode_rng_of(st, _hint_rtype)) _fits = 1;
                             if(!_fits && should_report_errors(st))
                                 axx_diagf(1, 0, " error - the reference to '%s' resolved in "
                                            "its section does not fit the field.  [%s:%d]\n",
@@ -23727,7 +23820,8 @@ static void elf_desc_print(AsmState *st, FILE *fp){
         }
         for(int k = 0; k < nrt; k++){
             const char *fn = elf_encode_of(st, rts[k]);
-            if(fn) fprintf(fp, ".elfencode::%s::%s\n", elf_desc_tname(m, rts[k], b1, sizeof(b1)), fn);
+            if(fn) fprintf(fp, ".elfencode::%s::%s%s\n", elf_desc_tname(m, rts[k], b1, sizeof(b1)), fn,
+                           elf_encode_rng_of(st, rts[k]) ? "::1" : "");
         }
         free(rts);
     }
