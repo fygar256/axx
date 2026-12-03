@@ -68,16 +68,16 @@ above.
 
 All three are intended to produce **byte-identical output** for the same input.
 The bundled pattern files, test sources and the `test1` script exist to check
-exactly that for Paxx and Caxx: `test1` assembles all one hundred and forty-two
+exactly that for Paxx and Caxx: `test1` assembles all one hundred and forty-six
 bundled pattern/source pairs with both and `cmp`s the results, two hundred and
-fifty-five runs on each side. Besides the `-b` images it compares the translated
+sixty-three runs on each side. Besides the `-b` images it compares the translated
 text of `-V` (the `.textmode` pairs, `exprmiss.axx`, `regress.axx`), the `.echo`
 lines written to standard error (`echo.axx`, `ministr.axx`), the diagnostics of
 the `_err.s` files and of the regression tests, the ELF objects of the
 relocation tests and the `--elfdesc` output. The sixteen core pairs are run
 under `-o`, `-m 3 -f 32 -o`, `-g -o`, `-v` and `-V` as well, so the ELF32 and
 ELF64 objects, the DWARF, the listing and the text output are compared too, for
-two hundred and eighty-nine comparisons in all. Appendix B lists them.
+two hundred and ninety-seven comparisons in all. Appendix B lists them.
 
 Faxx is not run by `test1`. Where this manual says "both implementations" it
 means Paxx and Caxx, the pair `test1` checks; Faxx follows the same rules,
@@ -3082,6 +3082,23 @@ SET !v,rd :: .call setuw(rd,v,.islabel(v))   /* set ext,%o0 -> sethi %hi + or %l
 .clrreloc::v
 ```
 
+An argument written `.islinked(variable)` is, under `-o`, the **number** 1 when
+the text that pattern variable captured names a **label whose value the linker
+decides**, and 0 when it does not. Such labels are external ones (`.extern`,
+`.weak`, `-i`) and labels of a section other than the one being assembled.
+Under `-b` axx decides the value of every label, so it is always 0. The test is
+the one by which `error_patterns` leaves a condition unjudged under `-o`
+(section 3.4). Where `error_patterns` skips, a function can tell the cases
+apart itself: check the range of a displacement computed from the current
+values only when axx decides it, or refuse a form that has no relocation type
+only when the linker does. `c6000.axx` refuses a bnop in a compact region whose
+target is a symbol the linker decides (GNU ld counts that field in 4-byte units,
+section 4.10).
+
+```
+B !t :: .call br(t,.islinked(t))    /* 1 for b ext under -o; 0 for b local and under -b */
+```
+
 An argument that is just the name of a string symbol (section 3.6,
 `.setsym::name::"..."`) passes that **string**. It is read as if
 `.call func1(10,"...")` had been written, so the same escapes are opened. The
@@ -4559,10 +4576,11 @@ refuse).
 ### 4.10 Example: Texas Instruments TMS320C6000 (`c6000.axx`)
 
 `c6000.axx` is a pattern file for practical use covering the 32-bit
-instructions of the C674x (C62x, C64x, C64x+, C67x and C67x+). It was generated
+instructions of the C674x (C62x, C64x, C64x+, C67x and C67x+) and the compact
+16-bit instructions of the C64x+. It was generated
 mechanically from the 415 32-bit entries (235 mnemonics, 62 of them aliases) of
 the GNU binutils 2.43.1 instruction table (`tic6x-opcode-table.h`), with the
-encoding rules of gas's `tic6x_try_encode`. All 5,080 pattern lines were checked
+encoding rules of gas's `tic6x_try_encode`. All 5,080 instruction pattern lines were checked
 with random operands against tic6x-elf-as 2.43.1 (the default
 `-march=c674x`): the `.text` bytes and the type, place and addend of every
 relocation match, also for instructions bundled into execute packets, for the
@@ -4577,8 +4595,9 @@ these differences:
 | `.word`, `.short`, `.byte` | `.dd`, `.dw`, `.db` |
 | `.global sym` with no definition | `.extern sym` |
 | rounds the size of `.text` up to a multiple of 32 with zeros | does not (write `.align 32` at the end for the same size) |
-| `\|\|^` (the SPMASK shorthand), operators such as `$dpr_word(sym)` and `$got(sym)` | not available |
-| compact 16-bit instructions, fetch-packet headers | not handled |
+| `\|\|^` (the SPMASK shorthand) | not available |
+| `$PCR_OFFSET(sym,lab)+4` (gas drops the addend silently) | not available |
+| cannot assemble compact 16-bit instructions (written with `.short` and a header `.word`) | uses the 16-bit forms and builds the headers between `.compact` and `.endcompact` |
 
 - Execute packets are laid out by the `var` mode of `.vliw` (section 4.6),
   with no padding. The p bit (bit 0) is 1 when the next instruction is in the
@@ -4609,15 +4628,80 @@ these differences:
   `spkernel fstg,fcyc` is filled according to ii.
 - The unit lists of `spmask` and `spmaskr` (`spmask l1,s2,d1`) are read with
   `.enum` (section 3.7.1); `L1` to `M2` are symbols only within those lines.
-- The execute-packet constraints gas checks (a functional unit used twice, and
-  so on) are not checked. A packet that continues across a `.section` switch
-  (gas continues the earlier packet with a `||` after the switch) cannot be
-  written.
+- The `$` operators of gas are available. The long forms of `*+B14(...)`,
+  `*+B15(...)` and `addaw` take `$GOT(sym)` (R_C6000_SBR_GOT_U15_W) and
+  `$DSBT_INDEX(__c6xabi_DSBT_BASE)` (R_C6000_DSBT_INDEX); `mvk`, `mvkl`,
+  `mvkh`, `mvklh` and `addk` take `$DPR_GOT(sym)` (SBR_GOT_L16_W / H16_W),
+  `$DPR_BYTE(sym)` (SBR_S16, SBR_L16_B, SBR_H16_B), `$DPR_HWORD(sym)` and
+  `$DPR_WORD(sym)` (SBR_L16_H/W, SBR_H16_H/W) and `$PCR_OFFSET(sym,lab)`
+  (R_C6000_PCR_L16 / PCR_H16). As in gas's `tic6x_fix_new_exp`, the type
+  follows from the type of the instruction, and an operator on another
+  instruction is a syntax error. All but `$DSBT_INDEX` and `$PCR_OFFSET` take a
+  `+addend` or `-addend`. `$DSBT_INDEX` refuses any name other than
+  `__c6xabi_DSBT_BASE`, as gas does. The addend of `$PCR_OFFSET` is, as in gas,
+  the head of this instruction's fetch packet minus lab, and the linker fills
+  in sym minus the head of lab's fetch packet; an undefined lab is an error.
+  Under `-b`, the fields of GOT and DSBT_INDEX are 0 (the linker decides the
+  value), `$DPR_*` takes sym as the distance from DP (with the shifts of gas's
+  `md_apply_fix`), and `$PCR_OFFSET` gives sym - (lab & ~31). gas accepts only
+  a name inside `$DPR_BYTE(...)`; axx accepts an expression
+  (`$DPR_BYTE(sym+4)` is `$DPR_BYTE(sym)+4`).
+- The execute-packet constraints are checked as in gas. A line using a
+  functional unit twice (`.L1`, the S2 of `.S2X` and so on; the cross path `X`
+  and the data side `T1`/`T2` do not count) and a `sploop`, `sploopd`,
+  `sploopw`, `spkernel`, `spkernelr`, `spmask` or `spmaskr` not at the head of
+  its packet are errors. The units used in the current packet are kept in a
+  mini-language global (section 3.15). A packet of nine or more instructions is
+  an error too. A packet that continues
+  across a `.section` switch (gas continues the earlier packet with a `||`
+  after the switch) cannot be written.
+
+- **Compact** (the header-based fetch packets of the C64x+). Between `.compact`
+  and `.endcompact`, an instruction with a 16-bit form takes it, and the last
+  word of every 32-byte fetch packet holds a header (the layout, the expansion
+  bits and the p bits of the 16-bit instructions). gas cannot assemble compact
+  instructions (it writes them with `.short`), so they are checked against the
+  binutils disassembler round trip: the 16-bit forms come from the 174 entries
+  of the binutils 2.43.1 table, and every text objdump gives for all 16-bit
+  words under all 64 combinations of the expansion bits (188,760 texts) was
+  assembled again by axx; each one became 16-bit and disassembled back to the
+  same text.
+  - After `.compact` come the expansion bits of the header: `PROT`, `RS`, `BR`,
+    `SAT` and `DSZ0` to `DSZ7` (`.compact br,dsz4`; one `DSZ` at most). An
+    instruction takes its 16-bit form when it can be expressed under those bits
+    (`SAT` for `sadd`, `BR` for the S-unit forms, `DSZ` for the load sizes, `RS`
+    for A16-A31 and B16-B31).
+  - `.compact` goes at the head of a fetch packet (after `.align 32`). Data such
+    as `.dd`, `.align`, `.org` or `.section` inside the region is an error.
+    Write `.endcompact` before the end of the file (without it the last packet
+    gets no header).
+  - A 32-bit instruction starts on a word boundary, so when a 16-bit
+    instruction fills only half a word before it, a 16-bit `nop` is added in
+    parallel with that instruction (no extra cycle); a label on that line points
+    at the added `nop`. `.endcompact` fills the rest of the packet with `nop`s,
+    added to the last execute packet when it ends with a 16-bit instruction, or
+    as an execute packet of `nop`s (one cycle) after a 32-bit one.
+  - An execute packet may cross a fetch-packet boundary (a header can fall in
+    the middle of a packet). The real address of each slot is tracked in a
+    mini-language global, and branch fields count from that address's fetch
+    packet. In a header-based packet the field of `bnop` is in 2-byte units;
+    GNU ld always counts it in 4-byte units, so under `-o` a `bnop` to a symbol
+    the linker decides (external or of another section) is an error inside a
+    compact region (`.islinked`, section 3.15). `$PCR_OFFSET` cannot be used in a
+    region either.
+  - Labels (operands that get a relocation), branches, the SPLOOP family,
+    SPMASK and `spkernel` stay 32-bit.
 
 The tests are `c6000.s` (an even sample of the instruction table and lines
 for packets, predicates, addressing forms, SPLOOP, SPMASK and branches; the
-whole file matches gas), `c6000_reloc.s` (`-o`) and `c6000_err.s` (lines to
-refuse, under `-b` and `-o`). The generator and the checker are not bundled.
+whole file matches gas), `c6000_reloc.s` (`-o`), `c6000_op.s` (the `$`
+operators; the `-o` object matches gas, and `-b` is compared too) and
+`c6000_err.s` (lines to refuse, under `-b` and `-o`), `c6000_compact.s` (compact
+regions; the `-b` image disassembles back to the source with objdump and the
+`-o` object links with GNU ld) and `c6000_compact_err.s` (lines to refuse in a
+region). The `$` operators also
+match the operator lines of the gas tests `pcr-relocs.s`, `got-reloc.s` and
+`insns-c674x-reloc.s`. The generator and the checker are not bundled.
 
 ---
 
@@ -5987,6 +6071,7 @@ The x86_64 pattern file is also maintained separately at
 | **symcap.axx** | 1.1 KB | 12 | **symcap.s** | the `!Y<set>[<var>]` symbol capture (3.6.3); test only |
 | **echo.axx** | 1.2 KB | 8 | **echo.s** | `.echo` on a body line (3.14.1); test only |
 | **ministr.axx** | 6.4 KB | 27 | **ministr.s** | Strings, arrays of strings and `.for ... in <array>` in the mini language (3.15); test only |
+| **islinked.axx** | 0.5 KB | 11 | **islinked.s** | The `.call` argument `.islinked(variable)` of the mini language (3.15), compared in the `-o` ELF and the `-b` image; test only |
 | **regress.axx** | 5.2 KB | 23 | **regress.s**, **regresserr.s**, **regresscr.s** (and **regresself.s** with `z80.axx`) | Regression test for the disagreements between Paxx and Caxx found by differential fuzzing and fixed (nested `?:`, long numeric literals, pow() special cases, the macro layer's `int()`, `hex()` and format specs, the diagnostics after an error, an `.equ` of a label at the end of a section, the value of an `.equ` that contains an undefined label, the rules for white space and character constants, the byte strings of the macro layer, CR line ends, the listing of bytes that are not UTF-8, a `.org` that moves backwards under `-o`, the integer evaluation of `error_patterns`, the size of a `**` result, case folding of non-ASCII letters, text after an expression and missing operands); test only |
 | **elftype.axx** | 1.5 KB | 20 | **elftype.s** | type names defined with `.elftype`, written in `.reloc` / `.extern` / `.global` (3.7.6); test only |
 | **elfgen.axx** | 2.7 KB | 32 | **elfgen.s** | the ELF description of a machine outside the built-in table (EM_MSP430) (3.7.7); test only |
@@ -6006,7 +6091,7 @@ The x86_64 pattern file is also maintained separately at
 | **a64tox64_axx.axx** | 32 KB | 152 (1,903 expanded) | **bf_aarch64.s** | AArch64 to x86_64 source translator whose output `x86_64.axx` assembles; uses the runtimes `a64rt_axx.s` (Linux) and `a64rt_axx_freebsd.s` (FreeBSD) and the declaration file `a64ext.s` (3.18) |
 | **itanium.axx** | 281 B | 12 | **vliw.s**, **vliwcont.s**, **vliwint.s** | Itanium (EPIC) sketch; incomplete |
 | **hexagon.axx** | 510 KB | 4,469 | **hexagon.s**, **hexagon_reloc.s**, **hexagon_err.s** | Qualcomm Hexagon V5 to V73 scalar instructions (not HVX): 1,688 instructions, 147 aliases and 21 pseudo instructions, packets with `!!`, parse bits, constant extenders, new-value operands and `:endloop` (section 4.9). `-o` gives ELF32 (RELA, `R_HEX_*`). Generated from the LLVM 19 instruction tables, every row checked against llvm-mc 19, linked with ld.lld 19 |
-| **c6000.axx** | 995 KB | 5,275 | **c6000.s**, **c6000_reloc.s**, **c6000_err.s** | TI TMS320C6000 (C674x: the 32-bit instructions of the C62x, C64x, C64x+, C67x and C67x+): 415 entries and 235 mnemonics, execute packets with `!!`, the p bit, predicates, PREFER ranks, the SPLOOP ii and SPMASK (section 4.10). `-o` gives ELF32 (RELA, `R_C6000_*`). Generated from the binutils 2.43.1 instruction table, every line checked against tic6x-elf-as 2.43.1, linked with tic6x-elf-ld |
+| **c6000.axx** | 1,398 KB | 6,078 | **c6000.s**, **c6000_reloc.s**, **c6000_op.s**, **c6000_err.s**, **c6000_compact.s**, **c6000_compact_err.s** | TI TMS320C6000 (C674x: the 32-bit instructions of the C62x, C64x, C64x+, C67x and C67x+, and the compact 16-bit instructions of the C64x+): 415 entries and 235 mnemonics, execute packets with `!!`, the p bit, predicates, PREFER ranks, the SPLOOP ii and SPMASK, gas's operators such as `$GOT`, the check for a functional unit used twice, and the header-based fetch packets of `.compact` (section 4.10). `-o` gives ELF32 (RELA, `R_C6000_*`). Generated from the binutils 2.43.1 instruction table, every line checked against tic6x-elf-as 2.43.1, linked with tic6x-elf-ld |
 | **vliw.axx** | 192 B | 10 | **vliw.s**, **vliwcont.s**, **vliwint.s**, **vliw_err.s** | Non-EPIC VLIW; test only |
 | **vliwslot.axx** | 787 B | 10 | **vliwslot.s** | The slot number `!!#` (section 4.5) in a non-EPIC VLIW, with Hexagon-style parse bits and a TI C6000-style p bit; test only |
 | **vliwslote.axx** | 823 B | 14 | **vliwslot.s** | The EPIC version of the `!!#` test; `!!#` is 0 in the template expression; test only |
@@ -6100,7 +6185,7 @@ drops the label references it read, so for a symbol only the bytes of the
 immediate field read the label, and the relocation lands on that field). The three-operand `IMUL` with an
 immediate and `MOV` with `[RIP+...]` have their 32 / 16 / 8-bit forms too.
 
-`test1` runs all one hundred and forty-two pairs through Paxx and Caxx and
+`test1` runs all one hundred and forty-six pairs through Paxx and Caxx and
 compares the `-b` raw binaries. For the six pairs that use `.textmode`
 (`textmode.axx`, `8080toz80.axx`, `intel2att.axx`, `a64tox64_axx.axx`, `expcap.axx` and `callstr.axx`),
 and for `exprmiss.axx`, which looks at lines let through by `.passthru`, it also compares the translated text each
@@ -6119,7 +6204,7 @@ CFI, so for those twelve the `-o` ELF objects are compared (`elfcfi` under ELF32
 declarations) is compared too.
 For the
 `echo.axx` / `echo.s` and `ministr.axx` / `ministr.s` pairs the `.echo` lines written to standard error are
-compared as well. The `regress.axx` regression test compares `regress.s` by its `-V` text and
+compared as well. The `islinked.axx` / `islinked.s` pair is compared in the `-o` ELF and the `-b` image. The `regress.axx` regression test compares `regress.s` by its `-V` text and
 `regresserr.s` (only lines that end in an error) by its diagnostics on standard error;
 `regresscr.s` (a file whose lines end in CR alone) is compared by its `-v` listing, and
 `regresself.s`, assembled with `z80.axx`, by the diagnostics of `-o` on standard error. The twelve MIPS pairs (`mips.axx`, `mipsel.axx`, `mips64.axx`
@@ -6197,7 +6282,7 @@ they do from a file. The `reloctype.s` pair (`x86_64.axx`) compares
 the `-o` relocations of the types chosen with `.reloctype`. The `labelc_err.s` pair
 (`z80.axx`) compares the diagnostics showing that `.labelc` does not reach the
 labels above it. The `vliw_err.s` pair (`vliw.axx`) compares the
-diagnostics of empty slots and of a packet whose instructions do not fit. The `vliwcont.s` pairs (`vliw.axx` and `itanium.axx`) compare bundles split over several lines with trailing and leading `!!` (section 4.4) in the `-b` image and the `-v` listing. The `vliwint.s` pairs (the same two) feed the same continuations to interactive mode on standard input and compare the output and the diagnostics. The `vliwslot.s` pairs (`vliwslot.axx` and `vliwslote.axx`) compare the slot number `!!#` (section 4.5) in the `-b` image. The `vliwmode.s` pairs (`vliwvar.axx`, `vliwpack.axx` and `vliwnop.axx`) compare the `.vliw` modes and NOP instructions (section 4.6) in the `-b` image, and for `vliwpack.axx` also the labels and `$$` moved past the padding in the `-v` listing; the `vliwmode_err.s` pair (`vliwmode_err.axx`) compares their diagnostics. The `vliwreloc.s` pairs compare relocations inside bundles (section 4.7) in the `-o` ELF of `vliwreloc.axx`, `vliwrelocp.axx` and `vliwrelocf.axx`, and the diagnostics of a layout that cannot have them with `vliwrelocx.axx`. The `letglobal.s` pair compares the mini-language globals (section 3.15) in the `-b` image and the `-v` listing, and the `letglobal_err.s` pairs compare the diagnostics of `letglobal_err.axx` and `letdecl_err.axx`. The `arrcat.s` pair compares `+` of two arrays in the `-b` image, the `arrcat_err.s` pair its errors, and the `labelcolon.s` pair the label rule in the `-v` listing. The `hexagon.s` pair compares a sample of the Hexagon instructions in the `-b` image, the `hexagon_reloc.s` pair the `-o` ELF, and the `hexagon_err.s` pair the diagnostics of the lines to refuse. The `c6000.s` pair compares a sample of the TI C6000 instructions in the `-b` image, the `c6000_reloc.s` pair the `-o` ELF, and the `c6000_err.s` pairs the diagnostics of the lines to refuse under `-b` and `-o`. The `dirjunk_err.s` pair (`z80.axx`)
+diagnostics of empty slots and of a packet whose instructions do not fit. The `vliwcont.s` pairs (`vliw.axx` and `itanium.axx`) compare bundles split over several lines with trailing and leading `!!` (section 4.4) in the `-b` image and the `-v` listing. The `vliwint.s` pairs (the same two) feed the same continuations to interactive mode on standard input and compare the output and the diagnostics. The `vliwslot.s` pairs (`vliwslot.axx` and `vliwslote.axx`) compare the slot number `!!#` (section 4.5) in the `-b` image. The `vliwmode.s` pairs (`vliwvar.axx`, `vliwpack.axx` and `vliwnop.axx`) compare the `.vliw` modes and NOP instructions (section 4.6) in the `-b` image, and for `vliwpack.axx` also the labels and `$$` moved past the padding in the `-v` listing; the `vliwmode_err.s` pair (`vliwmode_err.axx`) compares their diagnostics. The `vliwreloc.s` pairs compare relocations inside bundles (section 4.7) in the `-o` ELF of `vliwreloc.axx`, `vliwrelocp.axx` and `vliwrelocf.axx`, and the diagnostics of a layout that cannot have them with `vliwrelocx.axx`. The `letglobal.s` pair compares the mini-language globals (section 3.15) in the `-b` image and the `-v` listing, and the `letglobal_err.s` pairs compare the diagnostics of `letglobal_err.axx` and `letdecl_err.axx`. The `arrcat.s` pair compares `+` of two arrays in the `-b` image, the `arrcat_err.s` pair its errors, and the `labelcolon.s` pair the label rule in the `-v` listing. The `hexagon.s` pair compares a sample of the Hexagon instructions in the `-b` image, the `hexagon_reloc.s` pair the `-o` ELF, and the `hexagon_err.s` pair the diagnostics of the lines to refuse. The `c6000.s` pair compares a sample of the TI C6000 instructions in the `-b` image, the `c6000_reloc.s` pair the `-o` ELF, the `c6000_op.s` pairs the `$` operators in the `-o` ELF and the `-b` image, the `c6000_err.s` pairs the diagnostics of the lines to refuse under `-b` and `-o`, the `c6000_compact.s` pairs compact regions under `-b` and `-o`, and the `c6000_compact_err.s` pairs the diagnostics of the lines to refuse in a region under `-b` and `-o`. The `dirjunk_err.s` pair (`z80.axx`)
 compares the diagnostics of text left after the argument of a directive. `datadir.s`
 compares the data directives such as `.db` (section 5.3): the `-v` listing built
 with three pattern files of different byte order and word width (`datadir.axx`,
@@ -6212,7 +6297,7 @@ The sixteen core pairs (`4004` `z80` `6502` `6800` `6809` `8080` `8048` `8051`
 `68000` `vliw` `itanium` `x86_64` `x86_64m` `bf` `8080toz80` `aarch64`) are run
 under `-o` (the ELF of the pattern's machine; x86-64 ELF64 when it has no `.elfmachine`), `-m 3 -f 32 -o` (ELF32), `-g -o` (with DWARF), `-v` (the
 listing) and `-V` (the text output) as well, to exercise the paths `-b` alone
-never compares, for two hundred and eighty-nine comparisons in all.
+never compares, for two hundred and ninety-seven comparisons in all.
 
 When comparing under `-g`, run both implementations in the same directory: DWARF
 records the working directory in `DW_AT_comp_dir`, so running them in different
@@ -6250,8 +6335,8 @@ reflects where the work has gone, not the limit of what axx can describe.
 | `format_of_exp_imp_file` | Export/import file format |
 | `axx.1.gz` | Man page |
 
-`test1` assembles all one hundred and forty-two bundled pattern/source pairs with
-Paxx and Caxx and compares the results, two hundred and eighty-nine comparisons
+`test1` assembles all one hundred and forty-six bundled pattern/source pairs with
+Paxx and Caxx and compares the results, two hundred and ninety-seven comparisons
 in all (Appendix B lists what each pair compares).
 
 ### C.2 External

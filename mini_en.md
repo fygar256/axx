@@ -78,6 +78,18 @@ SPARC `set` of `sparc.axx` does (Technical_Manual section 3.15).
 SET !v,rd :: .call setuw(rd,v,.islabel(v))
 ```
 
+An argument written `.islinked(variable)` passes, under `-o`, the number 1 when
+the text that pattern variable captured names a label whose value the linker
+decides (an external label, or a label of another section than the current
+one), and 0 otherwise; under `-b` it is always 0. It is the test by which
+`error_patterns` leaves a condition unjudged under `-o`, and serves, for
+instance, to check the range of a displacement from the current values only
+when axx decides it (Technical_Manual section 3.15).
+
+```
+B !t :: .call br(t,.islinked(t))
+```
+
 An argument that is just the name of a string symbol (`.setsym::name::"..."`)
 passes that string. It is read as if `.call func1(10,"...")` had been written,
 so the same four escapes are opened. The name is case-insensitive. When the name

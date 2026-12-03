@@ -169,3 +169,20 @@ bind dir-clrreloc-impl dir-clrreloc
 
 : cond-relocated-impl ( a u -- f ) 2dup cond-reloc-var? if 2drop true exit then cond-linked? ;
 bind cond-relocated-impl cond-relocated?
+
+\ .islinked( 名前 ) — -o で、捕捉した綴りが値をリンカが決めるラベル（外部か別のセクション）を
+\ 含めば 1、-b では 0（axx.py の _mini_arg_islinked）。captext-linked? がここにあるので、
+\ .call の引数の読み方（mini4.fs の arg-one-impl）をこの語で包んで mini-arg-one に結び直す。
+: arg-islinked ( a u k na nu -- v k' ) { a u k na nu }
+  a u k 9 var-arg-name { vn vl e ok }
+  ok 0= if mb-reset s"  error - '.call " mb+ na nu mb+ s" ': '.islinked' needs '.islinked(variable)'." mb+ mini-diag 0 -1 exit then
+  vn vl slower varnames om-find 0= if
+    mb-reset s"  error - '" mb+ vn vl mb+ s" ' is not a pattern variable; '.islinked(" mb+ vn vl mb+ s" )' needs '" mb+ vn vl mb+ s" ' captured in the instruction field." mb+ mini-diag
+    0 -1 exit
+  then
+  o-obj-u @ if vn vl false vslot vtext captext-linked? else false then
+  if 1 else 0 then mi-n e ;
+: arg-one-linked ( a u k na nu in-array -- v k' ) { a u k na nu inarr }
+  a u k s" .ISLINKED" dotword-at? if a u k na nu arg-islinked exit then
+  a u k na nu inarr arg-one-impl ;
+bind arg-one-linked mini-arg-one

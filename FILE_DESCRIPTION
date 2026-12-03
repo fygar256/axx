@@ -226,13 +226,23 @@ hexagon.axx                         Qualcomm Hexagon V5 to V73 scalar
                                     19
 c6000.axx                           TI TMS320C6000 (C674x: the 32-bit
                                     instructions of the C62x, C64x, C64x+,
-                                    C67x and C67x+), generated from the GNU
-                                    binutils 2.43.1 instruction table: 415
+                                    C67x and C67x+, and the compact 16-bit
+                                    instructions of the C64x+ in
+                                    .compact ... .endcompact regions, with
+                                    the fetch-packet headers built by
+                                    mini-language globals), generated from
+                                    the GNU binutils 2.43.1 instruction
+                                    table (174 16-bit entries checked by
+                                    round trips through objdump): 415
                                     entries, 235 mnemonics, execute packets
                                     with !! and the p bit, predicates,
                                     PREFER ranks, the SPLOOP ii
                                     (mini-language globals) and SPMASK
-                                    (.enum); ELF32 objects with -o
+                                    (.enum), gas's operators ($GOT,
+                                    $DSBT_INDEX, $DPR_GOT, $DPR_BYTE,
+                                    $DPR_HWORD, $DPR_WORD, $PCR_OFFSET) and
+                                    the check for a functional unit used
+                                    twice in a packet; ELF32 objects with -o
                                     (R_C6000_*, local branches resolved in
                                     place with .elfencode ::1), every line
                                     checked against tic6x-elf-as 2.43.1 and
@@ -353,6 +363,11 @@ ministr.axx                         strings in the mini language: `.call
                                     strings, `.emit` of an array, an array
                                     symbol passed by its name, and replacing a
                                     range with `x[lo:hi] = v` (MINI.md)
+islinked.axx                        the .call argument .islinked(var): 1
+                                    under -o when the captured text names an
+                                    external label or a label of another
+                                    section, 0 otherwise and always 0 under
+                                    -b; printed next to .islabel(var)
 endsub.axx                          closing a `.sub` block with `.endsub`
                                     instead of `.return`: the two spellings
                                     mean the same thing and can be mixed in
@@ -732,9 +747,30 @@ c6000_reloc.s                       the relocating operands of c6000.axx for
                                     types, offsets and addends match
                                     tic6x-elf-as 2.43.1 and the objects link
                                     with tic6x-elf-ld
+c6000_op.s                          the $ operators of c6000.axx ($GOT,
+                                    $DSBT_INDEX, $DPR_GOT, $DPR_BYTE,
+                                    $DPR_HWORD, $DPR_WORD with addends,
+                                    $PCR_OFFSET in packets); under -o the
+                                    bytes and relocations match tic6x-elf-as
+                                    2.43.1, -b is compared too
 c6000_err.s                         lines c6000.axx must refuse, under -b
                                     and -o (a constant out of range is an
-                                    error under -o too)
+                                    error under -o too; bad $ operators, a
+                                    functional unit used twice, sploop and
+                                    spmask not at the head of a packet)
+c6000_compact.s                     compact regions of c6000.axx (16-bit
+                                    forms, padding nops, headers inside an
+                                    execute packet, branches counted from the
+                                    real fetch packet, bnop in 2-byte units,
+                                    BR/SAT/DSZ/RS); the -b image
+                                    disassembles back to the source with
+                                    tic6x-elf-objdump and the -o object links
+                                    with tic6x-elf-ld
+c6000_compact_err.s                 lines c6000.axx must refuse around compact
+                                    regions, under -b and -o (alignment,
+                                    nesting, two DSZ, data inside a region,
+                                    $PCR_OFFSET, bnop to an external symbol
+                                    under -o, nine instructions in a packet)
 vliw.s                              test assemble file for vliw.axx and
                                     itanium.axx
 vliwcont.s                          for vliw.axx and itanium.axx: bundles
@@ -794,6 +830,8 @@ callstr.s                           test assemble file for callstr.axx
 expcap.s                            test assemble file for expcap.axx
 exprmiss.s                          test assemble file for exprmiss.axx
 ministr.s                           test assemble file for ministr.axx
+islinked.s                          test assemble file for islinked.axx (-o
+                                    and -b)
 letglobal.s                         test assemble file for letglobal.axx
 letglobal_err.s                     for letglobal_err.axx and letdecl_err.axx
 arrcat.s                            test assemble file for arrcat.axx

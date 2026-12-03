@@ -4008,6 +4008,20 @@ def _captext_words(txt, lw):
             i += 1
 
 
+def _captext_has_linked_label(st, txt):
+    """綴りが、値をリンカが決めるラベル（外部か別セクション）を含むか。
+
+    caxx.c の captext_has_linked_label() と同じ規則である。
+    """
+    for w in _captext_words(txt, st.lwordchars):
+        le = st.labels.get(w)
+        if le is None or (le[2] and _lbl_rtype(le) is None):
+            continue
+        if le[3] or (le[1] and le[1] != st.current_section):
+            return True
+    return False
+
+
 def _captext_has_label(st, txt):
     """綴りがラベル（再配置を持たない `.equ` は除く）か未定義の名前を含むか。caxx.c の captext_has_label()。"""
     for w in _captext_words(txt, st.lwordchars):
@@ -4278,17 +4292,8 @@ class DirectiveProcessor:
                    for var, rtype in st.reloc_constraints.items())
 
     def _captext_has_linked_label(self, txt):
-        """綴りが、値をリンカが決めるラベル（外部か別セクション）を含むか。
-
-        caxx.c の captext_has_linked_label() と同じ規則である。
-        """
-        for w in _captext_words(txt, self.state.lwordchars):
-            le = self.state.labels.get(w)
-            if le is None or (le[2] and _lbl_rtype(le) is None):
-                continue
-            if le[3] or (le[1] and le[1] != self.state.current_section):
-                return True
-        return False
+        """綴りが、値をリンカが決めるラベル（外部か別セクション）を含むか。"""
+        return _captext_has_linked_label(self.state, txt)
 
     def _cond_tests_linked_label(self, cond_src):
         """そのエラー条件が、リンカが決めるラベルを拾った変数を見ているか（-o だけ）。
@@ -7660,6 +7665,10 @@ class ObjectGenerator:
         return ObjectGenerator._mini_is_call(t, a, '.ISLABEL', _WORD_CHARS)
 
     @staticmethod
+    def _mini_is_islinked(t, a):
+        return ObjectGenerator._mini_is_call(t, a, '.ISLINKED', _WORD_CHARS)
+
+    @staticmethod
     def _mini_is_exp(t, a):
         return ObjectGenerator._mini_is_call(t, a, '.EXP', _WORD_CHARS)
 
@@ -7688,6 +7697,16 @@ class ObjectGenerator:
         if nm is None:
             return None, e
         return (1 if self._captext_has_label(self.state.vars_text.get(nm, '')) else 0), e
+
+    def _mini_arg_islinked(self, t, a, name):
+        """`.islinked(変数)` — -o で、捕捉した綴りが値をリンカが決めるラベル（外部か別の
+        セクション）を含めば 1。-b では 0。caxx.c の mini_arg_islabel_k() と同じ。"""
+        nm, e = self._mini_var_arg(t, a, 9, '.islinked', name)
+        if nm is None:
+            return None, e
+        st = self.state
+        txt = st.vars_text.get(nm, '')
+        return (1 if st.elf.objfile and _captext_has_linked_label(st, txt) else 0), e
 
     def _mini_arg_exp(self, t, a, name):
         """`.exp(変数)` — 捕捉した綴りの文字列（`{{.exp(変数)}}` と同じ）。caxx.c の mini_arg_exp() と同じ。"""
@@ -7774,6 +7793,8 @@ class ObjectGenerator:
             return self._mini_arg_exp(t, a, name)
         if self._mini_is_islabel(t, a):
             return self._mini_arg_islabel(t, a, name)
+        if self._mini_is_islinked(t, a):
+            return self._mini_arg_islinked(t, a, name)
         hit = self._mini_strsym_at(t, a)
         if hit is not None:
             key, a = hit

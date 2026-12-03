@@ -13181,15 +13181,17 @@ static MiniVal mini_arg_str(const char *t, int a, int *out_i, int *ok,
     return v;
 }
 
-/* t[a] から `.islabel(` が始まるか。 */
-static int mini_is_islabel(const char *t, int a){
-    static const char *w = ".ISLABEL";
-    for(int i = 0; i < 8; i++) if(axx_upper_char(t[a+i]) != w[i]) return 0;
-    int k = a + 8;
+/* t[a] から `.islabel(`（w が ".ISLINKED" なら `.islinked(`）が始まるか。 */
+static int mini_is_islabel_w(const char *t, int a, const char *w){
+    int n = (int)strlen(w);
+    for(int i = 0; i < n; i++) if(axx_upper_char(t[a+i]) != w[i]) return 0;
+    int k = a + n;
     if(isalnum((unsigned char)t[k]) || t[k] == '_') return 0;
     k = axx_skipspc(t, k);
     return t[k] == '(';
 }
+static int mini_is_islabel(const char *t, int a){ return mini_is_islabel_w(t, a, ".ISLABEL"); }
+static int mini_is_islinked(const char *t, int a){ return mini_is_islabel_w(t, a, ".ISLINKED"); }
 
 /* 綴りがラベルを含むか。数・文字定数・文字列・`$$` / `$.`・`#記号`・パターンの
    記号は飛ばし、ラベル（再配置を持たない `.equ` は除く）か、まだ定義されていない
@@ -13239,12 +13241,15 @@ static int captext_has_label(AsmState *st, const char *txt){
 
 /* `.islabel(変数)` — その変数が捕捉した綴りがラベルを含めば 1、含まなければ 0。
    ラベルなら決まった長さの命令列を選ぶ疑似命令（SPARC の set、setx）に使う。
+   linked が真なら `.islinked(変数)` — `-o` で、綴りが値をリンカが決めるラベル（外部か
+   別のセクション。captext_has_linked_label()）を含めば 1。`-b` では 0。
    axx.py の ObjectGenerator._mini_arg_islabel() と同じ規則である。 */
-static MiniVal mini_arg_islabel(Assembler *asmb, const char *t, int a, int *out_i, int *ok,
-                                const char *name, int quiet){
+static MiniVal mini_arg_islabel_k(Assembler *asmb, const char *t, int a, int *out_i, int *ok,
+                                  const char *name, int quiet, int linked){
     AsmState *st = &asmb->st;
     int len = (int)strlen(t);
-    int k = axx_skipspc(t, a + 8) + 1;
+    const char *what = linked ? ".islinked" : ".islabel";
+    int k = axx_skipspc(t, a + (linked ? 9 : 8)) + 1;
     const char *cp = strchr(t + k, ')');
     *ok = 0;
     *out_i = len;
@@ -13254,7 +13259,7 @@ static MiniVal mini_arg_islabel(Assembler *asmb, const char *t, int a, int *out_
     int nl = e - b;
     if(!cp || nl == 0 || var_name_len(t + b) != nl){
         if(!quiet)
-            axx_diagf(1, 0, " error - '.call %s': '.islabel' needs '.islabel(variable)'.\n", name);
+            axx_diagf(1, 0, " error - '.call %s': '%s' needs '%s(variable)'.\n", name, what, what);
         return mini_num(u256_zero());
     }
     char nm[512];
@@ -13263,15 +13268,21 @@ static MiniVal mini_arg_islabel(Assembler *asmb, const char *t, int a, int *out_
     int slot = var_slot(nm, nl, 0);
     if(slot < 0){
         if(!quiet)
-            axx_diagf(1, 0, " error - '%s' is not a pattern variable; '.islabel(%s)' "
-                       "needs '%s' captured in the instruction field.\n", nm, nm, nm);
+            axx_diagf(1, 0, " error - '%s' is not a pattern variable; '%s(%s)' "
+                       "needs '%s' captured in the instruction field.\n", nm, what, nm, nm);
         return mini_num(u256_zero());
     }
     int off = st->vars[slot].text_off;
     const char *txt = (off < 0 || off >= st->captext_len) ? "" : st->captext + off;
     *ok = 1;
     *out_i = (int)(cp - t) + 1;
-    return mini_num(u256_from_u64(captext_has_label(st, txt) ? 1 : 0));
+    int r = linked ? (st->elf_objfile[0] && captext_has_linked_label(st, txt))
+                   : captext_has_label(st, txt);
+    return mini_num(u256_from_u64(r ? 1 : 0));
+}
+static MiniVal mini_arg_islabel(Assembler *asmb, const char *t, int a, int *out_i, int *ok,
+                                const char *name, int quiet){
+    return mini_arg_islabel_k(asmb, t, a, out_i, ok, name, quiet, 0);
 }
 
 /* t[a] から `.exp(` が始まるか。`.expx` のような別の名前は除く。 */
@@ -13460,6 +13471,7 @@ static MiniVal mini_arg_one(Assembler *asmb, char *t, int a, int *out_i, int *ok
     if(t[a] == '"') return mini_arg_str(t, a, out_i, ok, name, quiet);
     if(mini_is_exp(t, a)) return mini_arg_exp(asmb, t, a, out_i, ok, name, quiet);
     if(mini_is_islabel(t, a)) return mini_arg_islabel(asmb, t, a, out_i, ok, name, quiet);
+    if(mini_is_islinked(t, a)) return mini_arg_islabel_k(asmb, t, a, out_i, ok, name, quiet, 1);
     int e;
     const char *sv = mini_strsym_at(st, t, a, &e);
     if(sv){

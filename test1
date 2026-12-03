@@ -220,6 +220,14 @@ caxx $P/c6000.axx $S/c6000.s -b b250
 caxx $P/c6000.axx $S/c6000_reloc.s -o b251
 caxx $P/c6000.axx $S/c6000_err.s -b b252 2>&1 | grep -v '^raw: wrote ' > b252e
 caxx $P/c6000.axx $S/c6000_err.s -o b253 2>&1 | grep -v '^elf: wrote ' > b253e
+caxx $P/c6000.axx $S/c6000_op.s -o b254
+caxx $P/c6000.axx $S/c6000_op.s -b b255
+caxx $P/islinked.axx $S/islinked.s -o b256
+caxx $P/islinked.axx $S/islinked.s -b b257
+caxx $P/c6000.axx $S/c6000_compact.s -b b258
+caxx $P/c6000.axx $S/c6000_compact.s -o b259
+caxx $P/c6000.axx $S/c6000_compact_err.s -b b260 2>&1 | grep -v '^raw: wrote ' > b260e
+caxx $P/c6000.axx $S/c6000_compact_err.s -o b261 2>&1 | grep -v '^elf: wrote ' > b261e
 
 # 中核 16 組を他のオプションでも突き合わせる。-b だけでは ELF 出力・DWARF・
 # リスティング・テキスト出力の経路が一度も比較されない。
@@ -486,6 +494,14 @@ paxx $P/c6000.axx $S/c6000.s -b a250
 paxx $P/c6000.axx $S/c6000_reloc.s -o a251
 paxx $P/c6000.axx $S/c6000_err.s -b a252 2>&1 | grep -v '^raw: wrote ' > a252e
 paxx $P/c6000.axx $S/c6000_err.s -o a253 2>&1 | grep -v '^elf: wrote ' > a253e
+paxx $P/c6000.axx $S/c6000_op.s -o a254
+paxx $P/c6000.axx $S/c6000_op.s -b a255
+paxx $P/islinked.axx $S/islinked.s -o a256
+paxx $P/islinked.axx $S/islinked.s -b a257
+paxx $P/c6000.axx $S/c6000_compact.s -b a258
+paxx $P/c6000.axx $S/c6000_compact.s -o a259
+paxx $P/c6000.axx $S/c6000_compact_err.s -b a260 2>&1 | grep -v '^raw: wrote ' > a260e
+paxx $P/c6000.axx $S/c6000_compact_err.s -o a261 2>&1 | grep -v '^elf: wrote ' > a261e
 
 paxx $P/4004.axx $S/4004.s -o a31
 paxx $P/z80.axx $S/z80.s -o a32
@@ -711,6 +727,14 @@ check a250 b250
 check a251 b251
 check a252e b252e
 check a253e b253e
+check a254 b254
+check a255 b255
+check a256 b256
+check a257 b257
+check a258 b258
+check a259 b259
+check a260e b260e
+check a261e b261e
 
 if [ $FAIL -eq 0 ]; then
     echo "test all passed"

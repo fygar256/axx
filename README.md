@@ -105,7 +105,7 @@ For an imperative assembly language, axx can process the assembly of any process
 | MIPS | MIPS I to MIPS64 Release 6, BE/LE, o32/n64, DSP, MSA and other extensions | GNU as / llvm-mc, GNU ld |
 | SPARC | V7/V8/V9, VIS 1–3, UA2005/2007, LEON | llvm-mc, ld.lld |
 | Hexagon | V5 to V73 scalar instructions (not HVX), packets, constant extenders, new-value, endloop | llvm-mc 19 / ld.lld 19 |
-| TI C6000 | C674x 32-bit instructions (C62x/C64x/C64x+/C67x/C67x+), execute packets, predicates, SPLOOP | tic6x-elf-as 2.43.1 / tic6x-elf-ld |
+| TI C6000 | C674x 32-bit instructions (C62x/C64x/C64x+/C67x/C67x+), C64x+ compact 16-bit instructions with header-based fetch packets, execute packets, predicates, SPLOOP | tic6x-elf-as 2.43.1 / tic6x-elf-ld |
 | Legacy | 68000, 6809, 6800, 6502, Z80, 8080, 8051, 8048, 4004 | capstone, objdump, MAME, ucsim; edge-case and error tests |
 | Special | VLIW, Itanium-style EPIC, a Brainfuck virtual CPU | Cross-checked between the implementations |
 
@@ -135,7 +135,7 @@ make faxx                                                # or build ./faxx with 
 
 ### Testing
 
-`test1` assembles every pattern file / source pair with caxx and paxx, 255 runs on each side, and compares the results with `cmp`. Besides the `-b` images it compares ELF objects (`-o`, ELF64 and ELF32), DWARF (`-g`), listings (`-v`), translated text (`-V`) and the diagnostics on standard error, including the `_err.s` files of lines a pattern file must refuse and the `_edge.s` files of lines at the edges of the ranges.
+`test1` assembles every pattern file / source pair with caxx and paxx, 263 runs on each side, and compares the results with `cmp`. Besides the `-b` images it compares ELF objects (`-o`, ELF64 and ELF32), DWARF (`-g`), listings (`-v`), translated text (`-V`) and the diagnostics on standard error, including the `_err.s` files of lines a pattern file must refuse and the `_edge.s` files of lines at the edges of the ranges.
 
 The two implementations are also checked against each other by differential fuzzing; the disagreements found that way are kept in `regress.axx` and `regress*.s`.
 
