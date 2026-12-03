@@ -1,0 +1,11 @@
+/* islinked.axx -- ミニ言語の .call の引数 .islinked(変数) の試験（Technical_Manual 3.15 節）。
+/* -o では、捕捉した綴りが外部のラベル（.extern・.weak）か別のセクションのラベルを含むとき 1、
+/* それ以外は 0。-b ではいつも 0。比べるために .islabel(変数) も並べて出す。
+.func f(a, b)
+.return [a, b]
+.endfunc
+.reloc::x::abs32
+FOO !x :: :: .call f(.islinked(x),.islabel(x)),x,x>>8,x>>16,x>>24
+.clrreloc::x
+/* 数だけの綴りは 0
+BAR !y :: :: .call f(.islinked(y),.islabel(y))
