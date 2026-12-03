@@ -36,6 +36,9 @@ test1                               the assemble test: every pattern file /
                                     source pair through caxx and paxx, the
                                     results compared with cmp (also -o, -g,
                                     -v, -V and the diagnostics)
+test2                               test1 with faxx in place of paxx: the
+                                    same pairs through caxx and faxx (make
+                                    faxx first), compared the same way
 secsort.py                          rewrites a source so that its lines are
                                     grouped by section (.section ...
                                     .endsection), following .include

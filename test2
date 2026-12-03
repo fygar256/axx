@@ -195,6 +195,39 @@ caxx $P/itanium.axx $S/vliwcont.s -b b225
 caxx $P/vliw.axx $S/vliwcont.s -v > b226
 caxx $P/vliw.axx < $S/vliwint.s > b227 2>&1
 caxx $P/itanium.axx < $S/vliwint.s > b228 2>&1
+caxx $P/vliwslot.axx $S/vliwslot.s -b b229
+caxx $P/vliwslote.axx $S/vliwslot.s -b b230
+caxx $P/vliwvar.axx $S/vliwmode.s -b b231
+caxx $P/vliwpack.axx $S/vliwmode.s -b b232
+caxx $P/vliwnop.axx $S/vliwmode.s -b b233
+caxx $P/vliwpack.axx $S/vliwmode.s -v > b234
+caxx $P/vliwmode_err.axx $S/vliwmode_err.s -b b235 2>&1 | grep -v '^raw: wrote ' > b235e
+caxx $P/vliwreloc.axx $S/vliwreloc.s -o b236
+caxx $P/vliwrelocp.axx $S/vliwreloc.s -o b237
+caxx $P/vliwrelocf.axx $S/vliwreloc.s -o b238
+caxx $P/vliwrelocx.axx $S/vliwreloc.s -o b239 2>&1 | grep -v '^elf: ' > b239e
+caxx $P/letglobal.axx $S/letglobal.s -b b240
+caxx $P/letglobal.axx $S/letglobal.s -v > b241
+caxx $P/letglobal_err.axx $S/letglobal_err.s -b b242 2>&1 | grep -v '^raw: wrote ' > b242e
+caxx $P/letdecl_err.axx $S/letglobal_err.s -b b243 2>&1 | grep -v '^raw: wrote ' > b243e
+caxx $P/arrcat.axx $S/arrcat.s -b b244
+caxx $P/arrcat_err.axx $S/arrcat_err.s -b b245 2>&1 | grep -v '^raw: wrote ' > b245e
+caxx $P/labelcolon.axx $S/labelcolon.s -v > b246
+caxx $P/hexagon.axx $S/hexagon.s -b b247
+caxx $P/hexagon.axx $S/hexagon_reloc.s -o b248
+caxx $P/hexagon.axx $S/hexagon_err.s -b b249 2>&1 | grep -v '^raw: wrote ' > b249e
+caxx $P/c6000.axx $S/c6000.s -b b250
+caxx $P/c6000.axx $S/c6000_reloc.s -o b251
+caxx $P/c6000.axx $S/c6000_err.s -b b252 2>&1 | grep -v '^raw: wrote ' > b252e
+caxx $P/c6000.axx $S/c6000_err.s -o b253 2>&1 | grep -v '^elf: wrote ' > b253e
+caxx $P/c6000.axx $S/c6000_op.s -o b254
+caxx $P/c6000.axx $S/c6000_op.s -b b255
+caxx $P/islinked.axx $S/islinked.s -o b256
+caxx $P/islinked.axx $S/islinked.s -b b257
+caxx $P/c6000.axx $S/c6000_compact.s -b b258
+caxx $P/c6000.axx $S/c6000_compact.s -o b259
+caxx $P/c6000.axx $S/c6000_compact_err.s -b b260 2>&1 | grep -v '^raw: wrote ' > b260e
+caxx $P/c6000.axx $S/c6000_compact_err.s -o b261 2>&1 | grep -v '^elf: wrote ' > b261e
 
 # 中核 16 組を他のオプションでも突き合わせる。-b だけでは ELF 出力・DWARF・
 # リスティング・テキスト出力の経路が一度も比較されない。
@@ -436,6 +469,39 @@ faxx $P/itanium.axx $S/vliwcont.s -b a225
 faxx $P/vliw.axx $S/vliwcont.s -v > a226
 faxx $P/vliw.axx < $S/vliwint.s > a227 2>&1
 faxx $P/itanium.axx < $S/vliwint.s > a228 2>&1
+faxx $P/vliwslot.axx $S/vliwslot.s -b a229
+faxx $P/vliwslote.axx $S/vliwslot.s -b a230
+faxx $P/vliwvar.axx $S/vliwmode.s -b a231
+faxx $P/vliwpack.axx $S/vliwmode.s -b a232
+faxx $P/vliwnop.axx $S/vliwmode.s -b a233
+faxx $P/vliwpack.axx $S/vliwmode.s -v > a234
+faxx $P/vliwmode_err.axx $S/vliwmode_err.s -b a235 2>&1 | grep -v '^raw: wrote ' > a235e
+faxx $P/vliwreloc.axx $S/vliwreloc.s -o a236
+faxx $P/vliwrelocp.axx $S/vliwreloc.s -o a237
+faxx $P/vliwrelocf.axx $S/vliwreloc.s -o a238
+faxx $P/vliwrelocx.axx $S/vliwreloc.s -o a239 2>&1 | grep -v '^elf: ' > a239e
+faxx $P/letglobal.axx $S/letglobal.s -b a240
+faxx $P/letglobal.axx $S/letglobal.s -v > a241
+faxx $P/letglobal_err.axx $S/letglobal_err.s -b a242 2>&1 | grep -v '^raw: wrote ' > a242e
+faxx $P/letdecl_err.axx $S/letglobal_err.s -b a243 2>&1 | grep -v '^raw: wrote ' > a243e
+faxx $P/arrcat.axx $S/arrcat.s -b a244
+faxx $P/arrcat_err.axx $S/arrcat_err.s -b a245 2>&1 | grep -v '^raw: wrote ' > a245e
+faxx $P/labelcolon.axx $S/labelcolon.s -v > a246
+faxx $P/hexagon.axx $S/hexagon.s -b a247
+faxx $P/hexagon.axx $S/hexagon_reloc.s -o a248
+faxx $P/hexagon.axx $S/hexagon_err.s -b a249 2>&1 | grep -v '^raw: wrote ' > a249e
+faxx $P/c6000.axx $S/c6000.s -b a250
+faxx $P/c6000.axx $S/c6000_reloc.s -o a251
+faxx $P/c6000.axx $S/c6000_err.s -b a252 2>&1 | grep -v '^raw: wrote ' > a252e
+faxx $P/c6000.axx $S/c6000_err.s -o a253 2>&1 | grep -v '^elf: wrote ' > a253e
+faxx $P/c6000.axx $S/c6000_op.s -o a254
+faxx $P/c6000.axx $S/c6000_op.s -b a255
+faxx $P/islinked.axx $S/islinked.s -o a256
+faxx $P/islinked.axx $S/islinked.s -b a257
+faxx $P/c6000.axx $S/c6000_compact.s -b a258
+faxx $P/c6000.axx $S/c6000_compact.s -o a259
+faxx $P/c6000.axx $S/c6000_compact_err.s -b a260 2>&1 | grep -v '^raw: wrote ' > a260e
+faxx $P/c6000.axx $S/c6000_compact_err.s -o a261 2>&1 | grep -v '^elf: wrote ' > a261e
 
 faxx $P/4004.axx $S/4004.s -o a31
 faxx $P/z80.axx $S/z80.s -o a32
@@ -636,6 +702,39 @@ check a225 b225
 check a226 b226
 check a227 b227
 check a228 b228
+check a229 b229
+check a230 b230
+check a231 b231
+check a232 b232
+check a233 b233
+check a234 b234
+check a235e b235e
+check a236 b236
+check a237 b237
+check a238 b238
+check a239e b239e
+check a240 b240
+check a241 b241
+check a242e b242e
+check a243e b243e
+check a244 b244
+check a245e b245e
+check a246 b246
+check a247 b247
+check a248 b248
+check a249e b249e
+check a250 b250
+check a251 b251
+check a252e b252e
+check a253e b253e
+check a254 b254
+check a255 b255
+check a256 b256
+check a257 b257
+check a258 b258
+check a259 b259
+check a260e b260e
+check a261e b261e
 
 if [ $FAIL -eq 0 ]; then
     echo "test all passed"
