@@ -13,7 +13,8 @@ variable h-forced
 
 \ PC 相対の型 rt の欄が出力の w 番目のワードにあるとき、加数に足す「欄の位置 − 行・バンドルの
 \ 頭 ($$)」。パターンは $$ から数えるので (axx.py の _LineRelocs._field() の _pcd と同じ)。
-: pcd-q ( rt w -- q ) { rt w } q0 rt mt-pc? if drop w qn scale* then ;
+\ IA-64 の形のバンドルでは、リンカもバンドルの頭から数えるので差は無い。
+: pcd-q ( rt w -- q ) { rt w } q0 rt mt-pc? vliw-slotb @ 0= and if drop w qn scale* then ;
 
 \ .elfresolve: 同じセクションの局所ラベルならリロケーションを出さず値を詰める。処理したら true
 : hint-resolve ( na nu -- done? ) { na nu }
@@ -30,7 +31,7 @@ variable h-forced
   na nu export-labels om-find if false exit then
   na nu weak? if false exit then
   e-sa @ e-su @ rle q>n sec-rel-offset-impl 0= if rle q>n then { lw }
-  h-fw @ field-pw { pw }
+  vliw-slotb @ if 0 else h-fw @ then field-pw { pw }
   lw qn pw qn q- scale*  h-addq scale* q+  g-fbias @ qn q+  h-rt @ h-fw @ pcd-q q+ { val }
   val g-fsh @ qsar { sv }
   h-field-mask popcount { nb }
@@ -149,7 +150,7 @@ variable d-raw-q 4 cells allot
     then
     exit
   then
-  g-first @ field-pw e-bpw @ * { sec-rel }
+  g-first @ sec-bytes { sec-rel }
   g-first @ g-nw @ field-raw { raw }
   g-abs @ qundef-derived? if exit then
   g-nw @ e-bts @ * { fb }
@@ -177,7 +178,9 @@ variable d-raw-q 4 cells allot
   then
   q0 { addend }
   d-rtype @ mt-pc? if
-    e-sa @ e-su @ pc @ g-first @ + sec-rel-offset-impl 0= if pc @ g-first @ + then { pw }
+    \ IA-64 の形のバンドルでは PC はバンドルの頭 (axx.py の _LineRelocs._guess() と同じ)
+    vliw-slotb @ if 0 else g-first @ then { pwo }
+    e-sa @ e-su @ pc @ pwo + sec-rel-offset-impl 0= if pc @ pwo + then { pw }
     v-hint-q { cst }
     raw abs q- pw qn q+ cst q- { pd }
     fb 0> fb 64 < and if

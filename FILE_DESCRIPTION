@@ -250,8 +250,27 @@ c6000.axx                           TI TMS320C6000 (C674x: the 32-bit
                                     place with .elfencode ::1), every line
                                     checked against tic6x-elf-as 2.43.1 and
                                     linked with tic6x-elf-ld
+itanium.axx                         Intel Itanium (IA-64): all the instructions
+                                    of the binutils 2.43.1 tables (predicates,
+                                    pseudo-ops), bundles with a negative
+                                    instruction-bit count (slot 0 at the
+                                    bottom) and EPIC:: templates chosen from
+                                    the units and the stops inside a bundle,
+                                    in/loc/out from the latest alloc, gas
+                                    operators (@gprel, @ltoff, @fptr ...),
+                                    data1-data8; -o is ELF64 (RELA, R_IA64_*)
+                                    at the bundle's address plus the slot
+                                    number, every line checked against
+                                    ia64-linux-gnu-as 2.43.1 and linked with
+                                    ia64-linux-gnu-ld (manual 4.11)
 vliw.axx                            test pattern file for VLIW
-itanium.axx                         test pattern file for Itanium-style EPIC
+epicsketch.axx                      test pattern file for Itanium-style EPIC
+                                    (a small sketch; formerly itanium.axx)
+vliwlow.axx                         test pattern file for a negative
+                                    instruction-bit count in .vliw (slot 0 at
+                                    the bottom, as in IA-64), stops inside a
+                                    bundle (!!!! followed by an instruction
+                                    or !!) and !!!! after an EPIC:: index
 vliwslot.axx                        test pattern file for !!# (the number of
                                     the instruction in its bundle) in a
                                     non-EPIC VLIW: Hexagon-style parse bits
@@ -285,6 +304,12 @@ letglobal_err.axx                   test pattern file for the errors of
 letdecl_err.axx                     test pattern file for the errors of
                                     `.let` (and an empty `.global`) found
                                     when the pattern file is read
+letread.axx                         #name reads a mini-language global in
+                                    binary_list, error_patterns and directive
+                                    expressions (.setsym first; an array
+                                    global as #name[i]) (manual 3.15)
+letreadu.axx                        the same contents under .unordered, with
+                                    .setsym and .let written last
 arrcat.axx                          `+` of two arrays in the mini language:
                                     a new array holding both, the operands
                                     unchanged (also on a .let global)
@@ -303,9 +328,9 @@ vliwrelocp.axx                      the same in the pack mode (the relocations
 vliwrelocf.axx                      the same in a fixed bundle whose slots are
                                     laid out byte by byte in source order
                                     (big-endian, no template)
-vliwrelocx.axx                      the same in a little-endian fixed bundle,
-                                    where a bundle that reads a label is an
-                                    error
+vliwrelocx.axx                      the same in a little-endian fixed bundle:
+                                    the position is the bundle's address plus
+                                    the slot number (the IA-64 psABI form)
 bf.axx                              brainfuck virtual CPU system
 test.axx                            test pattern file of some CPUs
 
@@ -774,14 +799,29 @@ c6000_compact_err.s                 lines c6000.axx must refuse around compact
                                     nesting, two DSZ, data inside a region,
                                     $PCR_OFFSET, bnop to an external symbol
                                     under -o, nine instructions in a packet)
+itanium.s                           test assemble file for itanium.axx: bundles
+                                    from one in twelve of all the pattern
+                                    lines and the bundle rules (in/loc/out,
+                                    stops inside a bundle, padding, automatic
+                                    stops, unitless nop/break/hint, @rev ...);
+                                    the whole file agrees with gas
+itanium_reloc.s                     the relocating lines of itanium.axx with
+                                    an external symbol, local branches
+                                    resolved on the spot and data operators
+                                    (-o; agrees with gas)
+itanium_err.s                       lines itanium.axx must refuse, under -b
+                                    and -o (no frame, units, ranges, @fptr
+                                    with an addend, templates that do not
+                                    exist)
 vliw.s                              test assemble file for vliw.axx and
-                                    itanium.axx
-vliwcont.s                          for vliw.axx and itanium.axx: bundles
+                                    epicsketch.axx
+vliwlow.s                           test assemble file for vliwlow.axx
+vliwcont.s                          for vliw.axx and epicsketch.axx: bundles
                                     split over several lines with a trailing
                                     !! or a leading !! (comments and blank
                                     lines in between, a label on the first
                                     line)
-vliwint.s                           for vliw.axx and itanium.axx: the same
+vliwint.s                           for vliw.axx and epicsketch.axx: the same
                                     bundle continuations fed to interactive
                                     mode on standard input (a leading !!
                                     reassembles the previous line), and the
@@ -837,6 +877,7 @@ islinked.s                          test assemble file for islinked.axx (-o
                                     and -b)
 letglobal.s                         test assemble file for letglobal.axx
 letglobal_err.s                     for letglobal_err.axx and letdecl_err.axx
+letread.s                           for letread.axx and letreadu.axx
 arrcat.s                            test assemble file for arrcat.axx
 arrcat_err.s                        test assemble file for arrcat_err.axx
 labelcolon.s                        test assemble file for labelcolon.axx

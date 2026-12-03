@@ -118,6 +118,34 @@ variable gl-line-set
   endcase ;
 bind gl-hook-impl gl-hook
 
+\ パターンファイルの式の #名前 (#名前[添字]) でミニ言語のグローバルを読む。数ならその値、配列なら [添字] の
+\ 要素 (範囲外は 0、ミニ言語の a[i] と同じ)。文字列と、添字の無い配列はエラーで 0。
+\ axx.py の _mini_global_value() と同じ。
+: gl-num-get-impl ( a u -- q true | false ) { a u }
+  a u gl-heap om-find { sl }
+  sl 0= if false exit then
+  sl @ { v }
+  v v-arr? if
+    cur 91 <> if
+      mb-reset s"  error - '#" mb+ a u mb+ s" ' is an array global; write '#" mb+ a u mb+ s" [index]'." mb+
+      mb-get xerr q0 true exit
+    then
+    caps-pat @ { sp }  true caps-pat !
+    1 adv expr { iv }
+    sp caps-pat !
+    cur 93 = if 1 adv else
+      mb-reset s"  error - '#" mb+ a u mb+ s" [': missing ']'." mb+ mb-get xerr
+    then
+    iv q-neg? iv @ v ma-len >= or if q0 true exit then
+    v iv @ ma-ref to v
+  then
+  v v-str? if
+    mb-reset s"  error - '#" mb+ a u mb+ s" ' is a string and has no numeric value." mb+ mb-get xerr
+    q0 true exit
+  then
+  v v-q true ;
+bind gl-num-get-impl gl-num-get
+
 \ ---- .call の引数 ----
 : skip-str ( a u k -- k' ) { a u k }                     \ "..." の次の位置
   k 1+ to k

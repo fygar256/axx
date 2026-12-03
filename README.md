@@ -82,7 +82,7 @@ Put string templates in the output field and declare `.textmode`, and a pattern 
 
 ### VLIW, EPIC and any word size
 
-The `.vliw` declaration handles VLIW machines, including Itanium-style EPIC. Word sizes from 1 to 64 bits are set with `.bits::12` and the like, covering bit-slice and 4-bit machines. Floating-point immediates from half to quad precision use `!F` / `!D` / `!Q`.
+The `.vliw` declaration handles VLIW machines, including the EPIC of Itanium (IA-64, `itanium.axx`). Word sizes from 1 to 64 bits are set with `.bits::12` and the like, covering bit-slice and 4-bit machines. Floating-point immediates from half to quad precision use `!F` / `!D` / `!Q`.
 
 ### Any processor, as long as its ISA is a one-to-one finite static transformation
 
@@ -106,8 +106,9 @@ For an imperative assembly language, axx can process the assembly of any process
 | SPARC | V7/V8/V9, VIS 1–3, UA2005/2007, LEON | llvm-mc, ld.lld |
 | Hexagon | V5 to V73 scalar instructions (not HVX), packets, constant extenders, new-value, endloop | llvm-mc 19 / ld.lld 19 |
 | TI C6000 | C674x 32-bit instructions (C62x/C64x/C64x+/C67x/C67x+), C64x+ compact 16-bit instructions with header-based fetch packets, execute packets, predicates, SPLOOP | tic6x-elf-as 2.43.1 / tic6x-elf-ld |
+| Itanium | All IA-64 instructions, template bundles (stops inside a bundle), predicates, in/loc/out, gas operators such as @gprel | ia64-linux-gnu-as 2.43.1 / ia64-linux-gnu-ld |
 | Legacy | 68000, 6809, 6800, 6502, Z80, 8080, 8051, 8048, 4004 | capstone, objdump, MAME, ucsim; edge-case and error tests |
-| Special | VLIW, Itanium-style EPIC, a Brainfuck virtual CPU | Cross-checked between the implementations |
+| Special | VLIW, an Itanium-style EPIC test, a Brainfuck virtual CPU | Cross-checked between the implementations |
 
 Pattern files for ARM (A32/T32), RV32 and 32-bit PowerPC are still to be written. The format is fully documented, so anyone can start one.
 
@@ -135,7 +136,7 @@ make faxx                                                # or build ./faxx with 
 
 ### Testing
 
-`test1` assembles every pattern file / source pair with caxx and paxx, 263 runs on each side, and compares the results with `cmp`. Besides the `-b` images it compares ELF objects (`-o`, ELF64 and ELF32), DWARF (`-g`), listings (`-v`), translated text (`-V`) and the diagnostics on standard error, including the `_err.s` files of lines a pattern file must refuse and the `_edge.s` files of lines at the edges of the ranges.
+`test1` assembles every pattern file / source pair with caxx and paxx, 270 runs on each side, and compares the results with `cmp`. Besides the `-b` images it compares ELF objects (`-o`, ELF64 and ELF32), DWARF (`-g`), listings (`-v`), translated text (`-V`) and the diagnostics on standard error, including the `_err.s` files of lines a pattern file must refuse and the `_edge.s` files of lines at the edges of the ranges.
 
 The two implementations are also checked against each other by differential fuzzing; the disagreements found that way are kept in `regress.axx` and `regress*.s`.
 

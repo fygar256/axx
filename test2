@@ -16,7 +16,7 @@ caxx $P/8048.axx $S/8048.s -b b6
 caxx $P/8051.axx $S/8051.s -b b7
 caxx $P/68000.axx $S/68000.s -b b8
 caxx $P/vliw.axx $S/vliw.s -b b9
-caxx $P/itanium.axx $S/vliw.s -b b10
+caxx $P/epicsketch.axx $S/vliw.s -b b10
 caxx $P/x86_64.axx $S/hello.s -b b11
 caxx $P/x86_64m.axx $S/hello.s -b b12
 caxx $P/aarch64_logical_mini.axx $S/aarch64_logical_mini_demo.s -b b13
@@ -191,10 +191,10 @@ caxx $P/as_unord.axx $S/as_unord.s -b b221
 caxx $P/as_err.axx $S/as_err.s -b b222 2>&1 | grep -v '^raw: wrote ' > b222e
 caxx $P/as_uerr.axx $S/as_err.s -b b223 2>&1 | grep -v '^raw: wrote ' > b223e
 caxx $P/vliw.axx $S/vliwcont.s -b b224
-caxx $P/itanium.axx $S/vliwcont.s -b b225
+caxx $P/epicsketch.axx $S/vliwcont.s -b b225
 caxx $P/vliw.axx $S/vliwcont.s -v > b226
 caxx $P/vliw.axx < $S/vliwint.s > b227 2>&1
-caxx $P/itanium.axx < $S/vliwint.s > b228 2>&1
+caxx $P/epicsketch.axx < $S/vliwint.s > b228 2>&1
 caxx $P/vliwslot.axx $S/vliwslot.s -b b229
 caxx $P/vliwslote.axx $S/vliwslot.s -b b230
 caxx $P/vliwvar.axx $S/vliwmode.s -b b231
@@ -205,7 +205,7 @@ caxx $P/vliwmode_err.axx $S/vliwmode_err.s -b b235 2>&1 | grep -v '^raw: wrote '
 caxx $P/vliwreloc.axx $S/vliwreloc.s -o b236
 caxx $P/vliwrelocp.axx $S/vliwreloc.s -o b237
 caxx $P/vliwrelocf.axx $S/vliwreloc.s -o b238
-caxx $P/vliwrelocx.axx $S/vliwreloc.s -o b239 2>&1 | grep -v '^elf: ' > b239e
+caxx $P/vliwrelocx.axx $S/vliwreloc.s -o b239
 caxx $P/letglobal.axx $S/letglobal.s -b b240
 caxx $P/letglobal.axx $S/letglobal.s -v > b241
 caxx $P/letglobal_err.axx $S/letglobal_err.s -b b242 2>&1 | grep -v '^raw: wrote ' > b242e
@@ -228,6 +228,13 @@ caxx $P/c6000.axx $S/c6000_compact.s -b b258
 caxx $P/c6000.axx $S/c6000_compact.s -o b259
 caxx $P/c6000.axx $S/c6000_compact_err.s -b b260 2>&1 | grep -v '^raw: wrote ' > b260e
 caxx $P/c6000.axx $S/c6000_compact_err.s -o b261 2>&1 | grep -v '^elf: wrote ' > b261e
+caxx $P/itanium.axx $S/itanium.s -b b262
+caxx $P/itanium.axx $S/itanium_reloc.s -o b263
+caxx $P/itanium.axx $S/itanium_err.s -b b264 2>&1 | grep -v '^raw: wrote ' > b264e
+caxx $P/itanium.axx $S/itanium_err.s -o b265 2>&1 | grep -v '^elf: wrote ' > b265e
+caxx $P/vliwlow.axx $S/vliwlow.s -b b266
+caxx $P/letread.axx $S/letread.s -b b267
+caxx $P/letreadu.axx $S/letread.s -b b268
 
 # 中核 16 組を他のオプションでも突き合わせる。-b だけでは ELF 出力・DWARF・
 # リスティング・テキスト出力の経路が一度も比較されない。
@@ -244,7 +251,7 @@ caxx $P/8048.axx $S/8048.s -o b37
 caxx $P/8051.axx $S/8051.s -o b38
 caxx $P/68000.axx $S/68000.s -o b39
 caxx $P/vliw.axx $S/vliw.s -o b40
-caxx $P/itanium.axx $S/vliw.s -o b41
+caxx $P/epicsketch.axx $S/vliw.s -o b41
 caxx $P/x86_64.axx $S/hello.s -o b42
 caxx $P/x86_64m.axx $S/hello.s -o b43
 caxx $P/bf.axx $S/bf.s -o b44
@@ -261,7 +268,7 @@ caxx $P/8048.axx $S/8048.s -m 3 -f 32 -o b53
 caxx $P/8051.axx $S/8051.s -m 3 -f 32 -o b54
 caxx $P/68000.axx $S/68000.s -m 3 -f 32 -o b55
 caxx $P/vliw.axx $S/vliw.s -m 3 -f 32 -o b56
-caxx $P/itanium.axx $S/vliw.s -m 3 -f 32 -o b57
+caxx $P/epicsketch.axx $S/vliw.s -m 3 -f 32 -o b57
 caxx $P/x86_64.axx $S/hello.s -m 3 -f 32 -o b58
 caxx $P/x86_64m.axx $S/hello.s -m 3 -f 32 -o b59
 caxx $P/bf.axx $S/bf.s -m 3 -f 32 -o b60
@@ -278,7 +285,7 @@ caxx $P/8048.axx $S/8048.s -g -o b69
 caxx $P/8051.axx $S/8051.s -g -o b70
 caxx $P/68000.axx $S/68000.s -g -o b71
 caxx $P/vliw.axx $S/vliw.s -g -o b72
-caxx $P/itanium.axx $S/vliw.s -g -o b73
+caxx $P/epicsketch.axx $S/vliw.s -g -o b73
 caxx $P/x86_64.axx $S/hello.s -g -o b74
 caxx $P/x86_64m.axx $S/hello.s -g -o b75
 caxx $P/bf.axx $S/bf.s -g -o b76
@@ -295,7 +302,7 @@ caxx $P/8048.axx $S/8048.s -v -b b85 > b85v
 caxx $P/8051.axx $S/8051.s -v -b b86 > b86v
 caxx $P/68000.axx $S/68000.s -v -b b87 > b87v
 caxx $P/vliw.axx $S/vliw.s -v -b b88 > b88v
-caxx $P/itanium.axx $S/vliw.s -v -b b89 > b89v
+caxx $P/epicsketch.axx $S/vliw.s -v -b b89 > b89v
 caxx $P/x86_64.axx $S/hello.s -v -b b90 > b90v
 caxx $P/x86_64m.axx $S/hello.s -v -b b91 > b91v
 caxx $P/bf.axx $S/bf.s -v -b b92 > b92v
@@ -312,7 +319,7 @@ caxx $P/8048.axx $S/8048.s -V -b b101 > b101t
 caxx $P/8051.axx $S/8051.s -V -b b102 > b102t
 caxx $P/68000.axx $S/68000.s -V -b b103 > b103t
 caxx $P/vliw.axx $S/vliw.s -V -b b104 > b104t
-caxx $P/itanium.axx $S/vliw.s -V -b b105 > b105t
+caxx $P/epicsketch.axx $S/vliw.s -V -b b105 > b105t
 caxx $P/x86_64.axx $S/hello.s -V -b b106 > b106t
 caxx $P/x86_64m.axx $S/hello.s -V -b b107 > b107t
 caxx $P/bf.axx $S/bf.s -V -b b108 > b108t
@@ -329,7 +336,7 @@ faxx $P/8048.axx $S/8048.s -b a6
 faxx $P/8051.axx $S/8051.s -b a7
 faxx $P/68000.axx $S/68000.s -b a8
 faxx $P/vliw.axx $S/vliw.s -b a9
-faxx $P/itanium.axx $S/vliw.s -b a10
+faxx $P/epicsketch.axx $S/vliw.s -b a10
 faxx $P/x86_64.axx $S/hello.s -b a11
 faxx $P/x86_64m.axx $S/hello.s -b a12
 faxx $P/aarch64_logical_mini.axx $S/aarch64_logical_mini_demo.s -b a13
@@ -465,10 +472,10 @@ faxx $P/as_unord.axx $S/as_unord.s -b a221
 faxx $P/as_err.axx $S/as_err.s -b a222 2>&1 | grep -v '^raw: wrote ' > a222e
 faxx $P/as_uerr.axx $S/as_err.s -b a223 2>&1 | grep -v '^raw: wrote ' > a223e
 faxx $P/vliw.axx $S/vliwcont.s -b a224
-faxx $P/itanium.axx $S/vliwcont.s -b a225
+faxx $P/epicsketch.axx $S/vliwcont.s -b a225
 faxx $P/vliw.axx $S/vliwcont.s -v > a226
 faxx $P/vliw.axx < $S/vliwint.s > a227 2>&1
-faxx $P/itanium.axx < $S/vliwint.s > a228 2>&1
+faxx $P/epicsketch.axx < $S/vliwint.s > a228 2>&1
 faxx $P/vliwslot.axx $S/vliwslot.s -b a229
 faxx $P/vliwslote.axx $S/vliwslot.s -b a230
 faxx $P/vliwvar.axx $S/vliwmode.s -b a231
@@ -479,7 +486,7 @@ faxx $P/vliwmode_err.axx $S/vliwmode_err.s -b a235 2>&1 | grep -v '^raw: wrote '
 faxx $P/vliwreloc.axx $S/vliwreloc.s -o a236
 faxx $P/vliwrelocp.axx $S/vliwreloc.s -o a237
 faxx $P/vliwrelocf.axx $S/vliwreloc.s -o a238
-faxx $P/vliwrelocx.axx $S/vliwreloc.s -o a239 2>&1 | grep -v '^elf: ' > a239e
+faxx $P/vliwrelocx.axx $S/vliwreloc.s -o a239
 faxx $P/letglobal.axx $S/letglobal.s -b a240
 faxx $P/letglobal.axx $S/letglobal.s -v > a241
 faxx $P/letglobal_err.axx $S/letglobal_err.s -b a242 2>&1 | grep -v '^raw: wrote ' > a242e
@@ -502,6 +509,13 @@ faxx $P/c6000.axx $S/c6000_compact.s -b a258
 faxx $P/c6000.axx $S/c6000_compact.s -o a259
 faxx $P/c6000.axx $S/c6000_compact_err.s -b a260 2>&1 | grep -v '^raw: wrote ' > a260e
 faxx $P/c6000.axx $S/c6000_compact_err.s -o a261 2>&1 | grep -v '^elf: wrote ' > a261e
+faxx $P/itanium.axx $S/itanium.s -b a262
+faxx $P/itanium.axx $S/itanium_reloc.s -o a263
+faxx $P/itanium.axx $S/itanium_err.s -b a264 2>&1 | grep -v '^raw: wrote ' > a264e
+faxx $P/itanium.axx $S/itanium_err.s -o a265 2>&1 | grep -v '^elf: wrote ' > a265e
+faxx $P/vliwlow.axx $S/vliwlow.s -b a266
+faxx $P/letread.axx $S/letread.s -b a267
+faxx $P/letreadu.axx $S/letread.s -b a268
 
 faxx $P/4004.axx $S/4004.s -o a31
 faxx $P/z80.axx $S/z80.s -o a32
@@ -513,7 +527,7 @@ faxx $P/8048.axx $S/8048.s -o a37
 faxx $P/8051.axx $S/8051.s -o a38
 faxx $P/68000.axx $S/68000.s -o a39
 faxx $P/vliw.axx $S/vliw.s -o a40
-faxx $P/itanium.axx $S/vliw.s -o a41
+faxx $P/epicsketch.axx $S/vliw.s -o a41
 faxx $P/x86_64.axx $S/hello.s -o a42
 faxx $P/x86_64m.axx $S/hello.s -o a43
 faxx $P/bf.axx $S/bf.s -o a44
@@ -530,7 +544,7 @@ faxx $P/8048.axx $S/8048.s -m 3 -f 32 -o a53
 faxx $P/8051.axx $S/8051.s -m 3 -f 32 -o a54
 faxx $P/68000.axx $S/68000.s -m 3 -f 32 -o a55
 faxx $P/vliw.axx $S/vliw.s -m 3 -f 32 -o a56
-faxx $P/itanium.axx $S/vliw.s -m 3 -f 32 -o a57
+faxx $P/epicsketch.axx $S/vliw.s -m 3 -f 32 -o a57
 faxx $P/x86_64.axx $S/hello.s -m 3 -f 32 -o a58
 faxx $P/x86_64m.axx $S/hello.s -m 3 -f 32 -o a59
 faxx $P/bf.axx $S/bf.s -m 3 -f 32 -o a60
@@ -547,7 +561,7 @@ faxx $P/8048.axx $S/8048.s -g -o a69
 faxx $P/8051.axx $S/8051.s -g -o a70
 faxx $P/68000.axx $S/68000.s -g -o a71
 faxx $P/vliw.axx $S/vliw.s -g -o a72
-faxx $P/itanium.axx $S/vliw.s -g -o a73
+faxx $P/epicsketch.axx $S/vliw.s -g -o a73
 faxx $P/x86_64.axx $S/hello.s -g -o a74
 faxx $P/x86_64m.axx $S/hello.s -g -o a75
 faxx $P/bf.axx $S/bf.s -g -o a76
@@ -564,7 +578,7 @@ faxx $P/8048.axx $S/8048.s -v -b a85 > a85v
 faxx $P/8051.axx $S/8051.s -v -b a86 > a86v
 faxx $P/68000.axx $S/68000.s -v -b a87 > a87v
 faxx $P/vliw.axx $S/vliw.s -v -b a88 > a88v
-faxx $P/itanium.axx $S/vliw.s -v -b a89 > a89v
+faxx $P/epicsketch.axx $S/vliw.s -v -b a89 > a89v
 faxx $P/x86_64.axx $S/hello.s -v -b a90 > a90v
 faxx $P/x86_64m.axx $S/hello.s -v -b a91 > a91v
 faxx $P/bf.axx $S/bf.s -v -b a92 > a92v
@@ -581,7 +595,7 @@ faxx $P/8048.axx $S/8048.s -V -b a101 > a101t
 faxx $P/8051.axx $S/8051.s -V -b a102 > a102t
 faxx $P/68000.axx $S/68000.s -V -b a103 > a103t
 faxx $P/vliw.axx $S/vliw.s -V -b a104 > a104t
-faxx $P/itanium.axx $S/vliw.s -V -b a105 > a105t
+faxx $P/epicsketch.axx $S/vliw.s -V -b a105 > a105t
 faxx $P/x86_64.axx $S/hello.s -V -b a106 > a106t
 faxx $P/x86_64m.axx $S/hello.s -V -b a107 > a107t
 faxx $P/bf.axx $S/bf.s -V -b a108 > a108t
@@ -712,7 +726,7 @@ check a235e b235e
 check a236 b236
 check a237 b237
 check a238 b238
-check a239e b239e
+check a239 b239
 check a240 b240
 check a241 b241
 check a242e b242e
@@ -735,6 +749,13 @@ check a258 b258
 check a259 b259
 check a260e b260e
 check a261e b261e
+check a262 b262
+check a263 b263
+check a264e b264e
+check a265e b265e
+check a266 b266
+check a267 b267
+check a268 b268
 
 if [ $FAIL -eq 0 ]; then
     echo "test all passed"

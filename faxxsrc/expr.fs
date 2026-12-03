@@ -52,10 +52,12 @@ defer brace-eval ( kind -- q true | false )    \ flt dbl qad enflt endbl の波�
 defer loc-counter ( -- q )                     \ $$
 defer sec-rel-pc ( q -- q' )                   \ $. をセクション相対にする
 defer elf-note-var ( slot q -- )               \ -o の追跡 (変数の読み)
+defer gl-num-get ( a u -- q true | false )     \ パターンファイルの式の #名前 でミニ言語のグローバル (mini4.fs で束ねる)
 : label-get-value-nn12 ( a u -- q ) 2drop q0 ; bind label-get-value-nn12 label-get-value
 : sym-num-get-nn13 ( a u -- q true | false ) 2drop false ; bind sym-num-get-nn13 sym-num-get
 : arr-len-nn14 ( a u -- n ) 2drop -1 ; bind arr-len-nn14 arr-len
 : arr-item-num-nn15 ( a u i -- q kind ) drop 2drop q0 0 ; bind arr-item-num-nn15 arr-item-num
+: gl-num-get-nn81 ( a u -- q true | false ) 2drop false ; bind gl-num-get-nn81 gl-num-get
 : enum-match-nn16 ( -- q true | false ) false ; bind enum-match-nn16 enum-match
 : brace-eval-nn17 ( kind -- q true | false ) drop false ; bind brace-eval-nn17 brace-eval
 : loc-counter-nn18 ( -- q ) in-binlist @ if pc-start @ else pc @ then qn
@@ -283,8 +285,14 @@ defer expr
   false ;
 
 : hash-term ( -- q )                               \ #name / #name[i]
-  1 adv symword supper { ta tu }
+  1 adv symword { ra ru }  ra ru supper { ta tu }
   ta tu arr-len { alen }
+  \ パターンファイルの式 (error_patterns・binary_list・ディレクティブ) では、.setsym に無い
+  \ 名前はミニ言語のグローバル (.let) を読む (axx.py の factor() と同じ)
+  caps-pat @ alen 0< and if
+    ta tu sym-num-get if exit then
+    ra ru gl-num-get if exit then
+  then
   alen 0>= cur 91 = and if
     caps-pat @ { sp }  true caps-pat !
     1 adv expr { iv }

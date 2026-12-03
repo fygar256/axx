@@ -29,9 +29,15 @@ variable vliw-noptext-n                \ その長さ (0 なら NOP のバイト
 variable vliw-ninst                    \ fixed のバンドルの命令の数 (埋める NOP の !!# の始まり)
 defer vliw-normalize ( a u -- a' u' )  \ normalize-ws (line1.fs で結ぶ)
 variable vliw-set                      \ EPIC の組の個数
-create vliw-idx-a 256 cells allot      \ 各組の添字リスト (arr ポインタ)
-create vliw-pat-a 256 cells allot
-create vliw-pat-u 256 cells allot
+4096 constant VLIW-SET-MAX
+create vliw-idx-a VLIW-SET-MAX cells allot      \ 各組の添字リスト (arr ポインタ)
+create vliw-pat-a VLIW-SET-MAX cells allot
+create vliw-pat-u VLIW-SET-MAX cells allot
+create vliw-stops-a VLIW-SET-MAX cells allot    \ 各組の束の途中の停止 (ビット k がスロット k の後ろ)
+variable vliw-lowfirst                 \ スロット 0 を下位に置くか (命令のビット数を負に書いたとき)
+\ バイト単位で並ばない fixed のバンドルのスロットのバイト数 (0 でない間は、リロケーションの位置を
+\ バンドルの番地 + スロットの番号にし、PC 相対の欄はバンドルの頭から数える)
+variable vliw-slotb
 
 \ エラー文言
 2 lazy-om errtab               \ 10 進の番号 -> (a u) を値に持つ (value[0]=a [1]=u)

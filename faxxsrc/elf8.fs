@@ -28,7 +28,9 @@ variable g-na  variable g-nu  variable g-abs  variable g-first  variable g-nw  v
 
 \ 現在のセクションの先頭からのワード数 (欄の位置)
 : field-pw ( w -- n ) pc @ + e-epc @ - e-cw @ + ;
-: sec-bytes ( w -- n ) field-pw e-bpw @ * ;
+: sec-bytes ( w -- n )          \ IA-64 の形のバンドルではバンドルの番地 + スロットの番号
+  vliw-slotb @ ?dup if >r 0 field-pw e-bpw @ * swap r> / + exit then
+  field-pw e-bpw @ * ;
 
 : src-rtype ( sl -- rt|-1 ) ?dup if lab-rtype else -1 then ;
 

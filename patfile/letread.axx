@@ -1,0 +1,15 @@
+/* ミニ言語のグローバル（.let）を #名前 でパターンファイルの式から読む。letread.s で組む（letreadu.axx も）。
+/* binary_list・error_patterns・ディレクティブ（.setsym）の式で読める。.setsym に同じ名前があればそちらが先。
+/* 配列のグローバルは #名前[添字]（範囲外は 0）。ディレクティブの式は各行の頭で、その行が書き換える前の値を読む。
+.setsym::K::5
+.setsym::X::#n*16
+.let n=0
+.let w=[10,20,30]
+.let k=99
+.func cnt()
+.global n, w
+n = n + 1
+w[0] = w[0] + 1
+.endfunc
+CNT :: :: .call cnt(),#n,#n*2+#K,#X
+W !e :: #n>2;7 :: #w[e],#w[9],#k

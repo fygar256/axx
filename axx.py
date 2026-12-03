@@ -95,9 +95,6 @@ ESC_TAB = chr(0x95)
 _SRC_ESC = {' ': ESC_SPACE, '\t': ESC_TAB}
 _SRC_UNESC = str.maketrans({ESC_SPACE: ' ', ESC_TAB: '\t'})
 # caxx.c の VLIW_EMPTY_SLOT_MSG と同じ文面。
-_VLIW_FIXED_RELOC_MSG = (" error - VLIW: a relocation in this bundle needs its slots laid out "
-                         "byte by byte in source order (the var or pack mode of .vliw, or a "
-                         "big-endian fixed bundle with no template and byte-sized slots).")
 _VLIW_EMPTY_SLOT_MSG = (" error - VLIW: empty slot in the packet "
                         "(nothing before or after a '!!').")
 _VLIW_NO_VLIW_MSG = (" error - '!!' separates VLIW slots, but the pattern file "
@@ -248,17 +245,19 @@ def _lead_caps(pat_text):
     return pat_text[:i].replace(' ', ''), (pat_text[i] if i < n else '') not in _PFX_OPEN
 
 
-# 行頭の `[...]`（TI C6000 の述語 `[a1]` など）の後ろの大文字列を鍵にするときの印。
+# 行頭の `[...]`・`(...)`（TI C6000 の述語 `[a1]`、IA-64 の述語 `(p6)` など）の後ろの大文字列を鍵にするときの印。
 _BRK_KEY = '\x01'
 
 
 @functools.lru_cache(maxsize=None)
 def _bracket_caps(pat_text):
-    """命令書式が `[...]`（`[[` ではない）で始まるとき、最初の `]` の後ろの大文字の連なりと、
-    そこで閉じるか。`{{ }}` の中は飛ばし、`]` より前に `[[` か `]]` があれば鍵にしない。"""
+    """命令書式が `[...]`（`[[` ではない）か `(...)` で始まるとき、最初の `]`（`)`）の後ろの
+    大文字の連なりと、そこで閉じるか。`{{ }}` の中は飛ばし、閉じる前に `[[` か `]]` があれば
+    鍵にしない（TI C6000 の述語 `[a1]`、IA-64 の述語 `(p6)`）。"""
     n = len(pat_text)
-    if n < 2 or pat_text[0] != '[' or pat_text[1] == '[':
+    if n < 2 or pat_text[0] not in '[(' or pat_text[:2] == '[[':
         return '', True
+    close = ']' if pat_text[0] == '[' else ')'
     i = 1
     while i < n:
         if pat_text.startswith('{{', i):
@@ -273,9 +272,9 @@ def _bracket_caps(pat_text):
             continue
         if c == '[' and pat_text.startswith('[[', i):
             return '', True
-        if c == ']':
-            if pat_text.startswith(']]', i):
-                return '', True
+        if c == ']' and pat_text.startswith(']]', i):
+            return '', True
+        if c == close:
             return _lead_caps(pat_text[i + 1:])
         i += 1
     return '', True
@@ -329,6 +328,9 @@ def _pat_dir_line_invariant(i):
         if not i[1] or any(ch in "!$#@'" for ch in i[1]):
             return False
         return all(not f or const(f) for f in i[3:]) and bool(const(i[2]))
+    if len(name) == 4 and StringUtils.upper(name) == 'EPIC':
+        # 索引が定数なら不変（テンプレートは綴りのまま覚え、バンドルごとに評価する）。
+        return all(const(x) for x in i[1].replace('!!!!', '').split(','))
     return False
 
 
@@ -540,7 +542,7 @@ def _build_pat_index(pat, isdir):
     """先頭の大文字列を鍵にしたパターン索引 (index, always, maxkey) を作る。
 
     鍵ごとに ([続く書式], [そこで閉じる書式])。鍵の無い行とディレクティブは always。
-    `[...]` で始まる書式は、`]` の後ろの大文字列に印 _BRK_KEY を前に付けて鍵にする。
+    `[...]`・`(...)` で始まる書式は、`]`・`)` の後ろの大文字列に印 _BRK_KEY を前に付けて鍵にする。
     """
     index = {}
     always = []
@@ -569,14 +571,16 @@ def _pat_candidates(index, maxkey, lin):
         return ()
     cand = []
     _pat_cand_scan(index, maxkey, lin, 0, '', cand)
-    # 行頭が `[` なら、`]` のそれぞれの後ろからも `[...]` で始まる書式の鍵を引く。
+    # 行頭が `[`（`(`）なら、`]`（`)`）のそれぞれの後ろからも `[...]`（`(...)`）で始まる書式の
+    # 鍵を引く。
     s0 = len(lin) - len(lin.lstrip(' '))
-    brk = lin[s0:s0 + 1] == '['
+    brk = lin[s0:s0 + 1] in ('[', '(')
     if brk:
-        j = lin.find(']', s0 + 1)
+        close = ']' if lin[s0] == '[' else ')'
+        j = lin.find(close, s0 + 1)
         while j >= 0:
             _pat_cand_scan(index, maxkey, lin, j + 1, _BRK_KEY, cand)
-            j = lin.find(']', j + 1)
+            j = lin.find(close, j + 1)
     if len(cand) > 1:
         cand = sorted(set(cand)) if brk else sorted(cand)
     return cand
@@ -1465,9 +1469,10 @@ class VLIWState:
 
     bits バンドルのビット数 / instbits 命令のビット数 / templatebits テンプレート欄
     （0 で非 EPIC、負なら左端）/ nop 埋める NOP / slotset `EPIC::` のスロットの組 /
-    cnt `!!` で結んだ命令の数 / stop ストップビット / slot いま組んでいる命令の
-    バンドルの中の番号（0 起点、`!!#`）/ mode 'fixed'・'var'（埋めない）・'pack'（フェッチ
-    パケットに詰める）/ noptext 埋める NOP をパターンで組むときの命令（空なら nop のバイト）。
+    cnt `!!` で結んだ命令の数 / stop ストップビット（最後の命令の後ろの `!!!!`）/ slot いま組んで
+    いる命令のバンドルの中の番号（0 起点、`!!#`）/ mode 'fixed'・'var'（埋めない）・'pack'（フェッチ
+    パケットに詰める）/ noptext 埋める NOP をパターンで組むときの命令（空なら nop のバイト）/
+    lowfirst スロット 0 を下位に置くか（命令のビット数を負に書いたとき）。
     """
 
     def __init__(self):
@@ -1482,12 +1487,13 @@ class VLIWState:
         self.slot = 0
         self.mode = 'fixed'
         self.noptext = ''
+        self.lowfirst = False
 
     def save(self, slotset=True):
         """宣言の部分（stop・cnt・slot を除く）を写し取る。"""
         return (self.bits, self.instbits, self.templatebits, self.flag,
                 list(self.nop), list(self.slotset) if slotset else None,
-                self.mode, self.noptext)
+                self.mode, self.noptext, self.lowfirst)
 
     def load(self, snap):
         """save() で写した宣言の部分を戻す。"""
@@ -1495,7 +1501,7 @@ class VLIWState:
         self.nop = list(snap[4])
         if snap[5] is not None:
             self.slotset = list(snap[5])
-        self.mode, self.noptext = snap[6:8]
+        self.mode, self.noptext, self.lowfirst = snap[6:9]
 
 
 class ElfState:
@@ -1565,6 +1571,9 @@ class ElfState:
         # VLIW のバンドルで、いま組んでいるスロットの頭のバンドルの中のワード位置
         # （current_word_idx に足す。バンドルでない行は 0）。
         self.widx_base: int = 0
+        # バイト単位で並ばない fixed のバンドルのスロットのバイト数（0 でない間は、リロケーションの
+        # 位置をバンドルの番地＋スロットの番号にし、PC 相対の欄はバンドルの頭から数える）。
+        self.vliw_slotb: int = 0
         self.var_to_label: dict = {}
         self.capturing_var: str | None = None
         self.insn_reloc_hint: dict = {}
@@ -3265,6 +3274,30 @@ class ExpressionEvaluator:
         st = self.state
         return self._sec_rel_pc(st.pc_instr_start if st._in_binary_list else st.pc)
 
+    def _mini_global_value(self, name, s, idx):
+        """パターンファイルの式の `#名前`（`#名前[添字]`）でミニ言語のグローバルを読む。返り値は (値, 次の位置)。
+
+        数ならその値、配列なら `[添字]` の要素（範囲外は 0、ミニ言語の `a[i]` と同じ）。文字列と、
+        添字の無い配列はエラーで 0。caxx.c の mini_global_factor() と同じ。
+        """
+        st = self.state
+        v = st.mini_globals[name]
+        if isinstance(v, list):
+            if not (idx < len(s) and s[idx] == '['):
+                st.diag(f" error - '#{name}' is an array global; write '#{name}[index]'.", set_error=True)
+                return 0, idx
+            iv, idx = self.expression_pat(s, idx + 1)
+            if idx < len(s) and s[idx] == ']':
+                idx += 1
+            else:
+                st.diag(f" error - '#{name}[': missing ']'.", set_error=True)
+            k = int(iv)
+            v = v[k] if 0 <= k < len(v) else 0
+        if isinstance(v, int):
+            return v, idx
+        st.diag(f" error - '#{name}' is a string and has no numeric value.", set_error=True)
+        return 0, idx
+
     def _brace_inner_int(self, t):
         """enflt{} / endbl{} の中身を整数モードで読む。返り値は (値, 未定義を含んだか)。"""
         st = self.state
@@ -3344,9 +3377,16 @@ class ExpressionEvaluator:
             idx += 2
             x = self._sec_rel_pc(st.pc_instr_end)
         elif s[idx] == '#':
+            _hs = idx + 1
             t, idx = self.parser.get_symbol_word(s, idx + 1)
             arr = st.arrsymbols.get(t)
-            if arr is not None and idx < n and s[idx] == '[':
+            # パターンファイルの式（error_patterns・binary_list・ディレクティブ）では、`.setsym` に
+            # 無い名前はミニ言語のグローバル（`.let`）を読む（caxx.c の factor() と同じ）。
+            _gn = s[_hs:idx]
+            if (st.expcaps.patvars and arr is None and _gn in st.mini_globals
+                    and self.symbol_manager.get(t) == ""):
+                x, idx = self._mini_global_value(_gn, s, idx)
+            elif arr is not None and idx < n and s[idx] == '[':
                 iv, idx = self.expression_pat(s, idx + 1)
                 if idx < len(s) and s[idx] == ']':
                     idx += 1
@@ -4231,12 +4271,15 @@ class DirectiveProcessor:
         if not (-8192 <= b <= 8192):
             st.diag(" error - .vliw: vliwbits is out of range (must be -8192..8192).", set_error=True)
             return True
-        if not (0 <= n <= 8192):
+        if not (-8192 <= n <= 8192):
             # 表示は下位 64 ビットを符号付きで読んだもの。
             n64 = ((n & 0xFFFFFFFFFFFFFFFF) ^ (1 << 63)) - (1 << 63)
             st.diag(f" error - .vliw: vliwinstbits {n64} is out of range "
-                    f"(must be 0-8192).", set_error=True)
+                    f"(must be -8192..8192).", set_error=True)
             return True
+        # 負の命令のビット数は、スロット 0 を下位に置く（fixed だけ）。
+        lowfirst = n < 0
+        n = abs(n)
         if not (-8192 <= t <= 8192):
             st.diag(" error - .vliw: vliwtemplatebits is out of range (must be -8192..8192).", set_error=True)
             return True
@@ -4245,14 +4288,14 @@ class DirectiveProcessor:
                 st.diag(" error - .vliw: the var and pack modes need vliwtemplatebits 0 "
                         "(no EPIC template).", set_error=True)
                 return True
-            if b <= 0 or b % 8 or n <= 0 or n % 8:
+            if b <= 0 or b % 8 or n <= 0 or n % 8 or lowfirst:
                 st.diag(" error - .vliw: the var and pack modes need vliwbits and vliwinstbits "
                         "that are positive multiples of 8.", set_error=True)
                 return True
         vl = st.vliw
         vl.bits, vl.instbits, vl.templatebits, vl.flag = b, n, t, True
         vl.nop = [(v4 >> (8 * k)) & 0xff for k in range((n + 7) // 8)]
-        vl.mode, vl.noptext = mode, noptext
+        vl.mode, vl.noptext, vl.lowfirst = mode, noptext, lowfirst
         return True
 
     def epic(self, i):
@@ -4264,15 +4307,25 @@ class DirectiveProcessor:
             return False
         s = i[1]
         idxs = []
+        # 索引の後ろの `!!!!` は、その命令の後ろの停止（束の途中の停止。ビット k がスロット k の後ろ）。
+        stops = 0
         idx = 0
         while True:
             v, idx = self.expr_eval.expression_pat(s, idx)
             idxs.append(v)
+            j = StringUtils.skipspc(s, idx)
+            if s.startswith('!!!!', j):
+                stops |= 1 << (len(idxs) - 1)
+                idx = StringUtils.skipspc(s, j + 4)
             if idx < len(s) and s[idx] == ',':
                 idx += 1
             else:
                 break
-        ent = [idxs, i[2]]
+        if stops >> (len(idxs) - 1):
+            self.state.diag(" error - EPIC: '!!!!' after the last index code (the stop at the end "
+                            "of the bundle is the value of !!!! in the template).", set_error=True)
+            return False
+        ent = [idxs, i[2], stops]
         if ent not in self.state.vliw.slotset:
             self.state.vliw.slotset.append(ent)
         return True
@@ -8545,14 +8598,20 @@ class VLIWProcessor:
         objs = [objl]
         idxlst = [idxs]
         vl.stop = 0
+        # 束の途中の停止（`!!!!` の後ろに命令か `!!` が続く）。ビット k がスロット k の後ろ。
+        stops = 0
         while True:
             idx = StringUtils.skipspc(line, idx)
             c = line[idx] if idx < len(line) else ''
             if c == VLIW_STOP:
                 idx += 1
                 vl.stop = 1
-            elif c == VLIW_SEP:
-                idx += 1
+            elif c == VLIW_SEP or (vl.stop and c != ''):
+                if vl.stop:
+                    stops |= 1 << (len(objs) - 1)
+                    vl.stop = 0
+                if c == VLIW_SEP:
+                    idx += 1
                 peek = line[idx:].lstrip()
                 # 空のスロット（`ad!!`、`ad!! !!!!`）はエラー。
                 if peek[:1] in ('', VLIW_SEP, VLIW_STOP):
@@ -8579,13 +8638,14 @@ class VLIWProcessor:
         if vl.mode != 'fixed':
             return self._vliw_emit_var(line, objs, lineassemble2_func)
         if vl.templatebits == 0:
-            vl.slotset = [[[0], "0"]]
+            vl.slotset = [[[0], "0", 0]]
         vbits = abs(vl.bits)
         tbits = abs(vl.templatebits)
         if vl.instbits == 0:
             st.diag(" error - vliwinstbits is zero; cannot compute instruction slots.", set_error=True)
             return False
-        k = next((k for k in vl.slotset if list(k[0]) == list(idxlst) or vl.templatebits == 0), None)
+        k = next((k for k in vl.slotset
+                  if (list(k[0]) == list(idxlst) and k[2] == stops) or vl.templatebits == 0), None)
         if k is None:
             st.diag(" error - No vliw instruction-set defined.", set_error=True)
             return False
@@ -8618,21 +8678,29 @@ class VLIWProcessor:
                 return False
             values += pad + (vl.nop + [0] * rem)[:rem]
         if st.elf.objfile and st.relax.pas == 2 and any(r[2] >= 0 for r in st.elf.label_refs_seen):
-            # スロットがソースの順にバイト単位で並ぶ形（ビッグエンディアンでテンプレートが
-            # 無く、命令のビット数が 8 の倍数で、バンドルに余りが無い）だけ、ワード位置の
-            # ままリロケーションを付けられる。
+            # スロットがソースの順にバイト単位で並ぶ形（テンプレートが無く、命令のビット数が
+            # 8 の倍数で、バンドルに余りが無く、スロット 0 が上位ならビッグエンディアン、下位なら
+            # リトルエンディアン）は、ワード位置のままリロケーションを付ける。ほかの形は IA-64 の
+            # psABI と同じく、位置をバンドルの番地＋スロットの番号にし、PC 相対の欄はバンドルの
+            # 頭から数える（caxx.c の vliwprocess() と同じ）。
             if (vl.templatebits == 0 and vl.instbits % 8 == 0 and vbits == noi * vl.instbits
-                    and st.endian != 'little'):
+                    and (st.endian == 'little') == vl.lowfirst):
                 self._bundle_relocs(values)
             else:
-                st.diag(_VLIW_FIXED_RELOC_MSG, set_error=True)
-                return False
+                st.elf.vliw_slotb = ibyte
+                try:
+                    self._bundle_relocs(values)
+                finally:
+                    st.elf.vliw_slotb = 0
         order = 'little' if st.endian == 'little' else 'big'
         r = 0
         for j in range(noi):
             chunk = bytes(b & 0xff for b in values[j * ibyte:(j + 1) * ibyte])
-            vv = int.from_bytes(chunk.ljust(ibyte, b'\0'), order)
-            r = (r << vl.instbits) | (vv & ((1 << vl.instbits) - 1))
+            vv = int.from_bytes(chunk.ljust(ibyte, b'\0'), order) & ((1 << vl.instbits) - 1)
+            if vl.lowfirst:
+                r |= vv << (vl.instbits * j)
+            else:
+                r = (r << vl.instbits) | vv
         r &= (1 << vbits) - 1
         res = r | (templ << (vbits - tbits)) if vl.templatebits < 0 else (r << vl.templatebits) | templ
         if vbits < 8:
@@ -11021,6 +11089,8 @@ class _LineRelocs:
         self.bts = st.bts
         self.wm = (1 << self.bts) - 1
         self.little = st.endian == 'little'
+        # IA-64 の形のバンドル（VLIWProcessor.vliwprocess()）ならスロットのバイト数、ほかは 0。
+        self.slotb = st.elf.vliw_slotb
 
     def run(self):
         """参照を束ねて 1 群ずつ処理する。"""
@@ -11083,7 +11153,9 @@ class _LineRelocs:
             objl[w + k] = int(objl[w + k]) & ~((mask >> self._wsh(k, nw)) & self.wm) & self.wm
 
     def _sec_off(self, w):
-        """出力ワード w のセクションの中のバイト位置。"""
+        """出力ワード w のセクションの中のバイト位置（IA-64 の形のバンドルではバンドルの番地＋スロットの番号）。"""
+        if self.slotb:
+            return (self.completed_words + (self.st.pc - self.entry_pc)) * self.bpw + w // self.slotb
         return (self.completed_words + (self.st.pc + w - self.entry_pc)) * self.bpw
 
     def _word_off(self, w):
@@ -11282,7 +11354,8 @@ class _LineRelocs:
         # PC 相対の型の欄の値は、パターンが `$$`（行・バンドルの頭。objl の 0 番目）から
         # 数えたもの。欄が頭に無い（`.elffield` のオフセット、バンドルの 2 つ目以降の
         # スロット）ときは、リンカが引く位置との差を加数に足す（caxx.c の lineassemble()）。
-        _pcd = _fw * self.scale if rtype in self.pc_rel else 0
+        # IA-64 の形のバンドルでは、リンカもバンドルの頭から数えるので差は無い。
+        _pcd = _fw * self.scale if rtype in self.pc_rel and not self.slotb else 0
         # `.elfresolve`: 同じセクションの局所ラベルへの PC 相対の欄は、リンカが書く値
         # （ラベル + 加数 + 補正 − 位置）をシフトしてマスクへ詰め、リロケーションは
         # 出さない（収まらなければエラー。caxx.c の lineassemble() と同じ）。
@@ -11297,7 +11370,7 @@ class _LineRelocs:
                 if _lw is None:
                     _lw = int(_rle[0])
             if _lw is not None:
-                _pw = self._word_off(_fw)
+                _pw = self._word_off(0 if self.slotb else _fw)
                 _val = (_lw - _pw) * self.scale + addend * self.scale + _fbias + _pcd
                 _sv = _val >> _fsh
                 _nb = bin(_fmask).count('1')
@@ -11347,7 +11420,7 @@ class _LineRelocs:
                 self._clear_mask(_pw, _pwords, _pfd[0])
             _panc = _prt_p in mach.get('anchor', ())
             _psym = (_elf_anchor_at(st, self.sec, _sec_rel_h) if _panc else lname)
-            _ppcd = _pw * self.scale if (_prt_p in self.pc_rel and not _panc) else 0
+            _ppcd = _pw * self.scale if (_prt_p in self.pc_rel and not _panc and not self.slotb) else 0
             self._put(self._sec_off(_pw), _psym, _prt_p,
                       (0 if _panc else addend * self.scale) + _pfd[3] + _ppcd, _pbytes)
 
@@ -11445,9 +11518,10 @@ class _LineRelocs:
 
         # 加数はワードで求めてから単位（.elfunit）に直す。
         if rtype in self.pc_rel:
-            _P_adj = self.asm.label_manager._section_relative_offset(
-                st.current_section, st.pc + first_widx)
-            _P_w = _P_adj if _P_adj is not None else st.pc + first_widx
+            # IA-64 の形のバンドルでは PC はバンドルの頭（リンカもそこから数える）。
+            _P_at = st.pc + (0 if self.slotb else first_widx)
+            _P_adj = self.asm.label_manager._section_relative_offset(st.current_section, _P_at)
+            _P_w = _P_adj if _P_adj is not None else _P_at
             # 欄は幅で切られているので、綴りの定数を除いた部分（位置と変位の基点の差）を
             # 欄の幅で符号付きに折り返す（caxx.c の lineassemble() と同じ）。
             _cst = st.elf.insn_reloc_hint.get(('v', first_widx), 0)
@@ -11929,8 +12003,9 @@ class Assembler:
         st._data_dir_line = False
         line = self.asm_directive_proc.label_processing(line)
 
+        # 命令の数（`!!!`）。束の途中の停止 `!!!! !!` の間の空白は数えない。
         _vparts = line.replace(VLIW_STOP, VLIW_SEP).split(VLIW_SEP)
-        st.vliw.cnt = sum(1 for _p in _vparts if _p != '')
+        st.vliw.cnt = sum(1 for _p in _vparts if _p.strip(' ') != '')
         st.vliw.slot = 0
 
         if st.elf.objfile and st.relax.pas == 2:

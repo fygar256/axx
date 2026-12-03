@@ -103,9 +103,9 @@ lazy-sb lc-b
   k u < if a k + c@ pfx-open? 0= else true then
   lc-b sb$ rot ;
 
-\ `[...]`（`[[` ではない）で始まる書式は、最初の `]` の後ろの大文字列に 1 を前に付けて鍵に
-\ する（TI C6000 の述語 `[a1]` など）。`{{ }}` の中は飛ばし、`]` より前に `[[` か `]]` が
-\ あれば鍵にしない。axx.py の _bracket_caps() と同じ。
+\ `[...]`（`[[` ではない）か `(...)` で始まる書式は、最初の `]`（`)`）の後ろの大文字列に 1 を
+\ 前に付けて鍵にする（TI C6000 の述語 `[a1]`、IA-64 の述語 `(p6)`）。`{{ }}` の中は飛ばし、
+\ 閉じる前に `[[` か `]]` があれば鍵にしない。axx.py の _bracket_caps() と同じ。
 : brace-end ( a u j -- e ) { a u j }
   begin j 1+ u < while
     a j + c@ 125 = a j 1+ + c@ 125 = and if j 2 + exit then
@@ -113,8 +113,9 @@ lazy-sb lc-b
   repeat -1 ;
 : brk-close ( a u -- i ) { a u }
   u 2 < if -1 exit then
-  a c@ 91 <> if -1 exit then
-  a 1+ c@ 91 = if -1 exit then
+  a c@ 91 <> a c@ 40 <> and if -1 exit then
+  a c@ 91 = a 1+ c@ 91 = and if -1 exit then
+  a c@ 91 = if 93 else 41 then { cl }
   1 { k }
   begin k u < while
     a k + c@ { c }
@@ -125,7 +126,8 @@ lazy-sb lc-b
     then
     done 0= c 92 = and if k 2 + to k  true to done then
     done 0= c 91 = c2 91 = and and if -1 exit then
-    done 0= c 93 = and if c2 93 = if -1 exit then k exit then
+    done 0= c 93 = and c2 93 = and if -1 exit then
+    done 0= c cl = and if k exit then
     done 0= if k 1+ to k then
   repeat -1 ;
 lazy-sb lc-k
@@ -227,12 +229,14 @@ create nextraw 64 allot
       nextraw i + c@ pfx-word? 0= if sl cell+ @ push-list then
     then
   loop
-  \ 行頭が `[` なら、`]` のそれぞれの後ろからも `[...]` で始まる書式の鍵を引く
+  \ 行頭が `[`（`(`）なら、`]`（`)`）のそれぞれの後ろからも `[...]`（`(...)`）で始まる書式の
+  \ 鍵を引く
   0 { s0 }  begin s0 u < if a s0 + c@ 32 = else false then while s0 1+ to s0 repeat
-  false { brk }
-  s0 u < if a s0 + c@ 91 = to brk then
+  false { brk }  93 { cl }
+  s0 u < if a s0 + c@ 91 = a s0 + c@ 40 = or to brk then
   brk if
-    u s0 1+ ?do a i + c@ 93 = if a u i 1+ gather-brk then loop
+    a s0 + c@ 40 = if 41 to cl then
+    u s0 1+ ?do a i + c@ cl = if a u i 1+ gather-brk then loop
   then
   ncand @ 1 > if sort-cand then
   brk ncand @ 1 > and if dedup-cand then ;
@@ -251,7 +255,8 @@ create sv-nop 1024 allot
 create sv-ntxt 256 allot  variable sv-ntxtn  variable sv-vmode
 variable sv-endian variable sv-bts variable sv-pad
 variable sv-vb variable sv-vi variable sv-vt variable sv-vf variable sv-vnn variable sv-vset
-create sv-vidx 256 cells allot  create sv-vpa 256 cells allot  create sv-vpu 256 cells allot
+create sv-vidx VLIW-SET-MAX cells allot  create sv-vpa VLIW-SET-MAX cells allot  create sv-vpu VLIW-SET-MAX cells allot
+create sv-vstops VLIW-SET-MAX cells allot  variable sv-vlow
 4 lazy-om sv-psyms
 1 lazy-om sv-chk
 3 lazy-om sv-enum
@@ -273,7 +278,9 @@ create sv-vidx 256 cells allot  create sv-vpa 256 cells allot  create sv-vpu 256
   vliw-nopn @ sv-vnn !  vliw-nop sv-nop 1024 move
   vliw-mode @ sv-vmode !  vliw-noptext sv-ntxt 256 move  vliw-noptext-n @ sv-ntxtn !
   vliw-set @ sv-vset !
-  vliw-idx-a sv-vidx 256 cells move  vliw-pat-a sv-vpa 256 cells move  vliw-pat-u sv-vpu 256 cells move
+  vliw-set @ cells { vn }
+  vliw-idx-a sv-vidx vn move  vliw-pat-a sv-vpa vn move  vliw-pat-u sv-vpu vn move
+  vliw-stops-a sv-vstops vn move  vliw-lowfirst @ sv-vlow !
   numsyms sv-psyms om-copy
   chkmap sv-chk chk-copy
   enumdefs sv-enum om-copy
@@ -286,7 +293,9 @@ create sv-vidx 256 cells allot  create sv-vpa 256 cells allot  create sv-vpu 256
   sv-vnn @ vliw-nopn !  sv-nop vliw-nop 1024 move
   sv-vmode @ vliw-mode !  sv-ntxt vliw-noptext 256 move  sv-ntxtn @ vliw-noptext-n !
   sv-vset @ vliw-set !
-  sv-vidx vliw-idx-a 256 cells move  sv-vpa vliw-pat-a 256 cells move  sv-vpu vliw-pat-u 256 cells move
+  sv-vset @ cells { vn }
+  sv-vidx vliw-idx-a vn move  sv-vpa vliw-pat-a vn move  sv-vpu vliw-pat-u vn move
+  sv-vstops vliw-stops-a vn move  sv-vlow @ vliw-lowfirst !
   sv-psyms numsyms om-copy
   sv-chk chkmap chk-copy
   sv-enum enumdefs om-copy

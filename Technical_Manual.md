@@ -68,16 +68,16 @@ above.
 
 All three are intended to produce **byte-identical output** for the same input.
 The bundled pattern files, test sources and the `test1` script exist to check
-exactly that for Paxx and Caxx: `test1` assembles all one hundred and forty-six
+exactly that for Paxx and Caxx: `test1` assembles all one hundred and fifty-two
 bundled pattern/source pairs with both and `cmp`s the results, two hundred and
-sixty-three runs on each side. Besides the `-b` images it compares the translated
+seventy runs on each side. Besides the `-b` images it compares the translated
 text of `-V` (the `.textmode` pairs, `exprmiss.axx`, `regress.axx`), the `.echo`
 lines written to standard error (`echo.axx`, `ministr.axx`), the diagnostics of
 the `_err.s` files and of the regression tests, the ELF objects of the
 relocation tests and the `--elfdesc` output. The sixteen core pairs are run
 under `-o`, `-m 3 -f 32 -o`, `-g -o`, `-v` and `-V` as well, so the ELF32 and
 ELF64 objects, the DWARF, the listing and the text output are compared too, for
-two hundred and ninety-seven comparisons in all. Appendix B lists them.
+three hundred and four comparisons in all. Appendix B lists them.
 
 Faxx is not run by `test1`. Where this manual says "both implementations" it
 means Paxx and Caxx, the pair `test1` checks; Faxx follows the same rules,
@@ -622,7 +622,9 @@ special cases are far from the general rule they override.
 every line: they try only the lines whose leading run of capitals (normally the
 mnemonic) matches the head of the source line. When `instruction` begins with
 `[...]` (not `[[`), the run of capitals after the first `]` is used instead
-(the TI C6000 predicate `[a1] add ...`, section 4.10). This never changes the
+(the TI C6000 predicate `[a1] add ...`, section 4.10). Likewise, when it
+begins with `(...)`, the run of capitals after the first `)` is used (the
+Itanium predicate `(p6) add ...`, section 4.11). This never changes the
 result. A line whose `instruction` does not begin with a capital (one that
 begins with `!e`, a lowercase variable or `[[ ]]`) is tried on every line, so a
 pattern file with thousands of such lines is slow.
@@ -3493,6 +3495,41 @@ depend on how many times it runs:
 - If a `.call` stops with an error, its changes so far remain (the assembly
   fails).
 
+**Reading them in pattern-file expressions (`#name`).** In the expressions of
+`binary_list`, `error_patterns` and directives (such as `.setsym::X::#n*16`),
+`#name` reads a global. An array global is read element by element with
+`#name[index]` (0 out of range, like `a[i]` in the mini language).
+
+```
+.let n=0
+.let w=[10,20,30]
+.func cnt()
+.global n
+n = n + 1
+.endfunc
+CNT :: :: .call cnt(),#n          /* the value after the .call (later in the same binary_list) */
+W !e :: #n>2;7 :: #w[e]
+```
+
+- `#name` already reads a `.setsym` symbol, and a `.setsym` of the same name
+  wins. A global is read only for a name that is not a `.setsym` symbol.
+- The value is the current one. `binary_list` is evaluated from left to right,
+  so an element after a `.call` reads what the call wrote. A directive's
+  expression is evaluated for each source line before that line's patterns
+  are tried, so it reads the value before the line changes it. The same holds
+  under `.unordered` (section 3.19): `.let` is not a directive but, like
+  `.func`, is evaluated in file order when the pattern file is read, so
+  `.unordered` changes neither the initial values nor how they advance. A
+  `.setsym` written before the `.let` can read it too.
+- A string global, and an array global without an index, are errors.
+- In an assembly source expression, `#name` still reads only `.setsym`
+  symbols.
+
+The bundled `letread.axx` (and `letreadu.axx`, the same contents reordered
+under `.unordered`) is assembled with `letread.s`. `itanium.axx` uses globals
+to remember the sizes of `alloc` and map `in0`, `loc0` and `out0` to register
+numbers (section 4.11).
+
 So a later slot of a bundle can read what an earlier slot did. The bundled
 `letglobal.axx` records the register each slot writes in a global array and,
 like Hexagon's new-value operands, encodes "the distance to the earlier slot
@@ -4283,12 +4320,22 @@ first, the directives after them, and the directives are in no particular order.
 .vliw::128::41::5::00
 ```
 
-The example describes Itanium: a 128-bit bundle holding three 41-bit
-instructions (123 bits) plus 5 template bits, with NOP `0x00`.
+The example is an Itanium-style EPIC: a 128-bit bundle holding three 41-bit
+instructions (123 bits) plus 5 template bits, with NOP `0x00` (slot 0 at the
+top; the real Itanium makes the instruction-bit count negative and writes
+`.vliw::128::-41::5::...`, section 4.11).
 
 - For non-EPIC machines, give `0` for the template bits.
 - A positive template-bit count places the template at the right end; negative
   places it at the left end, using the absolute value as the width.
+- A positive instruction-bit count places slot 0 at the top and slots 1, 2, ...
+  below it (with the template at the right end, slot 0 is the farthest from
+  it). A negative count, with the absolute value as the width, places slot 0
+  at the bottom and the others above it (with the template at the right end,
+  slot 0 sits just above it). Intel Itanium (IA-64) is
+  `.vliw::128::-41::5::...`: the low 5 bits are the template, and slots 0, 1
+  and 2 follow above them (section 4.11). A negative count is only allowed in
+  the `fixed` mode.
 - `.bits::big` reverses the byte order of the output relative to the default
   `little`.
 - Quoting the NOP code field, as in `"nop"`, makes the NOPs that fill empty
@@ -4323,6 +4370,23 @@ LOD d,[!e]:: :: 0x00,0x01,0,d,e,e>>8::2
 **In EPIC patterns the error field must be written explicitly**, even when
 empty — hence the `:: ::`.
 
+**Stops inside a bundle.** A `!!!!` written after an index in `EPIC::` makes
+the line match only bundles with a stop (an instruction-group boundary) after
+that instruction (section 4.4). It is for machines whose template depends on
+where the stop is, like Itanium's M;;MI (`0x0a`) and MI;;I (`0x02`).
+
+```
+EPIC::1,2,2::0x00|!!!!          /* MII (a stop only at the end: the value of !!!!)
+EPIC::1,2!!!!,2::0x02|!!!!      /* MI;;I (a stop after the second instruction)
+EPIC::1!!!!,1,2::0x0a|!!!!      /* M;;MI (a stop after the first instruction)
+```
+
+- A line matches when both the index list and the positions of the stops inside
+  the bundle are the same. An `EPIC::` line without inner stops does not match
+  a bundle that has one.
+- The stop at the end of the bundle is not matched; it is the value of `!!!!`
+  in the template expression. A `!!!!` after the last index is an error.
+
 (The values above are a test fixture and do not correspond to real Itanium
 encodings.)
 
@@ -4351,6 +4415,23 @@ ad r1,r2,r3 !! lod r4,[0x1234]
 In `binary_list`, `!!!` is the number of instructions joined by `!!`, and
 `!!!!` at the end of a bundle sets the stop bit. `!!#` reads the position of
 the instruction being assembled within its bundle (section 4.5).
+
+**Stops inside a bundle.** When an instruction follows `!!!!`, or `!!`
+follows it directly, the `!!!!` is a stop after the instruction before it, and
+the bundle goes on. Which instructions are followed by a stop takes part in
+the `EPIC::` match (section 4.2); the value of `!!!!` is only the stop after
+the last instruction of the bundle.
+
+```
+ld8 r1 = [r2] !!!! ld8 r3 = [r1] !! add r5 = r6, r7 !!!!     ; an M;;MI bundle (itanium.axx)
+ld8 r1 = [r2] !!!! !!                                       ; !!!! !! at the end of a line: the stop, and the bundle goes on
+ld8 r3 = [r1] !!
+add r5 = r6, r7 !!!!
+```
+
+An instruction after `!!!!` used to be dropped silently. `!!!` (the number of
+instructions) does not count a separator holding only blanks (between
+`!!!! !!`).
 
 A bundle may be split over several lines. A line whose code (the part before
 any `;` comment) ends with `!!` continues on the next line, and the bundle
@@ -4496,12 +4577,22 @@ within the bundle.
 
 - `var` and `pack` bundles can always have them. A bundle that `pack` padded
   gets them at its position after the padding.
-- A `fixed` bundle can have them only when its slots are laid out byte by byte
-  in source order: `.bits::big`, a template-bit count of 0, instruction bits
-  that are a multiple of 8, and bundle bits equal to the number of slots times
-  the instruction bits. In any other layout (little-endian reverses the order
-  of the slots, and an EPIC template shifts the fields) a bundle that reads a
-  label is an error.
+- A `fixed` bundle whose slots are laid out byte by byte in source order — a
+  template-bit count of 0, instruction bits that are a multiple of 8, bundle
+  bits equal to the number of slots times the instruction bits, and
+  `.bits::big` with a positive instruction-bit count or little-endian with a
+  negative one — gets them at byte positions, as in the other modes.
+- Any other layout (an EPIC template, slots packed at the bit level, or a
+  slot order opposite to the byte order) follows the Intel Itanium psABI: the
+  relocation's position (`r_offset`) is **the address of the bundle plus the
+  slot number** (0, 1, 2, ...). The field is cleared (RELA) or written back
+  (REL) within the bytes the pattern emitted for that slot (the instruction
+  bits rounded up to bytes), so `.elffield` masks and offsets count within the
+  slot. A PC-relative field counts from the start of the bundle, and the
+  addend is "operand − label" (the Itanium linker takes `r_offset & ~3`, the
+  bundle's address, as P). An instruction spanning two slots (Itanium's
+  `movl`) uses the number of the slot where the reference first appears.
+  A bundle in such a layout that read a label used to be an error.
 - Fields that read the same label in different slots stay separate fields.
 - To make a distance from the start of the packet (`label-$$`) a PC-relative
   type, use `.elfpcguess::1` or a `.reloc` type, as on an ordinary line. The
@@ -4520,8 +4611,10 @@ within the bundle.
   the `-v` listing).
 
 `vliwreloc.axx` (var), `vliwrelocp.axx` (pack), `vliwrelocf.axx` (fixed) and
-`vliwrelocx.axx` (a layout that cannot have them), assembled with
-`vliwreloc.s`, are bundled as examples.
+`vliwrelocx.axx` (a little-endian fixed layout: the bundle's address plus the
+slot number), assembled with
+`vliwreloc.s`, are bundled as examples. A real machine is `itanium.axx`
+(section 4.11).
 
 ### 4.8 Endianness
 
@@ -4702,6 +4795,81 @@ regions; the `-b` image disassembles back to the source with objdump and the
 region). The `$` operators also
 match the operator lines of the gas tests `pcr-relocs.s`, `got-reloc.s` and
 `insns-c674x-reloc.s`. The generator and the checker are not bundled.
+
+### 4.11 Example: Intel Itanium (`itanium.axx`)
+
+`itanium.axx` is a practical pattern file for all the Itanium (IA-64)
+instructions. It is generated mechanically from the GNU binutils 2.43.1
+instruction tables (`opcodes/ia64-opc-*.c`, in the order gas looks them up)
+and operand fields (`bfd/cpu-ia64-opc.c`), and every pattern line (over 6,900,
+including predicated forms, aliases and pseudo-ops) has been checked with
+random operands against ia64-linux-gnu-as 2.43.1: the bundle bytes agree.
+The `-o` ELF64 (RELA, `R_IA64_*`) agrees with gas in `.text` and in the type,
+position and addend of every relocation for all the lines assembled with an
+external symbol, and linking it with ia64-linux-gnu-ld gives the same result
+as linking gas's `.o`. The syntax follows gas, with these differences.
+
+| gas | `itanium.axx` |
+|---|---|
+| `{ .mii` `a` `b ;;` `c ;;` `}` (an explicit bundle) | `a !! b !!!! c !!!!` (the template comes from the instructions' units) |
+| a stream of instructions without bundles (gas packs them) | not available (write the bundles) |
+| `;;` (a stop) | `!!!!` at the end of a bundle; inside a bundle, `!!!!` followed by the next instruction (section 4.4) |
+| a number as a branch target (`br 0x40`) is a distance from IP | an address (the same with a label) |
+| `@nat\|@qnan` (combined constants) | `@nat` for one; a combination as `#nat\|#qnan` or a number |
+| `hint.b` is an error by default | assembled |
+
+- **Bundles.** `.vliw::128::-41::5::0x8000000`: the low 5 bits of the 128-bit
+  bundle are the template, with slots 0, 1 and 2 above them (section 4.1).
+  The template is looked up in `EPIC::` from the units of the instructions
+  (M, I, F, B, A, L+X and so on) and the positions of the stops inside the
+  bundle (section 4.2). An A-type instruction (`add` and so on) may go to an M
+  or an I slot; when several templates fit the same list, MII, MMI, MFI, MMF,
+  MIB, MMB, MFB, MBB, BBB and MLX are chosen in that order. With fewer than
+  three instructions, the remaining slots are filled with the encoding shared
+  by `nop.m`, `nop.i` and `nop.f` (a template that would need a B slot filled
+  is not chosen).
+- **The same bundle rules as gas.** `alloc`, `flushrs` and `loadrs` go at the
+  start of a bundle or after a stop; as the second instruction of an MMI
+  without a stop they make it M;;MI. An M that must end an instruction group
+  (`itc.d` and so on) gets a stop after it, making M;;MI. `cover`, `rfi` and
+  the like go last in the bundle and get a stop. `br.ctop` and the like are
+  slot 2 only. A unitless `nop` or `hint` may go to M, I or F, and `break` also
+  to B. A unitless `chk.s`, and a `mov` of an AR found in both M and I, is M in
+  slot 0 and I elsewhere.
+- **Registers.** `r0`-`r127`, `gp`, `sp`, `tp`, `ret0`-`ret3`, `in0`-`in95`,
+  `loc0`-`loc95` and `out0`-`out95` (taken from the sizes of the latest
+  `alloc`, as gas does; an error without one), `f0`-`f127`, `farg`, `fret`,
+  `p0`-`p63`, `b0`-`b7`, `rp`, `ar0`-`ar127` and names such as `ar.lc`,
+  `cr0`-`cr127` and names such as `cr.ifa`, and `dahr0`-`dahr7`. `in`, `loc`
+  and `out` are mapped through mini-language globals (section 3.15). A
+  predicate is written `(p6) add r1 = r2, r3`, and the index looks up the
+  mnemonic after the `)` (section 3.2).
+- **The same choices as gas.** An instruction with two encodings of the same
+  syntax is chosen in gas's order (a unitless `add r1 = imm, r3` is `addl`
+  when r3 is r0-r3 and `adds` otherwise; the r0 position of pseudo-ops such as
+  `cmp.lt.and p1, p2 = r3, r0`). An AR used by the wrong unit
+  (`mov.i r1 = ar.unat`), an addend in `@fptr()`, the sizes of `alloc` and so
+  on are errors, as in gas.
+- **`-o`.** `@gprel`, `@ltoff`, `@ltoffx`, `@pltoff`, `@fptr`, `@pcrel`,
+  `@tprel`, `@dtprel` and `@dtpmod` on immediates, nestings such as
+  `@ltoff(@fptr(x))`, LDXMOV for `ld8.mov`, the branch types PCREL21B, 21M, 21F
+  and 60B, and data (`data1`-`data8`, `.ua` too) with `@segrel`, `@secrel`,
+  `@ltv` and the others get the same types as gas. The position is the
+  bundle's address plus the slot number (section 4.7). A branch (also `brl`) to
+  a local label of the same section is resolved on the spot, as gas does.
+  `data2`-`data8` without `.ua` are aligned to their size, as gas does.
+- **Differences from gas.** A `movl` that reads a label of the same section,
+  and a `brl` to a global label, leave part of the value in the X slot's field
+  (gas leaves 0; the linker clears that field before writing it, so the linked
+  result is the same). A relocation refers to the label by name (gas uses the
+  section symbol plus an offset). `.regstk`, `.rotr`, the unwind directives
+  (`.proc`, `.prologue`, `.save`, `.body`, `.endp`), `.pred.rel`, `.xdata`,
+  `data16 @iplt`, `real4` and the like are not available.
+
+The tests are `itanium.s` (bundles from one in twelve of all the pattern lines,
+plus the bundle rules; the whole file agrees with gas), `itanium_reloc.s` (`-o`;
+`.text`, `.data` and the relocations agree with gas) and `itanium_err.s` (lines
+to refuse, under `-b` and `-o`). The generator and the checker are not bundled.
 
 ---
 
@@ -5291,6 +5459,7 @@ decides, so the feature set changes with the moment of the call:
 | Label / `.equ` | yes | yes | yes | previous iteration's value |
 | `$$` / `$.` | yes | yes | yes | `$` / `$$`, previous iteration |
 | `#symbol` | yes | yes | yes | — |
+| `#name` (a mini-language global) | yes | no | no (read with `.global`) | — |
 | Pattern variables | yes | uppercase only | no | no |
 | `!!!` / `!!!!` / `!!#` | yes | no | no | no |
 | `@`, `'`, `*(x,y)` | yes | yes | no | yes |
@@ -5700,7 +5869,6 @@ Diagnostics raised by the assembler itself:
 | The `.vliw` mode is not fixed, var or pack | *the mode must be fixed, var or pack* |
 | A template in var / pack, or bit counts that are not positive multiples of 8 | *the var and pack modes need ...* |
 | The NOP instruction does not assemble or is not one slot long | *the NOP instruction '...' does not assemble* / *takes N byte(s) but a slot holds M* |
-| Under `-o`, a fixed bundle that reads a label has slots not laid out byte by byte in source order | *a relocation in this bundle needs its slots laid out byte by byte in source order* |
 | The output (`-b` raw binary, or the contents of the `-o` ELF) exceeds 1 GiB | *output size ... exceeds maximum* (usually a wrong `.org`) |
 
 When a label cannot be defined (the first two rows above), the instruction written
@@ -6089,9 +6257,10 @@ The x86_64 pattern file is also maintained separately at
 | **endsub.axx** | 1.2 KB | 20 | **endsub.s** | closing a `.sub` block with `.endsub` (3.7.2); test only |
 | **intel2att.axx** | 12 KB | 60 (3,437 expanded) | **intel2att.s** | x86-64 Intel to AT&T source translator; `.textmode`, `!Y`, `!L` and macro-layer pattern generation (3.18). The translated text assembles with GNU as |
 | **a64tox64_axx.axx** | 32 KB | 152 (1,903 expanded) | **bf_aarch64.s** | AArch64 to x86_64 source translator whose output `x86_64.axx` assembles; uses the runtimes `a64rt_axx.s` (Linux) and `a64rt_axx_freebsd.s` (FreeBSD) and the declaration file `a64ext.s` (3.18) |
-| **itanium.axx** | 281 B | 12 | **vliw.s**, **vliwcont.s**, **vliwint.s** | Itanium (EPIC) sketch; incomplete |
+| **epicsketch.axx** | 539 B | 16 | **vliw.s**, **vliwcont.s**, **vliwint.s** | Sketch of an Itanium-style EPIC (`EPIC::` indexes and templates); test only (formerly `itanium.axx`) |
 | **hexagon.axx** | 510 KB | 4,469 | **hexagon.s**, **hexagon_reloc.s**, **hexagon_err.s** | Qualcomm Hexagon V5 to V73 scalar instructions (not HVX): 1,688 instructions, 147 aliases and 21 pseudo instructions, packets with `!!`, parse bits, constant extenders, new-value operands and `:endloop` (section 4.9). `-o` gives ELF32 (RELA, `R_HEX_*`). Generated from the LLVM 19 instruction tables, every row checked against llvm-mc 19, linked with ld.lld 19 |
 | **c6000.axx** | 1,398 KB | 6,078 | **c6000.s**, **c6000_reloc.s**, **c6000_op.s**, **c6000_err.s**, **c6000_compact.s**, **c6000_compact_err.s** | TI TMS320C6000 (C674x: the 32-bit instructions of the C62x, C64x, C64x+, C67x and C67x+, and the compact 16-bit instructions of the C64x+): 415 entries and 235 mnemonics, execute packets with `!!`, the p bit, predicates, PREFER ranks, the SPLOOP ii and SPMASK, gas's operators such as `$GOT`, the check for a functional unit used twice, and the header-based fetch packets of `.compact` (section 4.10). `-o` gives ELF32 (RELA, `R_C6000_*`). Generated from the binutils 2.43.1 instruction table, every line checked against tic6x-elf-as 2.43.1, linked with tic6x-elf-ld |
+| **itanium.axx** | 1,069 KB | 9,338 | **itanium.s**, **itanium_reloc.s**, **itanium_err.s** | All the Intel Itanium (IA-64) instructions. A negative instruction-bit count in `.vliw` puts slot 0 at the bottom, and `EPIC::` indexes with stops inside a bundle choose the template. Predicates `(p6)`, `in`/`loc`/`out` (the sizes of `alloc` kept in mini-language globals), gas operators such as `@gprel`, `data1`-`data8` (section 4.11). `-o` is ELF64 (RELA, `R_IA64_*`), positioned at the bundle's address plus the slot number. Generated from the binutils 2.43.1 tables, every line checked against ia64-linux-gnu-as 2.43.1, linked with ia64-linux-gnu-ld |
 | **vliw.axx** | 192 B | 10 | **vliw.s**, **vliwcont.s**, **vliwint.s**, **vliw_err.s** | Non-EPIC VLIW; test only |
 | **vliwslot.axx** | 787 B | 10 | **vliwslot.s** | The slot number `!!#` (section 4.5) in a non-EPIC VLIW, with Hexagon-style parse bits and a TI C6000-style p bit; test only |
 | **vliwslote.axx** | 823 B | 14 | **vliwslot.s** | The EPIC version of the `!!#` test; `!!#` is 0 in the template expression; test only |
@@ -6102,10 +6271,13 @@ The x86_64 pattern file is also maintained separately at
 | **vliwreloc.axx** | 879 B | 19 | **vliwreloc.s** | Relocations inside bundles (section 4.7) in the var mode; test relocation numbers; test only |
 | **vliwrelocp.axx** | 900 B | 20 | **vliwreloc.s** | The same in the pack mode, with a bundle moved past the padding; test only |
 | **vliwrelocf.axx** | 902 B | 19 | **vliwreloc.s** | The same in a fixed bundle whose slots are laid out byte by byte in source order; test only |
-| **vliwrelocx.axx** | 931 B | 19 | **vliwreloc.s** | The same in a little-endian fixed bundle, where a bundle that reads a label is an error; test only |
+| **vliwrelocx.axx** | 1.1 KB | 23 | **vliwreloc.s** | The same in a little-endian fixed bundle; the position is the bundle's address plus the slot number (section 4.7); test only |
+| **vliwlow.axx** | 800 B | 13 | **vliwlow.s** | A negative instruction-bit count in `.vliw` (slot 0 at the bottom), stops inside a bundle and `!!!!` after an `EPIC::` index (sections 4.1, 4.2 and 4.4); test only |
 | **letglobal.axx** | 1.6 KB | 52 | **letglobal.s** | Mini-language globals `.let` / `.global` (section 3.15): a serial number and the distance to an earlier slot of the bundle (Hexagon new-value style); test only |
 | **letglobal_err.axx** | 439 B | 24 | **letglobal_err.s** | Errors of `.global` at run time; test only |
 | **letdecl_err.axx** | 269 B | 16 | **letglobal_err.s** | Errors of `.let` and an empty `.global` found when the file is read; test only |
+| **letread.axx** | 655 B | 15 | **letread.s** | `#name` reading mini-language globals in pattern-file expressions (section 3.15): `binary_list`, `error_patterns` and `.setsym`; test only |
+| **letreadu.axx** | 421 B | 15 | **letread.s** | The same contents reordered under `.unordered` (`.setsym` and `.let` last); test only |
 | **arrcat.axx** | 483 B | 23 | **arrcat.s** | `+` of two arrays in the mini language (section 3.15); test only |
 | **arrcat_err.axx** | 332 B | 16 | **arrcat_err.s** | Errors of `+` between an array and a number or string; test only |
 | **labelcolon.axx** | 301 B | 4 | **labelcolon.s** | When a `name:` at the start of a line is a label (section 5.1); test only |
@@ -6117,7 +6289,7 @@ in brackets (`caxx <pattern file> -p <out>` writes the expansion out).
 
 Note that `x86_64.axx` pairs with `hello.s`, not with a file named `x86_64.s`,
 and with `bsection.s` (branches in a section placed after another, under `-b`).
-`itanium.axx` also uses `vliw.s`, and `aarch64_logical_mini.axx` pairs with
+`epicsketch.axx` also uses `vliw.s`, and `aarch64_logical_mini.axx` pairs with
 `aarch64_logical_mini_demo.s`. `ppc64.axx` and `ppc64le.axx` pair with
 `ppc64_test.s` (one line per pattern row, checked against GNU as byte-for-byte),
 `ppc64_reloc_test.s` (the relocations under `-o`), `ppc64_reloc2.s` (the DS /
@@ -6185,7 +6357,7 @@ drops the label references it read, so for a symbol only the bytes of the
 immediate field read the label, and the relocation lands on that field). The three-operand `IMUL` with an
 immediate and `MOV` with `[RIP+...]` have their 32 / 16 / 8-bit forms too.
 
-`test1` runs all one hundred and forty-six pairs through Paxx and Caxx and
+`test1` runs all one hundred and fifty-two pairs through Paxx and Caxx and
 compares the `-b` raw binaries. For the six pairs that use `.textmode`
 (`textmode.axx`, `8080toz80.axx`, `intel2att.axx`, `a64tox64_axx.axx`, `expcap.axx` and `callstr.axx`),
 and for `exprmiss.axx`, which looks at lines let through by `.passthru`, it also compares the translated text each
@@ -6282,7 +6454,7 @@ they do from a file. The `reloctype.s` pair (`x86_64.axx`) compares
 the `-o` relocations of the types chosen with `.reloctype`. The `labelc_err.s` pair
 (`z80.axx`) compares the diagnostics showing that `.labelc` does not reach the
 labels above it. The `vliw_err.s` pair (`vliw.axx`) compares the
-diagnostics of empty slots and of a packet whose instructions do not fit. The `vliwcont.s` pairs (`vliw.axx` and `itanium.axx`) compare bundles split over several lines with trailing and leading `!!` (section 4.4) in the `-b` image and the `-v` listing. The `vliwint.s` pairs (the same two) feed the same continuations to interactive mode on standard input and compare the output and the diagnostics. The `vliwslot.s` pairs (`vliwslot.axx` and `vliwslote.axx`) compare the slot number `!!#` (section 4.5) in the `-b` image. The `vliwmode.s` pairs (`vliwvar.axx`, `vliwpack.axx` and `vliwnop.axx`) compare the `.vliw` modes and NOP instructions (section 4.6) in the `-b` image, and for `vliwpack.axx` also the labels and `$$` moved past the padding in the `-v` listing; the `vliwmode_err.s` pair (`vliwmode_err.axx`) compares their diagnostics. The `vliwreloc.s` pairs compare relocations inside bundles (section 4.7) in the `-o` ELF of `vliwreloc.axx`, `vliwrelocp.axx` and `vliwrelocf.axx`, and the diagnostics of a layout that cannot have them with `vliwrelocx.axx`. The `letglobal.s` pair compares the mini-language globals (section 3.15) in the `-b` image and the `-v` listing, and the `letglobal_err.s` pairs compare the diagnostics of `letglobal_err.axx` and `letdecl_err.axx`. The `arrcat.s` pair compares `+` of two arrays in the `-b` image, the `arrcat_err.s` pair its errors, and the `labelcolon.s` pair the label rule in the `-v` listing. The `hexagon.s` pair compares a sample of the Hexagon instructions in the `-b` image, the `hexagon_reloc.s` pair the `-o` ELF, and the `hexagon_err.s` pair the diagnostics of the lines to refuse. The `c6000.s` pair compares a sample of the TI C6000 instructions in the `-b` image, the `c6000_reloc.s` pair the `-o` ELF, the `c6000_op.s` pairs the `$` operators in the `-o` ELF and the `-b` image, the `c6000_err.s` pairs the diagnostics of the lines to refuse under `-b` and `-o`, the `c6000_compact.s` pairs compact regions under `-b` and `-o`, and the `c6000_compact_err.s` pairs the diagnostics of the lines to refuse in a region under `-b` and `-o`. The `dirjunk_err.s` pair (`z80.axx`)
+diagnostics of empty slots and of a packet whose instructions do not fit. The `vliwcont.s` pairs (`vliw.axx` and `epicsketch.axx`) compare bundles split over several lines with trailing and leading `!!` (section 4.4) in the `-b` image and the `-v` listing. The `vliwint.s` pairs (the same two) feed the same continuations to interactive mode on standard input and compare the output and the diagnostics. The `vliwslot.s` pairs (`vliwslot.axx` and `vliwslote.axx`) compare the slot number `!!#` (section 4.5) in the `-b` image. The `vliwmode.s` pairs (`vliwvar.axx`, `vliwpack.axx` and `vliwnop.axx`) compare the `.vliw` modes and NOP instructions (section 4.6) in the `-b` image, and for `vliwpack.axx` also the labels and `$$` moved past the padding in the `-v` listing; the `vliwmode_err.s` pair (`vliwmode_err.axx`) compares their diagnostics. The `vliwreloc.s` pairs compare relocations inside bundles (section 4.7) in the `-o` ELF of `vliwreloc.axx`, `vliwrelocp.axx`, `vliwrelocf.axx` and `vliwrelocx.axx` (the bundle's address plus the slot number), and the `vliwlow.s` pair compares negative instruction-bit counts and stops inside a bundle (sections 4.1, 4.2 and 4.4) in the `-b` image. The `letglobal.s` pair compares the mini-language globals (section 3.15) in the `-b` image and the `-v` listing, and the `letglobal_err.s` pairs compare the diagnostics of `letglobal_err.axx` and `letdecl_err.axx`. The `arrcat.s` pair compares `+` of two arrays in the `-b` image, the `arrcat_err.s` pair its errors, and the `labelcolon.s` pair the label rule in the `-v` listing. The `hexagon.s` pair compares a sample of the Hexagon instructions in the `-b` image, the `hexagon_reloc.s` pair the `-o` ELF, and the `hexagon_err.s` pair the diagnostics of the lines to refuse. The `c6000.s` pair compares a sample of the TI C6000 instructions in the `-b` image, the `c6000_reloc.s` pair the `-o` ELF, the `c6000_op.s` pairs the `$` operators in the `-o` ELF and the `-b` image, the `c6000_err.s` pairs the diagnostics of the lines to refuse under `-b` and `-o`, the `c6000_compact.s` pairs compact regions under `-b` and `-o`, and the `c6000_compact_err.s` pairs the diagnostics of the lines to refuse in a region under `-b` and `-o`. The `itanium.s` pair compares a sample of the Itanium instructions and the bundle rules in the `-b` image, the `itanium_reloc.s` pair the `-o` ELF, and the `itanium_err.s` pairs the diagnostics of the lines to refuse under `-b` and `-o`. The `letread.s` pairs compare `#name` reading globals (section 3.15) in the `-b` image of `letread.axx` and of `letreadu.axx` under `.unordered`. The `dirjunk_err.s` pair (`z80.axx`)
 compares the diagnostics of text left after the argument of a directive. `datadir.s`
 compares the data directives such as `.db` (section 5.3): the `-v` listing built
 with three pattern files of different byte order and word width (`datadir.axx`,
@@ -6294,10 +6466,10 @@ declarations copied by `.as` (3.7.12) in the `-b` image and in the `-m 62 -o` EL
 and `as_uerr.axx`.
 
 The sixteen core pairs (`4004` `z80` `6502` `6800` `6809` `8080` `8048` `8051`
-`68000` `vliw` `itanium` `x86_64` `x86_64m` `bf` `8080toz80` `aarch64`) are run
+`68000` `vliw` `epicsketch` `x86_64` `x86_64m` `bf` `8080toz80` `aarch64`) are run
 under `-o` (the ELF of the pattern's machine; x86-64 ELF64 when it has no `.elfmachine`), `-m 3 -f 32 -o` (ELF32), `-g -o` (with DWARF), `-v` (the
 listing) and `-V` (the text output) as well, to exercise the paths `-b` alone
-never compares, for two hundred and ninety-seven comparisons in all.
+never compares, for three hundred and four comparisons in all.
 
 When comparing under `-g`, run both implementations in the same directory: DWARF
 records the working directory in `DW_AT_comp_dir`, so running them in different
@@ -6335,8 +6507,8 @@ reflects where the work has gone, not the limit of what axx can describe.
 | `format_of_exp_imp_file` | Export/import file format |
 | `axx.1.gz` | Man page |
 
-`test1` assembles all one hundred and forty-six bundled pattern/source pairs with
-Paxx and Caxx and compares the results, two hundred and ninety-seven comparisons
+`test1` assembles all one hundred and fifty-two bundled pattern/source pairs with
+Paxx and Caxx and compares the results, three hundred and four comparisons
 in all (Appendix B lists what each pair compares).
 
 ### C.2 External

@@ -1205,7 +1205,7 @@ static int64_t addr_to_word_offset(SecRangeVec*ranges, const char*name, uint64_t
 
 
 #define PAT_FIELDS 6
-#define PATIDX_BRK '\x01'   /* パターン索引: `[...]` で始まる書式の鍵の頭の印 */
+#define PATIDX_BRK '\x01'   /* パターン索引: `[...]`・`(...)` で始まる書式の鍵の頭の印 */
 
 typedef struct {
     char *f[PAT_FIELDS];
@@ -1559,12 +1559,14 @@ static void pat_mark_static(PatVec *v){
                 else if(*q == ' ') continue;
                 else break;
             }
-            /* `[...]`（`[[` ではない）で始まる書式は、最初の `]` の後ろの大文字列に
-               印 PATIDX_BRK を前に付けて鍵にする（TI C6000 の述語 `[a1]` など）。
-               `{{ }}` の中は飛ばし、`]` より前に `[[` か `]]` があれば鍵にしない。
-               axx.py の _bracket_caps() と同じ。 */
+            /* `[...]`（`[[` ではない）か `(...)` で始まる書式は、最初の `]`（`)`）の後ろの
+               大文字列に印 PATIDX_BRK を前に付けて鍵にする（TI C6000 の述語 `[a1]`、
+               IA-64 の述語 `(p6)`）。`{{ }}` の中は飛ばし、閉じる前に `[[` か `]]` が
+               あれば鍵にしない。axx.py の _bracket_caps() と同じ。 */
             const char *f0 = e->f[0] ? e->f[0] : "";
-            if(np == 0 && !e->is_dir && f0[0] == '[' && f0[1] && f0[1] != '['){
+            if(np == 0 && !e->is_dir && (f0[0] == '[' || f0[0] == '(') && f0[1]
+               && !(f0[0] == '[' && f0[1] == '[')){
+                char bclose = (f0[0] == '[') ? ']' : ')';
                 const char *r = f0 + 1;
                 const char *close = NULL;
                 while(*r){
@@ -1576,7 +1578,8 @@ static void pat_mark_static(PatVec *v){
                     }
                     if(*r == '\\'){ r++; if(*r) r++; continue; }
                     if(r[0] == '[' && r[1] == '[') break;
-                    if(*r == ']'){ if(r[1] != ']') close = r; break; }
+                    if(r[0] == ']' && r[1] == ']') break;
+                    if(*r == bclose){ close = r; break; }
                     r++;
                 }
                 if(close){
@@ -1705,13 +1708,16 @@ static int patidx_scan(PatIndex *ix, const char *lin, int brk, int cnt);
 
 static int patidx_candidates(PatIndex *ix, const char *lin, int **out){
     int cnt = patidx_scan(ix, lin, 0, 0);
-    /* 行頭が `[` なら、`]` のそれぞれの後ろからも `[...]` で始まる書式の鍵を引く。 */
+    /* 行頭が `[`（`(`）なら、`]`（`)`）のそれぞれの後ろからも `[...]`（`(...)`）で始まる
+       書式の鍵を引く。 */
     const char *s0 = lin;
     while(*s0 == ' ') s0++;
-    int brk = (*s0 == '[');
-    if(brk)
-        for(const char *j = strchr(s0 + 1, ']'); j; j = strchr(j + 1, ']'))
+    int brk = (*s0 == '[' || *s0 == '(');
+    if(brk){
+        char close = (*s0 == '[') ? ']' : ')';
+        for(const char *j = strchr(s0 + 1, close); j; j = strchr(j + 1, close))
             cnt = patidx_scan(ix, j + 1, 1, cnt);
+    }
     if(cnt > 1) qsort(ix->cand, (size_t)cnt, sizeof(int), patidx_cmp_int);
     if(brk && cnt > 1){
         int w = 1;
@@ -1839,6 +1845,25 @@ static int pat_dir_line_invariant(const PatEntry *e){
         for(int i=3;i<PAT_FIELDS;i++)
             if(e->f[i][0] && !const_setsym_text(e->f[i])) return 0;
         return const_setsym_text(e->f[2]);
+    case PD_EPIC: {
+        /* 索引が定数なら不変（テンプレートは綴りのまま覚え、バンドルごとに評価する）。
+           axx.py の _pat_dir_line_invariant() と同じ。 */
+        const char *q = e->f[1];
+        char item[256];
+        while(1){
+            int n = 0;
+            while(*q && *q != ','){
+                if(strncmp(q, "!!!!", 4) == 0){ q += 4; continue; }
+                if(n < (int)sizeof(item) - 1) item[n++] = *q;
+                q++;
+            }
+            item[n] = '\0';
+            if(!const_setsym_text(item)) return 0;
+            if(*q != ',') break;
+            q++;
+        }
+        return 1;
+    }
     default:
         return 0;
     }
@@ -2309,6 +2334,7 @@ typedef struct {
     int   *idxs;
     int    nidxs;
     char  *templ;
+    int    stops;   /* 束の途中の停止（ビット k がスロット k の後ろ） */
 } VliwSetEntry;
 
 typedef struct {
@@ -2328,18 +2354,40 @@ static void vset_clear(VliwSet*v){
     for(int i=0;i<v->len;i++){free(v->data[i].idxs);free(v->data[i].templ);}
     v->len=0;
 }
-/* `EPIC::` の宣言を 1 つ足す。インデックスコードの並びとテンプレート。 */
-static void vset_add(VliwSet*v,int*idxs,int n,const char*templ){
+/* `EPIC::` の宣言を 1 つ足す。インデックスコードの並び・テンプレート・束の途中の停止。 */
+static void vset_add(VliwSet*v,int*idxs,int n,const char*templ,int stops){
     for(int i=0;i<v->len;i++){
         if(v->data[i].nidxs==n && memcmp(v->data[i].idxs,idxs,n*sizeof(int))==0
-           && strcmp(v->data[i].templ,templ)==0) return;
+           && strcmp(v->data[i].templ,templ)==0 && v->data[i].stops==stops) return;
     }
     if(v->len>=v->cap){v->cap=v->cap?v->cap*2:8;v->data=realloc(v->data,v->cap*sizeof(VliwSetEntry));if(!v->data){perror("realloc");exit(1);}}
     v->data[v->len].idxs=malloc(n*sizeof(int));
     memcpy(v->data[v->len].idxs,idxs,n*sizeof(int));
     v->data[v->len].nidxs=n;
     v->data[v->len].templ=strdup(templ);
+    v->data[v->len].stops=stops;
     v->len++;
+}
+
+/* `EPIC::` の宣言の表を写す（重複の検査はしない。表は vset_add() で重複なく作ってある）。 */
+static void vset_copy(VliwSet*dst,const VliwSet*src){
+    vset_clear(dst);
+    if(dst->cap < src->len){
+        dst->cap = src->len;
+        dst->data = realloc(dst->data, (size_t)dst->cap * sizeof(VliwSetEntry));
+        if(!dst->data){ perror("realloc"); exit(1); }
+    }
+    for(int i=0;i<src->len;i++){
+        const VliwSetEntry *e = &src->data[i];
+        VliwSetEntry *d = &dst->data[i];
+        d->idxs = malloc((size_t)(e->nidxs ? e->nidxs : 1) * sizeof(int));
+        if(!d->idxs){ perror("malloc"); exit(1); }
+        memcpy(d->idxs, e->idxs, (size_t)e->nidxs * sizeof(int));
+        d->nidxs = e->nidxs;
+        d->templ = strdup(e->templ);
+        d->stops = e->stops;
+    }
+    dst->len = src->len;
 }
 
 typedef struct BufEntry { uint64_t pos; uint64_t val; struct BufEntry*next; } BufEntry;
@@ -2386,9 +2434,6 @@ static AXX_UNUSED void bufmap_free(BufMap*m){
 #define ESC_TAB_CHAR   ((char)0xFB)
 /* 空の VLIW スロットの診断。axx.py の _VLIW_EMPTY_SLOT_MSG と同じ文面。 */
 #define VLIW_EMPTY_SLOT_MSG " error - VLIW: empty slot in the packet (nothing before or after a '!!').\n"
-#define VLIW_FIXED_RELOC_MSG " error - VLIW: a relocation in this bundle needs its slots laid out " \
-    "byte by byte in source order (the var or pack mode of .vliw, or a " \
-    "big-endian fixed bundle with no template and byte-sized slots).\n"
 #define VLIW_NO_VLIW_MSG " error - '!!' separates VLIW slots, but the pattern file has no .vliw.\n"
 #define EXP_PAT  0
 #define EXP_ASM  1
@@ -2537,6 +2582,7 @@ typedef struct {
     int        vcnt;
     int        vslot;     /* いま組んでいる命令のバンドルの中の番号（0 起点、`!!#`） */
     int        vliwmode;  /* `.vliw` の組み方。VLIW_FIXED / VLIW_VAR / VLIW_PACK */
+    int        vliwlowfirst; /* スロット 0 を下位に置くか（命令のビット数を負に書いたとき） */
     char       vliwnoptext[256]; /* 埋める NOP をパターンで組むときの命令（空ならバイト） */
     /* 今の番地で定義したばかりのラベル（pack で埋めたとき、埋めた後ろへ移す） */
     char     **vliw_pend;
@@ -2575,6 +2621,9 @@ typedef struct {
     /* VLIW のバンドルで、いま組んでいるスロットの頭のバンドルの中のワード位置
        （elf_current_word_idx に足す。バンドルでない行は 0）。axx.py の ElfState.widx_base。 */
     int        elf_widx_base;
+    /* バイト単位で並ばない fixed のバンドルのスロットのバイト数（0 でない間は、リロケーションの
+       位置をバンドルの番地＋スロットの番号にし、PC 相対の欄はバンドルの頭から数える）。 */
+    int        elf_vliw_slotb;
     /* `.db` などの値が始まる出力ワードの位置。その欄の推測の型は同じ幅の絶対型
        にする（データの欄は式の値そのものなので、命令の変位を見込んだ PC 相対の
        推測をかけない）。行ごとに空にする。axx.py の _elf_data_fields と同じ。 */
@@ -3925,6 +3974,7 @@ static void state_init(AsmState *st) {
     st->vcnt = 1;
     st->vslot = 0;
     st->vliwmode = 0;
+    st->vliwlowfirst = 0;
     st->vliwnoptext[0] = '\0';
     st->vliw_pend = NULL;
     st->vliw_pend_n = st->vliw_pend_cap = st->vliw_pend_set = 0;
@@ -3958,6 +4008,7 @@ static void state_init(AsmState *st) {
     st->sec_frame = 0;
     st->elf_breaks = NULL; st->elf_breaks_len = 0; st->elf_breaks_cap = 0;
     st->elf_widx_base = 0;
+    st->elf_vliw_slotb = 0;
     st->elf_dfields = NULL; st->elf_dfields_len = 0; st->elf_dfields_cap = 0;
     st->captext_len = 0;
     st->captext[0] = '\0';
@@ -4810,6 +4861,8 @@ static int axx_isfloatstr(const char *s, int idx){
 typedef struct Assembler Assembler;
 static uint256_t expr_expression(Assembler *asmb, const char *s, int idx, int *idx_out);
 static uint256_t expr_expression_pat(Assembler *asmb, const char *s, int idx, int *idx_out);
+static int mini_global_exists(const char *name);
+static uint256_t mini_global_factor(Assembler *asmb, const char *name, const char *s, int slen, int *idx);
 static uint256_t expr_expression_asm(Assembler *asmb, const char *s, int idx, int *idx_out);
 static uint256_t expr_expression_esc(Assembler *asmb, const char *s, int idx, char stopchar, int *idx_out);
 
@@ -6435,11 +6488,20 @@ static uint256_t expr_factor1(Assembler *asmb, const char *s, int idx, int *idx_
         idx++;
         char tbuf[512]; size_t tsz;
         char *t = axx_word_buf(s, idx, tbuf, sizeof(tbuf), &tsz);
+        int hs = idx;
         idx=axx_get_symbol_word(s,idx,st->swordchars,t,tsz);
         uint256_t sv;
         char akey[512]; axx_strupr_to(akey,t,sizeof(akey));
         struct ArrSym *ar = arrsym_get(st, akey);
-        if(ar && idx < slen && s[idx]=='['){
+        /* パターンファイルの式（error_patterns・binary_list・ディレクティブ）では、`.setsym` に
+           無い名前はミニ言語のグローバル（`.let`）を読む（axx.py の factor() と同じ）。 */
+        char gname[512];
+        { int gl = idx - hs; if(gl > (int)sizeof(gname)-1) gl = (int)sizeof(gname)-1;
+          memcpy(gname, s + hs, (size_t)gl); gname[gl] = '\0'; }
+        if(st->expcaps->patvars && !ar && mini_global_exists(gname) && !symbol_get(st,t,&sv)){
+            x = mini_global_factor(asmb, gname, s, slen, &idx);
+        }
+        else if(ar && idx < slen && s[idx]=='['){
             int io2;
             uint256_t ixv = expr_expression_pat(asmb, s, idx+1, &io2);
             idx = io2;
@@ -7661,11 +7723,14 @@ static int dir_vliwp(Assembler *asmb, PatEntry *e){
         axx_diagf(1, 0, " error - .vliw: vliwbits is out of range (must be -8192..8192).\n");
         return 1;
     }
-    if(vi64 < 0 || vi64 > 8192 || !u256_eq(v2, u256_from_i64(vi64))){
-        axx_diagf(1, 0, " error - .vliw: vliwinstbits %lld is out of range (must be 0-8192).\n",
+    if(vi64 < -8192 || vi64 > 8192 || !u256_eq(v2, u256_from_i64(vi64))){
+        axx_diagf(1, 0, " error - .vliw: vliwinstbits %lld is out of range (must be -8192..8192).\n",
                    (long long)vi64);
         return 1;
     }
+    /* 負の命令のビット数は、スロット 0 を下位に置く（fixed だけ）。 */
+    int lowfirst = vi64 < 0;
+    if(lowfirst) vi64 = -vi64;
     if(vt64 < -8192 || vt64 > 8192 || !u256_eq(v3, u256_from_i64(vt64))){
         axx_diagf(1, 0, " error - .vliw: vliwtemplatebits is out of range (must be -8192..8192).\n");
         return 1;
@@ -7676,13 +7741,14 @@ static int dir_vliwp(Assembler *asmb, PatEntry *e){
                             "(no EPIC template).\n");
             return 1;
         }
-        if(vb64 <= 0 || vb64 % 8 || vi64 <= 0 || vi64 % 8){
+        if(vb64 <= 0 || vb64 % 8 || vi64 <= 0 || vi64 % 8 || lowfirst){
             axx_diagf(1, 0, " error - .vliw: the var and pack modes need vliwbits and vliwinstbits "
                             "that are positive multiples of 8.\n");
             return 1;
         }
     }
     asmb->st.vliwmode=mode;
+    asmb->st.vliwlowfirst=lowfirst;
     memcpy(asmb->st.vliwnoptext, noptext, sizeof(noptext));
     asmb->st.vliwbits=(int)vb64;
     asmb->st.vliwinstbits=(int)vi64;
@@ -7711,15 +7777,28 @@ static int dir_epic(Assembler *asmb, PatEntry *e){
     int *idxs=malloc((size_t)cap*sizeof(int));
     if(!idxs){ perror("malloc"); exit(1); }
     int ni=0;
+    /* 索引の後ろの `!!!!` は、その命令の後ろの停止（束の途中の停止。ビット k がスロット k の後ろ）。 */
+    int stops=0;
     while(1){
         int io;
         uint256_t v=expr_expression_pat(asmb,s,idx,&io);
         if(ni<cap) idxs[ni++]=(int)u256_to_i64(v);
         idx=io;
+        int j=axx_skipspc(s,idx);
+        if(strncmp(s+j,"!!!!",4)==0){
+            if(ni-1 < 31) stops |= 1<<(ni-1);
+            idx=axx_skipspc(s,j+4);
+        }
         if(s[idx]==','){idx++;continue;}
         break;
     }
-    vset_add(&asmb->st.vliwset,idxs,ni,e->f[2]);
+    if(ni > 0 && (stops >> (ni-1))){
+        axx_diagf(1, 0, " error - EPIC: '!!!!' after the last index code (the stop at the end "
+                        "of the bundle is the value of !!!! in the template).\n");
+        free(idxs);
+        return 0;
+    }
+    vset_add(&asmb->st.vliwset,idxs,ni,e->f[2],stops);
     free(idxs);
     return 1;
 }
@@ -11931,6 +12010,48 @@ typedef struct {
    たびにその行の前の値から始め直す。g_mini_line_snap はバンドルの前の値で、pack で
    組み直すときに戻す。axx.py の State.mini_let_init / mini_globals / mini_line_snap と同じ。 */
 static MiniFrame g_mini_globals, g_mini_let_init, g_mini_line_snap;
+static MiniBind *mini_find(MiniFrame *fr, const char *name);
+
+/* その名前のミニ言語のグローバルがあるか。 */
+static int mini_global_exists(const char *name){
+    return mini_find(&g_mini_globals, name) != NULL;
+}
+
+/* パターンファイルの式の `#名前`（`#名前[添字]`）でミニ言語のグローバルを読む。*idx は名前の後ろ。
+   数ならその値、配列なら `[添字]` の要素（範囲外は 0、ミニ言語の `a[i]` と同じ）。文字列と、
+   添字の無い配列はエラーで 0。axx.py の _mini_global_value() と同じ。 */
+static uint256_t mini_global_factor(Assembler *asmb, const char *name, const char *s, int slen, int *idx){
+    AsmState *st = &asmb->st;
+    MiniBind *b = mini_find(&g_mini_globals, name);
+    const MiniVal *v = &b->v;
+    if(v->is_arr){
+        if(!(*idx < slen && s[*idx] == '[')){
+            if(should_report_errors(st))
+                axx_diagf(1, 0, " error - '#%s' is an array global; write '#%s[index]'.\n", name, name);
+            return u256_zero();
+        }
+        int io;
+        uint256_t ixv = expr_expression_pat(asmb, s, *idx + 1, &io);
+        *idx = io;
+        if(*idx < slen && s[*idx] == ']') (*idx)++;
+        else if(should_report_errors(st))
+            axx_diagf(1, 0, " error - '#%s[': missing ']'.\n", name);
+        int64_t k = u256_to_i64(ixv);
+        if(k < 0 || k >= v->n) return u256_zero();
+        if(v->astr && v->astr[k]){
+            if(should_report_errors(st))
+                axx_diagf(1, 0, " error - '#%s' is a string and has no numeric value.\n", name);
+            return u256_zero();
+        }
+        return v->arr[k];
+    }
+    if(v->is_str){
+        if(should_report_errors(st))
+            axx_diagf(1, 0, " error - '#%s' is a string and has no numeric value.\n", name);
+        return u256_zero();
+    }
+    return v->num;
+}
 static int g_mini_line_snap_set;
 /* 読んだ `.let` の本文（`.let` の後ろ）と位置。 */
 static char **g_let_text, **g_let_file;
@@ -15785,12 +15906,18 @@ static int vliwprocess(Assembler *asmb, const char *line, IntVec *idxs_in, IntVe
         ilst_push(&idxlst,&nidxlst,&capidxlst,(int)u256_to_i64(idxs_in->data[i]));
 
     st->vliwstop=0;
+    /* 束の途中の停止（`!!!!` の後ろに命令か `!!` が続く）。ビット k がスロット k の後ろ。 */
+    int stops=0;
     int slen=(int)strlen(line);
     while(1){
         idx=axx_skipspc(line,idx);
         if(idx<slen && line[idx]==VLIW_STOP_CHAR){ idx+=1; st->vliwstop=1; continue; }
-        else if(idx<slen && line[idx]==VLIW_SEP_CHAR){
-            idx+=1;
+        else if(idx<slen && (line[idx]==VLIW_SEP_CHAR || st->vliwstop)){
+            if(st->vliwstop){
+                if(objs.len-1 < 31) stops |= 1<<(objs.len-1);
+                st->vliwstop=0;
+            }
+            if(line[idx]==VLIW_SEP_CHAR) idx+=1;
             { int _peek=idx; while(_peek<slen && (line[_peek]==' '||line[_peek]=='\t')) _peek++;
               /* 空のスロット（`ad!!`、`ad!! !!!!`）は黙ってバンドルを捨てずにエラー。
                  axx.py の vliwprocess() と同じ。 */
@@ -15845,7 +15972,7 @@ static int vliwprocess(Assembler *asmb, const char *line, IntVec *idxs_in, IntVe
     if(st->vliwtemplatebits==0){
         vset_clear(&st->vliwset);
         int tmp_idx[1]={0};
-        vset_add(&st->vliwset,tmp_idx,1,"0");
+        vset_add(&st->vliwset,tmp_idx,1,"0",0);
     }
 
     int vbits=(st->vliwbits<0)?-st->vliwbits:st->vliwbits;
@@ -15862,7 +15989,7 @@ static int vliwprocess(Assembler *asmb, const char *line, IntVec *idxs_in, IntVe
 
     for(int ki=0;ki<st->vliwset.len;ki++){
         VliwSetEntry *k=&st->vliwset.data[ki];
-        int match = (k->nidxs == nidxlst);
+        int match = (k->nidxs == nidxlst && k->stops == stops);
         if(match){
             for(int mi=0; mi<nidxlst; mi++)
                 if(k->idxs[mi] != idxlst[mi]){ match = 0; break; }
@@ -15918,18 +16045,18 @@ static int vliwprocess(Assembler *asmb, const char *line, IntVec *idxs_in, IntVe
                 iv_push(&values, pi<st->vliwnop.len ? st->vliwnop.data[pi] : u256_zero());
         }
         if(st->elf_objfile[0] && st->pas==2 && vliw_has_refs(st)){
-            /* スロットがソースの順にバイト単位で並ぶ形（ビッグエンディアンでテンプレートが
-               無く、命令のビット数が 8 の倍数で、バンドルに余りが無い）だけ、ワード位置の
-               ままリロケーションを付けられる。axx.py の vliwprocess() と同じ。 */
+            /* スロットがソースの順にバイト単位で並ぶ形（テンプレートが無く、命令のビット数が
+               8 の倍数で、バンドルに余りが無く、スロット 0 が上位ならビッグエンディアン、下位なら
+               リトルエンディアン）は、ワード位置のままリロケーションを付ける。ほかの形は IA-64 の
+               psABI と同じく、位置をバンドルの番地＋スロットの番号にし、PC 相対の欄はバンドルの
+               頭から数える。axx.py の vliwprocess() と同じ。 */
             if(st->vliwtemplatebits==0 && st->vliwinstbits%8==0
-               && vbits==noi*st->vliwinstbits && st->endian_big){
+               && vbits==noi*st->vliwinstbits && (!st->endian_big) == (st->vliwlowfirst != 0)){
                 vliw_bundle_relocs(st,&values);
             } else {
-                if(should_report_errors(st)) axx_diagf(1, 0, VLIW_FIXED_RELOC_MSG);
-                iv_free(&values);
-                ivv_free(&objs); free(idxlst);
-                if(idx_out) *idx_out=idx;
-                return 0;
+                st->elf_vliw_slotb = ibyte;
+                vliw_bundle_relocs(st,&values);
+                st->elf_vliw_slotb = 0;
             }
         }
 
@@ -15956,7 +16083,11 @@ static int vliwprocess(Assembler *asmb, const char *line, IntVec *idxs_in, IntVe
 
         uint256_t pm=u256_sub(u256_shl(u256_one(),vbits),u256_one());
         uint256_t r=u256_zero();
-        for(int vi=0;vi<v1.len;vi++){ r=u256_shl(r,st->vliwinstbits); r=u256_or(r,v1.data[vi]); }
+        if(st->vliwlowfirst){
+            for(int vi=0;vi<v1.len;vi++) r=u256_or(r,u256_shl(v1.data[vi],st->vliwinstbits*vi));
+        } else {
+            for(int vi=0;vi<v1.len;vi++){ r=u256_shl(r,st->vliwinstbits); r=u256_or(r,v1.data[vi]); }
+        }
         r=u256_and(r,pm);
 
         uint256_t res;
@@ -17380,7 +17511,7 @@ typedef struct {
     int       vliwbits, vliwinstbits, vliwtemplatebits, vliwflag;
     IntVec    vliwnop;
     VliwSet   vliwset;
-    int       vliwmode;
+    int       vliwmode, vliwlowfirst;
     char      vliwnoptext[256];
     int       error_undefined_label;
 
@@ -17478,13 +17609,12 @@ static void best_capture(AsmState *st, BestMatch *b, PatEntry *pat, int pln,
     b->vliwtemplatebits = st->vliwtemplatebits;
     b->vliwflag         = st->vliwflag;
     b->vliwmode         = st->vliwmode;
+    b->vliwlowfirst     = st->vliwlowfirst;
     memcpy(b->vliwnoptext, st->vliwnoptext, sizeof(b->vliwnoptext));
     iv_init(&b->vliwnop);
     iv_copy(&b->vliwnop, &st->vliwnop);
     vset_init(&b->vliwset);
-    for(int i=0;i<st->vliwset.len;i++)
-        vset_add(&b->vliwset, st->vliwset.data[i].idxs,
-                 st->vliwset.data[i].nidxs, st->vliwset.data[i].templ);
+    vset_copy(&b->vliwset, &st->vliwset);
 }
 
 /* 採択したパターンの時点のディレクティブ状態へ戻す。 */
@@ -17506,12 +17636,10 @@ static void best_restore_dirstate(AsmState *st, const BestMatch *b){
     st->vliwtemplatebits = b->vliwtemplatebits;
     st->vliwflag         = b->vliwflag;
     st->vliwmode         = b->vliwmode;
+    st->vliwlowfirst     = b->vliwlowfirst;
     memcpy(st->vliwnoptext, b->vliwnoptext, sizeof(st->vliwnoptext));
     iv_copy(&st->vliwnop, &b->vliwnop);
-    vset_clear(&st->vliwset);
-    for(int i=0;i<b->vliwset.len;i++)
-        vset_add(&st->vliwset, b->vliwset.data[i].idxs,
-                 b->vliwset.data[i].nidxs, b->vliwset.data[i].templ);
+    vset_copy(&st->vliwset, &b->vliwset);
 }
 
 typedef struct {
@@ -17527,7 +17655,7 @@ typedef struct {
     int       bts, endian_big;
     int       vliwbits, vliwinstbits, vliwtemplatebits, vliwflag;
     IntVec    vliwnop;
-    int       vliwmode;
+    int       vliwmode, vliwlowfirst;
     char      vliwnoptext[256];
 } DirSnap;
 
@@ -17568,6 +17696,7 @@ static void hdrsnap_take(DirSnap *d, AsmState *st){
     d->vliwtemplatebits = st->vliwtemplatebits;
     d->vliwflag         = st->vliwflag;
     d->vliwmode         = st->vliwmode;
+    d->vliwlowfirst     = st->vliwlowfirst;
     memcpy(d->vliwnoptext, st->vliwnoptext, sizeof(d->vliwnoptext));
     iv_init(&d->vliwnop);
     iv_copy(&d->vliwnop, &st->vliwnop);
@@ -17593,6 +17722,7 @@ static void hdrsnap_restore(DirSnap *d, AsmState *st){
         st->vliwtemplatebits = d->vliwtemplatebits;
         st->vliwflag         = d->vliwflag;
         st->vliwmode         = d->vliwmode;
+        st->vliwlowfirst     = d->vliwlowfirst;
         memcpy(st->vliwnoptext, d->vliwnoptext, sizeof(st->vliwnoptext));
         iv_copy(&st->vliwnop, &d->vliwnop);
     }
@@ -18208,6 +18338,13 @@ static void line_relocations(AsmState *st, IntVec *objlp){
         uint64_t sec_completed_words = _rse ? u256_to_u64(_rse->size) : 0;
         uint64_t sec_entry_pc_cur    = _rse ? u256_to_u64(_rse->entry_pc) : 0;
         uint64_t cur_pc    = u256_to_u64(st->pc);
+        /* IA-64 の形のバンドル（vliwprocess()）ならスロットのバイト数、ほかは 0。出力ワード w の
+           セクションの中のバイト位置は、そのときバンドルの番地＋スロットの番号（axx.py の
+           _LineRelocs._sec_off() と同じ）。 */
+        int _slotb = st->elf_vliw_slotb;
+        #define RSEC_OFF(w) (_slotb \
+            ? (int64_t)((sec_completed_words + (cur_pc - sec_entry_pc_cur)) * (uint64_t)bpw) + (int64_t)((w) / _slotb) \
+            : (int64_t)((sec_completed_words + (cur_pc + (uint64_t)(w) - sec_entry_pc_cur)) * (uint64_t)bpw))
 
         const ElfMachineInfo *_mtbl_rm = elf_machine_effective(st);
         #define RTYPE_FOR(nb) reloctype_for(st, _mtbl_rm, (nb))
@@ -18347,10 +18484,7 @@ static void line_relocations(AsmState *st, IntVec *objlp){
                                         if(!st->relocations){ perror("realloc"); exit(1); }
                                     }
                                     st->relocations[st->reloc_count].section    = strdup(sec_name);
-                                    st->relocations[st->reloc_count].sec_offset =
-                                        (int64_t)((sec_completed_words +
-                                                   (cur_pc + (uint64_t)_widx - sec_entry_pc_cur))
-                                                  * (uint64_t)bpw);
+                                    st->relocations[st->reloc_count].sec_offset = RSEC_OFF(_widx);
                                     st->relocations[st->reloc_count].sym        = strdup(_pname);
                                     st->relocations[st->reloc_count].rtype      = _ppair ? _pda : _prt;
                                     st->relocations[st->reloc_count].addend     = _valid[_gi].addend * _scale;
@@ -18535,9 +18669,7 @@ static void line_relocations(AsmState *st, IntVec *objlp){
                             for(int _k = 0; _k < _nwords; _k++)
                                 if(_widx + _k < objl.len) objl.data[_widx + _k] = u256_zero();
                     }
-                    int64_t _dsec = (int64_t)((sec_completed_words +
-                                               (cur_pc + (uint64_t)_dw - sec_entry_pc_cur))
-                                              * (uint64_t)bpw);
+                    int64_t _dsec = RSEC_OFF(_dw);
                     int _has_plus = 0;
                     for(int k = 0; k < _nt; k++) if(_ts[k] > 0){ _has_plus = 1; break; }
                     int _dput = 0;
@@ -18600,7 +18732,9 @@ static void line_relocations(AsmState *st, IntVec *objlp){
                        から数えたもの。欄が頭に無い（`.elffield` のオフセット、バンドルの 2 つ目
                        以降のスロット）ときは、リンカが引く位置との差を加数に足す。axx.py の
                        _LineRelocs._field() と同じ。 */
-                    int64_t _pcd = elf_machine_is_pcrel(_mtbl_rm, _hint_rtype) ? (int64_t)_fw * _scale : 0;
+                    /* IA-64 の形のバンドルでは、リンカもバンドルの頭から数えるので差は無い。 */
+                    int64_t _pcd = (elf_machine_is_pcrel(_mtbl_rm, _hint_rtype) && !_slotb)
+                                   ? (int64_t)_fw * _scale : 0;
                     /* `.elfresolve::1`: 同じセクションの局所ラベルへの PC 相対の欄は、
                        リンカが書く値（ラベル + 加数 + 補正 − 位置）をシフトして
                        マスクへ詰め、リロケーションは出さない（GNU as と llvm-mc が
@@ -18623,7 +18757,7 @@ static void line_relocations(AsmState *st, IntVec *objlp){
                         }
                         if(_lw >= 0){
                             int64_t _pw = (int64_t)(sec_completed_words +
-                                                    (cur_pc + (uint64_t)_fw - sec_entry_pc_cur));
+                                                    (cur_pc + (uint64_t)(_slotb ? 0 : _fw) - sec_entry_pc_cur));
                             int64_t _val = (_lw - _pw) * _scale + _valid[_gi].addend * _scale
                                            + (int64_t)_fdecl->bias + _pcd;
                             int64_t _sv = (_fdecl->shift < 64) ? (_val >> _fdecl->shift)
@@ -18679,10 +18813,7 @@ static void line_relocations(AsmState *st, IntVec *objlp){
                                 u256_from_u64((_wv & ~_clear) & _wmask_i);
                         }
                     }
-                    int64_t _sec_rel_h =
-                        (int64_t)((sec_completed_words +
-                                   (cur_pc + (uint64_t)_fw - sec_entry_pc_cur))
-                                  * (uint64_t)bpw);
+                    int64_t _sec_rel_h = RSEC_OFF(_fw);
                     if(st->reloc_count >= st->reloc_cap){
                         st->reloc_cap = st->reloc_cap ? st->reloc_cap*2 : 16;
                         st->relocations = realloc(st->relocations,
@@ -18732,15 +18863,12 @@ static void line_relocations(AsmState *st, IntVec *objlp){
                             if(!st->relocations){ perror("realloc"); exit(1); }
                         }
                         st->relocations[st->reloc_count].section    = strdup(sec_name);
-                        st->relocations[st->reloc_count].sec_offset =
-                            (int64_t)((sec_completed_words +
-                                       (cur_pc + (uint64_t)_pw - sec_entry_pc_cur))
-                                      * (uint64_t)bpw);
+                        st->relocations[st->reloc_count].sec_offset = RSEC_OFF(_pw);
                         st->relocations[st->reloc_count].sym        = strdup(_psym);
                         st->relocations[st->reloc_count].rtype      = _prt;
                         st->relocations[st->reloc_count].addend     =
                             (_panc ? 0 : _valid[_gi].addend * _scale) + (int64_t)_pfd->bias
-                            + ((!_panc && elf_machine_is_pcrel(_mtbl_rm, _prt)) ? (int64_t)_pw * _scale : 0);
+                            + ((!_panc && !_slotb && elf_machine_is_pcrel(_mtbl_rm, _prt)) ? (int64_t)_pw * _scale : 0);
                         st->relocations[st->reloc_count].nbytes     = _pbytes;
                         st->relocations[st->reloc_count].fmask      = 0;
                         st->reloc_count++;
@@ -18790,9 +18918,7 @@ static void line_relocations(AsmState *st, IntVec *objlp){
                 axx_diagf(0, 0, " warning - no relocation type available for a %d-byte "
                            "reference to '%s'; relocation omitted.\n", _nbytes, _lname);
             if(_rtype != 0 && _widx < objl.len){
-                int64_t _sec_rel = (int64_t)((sec_completed_words +
-                                               (cur_pc + (uint64_t)_widx - sec_entry_pc_cur))
-                                              * (uint64_t)bpw);
+                int64_t _sec_rel = RSEC_OFF(_widx);
                 int _bts = st->bts;
                 uint64_t _wmask = axx_word_mask(_bts);
                 uint64_t _raw_val = 0;
@@ -18886,7 +19012,9 @@ static void line_relocations(AsmState *st, IntVec *objlp){
                            定数を除いた部分（位置と変位の基点の差）は小さいので、そこを
                            欄の幅で符号付きに折り返す。axx.py の lineassemble() と同じ。 */
                         int64_t _cst = _valid[_gi].addend;
-                        int64_t _pd = (int64_t)_raw_val - _abs_wi + _sec_rel / (int64_t)bpw - _cst;
+                        /* IA-64 の形のバンドルでは PC はバンドルの頭（リンカもそこから数える）。 */
+                        int64_t _pbase = _slotb ? RSEC_OFF(0) : _sec_rel;
+                        int64_t _pd = (int64_t)_raw_val - _abs_wi + _pbase / (int64_t)bpw - _cst;
                         int _fb = _nwords * _bts;
                         if(_fb > 0 && _fb < 64){
                             uint64_t _u = (uint64_t)_pd & (((uint64_t)1 << _fb) - 1);
@@ -18921,6 +19049,7 @@ static void line_relocations(AsmState *st, IntVec *objlp){
         }
         free(_valid);
         #undef RTYPE_FOR
+        #undef RSEC_OFF
     }
 }
 

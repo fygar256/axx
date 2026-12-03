@@ -6,6 +6,7 @@ MAXOBJ QB * lazy vbuf
 variable vbuf-n
 64 QB * lazy vidx
 variable vidx-n
+variable vstops                    \ 束の途中の停止 (ビット k がスロット k の後ろ)
 
 : vb-append ( -- )
   nobj @ 0 ?do
@@ -23,6 +24,7 @@ variable vidx-n
 
 \ idxlst と EPIC の組の添字列が同じか
 : epic-match? ( k -- f ) { k }
+  vliw-stops-a k cells + @ vstops @ <> if false exit then
   vliw-idx-a k cells + @ { arr }
   arr arr-n vidx-n @ <> if false exit then
   vidx-n @ 0 ?do arr i arr-item item-q vidx i QB * + q= 0= if false unloop exit then loop
@@ -89,8 +91,6 @@ variable vidx-n
   vbuf-n @ 0 ?do i vb-q i obj-q q! loop  vbuf-n @ nobj !
   elf-emit-relocs
   nobj @ 0 ?do i obj-q i vb-q q! loop ;
-: vliw-fixed-reloc-msg ( -- a u )
-  s"  error - VLIW: a relocation in this bundle needs its slots laid out byte by byte in source order (the var or pack mode of .vliw, or a big-endian fixed bundle with no template and byte-sized slots)." ;
 
 : vliw-build ( k -- ok ) { k }
   vliw-bits @ abs { vbits }
@@ -127,11 +127,16 @@ variable vidx-n
   then
   \ スロットがソースの順にバイト単位で並ぶ形 (ビッグエンディアンでテンプレートが無く、
   \ 命令のビット数が 8 の倍数で、バンドルに余りが無い) だけ、ワード位置のままリロケーションを付けられる
+  \ スロットがソースの順にバイト単位で並ぶ形 (テンプレートが無く、命令のビット数が 8 の倍数で、
+  \ バンドルに余りが無く、スロット 0 が上位ならビッグエンディアン、下位ならリトルエンディアン) は、
+  \ ワード位置のままリロケーションを付ける。ほかの形は IA-64 の psABI と同じく、位置をバンドルの
+  \ 番地 + スロットの番号にし、PC 相対の欄はバンドルの頭から数える (axx.py の vliwprocess() と同じ)
   pass @ 2 = o-obj-u @ 0<> and if elf-has-refs? else false then if
-    vliw-tmplbits @ 0= vliw-instbits @ 8 mod 0= and vbits noi vliw-instbits @ * = and endian-big @ 0<> and if
+    vliw-tmplbits @ 0= vliw-instbits @ 8 mod 0= and vbits noi vliw-instbits @ * = and
+    endian-big @ 0= vliw-lowfirst @ 0<> = and if
       nv vbuf-n !  vliw-bundle-relocs
     else
-      vliw-fixed-reloc-msg diag-e false exit
+      ibyte vliw-slotb !  nv vbuf-n !  vliw-bundle-relocs  0 vliw-slotb !
     then
   then
   0 { cnt } 0 { r }  q0 to r
@@ -149,7 +154,11 @@ variable vidx-n
         cnt 1+ to cnt
       loop
     then
-    r vliw-instbits @ qshl vv im qand qor to r
+    vliw-lowfirst @ if
+      vv im qand vliw-instbits @ i * qshl r qor to r
+    else
+      r vliw-instbits @ qshl vv im qand qor to r
+    then
   loop
   r pm qand to r
   vliw-tmplbits @ 0< if
@@ -212,12 +221,17 @@ variable vidx-n
   0 vbuf-n !  0 vidx-n !
   vb-append  idxs vidx-add
   0 vliw-stop !  1 { ns }       \ ns は次の命令の番号 (!!#)
+  0 vstops !                    \ 束の途中の停止 (`!!!!` の後ろに命令か `!!` が続く)
   begin
     la lu idx vliw-skip-sp to idx
     idx lu < if la idx + c@ VLIW-STOP-C = else false then if
       idx 1+ to idx  1 vliw-stop !  true
-    else idx lu < if la idx + c@ VLIW-SEP-C = else false then if
-      idx 1+ to idx
+    else idx lu < if la idx + c@ VLIW-SEP-C = vliw-stop @ 0<> or else false then if
+      vliw-stop @ if
+        ns 1- 31 < if 1 ns 1- lshift vstops @ or vstops ! then
+        0 vliw-stop !
+      then
+      la idx + c@ VLIW-SEP-C = if idx 1+ to idx then
       la lu idx peek-lstrip { pk }
       pk 0= pk VLIW-SEP-C = or pk VLIW-STOP-C = or if vliw-empty-slot false exit then
       pk 46 = if

@@ -212,32 +212,49 @@ lazy-sb gs-b
   tu if 0 else r 4 rf 0 expr-pat drop @ then { nop }
   v1 @ { b }  v2 @ { n }  v3 @ { t }
   b -8192 < b 8192 > or if s"  error - .vliw: vliwbits is out of range (must be -8192..8192)." diag-e exit then
-  n 0< n 8192 > or if
-    mb-reset s"  error - .vliw: vliwinstbits " mb+ n mb-n s"  is out of range (must be 0-8192)." mb+ mb-get diag-e exit
+  n -8192 < n 8192 > or if
+    mb-reset s"  error - .vliw: vliwinstbits " mb+ n mb-n s"  is out of range (must be -8192..8192)." mb+ mb-get diag-e exit
   then
+  \ 負の命令のビット数は、スロット 0 を下位に置く (fixed だけ)
+  n 0< { lowfirst }  n abs to n
   t -8192 < t 8192 > or if s"  error - .vliw: vliwtemplatebits is out of range (must be -8192..8192)." diag-e exit then
   mode if
     t if s"  error - .vliw: the var and pack modes need vliwtemplatebits 0 (no EPIC template)." diag-e exit then
-    b 0<= b 8 mod 0<> or n 0<= or n 8 mod 0<> or if
+    b 0<= b 8 mod 0<> or n 0<= or n 8 mod 0<> or lowfirst or if
       s"  error - .vliw: the var and pack modes need vliwbits and vliwinstbits that are positive multiples of 8." diag-e exit
     then
   then
-  mode vliw-mode !  ta vliw-noptext tu move  tu vliw-noptext-n !
+  mode vliw-mode !  lowfirst vliw-lowfirst !  ta vliw-noptext tu move  tu vliw-noptext-n !
   b vliw-bits !  n vliw-instbits !  t vliw-tmplbits !  true vliw-flag !
   n 8 / n 8 mod 0= if 0 else 1 then + { nb }
   nb vliw-nopn !
   nb 0 ?do nop 255 and vliw-nop i + c!  nop 8 rshift to nop loop ;
 
+: bang4? ( a u j -- f ) { a u j }                   \ j から `!!!!` か
+  j 4 + u > if false exit then
+  true 4 0 ?do a j + i + c@ 33 <> if drop false then loop ;
+: epic-skipsp ( a u j -- j' ) { a u j }
+  begin j u < if a j + c@ dup 32 = swap 9 = or else false then while j 1+ to j repeat j ;
+\ 索引の後ろの `!!!!` は、その命令の後ろの停止 (束の途中の停止。ビット k がスロット k の後ろ)
 : exec-epic ( row -- ) { r }
   r 1 rf nip 0= if exit then
   r 1 rf { sa su }
-  64 arr-new { ia }  0 { cnt } 0 { idx }
+  64 arr-new { ia }  0 { cnt } 0 { idx }  0 { stops }
   begin
     sa su idx expr-pat { v ni }
     cnt 64 < if v ia cnt arr-item item-num! then
     cnt 1+ to cnt  ni to idx
+    sa su idx epic-skipsp { j }
+    sa su j bang4? if
+      cnt 1- 31 < if 1 cnt 1- lshift stops or to stops then
+      sa su j 4 + epic-skipsp to idx
+    then
     idx su < if sa idx + c@ 44 = else false then if idx 1+ to idx false else true then
   until
+  cnt 0> if stops cnt 1- rshift else 0 then if
+    s"  error - EPIC: '!!!!' after the last index code (the stop at the end of the bundle is the value of !!!! in the template)." diag-e
+    exit
+  then
   cnt ia ! \ 個数を格納
   \ 重複を避けて追加
   false { dup? }
@@ -246,10 +263,14 @@ lazy-sb gs-b
     oa arr-n cnt = if
       true { same }
       cnt 0 ?do oa i arr-item item-q ia i arr-item item-q q= 0= if false to same then loop
-      same if vliw-pat-a i cells + @ vliw-pat-u i cells + @ r 2 rf str=cs if true to dup? then then
+      same vliw-stops-a i cells + @ stops = and if vliw-pat-a i cells + @ vliw-pat-u i cells + @ r 2 rf str=cs if true to dup? then then
     then
   loop
+  dup? 0= vliw-set @ VLIW-SET-MAX >= and if
+    s"  error - EPIC: too many EPIC declarations." diag-e exit
+  then
   dup? 0= if
+    stops vliw-stops-a vliw-set @ cells + !
     ia vliw-idx-a vliw-set @ cells + !
     r 2 rf hdup vliw-pat-u vliw-set @ cells + !  vliw-pat-a vliw-set @ cells + !
     1 vliw-set +!

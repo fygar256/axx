@@ -494,9 +494,24 @@ cnt -> 02
   evaluation of a line (the length probe, the pass 1 iterations, a `pack`
   re-layout) starts again from the value before the line, so the result does
   not depend on how many times it is evaluated.
+- Pattern-file expressions (`binary_list`, `error_patterns` and directives
+  such as `.setsym`) read a global as `#name` (an array as `#name[index]`). A
+  `.setsym` of the same name wins. In `binary_list` an element after a `.call`
+  reads what the call wrote; a directive's expression reads the value before
+  the line changes it. `.let` is not a directive, so `.unordered` does not
+  change this.
 
-See "Globals" in section 3.15 of the technical manual. The example is
-`letglobal.axx` / `letglobal.s`.
+```
+.let n=0
+.func cnt()
+.global n
+n = n + 1
+.endfunc
+CNT :: :: .call cnt(),#n
+```
+
+See "Globals" in section 3.15 of the technical manual. The examples are
+`letglobal.axx` / `letglobal.s`, and `letread.axx` / `letread.s` for `#name`.
 
 ## Return values
 

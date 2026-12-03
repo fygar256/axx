@@ -30,10 +30,11 @@ defer macro-reset-pass ( -- )
 
 : nsym-reset ( -- ) nsym-dirty @ if patsyms numsyms om-copy false nsym-dirty ! then ;
 
+\ 命令の数 (!!!)。空白だけの区切りの間 (束の途中の停止 `!!!! !!`) は数えない
 : vliw-parts ( a u -- n ) { a u } 0 false { n inpart }
   u 0 ?do
     a i + c@ vliw-sep? if false to inpart else
-      inpart 0= if n 1+ to n true to inpart then
+      a i + c@ 32 <> inpart 0= and if n 1+ to n true to inpart then
     then
   loop n ;
 
