@@ -203,7 +203,7 @@ LLVM の AsmMatcher は、Hexagon のニーモニックのない `r0 = r1` と�
 | マクロ層のリファレンス | `macro_en.md` | `MACRO.md` |
 | ミニ言語のリファレンス | `mini_en.md` | `MINI.md` |
 | AI でパターンファイルを書く | `axx_ai_pattern_guide_en.md` | `axx_ai_pattern_guide_ja.md` |
-| 紹介記事 | — | [Qiita](https://qiita.com/fygar256/items/1d06fb757ac422796e31) |
+| 紹介記事 | `axx-promotion-en.md` | `axx-promotion.md`、[Qiita](https://qiita.com/fygar256/items/1d06fb757ac422796e31) |
 | 表示的意味論 | — | `axxsemantics` |
 | 一般性の命題の証明 | `axx_generality_proof_en.md` | `axx_generality_proof.md` |
 | ファイル一覧 | `FILE_DESCRIPTION` | — |
