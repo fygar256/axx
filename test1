@@ -256,6 +256,10 @@ caxx $TP/vliwsubrf.axx $TS/vliwsubr_err.s -o b281 2>&1 | grep -v '^elf: wrote ' 
 caxx $TP/vliwvart.axx $TS/vliwvart.s -o b282
 caxx $TP/vliwvart.axx $TS/vliwvart.s -b b283
 caxx $TP/vliwpackt.axx $TS/vliwmode.s -b b284
+# テンプレートの式がオペランドを読む（変数[k]）。
+caxx $TP/vliwtplop.axx $TS/vliwtplop.s -b b285
+caxx $TP/vliwtplop.axx $TS/vliwtplop_err.s -b b286 2>&1 | grep -v '^raw: wrote ' > b286e
+caxx $TP/vliwtplopn.axx $TS/vliwtplopn.s -b b287
 
 # 中核 16 組を他のオプションでも突き合わせる。-b だけでは ELF 出力・DWARF・
 # リスティング・テキスト出力の経路が一度も比較されない。
@@ -555,6 +559,10 @@ paxx $TP/vliwsubrf.axx $TS/vliwsubr_err.s -o a281 2>&1 | grep -v '^elf: wrote ' 
 paxx $TP/vliwvart.axx $TS/vliwvart.s -o a282
 paxx $TP/vliwvart.axx $TS/vliwvart.s -b a283
 paxx $TP/vliwpackt.axx $TS/vliwmode.s -b a284
+# テンプレートの式がオペランドを読む（変数[k]）。
+paxx $TP/vliwtplop.axx $TS/vliwtplop.s -b a285
+paxx $TP/vliwtplop.axx $TS/vliwtplop_err.s -b a286 2>&1 | grep -v '^raw: wrote ' > a286e
+paxx $TP/vliwtplopn.axx $TS/vliwtplopn.s -b a287
 
 paxx $P/4004.axx $S/4004.s -o a31
 paxx $P/z80.axx $S/z80.s -o a32
@@ -811,6 +819,9 @@ check a281e b281e
 check a282 b282
 check a283 b283
 check a284 b284
+check a285 b285
+check a286e b286e
+check a287 b287
 
 if [ $FAIL -eq 0 ]; then
     echo "test all passed"

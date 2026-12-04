@@ -145,6 +145,7 @@ create vperm 64 cells allot
 
 \ var / pack のテンプレートの値 (vb-add-template が vbuf の前か後ろに語のバイトとして置く)
 create vtplq QB allot
+variable vp-sbase                  \ vliw-build のテンプレートが読む変数の写しの頭
 : vb-add-template ( -- )
   vliw-tmplbits @ abs 8 / { tb }
   vliw-tmplbits @ 0< if
@@ -161,10 +162,13 @@ create vtplq QB allot
 \ 組み立ての途中の値 (1 語の局所変数を抑えるため。gforth 0.7.3 の局所の領域があふれる)
 variable vb-lay  variable vb-at  variable vb-ibyte  variable vb-noi  variable vb-nv  variable vb-vbits
 \ テンプレートの式を評価する (k が負なら 0)。テンプレートの式では !!# は 0 (axx.py と同じ)
-: vb-template ( k -- q ) { k }
+: vb-template ( k sbase -- q ) { k sb }
   0 vliw-slot !
   undef-flag @ { prior }  false undef-flag !
+  \ 写しの積み場の sb 番から後ろが書いた順の命令ごとの変数の写しで、式の 変数[k] が読む
+  sb tpl-base !  nsnap @ sb - tpl-n !
   k 0< if s" 0" else vliw-pat-a k cells + @ vliw-pat-u k cells + @ then 0 expr-pat drop
+  -1 tpl-n !
   undef-flag @ report? and if true had-error ! then
   prior undef-flag @ or undef-flag ! ;
 : vb-layout-ok? ( -- f )
@@ -255,7 +259,7 @@ create vnew 65 cells allot          \ 書いた順の命令 j を置く新しい
   vliw-bits @ abs vb-vbits !
   VG-HASL vg @ vb-lay !
   vb-lay @ if VG-LT vg q-popcnt else vliw-tmplbits @ abs then vb-at !
-  k vb-template vb-at @ q-ones qand { templ }
+  k vp-sbase @ vb-template vb-at @ q-ones qand { templ }
   vliw-instbits @ 7 + 8 / vb-ibyte !
   vb-lay @ if VG-NLS vg @ else vb-vbits @ vb-at @ - vliw-instbits @ / then vb-noi !
   vb-layout-ok? 0= if false exit then
@@ -331,6 +335,8 @@ create vnew 65 cells allot          \ 書いた順の命令 j を置く新しい
 : vsl-mark ( k -- ) vbuf-n @ swap cells vsl + ! ;    \ k 番目のスロットの頭
 
 : vliw-process-impl ( la lu idxs flag idx -- vflag ) { la lu idxs flag idx }
+  \ 書いた順の命令ごとの、組んだ直後の変数の写し (テンプレートの式の 変数[k] が読む)
+  nsnap @ { sbase }  vsnap-push
   0 vbuf-n !  0 vidx-n !
   0 vsl-mark  vb-append  idxs vidx-add
   0 vliw-stop !  1 { ns }       \ ns は次の命令の番号 (!!#)
@@ -359,7 +365,7 @@ create vnew 65 cells allot          \ 書いた順の命令 j を置く新しい
       nidx to idx
       ns 63 < if ns vsl-mark then
       ns 1+ to ns
-      vb-append  ni vidx-add
+      vb-append  ni vidx-add  vsnap-push
       true
     else idx lu < if la idx + c@ VLIW-SUB-C = else false then if
       no-sub-msg false exit
@@ -373,13 +379,14 @@ create vnew 65 cells allot          \ 書いた順の命令 j を置く新しい
     vliw-tmplbits @ if
       vidx vidx-n @ vstops @ epic-find { k }
       k 0< if s"  error - No vliw instruction-set defined." diag-e false exit then
-      k vb-template vtplq q!
+      k sbase vb-template vtplq q!
       k vb-reorder drop
       vb-add-template
     then
     la lu vliw-emit-var exit
   then
   vliw-instbits @ 0= if s"  error - vliwinstbits is zero; cannot compute instruction slots." diag-e false exit then
+  sbase vp-sbase !
   \ テンプレートが無ければ EPIC の表を引かず、テンプレート 0・書いた順で組む (表は消さない)
   vliw-tmplbits @ 0<> VG-HASL vg @ if VG-LT vg q-zero? 0= else false then or if
     vidx vidx-n @ vstops @ epic-find { k }
@@ -408,7 +415,7 @@ create ssl 65 cells allot          \ 入れ子の k 番目の命令の頭 (sbuf 
 \ 命令は索引 (第 4 欄) を持つパターン行だけで組み、索引の並びで EPIC を引いてテンプレートと並べ方を
 \ 決め、スロットのマスクとテンプレートのマスクへ詰める。関数があれば (値, !!#, !!!) で呼び、出した
 \ ワードを objl に返す。返り値は lineassemble2 と同じ形 (インデックスは 0)
-variable sb-ok  variable sb-k  variable sb-base0
+variable sb-ok  variable sb-k  variable sb-base0  variable sb-sbase
 create sb-w QB allot                \ 組んだ語 (関数を呼ぶ間も保つ)
 : sb-trk? ( -- f ) pass @ 2 = o-obj-u @ 0<> and ;
 \ `!!&` で結んだ命令を 1 つずつ組んで sbuf に積む。返り値は次の位置。-o のパス 2 では、副命令 j の参照を
@@ -416,6 +423,7 @@ create sb-w QB allot                \ 組んだ語 (関数を呼ぶ間も保つ)
 : sb-collect ( a u idx -- idx' ) { a u idx }
   true vsub-on !  true sb-ok !
   trk-base @ sb-base0 !
+  nsnap @ sb-sbase !                \ 書いた順の副命令ごとの変数の写しの頭
   begin
     a u idx vliw-skip-sp { j }
     j u >= if true else a j + c@ vliw-brk? then if
@@ -426,6 +434,7 @@ create sb-w QB allot                \ 組んだ語 (関数を呼ぶ間も保つ)
       nidx to idx
       nf 0= if false sb-ok ! true else
         sidx-n @ 64 < if sbuf-n @ ssl sidx-n @ cells + !  ni sidx sidx-n @ QB * + q!  1 sidx-n +! then
+        vsnap-push
         nobj @ 0 ?do
           sbuf-n @ MAXOBJ >= abort" nested bundle too long"
           i obj-q sbuf sbuf-n @ QB * + q!  1 sbuf-n +!
@@ -479,7 +488,8 @@ create sb-w QB allot                \ 組んだ語 (関数を呼ぶ間も保つ)
   sb-k @ sidx sidx-n @ epic-order drop
   \ テンプレートの式の !!# はこのスロットの番号のまま (axx.py と同じ。vb-template は 0 にするので戻す)
   vliw-slot @ { ss }
-  sb-k @ vb-template VG-ST vg q-popcnt q-ones qand VG-ST vg swap q-deposit { w }
+  sb-k @ sb-sbase @ vb-template VG-ST vg q-popcnt q-ones qand VG-ST vg swap q-deposit { w }
+  sb-sbase @ nsnap !
   ss vliw-slot !
   sidx-n @ 0 ?do
     VG-SS vg i QB * + vperm i cells + @ sb-val q-deposit w qor to w

@@ -135,6 +135,29 @@ are placed, each from the slot after the one before; when every instruction
 takes one slot, the order is the slot number. The `-o` relocations of a
 reordered instruction go to the slot it moved to (section 6).
 
+### 3.4 Templates that read operands
+
+In a template expression, `variable[k]` reads the value the variable had just
+after the k-th instruction of the bundle **in the written order** (the same
+number as that instruction's `!!#`) was assembled. An order that reorders the
+instructions does not change k.
+
+```
+EPIC::{1,2},{1,2}::(r[0]<<4)|r[1]::sort
+LD r,!v :: :: 0x10|r,v,;;w:=v>>4 :: 2       /* w is computed, not emitted, for the template
+EPIC::{1,2},{1,2},{1,2}::0xb000|(w[!!!-1]<<8)
+```
+
+- The value is the variable after the `binary_list` was evaluated; a variable
+  not bound reads as 0. It is read like an ordinary variable.
+- k is an expression. A k outside the bundle's instructions and a missing `]`
+  are errors.
+- For the slot of a nested bundle the variables are those just after its last
+  instruction. In the template of a nested bundle, k counts its instructions
+  in the written order.
+- It works in `fixed`, `var`, `pack` and `.vliwsub`. It cannot be used outside
+  a template expression.
+
 ---
 
 ## 4. Placing the fields
@@ -354,6 +377,7 @@ Every pair (4,932 packets) has been checked byte by byte against llvm-mc 19
 | `vliwdir_err.axx` | `vliwgen_err.s` | errors in the `EPIC::`, `.vliwlayout` and `.vliwsub` declarations |
 | `vliwsub.axx`, `vliwsubn.axx` | `vliwsub.s`, `vliwsub_err.s` | nested bundles (with and without a function) and their errors |
 | `vliwrelocr.axx` | `vliwrelocr.s` | relocations in a reordered bundle, with a two-slot instruction (`-o`) |
+| `vliwtplop.axx`, `vliwtplopn.axx` | `vliwtplop.s`, `vliwtplop_err.s`, `vliwtplopn.s` | templates that read operands (fixed, var, nested) and their errors |
 | `vliwvart.axx`, `vliwpackt.axx` | `vliwvart.s`, `vliwmode.s` | templates in `var` and `pack` (before and after the instructions) with their order, and `-o` relocations past a template in front |
 | `vliwsubr.axx`, `vliwsubrf.axx` | `vliwsubr.s`, `vliwsubr_err.s` | relocations inside a nested bundle (`-o`; without and with a function) and their errors |
 | `itanium.axx` | `itanium*.s` | IA-64 bundles (checked against gas) |

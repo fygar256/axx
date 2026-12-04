@@ -70,13 +70,13 @@ gforth faxx.fs patfile/z80.axx asmsrc/z80.s -b out.bin
 
 3 つは同じ入力に対して**バイト単位で同一の出力**を生成することを意図しています。
 同梱のパターンファイル、テストソース、`test1` スクリプトは、Paxx と Caxx について
-まさにそれを検証するために存在します。`test1` は同梱の 166 組のパターン/ソースの対を
-両方でアセンブルし（片側 286 回の実行）、結果を `cmp` します。`-b` のイメージのほか、
+まさにそれを検証するために存在します。`test1` は同梱の 169 組のパターン/ソースの対を
+両方でアセンブルし（片側 289 回の実行）、結果を `cmp` します。`-b` のイメージのほか、
 `-V` の翻訳テキスト（`.textmode` の組、`exprmiss.axx`、`regress.axx`）、標準エラーへ
 出た `.echo` の行（`echo.axx`、`ministr.axx`）、`_err.s` と回帰テストの診断、
 リロケーションのテストの ELF オブジェクト、`--elfdesc` の出力も比べます。中核の 16 組は
 `-o`・`-m 3 -f 32 -o`・`-g -o`・`-v`・`-V` でも走らせるので、ELF32/ELF64 の
-オブジェクト、DWARF、リスティング、テキスト出力の経路も比較されます（全 314 組）。
+オブジェクト、DWARF、リスティング、テキスト出力の経路も比較されます（全 317 組）。
 一覧は付録 B にあります。
 
 Faxx は `test1` では走りません。この文書で「両方の実装」と書くときは、`test1` が
@@ -4111,6 +4111,26 @@ EPIC::3,{1,2}::0x33::1,0            /* 1 つ目をスロット 1 へ、2 つ目�
 - 並べ替えた命令の `-o` のリロケーションは、動いた先のスロットに付きます（4.7 節）。
 - 表は上から引き、最初に当たった行を使います。
 
+**オペランドを読むテンプレート。** テンプレートの式（`EPIC::` の第 2 欄）では、`変数[k]` と書くと、
+束の**書いた順** k 番目の命令（その命令の `!!#` と同じ番号、0 起点）を組んだ直後の変数の値を読めます。
+並べ方で並べ替えても、k は書いた順のままです。
+
+```
+EPIC::{1,2},{1,2}::(r[0]<<4)|r[1]::sort
+EPIC::{1,2},{1,2},{1,2}::0xb000|(w[!!!-1]<<8)
+LD r,!v :: :: 0x10|r,v,;;w:=v>>4 :: 2
+```
+
+- 値は、その命令の `binary_list` を評価した後の変数です。`;;w:=…` のように出力せずに計算した値も
+  読めるので、命令がテンプレートへ値を渡せます。その命令が束縛していない変数は 0 です。
+- 読み方はふつうの変数と同じです（未定義のラベルを持つ変数は *Label undefined* を報告します）。
+- `k` は式で、`!!!` なども使えます。束の命令の数の外（負、または `!!!` 以上）はエラーで、値は 0 です。
+  `]` の抜けもエラーです。
+- 入れ子のバンドルのスロット（4.4 節）の変数は、最後の副命令を組んだ直後のものです。入れ子の中の
+  `EPIC::` のテンプレートでは、k は副命令の書いた順の番号です。
+- fixed・var・pack のどの組み方でも、`.vliwsub` の入れ子のテンプレートでも使えます。テンプレートの
+  式の外で `変数[` と書くのは、これまでどおり誤りです。
+
 ### 4.3 非 EPIC VLIW
 
 ```
@@ -5018,6 +5038,7 @@ func_end:
 |---|---|
 | `!!!` | `!!` で結合された命令の数 |
 | `!!#` | いま組んでいる命令のバンドルの中の番号（0 起点、4.5 節） |
+| `変数[k]` | テンプレートの式（`EPIC::` の第 2 欄）だけで: 束の書いた順 k 番目の命令を組んだ直後の変数の値（4.2 節） |
 | `%%` | `%%` がこれまでに現れた回数（0 起点のインデックス） |
 | `$$` | 現在のロケーションカウンタ |
 | `$.` | 次の命令の開始アドレス |
@@ -5470,6 +5491,7 @@ label3	2
 | `.vliw` の組み方が fixed・var・pack のどれでもない | *the mode must be fixed, var or pack* |
 | var・pack でテンプレートビット数が 8 の倍数でないか、バンドル・命令のビット数が 8 の正の倍数でない | *the var and pack modes need ...* |
 | NOP の命令が組めないか、1 スロットの長さと違う | *the NOP instruction '...' does not assemble* / *takes N byte(s) but a slot holds M* |
+| テンプレートの式の `変数[k]` の k が束の命令の数の外か、`]` が無い（4.2 節） | *'...[k]' in the template is out of range ...* / *'...[': missing ']'.* |
 | 入れ子のバンドルの中の型の無い参照が、語の 1 バイトにそのまま移らない（4.7 節） | *the relocation to '...' inside a nested bundle (.vliwsub) must take whole bytes of the bundle word, or a field type ...* |
 | 入れ子のバンドルの中の型の欄が副命令の外にはみ出す・語が 64 ビットを超える・`.elfencode` の型・`.reloc` の追加の再配置（4.7 節） | *the field of the relocation to '...' goes beyond the instruction ...* / *needs a bundle word of at most 64 bits* / *a relocation type with .elfencode ...* / *the extra relocations of .reloc ...* |
 | `.vliwsub` の関数が、リロケーションのある語を出力の最後に置かないか、欄のビットを変える（4.7 節） | *the function '...' of .vliwsub must leave the bundle word in its last N word(s) ...* |
@@ -5856,6 +5878,8 @@ x86_64 パターンファイルは
 | **vliwvar.axx** | 611 B | 8 | **vliwmode.s** | `.vliw` の var の組み方（4.6 節）。埋めない 1〜4 語の Hexagon の形のパケット。テスト専用 |
 | **vliwpack.axx** | 829 B | 8 | **vliwmode.s** | `.vliw` の pack の組み方と NOP の命令（4.6 節）。256 ビットのフェッチパケットに詰める C62x の形。テスト専用 |
 | **vliwpackt.axx** | 938 B | 15 | **vliwmode.s** | `vliwpack.axx` に、命令の後ろの 32 ビットのテンプレートと `EPIC::` の番号の並びを足したもの（4.6 節）。テスト専用 |
+| **vliwtplop.axx** | 956 B | 17 | **vliwtplop.s**、**vliwtplop_err.s** | テンプレートの式が命令のオペランドを読む `変数[k]`（fixed の束。`;;w:=` で渡す値、並べ替えても書いた順の k）と、その誤り（4.2 節）。テスト専用 |
+| **vliwtplopn.axx** | 967 B | 16 | **vliwtplopn.s** | 同じく var の束（命令の前のテンプレート）と入れ子のバンドル（4.2 節）。テスト専用 |
 | **vliwvart.axx** | 1.1 KB | 25 | **vliwvart.s** | var の組み方の、命令の前に置く 16 ビットのテンプレートと索引の小さい順の並べ方、その後ろへずれる `-o` のリロケーション（4.6 節）。テスト専用 |
 | **vliwnop.axx** | 593 B | 9 | **vliwmode.s** | NOP の命令で fixed のバンドルの空きを埋める（4.6 節）。テスト専用 |
 | **vliwmode_err.axx** | 570 B | 14 | **vliwmode_err.s** | `.vliw` の組み方と NOP の命令の誤り。テスト専用 |
@@ -6021,7 +6045,7 @@ llvm-mc と同じく絶対のデータ型のリロケーションになります
 出力と診断を比較します。`vliwslot.s`（`vliwslot.axx` と `vliwslote.axx`）はスロットの番号 `!!#`（4.5 節）を
 `-b` の像で比較します。`vliwmode.s`（`vliwvar.axx`・`vliwpack.axx`・`vliwnop.axx`）は `.vliw` の組み方と
 NOP の命令（4.6 節）を `-b` の像で、`vliwpack.axx` では埋めた後ろへ移るラベルと `$$` を `-v` の一覧でも比較し、
-`vliwmode_err.s`（`vliwmode_err.axx`）はその誤りの診断を比較します。`vliwmode.s` は `vliwpackt.axx`（命令の後ろのテンプレート）でも `-b` で、`vliwvart.s`（`vliwvart.axx`）は命令の前のテンプレートを `-o` の ELF と `-b` で比較します（4.6 節）。`vliwreloc.s` は、バンドルの中のリロケーション（4.7 節）を
+`vliwmode_err.s`（`vliwmode_err.axx`）はその誤りの診断を比較します。`vliwtplop.s`（`vliwtplop.axx`）と `vliwtplopn.s`（`vliwtplopn.axx`）はオペランドを読むテンプレート（4.2 節）を `-b` で、`vliwtplop_err.s` はその誤りの診断を比較します。`vliwmode.s` は `vliwpackt.axx`（命令の後ろのテンプレート）でも `-b` で、`vliwvart.s`（`vliwvart.axx`）は命令の前のテンプレートを `-o` の ELF と `-b` で比較します（4.6 節）。`vliwreloc.s` は、バンドルの中のリロケーション（4.7 節）を
 `vliwreloc.axx`・`vliwrelocp.axx`・`vliwrelocf.axx`・`vliwrelocx.axx`（バンドルの番地＋スロットの番号の形）の `-o` の ELF で比較し、`vliwlow.s` は負の命令ビット数と束の途中の停止（4.1・4.2・4.4 節）を `-b` で比較します。`vliwgen.s`（`vliwgen.axx`）は `EPIC::` の索引の集合と並べ方、`.vliwlayout`（4.1・4.2 節）を `-b` で比較し、`vliwgen_err.s` は `vliwgen.axx` の診断と `vliwdir_err.axx` の宣言の誤りの診断を比較します。`vliwsub.s` は入れ子のバンドル `!!&`（4.4 節）を `vliwsub.axx`（関数あり）と `vliwsubn.axx`（関数なし）の `-b` で、`vliwsub_err.s` はその診断を比較します。`vliwrelocr.s`（`vliwrelocr.axx`）は並べ替える束の中のリロケーション（4.2・4.7 節）を `-o` の ELF と `-b` で、`vliwsubr.s` は入れ子のバンドルの中のリロケーション（4.7 節）を `vliwsubr.axx`（語をそのまま出す）と `vliwsubrf.axx`（関数が語を出す）の `-o` の ELF で、`vliwsubr_err.s`（`vliwsubrf.axx`）はその誤りの診断を比較します。`letglobal.s` はミニ言語のグローバル（3.15 節）を `-b` の
 イメージと `-v` の一覧で、`letglobal_err.s` は `letglobal_err.axx` と `letdecl_err.axx` で組んだ
 誤りの診断を比較します。`arrcat.s` は配列どうしの `+` を `-b` で、`arrcat_err.s` はその誤りの
@@ -6040,7 +6064,7 @@ NOP の命令（4.6 節）を `-b` の像で、`vliwpack.axx` では埋めた後
 `-b` だけでは一度も比較されない経路を通すために、`-o`（ELF64）、`-m 3 -f 32 -o`
 （ELF32）、`-g -o`（DWARF 付き）、`-v`（リスティング）、`-V`（テキスト出力）
 でも走らせて突き合わせます（`-o` の ELF はパターンの機種のもので、`.elfmachine` が無ければ x86-64 の ELF64）。`elfcfi` は ELF32（`-m 3 -f 32`、REL）でも比較します。
-比較は全部で 314 組です。
+比較は全部で 317 組です。
 
 `-g` を比較するときは、両実装を必ず同じディレクトリで走らせてください。DWARF は
 `DW_AT_comp_dir` にカレントディレクトリを埋めるので、別の場所で走らせると中身が
@@ -6075,8 +6099,8 @@ NOP の命令（4.6 節）を `-b` の像で、`vliwpack.axx` では埋めた後
 | `format_of_exp_imp_file` | エクスポート/インポートファイル形式 |
 | `axx.1.gz` | man ページ |
 
-`test1` は同梱の 166 組のパターン/ソースの対を Paxx と Caxx でアセンブルし、結果を比較します
-（比較は全部で 314 組。何を比べるかは付録 B にあります）。
+`test1` は同梱の 169 組のパターン/ソースの対を Paxx と Caxx でアセンブルし、結果を比較します
+（比較は全部で 317 組。何を比べるかは付録 B にあります）。
 
 ### C.2 外部
 

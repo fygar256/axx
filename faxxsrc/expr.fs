@@ -249,8 +249,38 @@ variable fs-u
 
 defer expr
 
+\ テンプレートの式の 変数[k] (a n は変数名)。束の書いた順 k 番目の命令を組んだ直後の変数を、ふつうの変数と
+\ 同じ規則で読む。k が束の命令の数の外ならエラーで 0 (axx.py の ExpressionEvaluator._tpl_opvar() と同じ)
+: tpl-opvar ( a n -- q ) { a n }
+  n 1+ adv
+  caps-pat @ { sp }  true caps-pat !
+  expr { kq }
+  sp caps-pat !
+  cur 93 = if 1 adv else
+    mb-reset s"  error - '" mb+ a n mb+ s" [': missing ']'." mb+ mb-get xerr
+  then
+  kq q-neg? kq 1 qw kq 2 qw or kq 3 qw or 0<> or kq @ tpl-n @ >= or if
+    mb-reset s"  error - VLIW: '" mb+ a n mb+ s" [" mb+ kq q>dec mb+
+    s" ]' in the template is out of range (the bundle has " mb+ tpl-n @ mb-n s"  instruction(s))." mb+ mb-get xerr
+    q0 exit
+  then
+  vswap snap-out  tpl-base @ kq @ + snap@ snap-in
+  a n false vslot { sl }
+  sl var-for-mode qcopy { x }
+  in-match @ 0= size-mode @ 0= and report? and if
+    sl vundef? x qundef-derived? or if
+      true undef-flag !
+      mb-reset s"  error - Label undefined: variable '" mb+ sl vslot-name mb+
+      s" ' contains undefined value" mb+ mb-get diag-w
+    then
+  then
+  sl x elf-note-var
+  vswap snap-in
+  x ;
+
 : patvar-term ( n -- q ) { n } 0 0 0 0 0 { a sl x prior cu }
   ex-a @ ep @ + to a
+  tpl-n @ 0>= n ch 91 = and if a n tpl-opvar exit then
   n ch 58 = n 1+ ch 61 = and if
     n 2 + adv
     a n true vslot to sl

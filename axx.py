@@ -1731,6 +1731,9 @@ class AssemblerState:
         self.reported_label_errors = set()
         self.had_error = False
         self._in_match_attempt = False
+        # VLIW のテンプレートの式を評価している間だけ、束の書いた順の命令ごとの変数の写し
+        # （(vars, vars_undef, vars_float) の並び）。式の `変数[k]` が読む。ほかのときは None。
+        self.tpl_opvars = None
         # `.textmode` の `!L` を読む間は未定義ラベルを 0 として続ける。caxx.c の textmode_lcap。
         self._textmode_lcap = False
         # いまの行が `.db` などか（`.eol` の改行を足さない）。
@@ -3532,24 +3535,58 @@ class ExpressionEvaluator:
                 undef = st.error_undefined_label
                 st.error_undefined_label = prior or undef
                 self.var_manager.put_tagged(ch, x, undef)
+            elif st.tpl_opvars is not None and s[idx + vnl:idx + vnl + 1] == '[':
+                x, idx = self._tpl_opvar(ch, s, idx + vnl + 1)
             else:
-                x = self.var_manager.get(ch)
-                if st.exp_typ != 'f' and self.var_manager.is_float(ch):
-                    st._expr_read_float_var = True
+                x = self._patvar_read(ch)
                 idx += vnl
-                if (not st._in_match_attempt and not st.relax.pass1_size_mode
-                        and st.should_report_errors()
-                        and (self.var_manager.is_undef(ch) or _is_undef_derived(x))):
-                    st.error_undefined_label = True
-                    st.diag(f" error - Label undefined: variable '{ch}' contains undefined value"
-                            f"  [{st.current_file}:{st.ln}]", set_error=False)
-                self.elf_note_var_ref(ch, x)
         elif s[idx] in st.lwordchars:
             w, idx_new = self.parser.get_label_word(s, idx, eat_colon=False)
             if idx != idx_new:
                 idx = idx_new
                 x = self.label_manager.get_value(w)
 
+        return x, StringUtils.skipspc(s, idx)
+
+    def _patvar_read(self, ch):
+        """パターン変数 ch を読む（浮動小数点の印・未定義ラベルの報告・-o の参照の記録も）。"""
+        st = self.state
+        x = self.var_manager.get(ch)
+        if st.exp_typ != 'f' and self.var_manager.is_float(ch):
+            st._expr_read_float_var = True
+        if (not st._in_match_attempt and not st.relax.pass1_size_mode
+                and st.should_report_errors()
+                and (self.var_manager.is_undef(ch) or _is_undef_derived(x))):
+            st.error_undefined_label = True
+            st.diag(f" error - Label undefined: variable '{ch}' contains undefined value"
+                    f"  [{st.current_file}:{st.ln}]", set_error=False)
+        self.elf_note_var_ref(ch, x)
+        return x
+
+    def _tpl_opvar(self, ch, s, idx):
+        """テンプレートの式の `変数[k]`（idx は `[` の次）。束の書いた順 k 番目の命令を組んだ直後の
+        変数 ch を、ふつうの変数と同じ規則で読む（caxx.c の expr_tpl_opvar() と同じ）。
+
+        返り値は (値, `]` の次の位置)。k が束の命令の数の外ならエラーで 0。
+        """
+        st = self.state
+        opv = st.tpl_opvars
+        k, idx = self.expression_pat(s, idx)
+        if idx < len(s) and s[idx] == ']':
+            idx += 1
+        else:
+            st.diag(f" error - '{ch}[': missing ']'.", set_error=True)
+        k = int(k)
+        if not 0 <= k < len(opv):
+            st.diag(f" error - VLIW: '{ch}[{k}]' in the template is out of range "
+                    f"(the bundle has {len(opv)} instruction(s)).", set_error=True)
+            return 0, StringUtils.skipspc(s, idx)
+        saved = (st.vars, st.vars_undef, st.vars_float)
+        st.vars, st.vars_undef, st.vars_float = opv[k]
+        try:
+            x = self._patvar_read(ch)
+        finally:
+            st.vars, st.vars_undef, st.vars_float = saved
         return x, StringUtils.skipspc(s, idx)
 
     def term0_0(self, s, idx):
@@ -8828,6 +8865,8 @@ class VLIWProcessor:
         vl = st.vliw
         objs = [objl]
         idxlst = [idxs]
+        # 書いた順の命令ごとの、組んだ直後の変数の写し（テンプレートの式の `変数[k]` が読む）。
+        opv = [self._opsnap()]
         vl.stop = 0
         # 束の途中の停止（`!!!!` の後ろに命令か `!!` が続く）。ビット k がスロット k の後ろ。
         stops = 0
@@ -8863,6 +8902,7 @@ class VLIWProcessor:
                     return False
                 objs.append(objl)
                 idxlst.append(idxs)
+                opv.append(self._opsnap())
             elif c == VLIW_SUB:
                 st.diag(_VLIW_NO_SUB_MSG, set_error=True)
                 return False
@@ -8879,7 +8919,7 @@ class VLIWProcessor:
                 if k is None:
                     st.diag(" error - No vliw instruction-set defined.", set_error=True)
                     return False
-                x = self._epic_template(k)
+                x = self._epic_template(k, opv)
                 perm = _epic_order(k, idxlst)
                 if perm != list(range(len(objs))):
                     objs = self._reorder(objs, perm)
@@ -8901,7 +8941,7 @@ class VLIWProcessor:
         if k is None:
             st.diag(" error - No vliw instruction-set defined.", set_error=True)
             return False
-        x = self._epic_template(k)
+        x = self._epic_template(k, opv)
         layout = vl.lsmasks is not None
         if layout:
             tbits = bin(vl.ltmask).count('1')
@@ -8976,13 +9016,25 @@ class VLIWProcessor:
             st.pc += nb
         return True
 
-    def _epic_template(self, k):
-        """当たった `EPIC::` の行 k のテンプレートの式を評価する（`!!#` は 0。caxx.c と同じ）。"""
+    def _opsnap(self):
+        """いまの変数の束縛を写し取る（テンプレートの式の `変数[k]` のため）。"""
+        st = self.state
+        return (dict(st.vars), dict(st.vars_undef), dict(st.vars_float))
+
+    def _epic_template(self, k, opv):
+        """当たった `EPIC::` の行 k のテンプレートの式を評価する（`!!#` は 0。caxx.c と同じ）。
+
+        opv は書いた順の命令ごとの変数の写しで、式の `変数[k]` が読む。
+        """
         st = self.state
         st.vliw.slot = 0
         prior = st.error_undefined_label
         st.error_undefined_label = False
-        x, _ = self.expr_eval.expression_pat(k[1], 0)
+        st.tpl_opvars = opv
+        try:
+            x, _ = self.expr_eval.expression_pat(k[1], 0)
+        finally:
+            st.tpl_opvars = None
         if st.error_undefined_label and st.should_report_errors():
             st.had_error = True
         st.error_undefined_label = prior or st.error_undefined_label
@@ -11964,7 +12016,7 @@ class Assembler:
         # 語を組んだ後で語の中へ移す（_sub_relocs()）。
         trk = bool(e.objfile and st.relax.pas == 2)
         base0 = e.widx_base
-        objs, idxlst = [], []
+        objs, idxlst, opv = [], [], []
         st._in_sub = True
         try:
             while True:
@@ -11979,6 +12031,7 @@ class Assembler:
                     return 0, [], False, idx
                 objs.append(objl)
                 idxlst.append(int(idxs))
+                opv.append(self.vliw_proc._opsnap())
                 j = StringUtils.skipspc(line, idx)
                 if j < len(line) and line[j] == VLIW_SUB:
                     idx = j + 1
@@ -12005,7 +12058,11 @@ class Assembler:
         perm = _epic_order(k, idxlst)
         prior = st.error_undefined_label
         st.error_undefined_label = False
-        x, _ = self.expr_eval.expression_pat(k[1], 0)
+        st.tpl_opvars = opv
+        try:
+            x, _ = self.expr_eval.expression_pat(k[1], 0)
+        finally:
+            st.tpl_opvars = None
         if st.error_undefined_label and st.should_report_errors():
             st.had_error = True
         st.error_undefined_label = prior or st.error_undefined_label

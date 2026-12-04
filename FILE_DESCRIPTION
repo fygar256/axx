@@ -394,6 +394,13 @@ vliwrelocf.axx                      the same in a fixed bundle whose slots are
 vliwrelocx.axx                      the same in a little-endian fixed bundle:
                                     the position is the bundle's address plus
                                     the slot number (the IA-64 psABI form)
+vliwtplop.axx                       template expressions that read operands
+                                    (variable[k]) in a fixed bundle: values
+                                    handed over with ;;w:=, k in the written
+                                    order after reordering, and the errors
+vliwtplopn.axx                      the same in a var bundle (a template
+                                    before the instructions) and in a nested
+                                    bundle
 vliwvart.axx                        a template in the var mode: a 16-bit word
                                     before the instructions (negative template
                                     bits), its value and the order from EPIC::,
@@ -1010,6 +1017,13 @@ vliwreloc.s                         for vliwreloc.axx, vliwrelocp.axx,
                                     absolute and PC-relative references to an
                                     external, a local and a data label in the
                                     second and later slots of bundles
+vliwtplop.s                         for vliwtplop.axx: bundles of two and
+                                    three instructions, one reordered
+vliwtplop_err.s                     for vliwtplop.axx: a k out of range and a
+                                    missing ]
+vliwtplopn.s                        for vliwtplopn.axx: var bundles with a
+                                    nested bundle in a slot, and a line of a
+                                    nested bundle only
 vliwvart.s                          for vliwvart.axx: var bundles with a
                                     template in front, references to an
                                     external, a local and a data label

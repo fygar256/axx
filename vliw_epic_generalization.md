@@ -116,6 +116,23 @@ EPIC::3,{1,2}::0x33::1,0
 スロットの番号と同じです。並べ替えた命令の `-o` のリロケーションは、動いた先のスロットに付きます
 （6 節）。
 
+### 3.4 オペランドを読むテンプレート
+
+テンプレートの式では、`変数[k]` と書くと、束の**書いた順** k 番目の命令（その命令の `!!#` と同じ番号）を
+組んだ直後の変数の値を読めます。並べ方で並べ替えても k は書いた順のままです。
+
+```
+EPIC::{1,2},{1,2}::(r[0]<<4)|r[1]::sort
+LD r,!v :: :: 0x10|r,v,;;w:=v>>4 :: 2       /* w を出さずに計算して、テンプレートへ渡す
+EPIC::{1,2},{1,2},{1,2}::0xb000|(w[!!!-1]<<8)
+```
+
+- 値は `binary_list` を評価した後の変数で、束縛していない変数は 0 です。読み方はふつうの変数と同じです。
+- k は式です。束の命令の数の外と、`]` の抜けはエラーです。
+- 入れ子のバンドルのスロットの変数は、最後の副命令を組んだ直後のものです。入れ子のテンプレートでは、
+  k は副命令の書いた順の番号です。
+- fixed・var・pack と `.vliwsub` のどれでも使えます。テンプレートの式の外では使えません。
+
 ---
 
 ## 4. 欄への詰め方
@@ -303,6 +320,7 @@ EPIC::{A の索引},{A の索引}::0x3::sort
 | `vliwdir_err.axx` | `vliwgen_err.s` | `EPIC::`・`.vliwlayout`・`.vliwsub` の宣言の誤り |
 | `vliwsub.axx`・`vliwsubn.axx` | `vliwsub.s`・`vliwsub_err.s` | 入れ子のバンドル（関数あり・なし）と、その誤り |
 | `vliwrelocr.axx` | `vliwrelocr.s` | 並べ替える束（2 スロットの命令を含む）の中のリロケーション（`-o`） |
+| `vliwtplop.axx`・`vliwtplopn.axx` | `vliwtplop.s`・`vliwtplop_err.s`・`vliwtplopn.s` | オペランドを読むテンプレート（fixed・var・入れ子）と、その誤り |
 | `vliwvart.axx`・`vliwpackt.axx` | `vliwvart.s`・`vliwmode.s` | var・pack のテンプレート（命令の前・後ろ）と並べ方、前に置いたときの `-o` のリロケーション |
 | `vliwsubr.axx`・`vliwsubrf.axx` | `vliwsubr.s`・`vliwsubr_err.s` | 入れ子のバンドルの中のリロケーション（`-o`。関数なし・あり）と、その誤り |
 | `itanium.axx` | `itanium*.s` | IA-64 の束（gas と照合済み） |

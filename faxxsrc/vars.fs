@@ -131,3 +131,24 @@ defer trk-probe-end ( -- )
 : trk-probe-end-nn75 ; bind trk-probe-end-nn75 trk-probe-end
 defer elf-call-drop ( w -- )
 : elf-call-drop-nn76 drop ; bind elf-call-drop-nn76 elf-call-drop
+
+\ ---- VLIW のテンプレートの式の 変数[k] のための、命令ごとの変数の写し (caxx.c の vars_snap_push) ----
+\ 値・未定義印・浮動小数点印を写す。行ごとに空にし、入れ子と pack の組み直しはその上に積む。tpl-n が
+\ 0 以上の間 (テンプレートの式を評価している間) だけ、式の 変数[k] が tpl-base + k 番の写しを読む
+NVARS QB * NVARS 2 * cells + constant SNAPSZ
+512 constant MAXSNAP
+MAXSNAP SNAPSZ * lazy vsnaps
+variable nsnap  0 nsnap !
+variable tpl-base  0 tpl-base !
+variable tpl-n  -1 tpl-n !
+create vswap SNAPSZ allot
+: snap@ ( i -- addr ) SNAPSZ * vsnaps + ;
+: snap-out ( dst -- ) { d }                \ いまの束縛を d へ写す
+  vq d NVARS QB * move
+  vund d NVARS QB * + NVARS cells move
+  vflt d NVARS QB * + NVARS cells + NVARS cells move ;
+: snap-in ( src -- ) { s }                 \ s の写しをいまの束縛へ戻す
+  s vq NVARS QB * move
+  s NVARS QB * + vund NVARS cells move
+  s NVARS QB * + NVARS cells + vflt NVARS cells move ;
+: vsnap-push ( -- ) nsnap @ MAXSNAP >= if exit then  nsnap @ snap@ snap-out  1 nsnap +! ;

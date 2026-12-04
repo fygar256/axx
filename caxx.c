@@ -2823,6 +2823,13 @@ typedef struct {
     IStack     lnstack;
 
     PatVar     vars[NVARS];
+    /* VLIW のバンドルの、書いた順の命令ごとの組んだ直後の変数の写し（積み重ね。入れ子と pack の
+       組み直しはその上に積む）。行ごとに空にする。tpl_n が 0 以上の間（テンプレートの式を評価して
+       いる間）だけ、式の `変数[k]` が tpl_snaps[k] を読む。axx.py の state.tpl_opvars と同じ。 */
+    PatVar   (*snaps)[NVARS];
+    int        nsnaps, csnaps;
+    PatVar   (*tpl_snaps)[NVARS];
+    int        tpl_n;
 
     char deb1[4096];
     char deb2[4096];
@@ -4144,6 +4151,8 @@ static void state_init(AsmState *st) {
     is_init(&st->lnstack);
     for(int i=0;i<NVARS;i++){ st->vars[i].val=u256_zero(); st->vars[i].is_undef=0;
                               st->vars[i].text_off=-1; }
+    st->snaps = NULL; st->nsnaps = 0; st->csnaps = 0;
+    st->tpl_snaps = NULL; st->tpl_n = -1;
     st->textmode = 0;
     st->textmode_lcap = 0;
     st->data_dir_line = 0;
@@ -6573,6 +6582,59 @@ static void elf_note_var_ref(AsmState *st, int vi, uint256_t x){
     st->elf_refs_len++;
 }
 
+/* テンプレートの式の `変数[k]`（idx は変数名の頭、vnl はその長さ）。束の書いた順 k 番目の命令を組んだ
+   直後の変数を、ふつうの変数と同じ規則で読む。k が束の命令の数の外ならエラーで 0。
+   axx.py の ExpressionEvaluator._tpl_opvar() と同じ。 */
+static uint256_t expr_tpl_opvar(Assembler *asmb, const char *s, int idx, int vnl, int *idx_out){
+    AsmState *st = &asmb->st;
+    char *name = malloc((size_t)vnl + 1);
+    if(!name){ perror("malloc"); exit(1); }
+    memcpy(name, s + idx, (size_t)vnl); name[vnl] = '\0';
+    int j;
+    uint256_t kv = expr_expression_pat(asmb, s, idx + vnl + 1, &j);
+    if(s[j] == ']') j++;
+    else axx_diagf(1, 0, " error - '%s[': missing ']'.\n", name);
+    *idx_out = j;
+    int ok = !(kv.w[3] >> 63) && kv.w[1] == 0 && kv.w[2] == 0 && kv.w[3] == 0
+             && kv.w[0] < (uint64_t)st->tpl_n;
+    if(!ok){
+        char kb[96];
+        u256_to_pydec(kv, kb, sizeof(kb));
+        axx_diagf(1, 0, " error - VLIW: '%s[%s]' in the template is out of range "
+                        "(the bundle has %d instruction(s)).\n", name, kb, st->tpl_n);
+        free(name);
+        return u256_zero();
+    }
+    PatVar *saved = malloc(sizeof(st->vars));
+    if(!saved){ perror("malloc"); exit(1); }
+    memcpy(saved, st->vars, sizeof(st->vars));
+    memcpy(st->vars, st->tpl_snaps[kv.w[0]], sizeof(st->vars));
+    int vslot = var_slot(s + idx, vnl, 0);
+    uint256_t x = var_slot_for_mode(st, vslot, st->exp_typ_float);
+    if(!st->in_match_attempt && !st->pass1_size_mode && should_report_errors(st)){
+        if(var_slot_is_undef(st, vslot) || u256_is_undef_derived(x)){
+            st->error_undefined_label = 1;
+            axx_diagf(0, 0, " error - Label undefined: variable '%s' contains undefined value"
+                       "  [%s:%d]\n", var_slot_name(vslot), st->current_file, (int)st->ln);
+        }
+    }
+    elf_note_var_ref(st, vslot, x);
+    memcpy(st->vars, saved, sizeof(st->vars));
+    free(saved);
+    free(name);
+    return x;
+}
+
+/* いまの変数の束縛を写しの積み場に積む（テンプレートの式の `変数[k]` のため）。 */
+static void vars_snap_push(AsmState *st){
+    if(st->nsnaps >= st->csnaps){
+        st->csnaps = st->csnaps ? st->csnaps * 2 : 8;
+        st->snaps = realloc(st->snaps, (size_t)st->csnaps * sizeof(st->snaps[0]));
+        if(!st->snaps){ perror("realloc"); exit(1); }
+    }
+    memcpy(st->snaps[st->nsnaps++], st->vars, sizeof(st->vars));
+}
+
 static uint256_t expr_factor1(Assembler *asmb, const char *s, int idx, int *idx_out){
     AsmState *st=&asmb->st;
     uint256_t x=u256_zero();
@@ -6931,6 +6993,12 @@ static uint256_t expr_factor1(Assembler *asmb, const char *s, int idx, int *idx_
             && (_vnl = var_name_len(s+idx)) > 0
             && (s[idx+_vnl]=='\0' || !char_in(s[idx+_vnl], st->lwordchars))){
         int _is_assign = (idx+_vnl+2<=slen && s[idx+_vnl]==':' && s[idx+_vnl+1]=='=');
+        if(!_is_assign && st->tpl_n >= 0 && s[idx+_vnl]=='['){
+            x = expr_tpl_opvar(asmb, s, idx, _vnl, &idx);
+            idx=axx_skipspc(s,idx);
+            *idx_out=idx;
+            return x;
+        }
         int vslot = var_slot(s+idx, _vnl, _is_assign);
         if(_is_assign){
             int _assign_prior_eul = st->error_undefined_label;
@@ -16441,6 +16509,8 @@ static int subbundle(Assembler *asmb, const char *line, int idx_in,
        語を組んだ後で語の中へ移す（sub_relocs()）。 */
     int trk = st->elf_objfile[0] && st->pas == 2;
     int base0 = st->elf_widx_base;
+    /* 書いた順の副命令ごとの、組んだ直後の変数の写し（テンプレートの式の `変数[k]` が読む）。 */
+    int sbase = st->nsnaps;
     int ok = 1;
     st->in_sub = 1;
     while(1){
@@ -16457,6 +16527,7 @@ static int subbundle(Assembler *asmb, const char *line, int idx_in,
         if(r){
             ivv_push(&objs, &oo);
             ilst_push(&il, &nil, &cil, ii.len ? (int)u256_to_i64(ii.data[0]) : 0);
+            vars_snap_push(st);
         }
         iv_free(&ii); iv_free(&oo);
         if(!r){ ok = 0; break; }
@@ -16500,7 +16571,11 @@ static int subbundle(Assembler *asmb, const char *line, int idx_in,
     int io;
     int prior = st->error_undefined_label;
     st->error_undefined_label = 0;
+    st->tpl_snaps = st->snaps + sbase;
+    st->tpl_n = st->nsnaps - sbase;
     uint256_t x = expr_expression_pat(asmb, k->templ, 0, &io);
+    st->tpl_n = -1;
+    st->nsnaps = sbase;
     if(st->error_undefined_label && should_report_errors(st)) st->had_error = 1;
     st->error_undefined_label = prior || st->error_undefined_label;
     int tb = u256_popcount(g->sub_tmask);
@@ -16620,14 +16695,18 @@ static void vliw_reorder(AsmState *st, const VliwSetEntry *k, const int *idxlst,
     free(perm);
 }
 
-/* 当たった `EPIC::` の行 k のテンプレートの式を評価する（`!!#` は 0。axx.py の _epic_template()）。 */
-static uint256_t epic_template(Assembler *asmb, const VliwSetEntry *k){
+/* 当たった `EPIC::` の行 k のテンプレートの式を評価する（`!!#` は 0。axx.py の _epic_template()）。
+   写しの積み場の sbase 番から後ろが、書いた順の命令ごとの変数の写しで、式の `変数[k]` が読む。 */
+static uint256_t epic_template(Assembler *asmb, const VliwSetEntry *k, int sbase){
     AsmState *st=&asmb->st;
     int io;
     st->vslot = 0;
     int prior = st->error_undefined_label;
     st->error_undefined_label = 0;
+    st->tpl_snaps = st->snaps + sbase;
+    st->tpl_n = st->nsnaps - sbase;
     uint256_t xv=expr_expression_pat(asmb,k ? k->templ : "0",0,&io);
+    st->tpl_n = -1;
     if(st->error_undefined_label && should_report_errors(st)) st->had_error = 1;
     st->error_undefined_label = prior || st->error_undefined_label;
     return xv;
@@ -16715,6 +16794,9 @@ static int vliwprocess(Assembler *asmb, const char *line, IntVec *idxs_in, IntVe
     AsmState *st=&asmb->st;
     IVVec objs; ivv_init(&objs);
     ivv_push(&objs,objl_in);
+    /* 書いた順の命令ごとの、組んだ直後の変数の写し（テンプレートの式の `変数[k]` が読む）。 */
+    int sbase = st->nsnaps;
+    vars_snap_push(st);
 
     int *idxlst=NULL; int nidxlst=0; int capidxlst=0;
     for(int i=0;i<idxs_in->len;i++)
@@ -16771,6 +16853,7 @@ static int vliwprocess(Assembler *asmb, const char *line, IntVec *idxs_in, IntVe
                 return 0;
             }
             ivv_push(&objs,&new_objl);
+            vars_snap_push(st);
             for(int i=0;i<new_idxs.len;i++)
                 ilst_push(&idxlst,&nidxlst,&capidxlst,(int)u256_to_i64(new_idxs.data[i]));
             iv_free(&new_idxs); iv_free(&new_objl);
@@ -16797,7 +16880,7 @@ static int vliwprocess(Assembler *asmb, const char *line, IntVec *idxs_in, IntVe
                 if(idx_out) *idx_out=idx;
                 return 0;
             }
-            uint256_t xv = epic_template(asmb, k);
+            uint256_t xv = epic_template(asmb, k, sbase);
             vliw_reorder(st, k, idxlst, nidxlst, &objs);
             int tb = (st->vliwtemplatebits < 0 ? -st->vliwtemplatebits : st->vliwtemplatebits) / 8;
             for(int b=0;b<tb;b++){
@@ -16839,15 +16922,7 @@ static int vliwprocess(Assembler *asmb, const char *line, IntVec *idxs_in, IntVe
         return 0;
     }
     {
-        int io;
-        st->vslot = 0;          /* テンプレートの式では `!!#` は 0（axx.py と同じ） */
-        int _tmpl_prior_undef = st->error_undefined_label;
-        st->error_undefined_label = 0;
-        uint256_t xv=expr_expression_pat(asmb,k ? k->templ : "0",0,&io);
-        if(st->error_undefined_label && should_report_errors(st)){
-            st->had_error = 1;
-        }
-        st->error_undefined_label = _tmpl_prior_undef || st->error_undefined_label;
+        uint256_t xv=epic_template(asmb,k,sbase);
         int at=st->vliwtemplatebits<0?-st->vliwtemplatebits:st->vliwtemplatebits;
         if(g->has_layout) at=u256_popcount(g->ltmask);
         uint256_t tmask=at>=256?u256_not(u256_zero()):u256_sub(u256_shl(u256_one(),at),u256_one());
@@ -20049,6 +20124,7 @@ static int lineassemble(Assembler *asmb, const char *line_in){
         st->vslot = 0;
     }
 
+    st->nsnaps = 0;
     if(st->elf_objfile[0] && st->pas==2){
         st->elf_tracking=1;
         for(int ri=0;ri<st->elf_refs_len;ri++) free(st->elf_refs[ri].name);

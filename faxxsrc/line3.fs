@@ -103,6 +103,7 @@ defer macro-reset-pass ( -- )
   label-text sb-clear
   la lu label-proc to lu to la
   la lu vliw-parts vliw-cnt !  0 vliw-slot !
+  0 nsnap !
   elf-line-begin
   gl-line-mark                       \ pack で組み直すときにグローバルをバンドルの前の値へ戻す
   la lu 0 lineassemble-slot { idxs flag idx }
