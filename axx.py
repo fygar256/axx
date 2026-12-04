@@ -4345,9 +4345,10 @@ class DirectiveProcessor:
             st.diag(" error - .vliw: vliwtemplatebits is out of range (must be -8192..8192).", set_error=True)
             return True
         if mode != 'fixed':
-            if t != 0:
-                st.diag(" error - .vliw: the var and pack modes need vliwtemplatebits 0 "
-                        "(no EPIC template).", set_error=True)
+            # テンプレートはバンドルの前（負）か後ろ（正）に置くバイトの語なので、8 の倍数。
+            if t % 8:
+                st.diag(" error - .vliw: the var and pack modes need vliwtemplatebits "
+                        "that is a multiple of 8.", set_error=True)
                 return True
             if b <= 0 or b % 8 or n <= 0 or n % 8 or lowfirst:
                 st.diag(" error - .vliw: the var and pack modes need vliwbits and vliwinstbits "
@@ -8869,7 +8870,23 @@ class VLIWProcessor:
                 break
 
         if vl.mode != 'fixed':
-            return self._vliw_emit_var(line, objs, lineassemble2_func)
+            # テンプレートがあれば `EPIC::` を引いて値と並べ方を決め、テンプレートの語を
+            # 命令の前（負）か後ろ（正）に置く（caxx.c の vliwprocess() と同じ）。
+            tpl = None
+            if vl.templatebits:
+                idxlst = [int(v) for v in idxlst]
+                k = next((k for k in vl.slotset if _epic_match(k, idxlst, stops)), None)
+                if k is None:
+                    st.diag(" error - No vliw instruction-set defined.", set_error=True)
+                    return False
+                x = self._epic_template(k)
+                perm = _epic_order(k, idxlst)
+                if perm != list(range(len(objs))):
+                    objs = self._reorder(objs, perm)
+                tb = abs(vl.templatebits) // 8
+                order = 'little' if st.endian == 'little' else 'big'
+                tpl = list((int(x) & ((1 << (8 * tb)) - 1)).to_bytes(tb, order))
+            return self._vliw_emit_var(line, objs, lineassemble2_func, tpl)
         has_t = vl.has_template()
         vbits = abs(vl.bits)
         tbits = abs(vl.templatebits)
@@ -8884,13 +8901,7 @@ class VLIWProcessor:
         if k is None:
             st.diag(" error - No vliw instruction-set defined.", set_error=True)
             return False
-        vl.slot = 0             # テンプレートの式では `!!#` は 0（caxx.c と同じ）
-        prior = st.error_undefined_label
-        st.error_undefined_label = False
-        x, _ = self.expr_eval.expression_pat(k[1], 0)
-        if st.error_undefined_label and st.should_report_errors():
-            st.had_error = True
-        st.error_undefined_label = prior or st.error_undefined_label
+        x = self._epic_template(k)
         layout = vl.lsmasks is not None
         if layout:
             tbits = bin(vl.ltmask).count('1')
@@ -8965,6 +8976,18 @@ class VLIWProcessor:
             st.pc += nb
         return True
 
+    def _epic_template(self, k):
+        """当たった `EPIC::` の行 k のテンプレートの式を評価する（`!!#` は 0。caxx.c と同じ）。"""
+        st = self.state
+        st.vliw.slot = 0
+        prior = st.error_undefined_label
+        st.error_undefined_label = False
+        x, _ = self.expr_eval.expression_pat(k[1], 0)
+        if st.error_undefined_label and st.should_report_errors():
+            st.had_error = True
+        st.error_undefined_label = prior or st.error_undefined_label
+        return x
+
     def _vliw_nops(self, n, first, total, lineassemble2_func):
         """埋める NOP を n 個作る（caxx.c の vliw_nops() と同じ）。
 
@@ -8995,10 +9018,11 @@ class VLIWProcessor:
             vl.cnt, vl.slot = saved
         return out
 
-    def _vliw_emit_var(self, line, objs, lineassemble2_func):
+    def _vliw_emit_var(self, line, objs, lineassemble2_func, tpl=None):
         """var / pack の組み方でバンドルを書き出す（caxx.c の vliw_emit_var() と同じ）。
 
-        命令はソースの順に低い番地から並べ、埋めない。pack では、バンドルが今の
+        命令はソースの順に低い番地から並べ、埋めない。tpl はテンプレートの語のバイト（無ければ None）で、
+        テンプレートのビット数が負なら命令の前、正なら後ろに置く。pack では、バンドルが今の
         フェッチパケット（`.vliw` のバンドルのビット数）の境目をまたぐなら、残りを NOP で
         埋め（NOP の `!!#` は 0 から、`!!!` は NOP の数）、今の番地で定義したばかりの
         ラベルを埋めた後ろへ移し、バンドルを次のフェッチパケットの頭で組み直す。
@@ -9006,6 +9030,8 @@ class VLIWProcessor:
         st = self.state
         vl = st.vliw
         values = [m for j in objs for m in j]
+        if tpl:
+            values = tpl + values if vl.templatebits < 0 else values + tpl
         fp = vl.bits // 8
         if len(values) > fp:
             st.diag(f" error - VLIW: the packet's instructions take {len(values)} "
@@ -9040,6 +9066,9 @@ class VLIWProcessor:
             if not flag:
                 return False
             return self.vliwprocess(line, idxs, objl, flag, idx, lineassemble2_func)
+        if tpl and vl.templatebits < 0 and st.elf.objfile and st.relax.pas == 2:
+            # 命令の前にテンプレートの語を置いたぶん、参照のワード位置をずらす。
+            self._remap_refs(lambda w, n=len(tpl): w + n)
         self._bundle_relocs(values)
         for cnt, b in enumerate(values):
             self.binary_writer.outbin(st.pc + cnt, b)

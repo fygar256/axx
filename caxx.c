@@ -7887,9 +7887,10 @@ static int dir_vliwp(Assembler *asmb, PatEntry *e){
         return 1;
     }
     if(mode != 0){
-        if(vt64 != 0){
-            axx_diagf(1, 0, " error - .vliw: the var and pack modes need vliwtemplatebits 0 "
-                            "(no EPIC template).\n");
+        /* テンプレートはバンドルの前（負）か後ろ（正）に置くバイトの語なので、8 の倍数。 */
+        if(vt64 % 8){
+            axx_diagf(1, 0, " error - .vliw: the var and pack modes need vliwtemplatebits "
+                            "that is a multiple of 8.\n");
             return 1;
         }
         if(vb64 <= 0 || vb64 % 8 || vi64 <= 0 || vi64 % 8 || lowfirst){
@@ -16586,16 +16587,66 @@ static int lineassemble_slot(Assembler *asmb, const char *line, int idx,
     return lineassemble2(asmb, line, idx, idxs_out, objl_out, idx_out);
 }
 
+/* 当たった `EPIC::` の行 k の並べ方で、命令のまとまりを並べ替える（2 スロット以上の命令もまとまりで
+   動く）。-o のパス2では、参照のワード位置を命令の新しい位置へ付け替え、命令の頭を欄の境目にする
+   （axx.py の VLIWProcessor._reorder() と同じ）。 */
+static void vliw_reorder(AsmState *st, const VliwSetEntry *k, const int *idxlst, int nidxlst, IVVec *objs){
+    if(!(k->sort || k->order) || objs->len != nidxlst) return;
+    int *perm=malloc((size_t)(nidxlst?nidxlst:1)*sizeof(int));
+    if(!perm){ perror("malloc"); exit(1); }
+    epic_order(k,idxlst,nidxlst,perm);
+    int moved=0;
+    for(int q=0;q<nidxlst;q++) if(perm[q]!=q) moved=1;
+    if(moved){
+        if(st->elf_objfile[0] && st->pas==2){
+            int n = objs->len;
+            int *old = malloc((size_t)(3 * n) * sizeof(int));
+            if(!old){ perror("malloc"); exit(1); }
+            int *len = old + n, *nw = old + 2 * n;
+            int o = 0;
+            for(int q=0;q<n;q++){ old[q] = o; len[q] = objs->data[q].len; o += len[q]; }
+            o = 0;
+            for(int q=0;q<n;q++){ nw[perm[q]] = o; o += objs->data[perm[q]].len; }
+            vliw_remap_refs(st, n, old, len, nw);
+            for(int q=0;q<n;q++)
+                if(nw[q]) elf_pos_push(&st->elf_breaks, &st->elf_breaks_len, &st->elf_breaks_cap, nw[q]);
+            free(old);
+        }
+        IVVec re; ivv_init(&re);
+        for(int q=0;q<objs->len;q++) ivv_push(&re,&objs->data[perm[q]]);
+        ivv_free(objs);
+        *objs=re;
+    }
+    free(perm);
+}
+
+/* 当たった `EPIC::` の行 k のテンプレートの式を評価する（`!!#` は 0。axx.py の _epic_template()）。 */
+static uint256_t epic_template(Assembler *asmb, const VliwSetEntry *k){
+    AsmState *st=&asmb->st;
+    int io;
+    st->vslot = 0;
+    int prior = st->error_undefined_label;
+    st->error_undefined_label = 0;
+    uint256_t xv=expr_expression_pat(asmb,k ? k->templ : "0",0,&io);
+    if(st->error_undefined_label && should_report_errors(st)) st->had_error = 1;
+    st->error_undefined_label = prior || st->error_undefined_label;
+    return xv;
+}
+
 /* var / pack の組み方でバンドルを書き出す（axx.py の VLIWProcessor._vliw_emit_var() と同じ）。
    命令はソースの順に低い番地から並べ、埋めない。pack では、バンドルが今のフェッチ
    パケット（`.vliw` のバンドルのビット数）の境目をまたぐなら、残りを NOP で埋め（NOP の
    `!!#` は 0 から、`!!!` は NOP の数）、今の番地で定義したばかりのラベルを埋めた後ろへ
    移し、バンドルを次のフェッチパケットの頭で組み直す。 */
-static int vliw_emit_var(Assembler *asmb, const char *line, IVVec *objs){
+static int vliw_emit_var(Assembler *asmb, const char *line, IVVec *objs, const IntVec *tpl){
     AsmState *st=&asmb->st;
     IntVec values; iv_init(&values);
+    /* tpl はテンプレートの語のバイト（無ければ NULL）。テンプレートのビット数が負なら命令の前、
+       正なら後ろに置く（axx.py の _vliw_emit_var() と同じ）。 */
+    if(tpl && st->vliwtemplatebits < 0) for(int i=0;i<tpl->len;i++) iv_push(&values,tpl->data[i]);
     for(int oi=0;oi<objs->len;oi++)
         for(int mi=0;mi<objs->data[oi].len;mi++) iv_push(&values,objs->data[oi].data[mi]);
+    if(tpl && st->vliwtemplatebits > 0) for(int i=0;i<tpl->len;i++) iv_push(&values,tpl->data[i]);
     int fp=st->vliwbits/8;
     if(values.len > fp){
         if(should_report_errors(st))
@@ -16640,6 +16691,17 @@ static int vliw_emit_var(Assembler *asmb, const char *line, IVVec *objs){
         if(r) r=vliwprocess(asmb,line,&idxs,&objl,nidx,&vi);
         iv_free(&idxs); iv_free(&objl);
         return r;
+    }
+    if(tpl && st->vliwtemplatebits < 0 && st->elf_objfile[0] && st->pas==2){
+        /* 命令の前にテンプレートの語を置いたぶん、参照のワード位置をずらす。 */
+        int n = objs->len;
+        int *old = malloc((size_t)(3 * (n ? n : 1)) * sizeof(int));
+        if(!old){ perror("malloc"); exit(1); }
+        int *len = old + n, *nw = old + 2 * n;
+        int o = 0;
+        for(int q=0;q<n;q++){ old[q] = o; len[q] = objs->data[q].len; nw[q] = o + tpl->len; o += len[q]; }
+        vliw_remap_refs(st, n, old, len, nw);
+        free(old);
     }
     vliw_bundle_relocs(st,&values);
     for(int i=0;i<values.len;i++) outbin(st,u256_from_u64(pc64+(uint64_t)i),values.data[i]);
@@ -16722,7 +16784,29 @@ static int vliwprocess(Assembler *asmb, const char *line, IntVec *idxs_in, IntVe
     }
 
     if(st->vliwmode != 0){
-        int r=vliw_emit_var(asmb,line,&objs);
+        /* テンプレートがあれば `EPIC::` を引いて値と並べ方を決め、テンプレートの語を命令の前（負）か
+           後ろ（正）に置く（axx.py の vliwprocess() と同じ）。 */
+        IntVec tpl; iv_init(&tpl);
+        if(st->vliwtemplatebits != 0){
+            VliwSetEntry *k=NULL;
+            for(int ki=0;ki<st->vliwset.len;ki++)
+                if(epic_match(&st->vliwset.data[ki],idxlst,nidxlst,stops)){ k=&st->vliwset.data[ki]; break; }
+            if(!k){
+                if(should_report_errors(st)) axx_diagf(1, 0, " error - No vliw instruction-set defined.\n");
+                ivv_free(&objs); free(idxlst);
+                if(idx_out) *idx_out=idx;
+                return 0;
+            }
+            uint256_t xv = epic_template(asmb, k);
+            vliw_reorder(st, k, idxlst, nidxlst, &objs);
+            int tb = (st->vliwtemplatebits < 0 ? -st->vliwtemplatebits : st->vliwtemplatebits) / 8;
+            for(int b=0;b<tb;b++){
+                int sh = st->endian_big ? (tb - 1 - b) * 8 : b * 8;
+                iv_push(&tpl, u256_and(u256_sar(xv, sh), u256_from_u64(0xff)));
+            }
+        }
+        int r=vliw_emit_var(asmb,line,&objs,tpl.len ? &tpl : NULL);
+        iv_free(&tpl);
         ivv_free(&objs); free(idxlst);
         if(idx_out) *idx_out=idx;
         return r;
@@ -16783,36 +16867,7 @@ static int vliwprocess(Assembler *asmb, const char *line, IntVec *idxs_in, IntVe
                 }
         }
         /* 並べ方（`EPIC::` の第 3 欄）: k 番目に置く命令。2 スロット以上の命令はまとまりで動く。 */
-        if(k && (k->sort || k->order) && objs.len == nidxlst){
-            int *perm=malloc((size_t)(nidxlst?nidxlst:1)*sizeof(int));
-            if(!perm){ perror("malloc"); exit(1); }
-            epic_order(k,idxlst,nidxlst,perm);
-            int moved=0;
-            for(int q=0;q<nidxlst;q++) if(perm[q]!=q) moved=1;
-            if(moved){
-                /* -o のパス2では、参照のワード位置を命令の新しい位置へ付け替え、命令の頭を
-                   欄の境目にする（axx.py の VLIWProcessor._reorder() と同じ）。 */
-                if(st->elf_objfile[0] && st->pas==2){
-                    int n = objs.len;
-                    int *old = malloc((size_t)(3 * n) * sizeof(int));
-                    if(!old){ perror("malloc"); exit(1); }
-                    int *len = old + n, *nw = old + 2 * n;
-                    int o = 0;
-                    for(int q=0;q<n;q++){ old[q] = o; len[q] = objs.data[q].len; o += len[q]; }
-                    o = 0;
-                    for(int q=0;q<n;q++){ nw[perm[q]] = o; o += objs.data[perm[q]].len; }
-                    vliw_remap_refs(st, n, old, len, nw);
-                    for(int q=0;q<n;q++)
-                        if(nw[q]) elf_pos_push(&st->elf_breaks, &st->elf_breaks_len, &st->elf_breaks_cap, nw[q]);
-                    free(old);
-                }
-                IVVec re; ivv_init(&re);
-                for(int q=0;q<objs.len;q++) ivv_push(&re,&objs.data[perm[q]]);
-                ivv_free(&objs);
-                objs=re;
-            }
-            free(perm);
-        }
+        if(k) vliw_reorder(st, k, idxlst, nidxlst, &objs);
 
         IntVec values; iv_init(&values);
         for(int oi=0;oi<objs.len;oi++) for(int mi=0;mi<objs.data[oi].len;mi++) iv_push(&values,objs.data[oi].data[mi]);

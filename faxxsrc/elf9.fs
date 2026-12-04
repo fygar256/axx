@@ -481,3 +481,14 @@ create sr-ks 64 cells allot  variable sr-nk
   then
   true ;
 bind sub-relocs-impl vliw-subrel
+
+\ ---- var / pack のテンプレートの語 (vliw.fs の vliw-emit-var) ----
+\ 命令の前に n 語足したぶん、-o の参照・ヒント・欄の境目・入れ子の欄のワード位置をずらす
+\ (axx.py の _remap_refs(lambda w: w + n))
+: trk-shift-all ( n -- ) { n }
+  nrefs @ 0 ?do i ref@ 2 cells + { p } p @ 0>= if n p +! then loop
+  nhints @ 0 ?do i hint@ cell+ { p } p @ 0>= if n p +! then loop
+  ndbreaks @ 0 ?do n i cells dbreaks + +! loop
+  nddfields @ 0 ?do n i cells ddfields + +! loop
+  nsubf @ 0 ?do n i subf@ +! loop ;
+bind trk-shift-all vliw-shift

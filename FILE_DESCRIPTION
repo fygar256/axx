@@ -394,6 +394,13 @@ vliwrelocf.axx                      the same in a fixed bundle whose slots are
 vliwrelocx.axx                      the same in a little-endian fixed bundle:
                                     the position is the bundle's address plus
                                     the slot number (the IA-64 psABI form)
+vliwvart.axx                        a template in the var mode: a 16-bit word
+                                    before the instructions (negative template
+                                    bits), its value and the order from EPIC::,
+                                    and -o relocations that move past it
+vliwpackt.axx                       vliwpack.axx with a 32-bit template after
+                                    the instructions (positive template bits)
+                                    and an EPIC:: list of numbers
 vliwrelocr.axx                      -o relocations in a fixed bundle that an
                                     EPIC:: order reorders: a two-slot
                                     instruction moves as a whole, and its
@@ -978,12 +985,13 @@ vliwslot.s                          for vliwslot.axx and vliwslote.axx: !!#
                                     in bundles written on one line, with a
                                     trailing !! and with a leading !!, and
                                     in a line that is not a bundle
-vliwmode.s                          for vliwvar.axx, vliwpack.axx and
-                                    vliwnop.axx: bundles that cross a fetch
-                                    packet boundary (labels and $$ moved past
-                                    the padding), a label on a line of its
-                                    own, and an .org that starts a packet in
-                                    the middle of a word
+vliwmode.s                          for vliwvar.axx, vliwpack.axx,
+                                    vliwpackt.axx and vliwnop.axx: bundles
+                                    that cross a fetch packet boundary
+                                    (labels and $$ moved past the padding), a
+                                    label on a line of its own, and an .org
+                                    that starts a packet in the middle of a
+                                    word
 vliwmode_err.s                      for vliwmode_err.axx: a packet larger
                                     than a fetch packet and a NOP instruction
                                     whose size is not one slot
@@ -1002,6 +1010,9 @@ vliwreloc.s                         for vliwreloc.axx, vliwrelocp.axx,
                                     absolute and PC-relative references to an
                                     external, a local and a data label in the
                                     second and later slots of bundles
+vliwvart.s                          for vliwvart.axx: var bundles with a
+                                    template in front, references to an
+                                    external, a local and a data label
 vliwrelocr.s                        for vliwrelocr.axx: absolute and
                                     PC-relative references in reordered
                                     bundles, by a list of numbers and by sort

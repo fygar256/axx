@@ -191,6 +191,29 @@ deposit(m, v):
 The bundle value is
 `deposit(template mask, template) | deposit(slot 0 mask, instruction 0) | ...`.
 
+### 4.4 Templates in `var` and `pack`
+
+A `var` or `pack` bundle is not one integer but the bytes of its instructions
+in address order. The template is a word of (|template bits| ÷ 8) bytes, placed
+**before the instructions** (at the lower address, as a header) when the bit
+count is **negative** and **after them** (at the higher address) when it is
+**positive**, matching "negative at the left end, positive at the right end"
+in `fixed`.
+
+```
+.vliw::256::32::-16::0::var        /* address -> [template 2 bytes][insn][insn]
+.vliw::256::32::32::"nop"::pack    /* address -> [insn][insn][template 4 bytes]
+```
+
+- The template bits are a multiple of 8. The bytes of the word follow `.bits`.
+- The value and the order come from the `EPIC::` table as in `fixed`
+  (section 3).
+- The template word counts in the bundle's length, so whether a `pack` bundle
+  crosses a boundary includes it.
+- When the template comes first, the `-o` relocations move past it as well.
+- With template bits 0, `EPIC::` is not looked up and the written order is
+  kept.
+
 ---
 
 ## 5. Nested bundles (`!!&` and `.vliwsub`)
@@ -331,6 +354,7 @@ Every pair (4,932 packets) has been checked byte by byte against llvm-mc 19
 | `vliwdir_err.axx` | `vliwgen_err.s` | errors in the `EPIC::`, `.vliwlayout` and `.vliwsub` declarations |
 | `vliwsub.axx`, `vliwsubn.axx` | `vliwsub.s`, `vliwsub_err.s` | nested bundles (with and without a function) and their errors |
 | `vliwrelocr.axx` | `vliwrelocr.s` | relocations in a reordered bundle, with a two-slot instruction (`-o`) |
+| `vliwvart.axx`, `vliwpackt.axx` | `vliwvart.s`, `vliwmode.s` | templates in `var` and `pack` (before and after the instructions) with their order, and `-o` relocations past a template in front |
 | `vliwsubr.axx`, `vliwsubrf.axx` | `vliwsubr.s`, `vliwsubr_err.s` | relocations inside a nested bundle (`-o`; without and with a function) and their errors |
 | `itanium.axx` | `itanium*.s` | IA-64 bundles (checked against gas) |
 | `hexagon.axx` | `hexagon_dup.s`, `hexagon_dup_err.s` | duplexes (checked against llvm-mc) |

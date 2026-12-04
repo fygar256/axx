@@ -1,4 +1,4 @@
-; vliwmode.s -- .vliw の組み方（var / pack）と NOP の命令。vliwvar.axx・vliwpack.axx・vliwnop.axx で組む。
+; vliwmode.s -- .vliw の組み方（var / pack）と NOP の命令。vliwvar.axx・vliwpack.axx・vliwpackt.axx・vliwnop.axx で組む。
 ; pack（256 ビットのフェッチパケット）では、4 行目・8 行目・11 行目のバンドルが境目をまたぐので、
 ; 残りを NOP で埋めて次のフェッチパケットの頭に置く。top と lab は埋めた後ろを指し、
 ; 埋めたバンドルの $$ も埋めた後ろの番地になる。11 行目は .org で語の途中から始まるので、

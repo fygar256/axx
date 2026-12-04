@@ -252,6 +252,10 @@ caxx $TP/vliwrelocr.axx $TS/vliwrelocr.s -b b278
 caxx $TP/vliwsubr.axx $TS/vliwsubr.s -o b279
 caxx $TP/vliwsubrf.axx $TS/vliwsubr.s -o b280
 caxx $TP/vliwsubrf.axx $TS/vliwsubr_err.s -o b281 2>&1 | grep -v '^elf: wrote ' > b281e
+# var・pack のテンプレート（命令の前・後ろ）。
+caxx $TP/vliwvart.axx $TS/vliwvart.s -o b282
+caxx $TP/vliwvart.axx $TS/vliwvart.s -b b283
+caxx $TP/vliwpackt.axx $TS/vliwmode.s -b b284
 
 # 中核 16 組を他のオプションでも突き合わせる。-b だけでは ELF 出力・DWARF・
 # リスティング・テキスト出力の経路が一度も比較されない。
@@ -547,6 +551,10 @@ paxx $TP/vliwrelocr.axx $TS/vliwrelocr.s -b a278
 paxx $TP/vliwsubr.axx $TS/vliwsubr.s -o a279
 paxx $TP/vliwsubrf.axx $TS/vliwsubr.s -o a280
 paxx $TP/vliwsubrf.axx $TS/vliwsubr_err.s -o a281 2>&1 | grep -v '^elf: wrote ' > a281e
+# var・pack のテンプレート（命令の前・後ろ）。
+paxx $TP/vliwvart.axx $TS/vliwvart.s -o a282
+paxx $TP/vliwvart.axx $TS/vliwvart.s -b a283
+paxx $TP/vliwpackt.axx $TS/vliwmode.s -b a284
 
 paxx $P/4004.axx $S/4004.s -o a31
 paxx $P/z80.axx $S/z80.s -o a32
@@ -800,6 +808,9 @@ check a278 b278
 check a279 b279
 check a280 b280
 check a281e b281e
+check a282 b282
+check a283 b283
+check a284 b284
 
 if [ $FAIL -eq 0 ]; then
     echo "test all passed"

@@ -19,6 +19,9 @@ defer vliw-remap ( n -- )
 : vliw-remap-nnv5 drop ; bind vliw-remap-nnv5 vliw-remap
 defer vliw-subrel ( wq base0 -- ok )
 : vliw-subrel-nnv6 2drop true ; bind vliw-subrel-nnv6 vliw-subrel
+\ vliw-shift: var / pack で命令の前にテンプレートの語を置いたぶん、-o の参照のワード位置を n ずらす
+defer vliw-shift ( n -- )
+: vliw-shift-nnv7 drop ; bind vliw-shift-nnv7 vliw-shift
 \ 入れ子のバンドルの副命令の参照を仮に積むワード位置 (バンドルのワード位置より十分大きい)。
 \ 副命令 j のワード d は SUB-WIDX + (j << 12) + d (axx.py の Assembler._SUB_WIDX と同じ)
 1048576 constant SUB-WIDX
@@ -140,6 +143,21 @@ create vperm 64 cells allot
   elf-emit-relocs
   nobj @ 0 ?do i obj-q i vb-q q! loop ;
 
+\ var / pack のテンプレートの値 (vb-add-template が vbuf の前か後ろに語のバイトとして置く)
+create vtplq QB allot
+: vb-add-template ( -- )
+  vliw-tmplbits @ abs 8 / { tb }
+  vliw-tmplbits @ 0< if
+    vbuf vbuf tb QB * + vbuf-n @ QB * move
+    tb 0 ?do
+      vtplq endian-big @ if tb 1- i - else i then 8 * qsar 255 qn qand  vbuf i QB * + q!
+    loop
+  else
+    tb 0 ?do
+      vtplq endian-big @ if tb 1- i - else i then 8 * qsar 255 qn qand  vbuf vbuf-n @ i + QB * + q!
+    loop
+  then
+  tb vbuf-n +! ;
 \ 組み立ての途中の値 (1 語の局所変数を抑えるため。gforth 0.7.3 の局所の領域があふれる)
 variable vb-lay  variable vb-at  variable vb-ibyte  variable vb-noi  variable vb-nv  variable vb-vbits
 \ テンプレートの式を評価する (k が負なら 0)。テンプレートの式では !!# は 0 (axx.py と同じ)
@@ -302,6 +320,8 @@ create vnew 65 cells allot          \ 書いた順の命令 j を置く新しい
     nf 0= if false exit then
     la lu ni nf nidx vliw-process exit
   then
+  \ 命令の前にテンプレートの語を置いたぶん、参照のワード位置をずらす (axx.py の _vliw_emit_var())
+  vliw-tmplbits @ 0< pass @ 2 = and o-obj-u @ 0<> and if vliw-tmplbits @ negate 8 / vliw-shift then
   nv vbuf-n !  vliw-bundle-relocs
   nv 0 ?do pc @ i + i vb-q outbin loop
   nv pc +!
@@ -346,8 +366,19 @@ create vnew 65 cells allot          \ 書いた順の命令 j を置く新しい
     else false then then then
   0= until
   ns 64 < if ns vsl-mark then
-  vliw-mode @ if la lu vliw-emit-var exit then
   ns vliw-ninst !
+  vliw-mode @ if
+    \ テンプレートがあれば EPIC を引いて値と並べ方を決め、テンプレートの語を命令の前 (負) か後ろ (正)
+    \ に置く (axx.py の vliwprocess() と同じ)
+    vliw-tmplbits @ if
+      vidx vidx-n @ vstops @ epic-find { k }
+      k 0< if s"  error - No vliw instruction-set defined." diag-e false exit then
+      k vb-template vtplq q!
+      k vb-reorder drop
+      vb-add-template
+    then
+    la lu vliw-emit-var exit
+  then
   vliw-instbits @ 0= if s"  error - vliwinstbits is zero; cannot compute instruction slots." diag-e false exit then
   \ テンプレートが無ければ EPIC の表を引かず、テンプレート 0・書いた順で組む (表は消さない)
   vliw-tmplbits @ 0<> VG-HASL vg @ if VG-LT vg q-zero? 0= else false then or if

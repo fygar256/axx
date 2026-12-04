@@ -219,7 +219,8 @@ lazy-sb gs-b
   n 0< { lowfirst }  n abs to n
   t -8192 < t 8192 > or if s"  error - .vliw: vliwtemplatebits is out of range (must be -8192..8192)." diag-e exit then
   mode if
-    t if s"  error - .vliw: the var and pack modes need vliwtemplatebits 0 (no EPIC template)." diag-e exit then
+    \ テンプレートはバンドルの前 (負) か後ろ (正) に置くバイトの語なので、8 の倍数
+    t 8 mod if s"  error - .vliw: the var and pack modes need vliwtemplatebits that is a multiple of 8." diag-e exit then
     b 0<= b 8 mod 0<> or n 0<= or n 8 mod 0<> or lowfirst or if
       s"  error - .vliw: the var and pack modes need vliwbits and vliwinstbits that are positive multiples of 8." diag-e exit
     then
