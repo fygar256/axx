@@ -31,19 +31,19 @@ CODE (BYE) n --
   parse-name { na nu }
   s" 0 value " na nu s+ s" -xt" s+ evaluate
   s" : " na nu s+ s"  " s+ na nu s+ s" -xt execute ;" s+ evaluate ;
+\ _bN は 1 つ前の _b(N-1) を呼んでから結ぶので、bind-all は最後の _bN を呼ぶだけ (全部を 1 行の
+\ 定義にまとめると evaluate の長さの上限を超え、bind-all が黙って作られなくなる)。
 variable bcount
-create bsrc 65536 allot
-variable bsrc-n
-: bsrc+ ( a u -- ) dup >r bsrc bsrc-n @ + swap move r> bsrc-n +! ;
 : num>s ( n -- a u ) s>d <# #s #> ;
 : bind ( "impl" "target" -- )
   parse-name { ia iu }  parse-name { ta tu }
+  bcount @ { prev }
   1 bcount +!
   s" _b" bcount @ num>s s+ { na nu }
-  s" : " na nu s+ s"  ['] " s+ ia iu s+ s"  to " s+ ta tu s+ s" -xt ;" s+ evaluate
-  s"  " bsrc+  na nu bsrc+ ;
+  prev if s"  _b" prev num>s s+ else s"  " then { pa pu }
+  s" : " na nu s+ pa pu s+ s"  ['] " s+ ia iu s+ s"  to " s+ ta tu s+ s" -xt ;" s+ evaluate ;
 : finish-binds ( -- )
-  s" : bind-all " bsrc bsrc-n @ s+ s"  ;" s+ evaluate ;
+  bcount @ if s" : bind-all _b" bcount @ num>s s+ s"  ;" s+ else s" : bind-all ;" then evaluate ;
 16 allocate throw constant cc-dummy-alloc
 
 \ 標準入出力 (ccforth のファイル番号 0〜2 は実ファイルに結びついていないので C で直接書く)

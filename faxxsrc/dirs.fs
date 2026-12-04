@@ -38,6 +38,25 @@ variable vliw-lowfirst                 \ スロット 0 を下位に置くか (�
 \ バイト単位で並ばない fixed のバンドルのスロットのバイト数 (0 でない間は、リロケーションの位置を
 \ バンドルの番地 + スロットの番号にし、PC 相対の欄はバンドルの頭から数える)
 variable vliw-slotb
+\ `.vliwlayout` (fixed のバンドルの欄の置き場所) と `.vliwsub` (入れ子のバンドル) の宣言。
+\ 写しを 1 回の move で取れるように 1 つの領域に並べる (caxx.c の VliwGeo)。
+16 constant VLIW-MAXMASK
+0 constant VG-HASL                 \ .vliwlayout があるか
+1 cells constant VG-NLS            \ スロットのマスクの数
+2 cells constant VG-HASS           \ .vliwsub があるか
+3 cells constant VG-SBITS          \ 入れ子のバンドルのビット数
+4 cells constant VG-SN             \ その命令のビット数
+5 cells constant VG-NSM            \ そのスロットのマスクの数
+6 cells constant VG-FNU            \ 語を出す関数の名前の長さ (0 なら値のバイト)
+8 cells constant VG-FN             \ 関数の名前 (128 バイト)
+VG-FN 128 + constant VG-LT         \ テンプレートのマスク (q)
+VG-LT QB + constant VG-LS          \ スロットのマスク (q を 16 個)
+VG-LS VLIW-MAXMASK QB * + constant VG-ST    \ 入れ子のテンプレートのマスク
+VG-ST QB + constant VG-SS          \ 入れ子のスロットのマスク
+VG-SS VLIW-MAXMASK QB * + constant VGSZ
+create vgeo VGSZ allot  vgeo VGSZ erase
+: vg ( off -- a ) vgeo + ;
+variable vsub-on                    \ 入れ子のバンドルの中の命令を組んでいるか
 
 \ エラー文言
 2 lazy-om errtab               \ 10 進の番号 -> (a u) を値に持つ (value[0]=a [1]=u)

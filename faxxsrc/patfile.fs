@@ -155,6 +155,8 @@ variable nrows
   2dup s" .bits" str=cs if 2drop 4 exit then
   2dup s" .symbolc" str=cs if 2drop 5 exit then
   2dup s" .vliw" str=cs if 2drop 6 exit then
+  2dup s" .vliwlayout" str=cs if 2drop 23 exit then
+  2dup s" .vliwsub" str=cs if 2drop 24 exit then
   2dup s" .check" str=cs if 2drop 7 exit then
   2dup s" .clrcheck" str=cs if 2drop 8 exit then
   2dup s" .reloc" str=cs if 2drop 9 exit then

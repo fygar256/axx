@@ -235,43 +235,220 @@ lazy-sb gs-b
   true 4 0 ?do a j + i + c@ 33 <> if drop false then loop ;
 : epic-skipsp ( a u j -- j' ) { a u j }
   begin j u < if a j + c@ dup 32 = swap 9 = or else false then while j 1+ to j repeat j ;
-\ 索引の後ろの `!!!!` は、その命令の後ろの停止 (束の途中の停止。ビット k がスロット k の後ろ)
-: exec-epic ( row -- ) { r }
-  r 1 rf nip 0= if exit then
-  r 1 rf { sa su }
-  64 arr-new { ia }  0 { cnt } 0 { idx }  0 { stops }
+\ q の立っているビットの数
+: cell-popcnt ( x -- n ) 0 swap begin dup while dup 1- and swap 1+ swap repeat drop ;
+: q-popcnt ( q -- n ) { a } 0 4 0 do a i qw cell-popcnt + loop ;
+: q-bit ( q k -- f ) { a k } a k 64 / qw k 63 and rshift 1 and ;
+\ 値 v を mask の立っているビットへ下から順に詰める (axx.py の _vliw_deposit())
+: q-deposit ( mask v -- r ) { m v } q0 { r } 0 { k }
+  256 0 do
+    m i q-bit if
+      k 256 < if v k q-bit if r i 64 / cells + dup @ 1 i 63 and lshift or swap ! then then
+      k 1+ to k
+    then
+  loop r ;
+
+\ EPIC の組の添字リスト (arr) の並び: [索引の数 n][集合の大きさ c0..c(n-1)][集合の値を続けて]
+\ [並べ方 (0 書いた順 / 1 sort / 2 番号の並び)][番号の並び n 個 (2 のとき)]
+: ia-num! ( n ia k -- ) arr-item >r qn r> item-num! ;
+: ia-num ( ia k -- n ) arr-item item-q q>n ;
+
+\ 索引の後ろの `!!!!` は、その命令の後ろの停止 (束の途中の停止。ビット k がスロット k の後ろ)。
+\ `{a,b,...}` は索引の集合 (命令の索引がその中にあれば当たる)。第 3 欄は並べ方: `sort` (索引の
+\ 小さい順、等しければ書いた順) か、書いた順の命令を置くスロットの番号の並び
+\ 解析の途中の状態 (1 語の局所変数を抑えるため。gforth の局所の領域があふれる)
+variable epc-ia  variable epc-cnts  variable epc-vals  variable epc-ncap
+variable epc-cnt  variable epc-nv  variable epc-stops  variable epc-ok  variable epc-p
+: ep-val+ ( q -- ) q>n epc-nv @ epc-ncap @ < if epc-vals @ epc-nv @ cells + !  1 epc-nv +! else drop then ;
+: epc-cnt+ ( c -- ) epc-cnt @ epc-ncap @ < if epc-cnts @ epc-cnt @ cells + !  1 epc-cnt +! else drop then ;
+\ 集合 `{a,b,...}` を読む (j は `{` の位置)
+: epc-set ( sa su j -- idx ) { sa su j }
+  epc-nv @ { c0 }  j 1+ { idx }
   begin
     sa su idx expr-pat { v ni }
-    cnt 64 < if v ia cnt arr-item item-num! then
-    cnt 1+ to cnt  ni to idx
-    sa su idx epic-skipsp { j }
-    sa su j bang4? if
-      cnt 1- 31 < if 1 cnt 1- lshift stops or to stops then
-      sa su j 4 + epic-skipsp to idx
+    v ep-val+
+    sa su ni epic-skipsp to idx
+    idx su < if sa idx + c@ 44 = else false then if idx 1+ to idx false else
+      idx su < if sa idx + c@ 125 = else false then if idx 1+ to idx true else
+        s"  error - EPIC: missing '}' in an index set." diag-e
+        false epc-ok !  true
+      then
     then
-    idx su < if sa idx + c@ 44 = else false then if idx 1+ to idx false else true then
   until
-  cnt 0> if stops cnt 1- rshift else 0 then if
-    s"  error - EPIC: '!!!!' after the last index code (the stop at the end of the bundle is the value of !!!! in the template)." diag-e
-    exit
+  epc-ok @ if epc-nv @ c0 - epc-cnt+ then
+  idx ;
+\ 索引の欄を読む
+: epc-indices ( sa su -- ) { sa su }
+  0 { idx }
+  begin
+    sa su idx epic-skipsp { j }
+    j su < if sa j + c@ 123 = else false then if
+      sa su j epc-set to idx
+    else
+      sa su idx expr-pat { v ni }
+      v ep-val+  1 epc-cnt+
+      ni to idx
+    then
+    epc-ok @ if
+      sa su idx epic-skipsp to j
+      sa su j bang4? if
+        epc-cnt @ 1- 31 < if 1 epc-cnt @ 1- lshift epc-stops @ or epc-stops ! then
+        sa su j 4 + epic-skipsp to idx
+      then
+      idx su < if sa idx + c@ 44 = else false then if idx 1+ to idx false else true then
+    else true then
+  until ;
+: epc-put ( n -- ) epc-ia @ epc-p @ ia-num!  1 epc-p +! ;
+\ 並べ方の番号の並びを読んで検査する
+: epc-order-list ( oa ou -- ) { oa ou }
+  epc-cnt @ { cnt }  0 { no } 0 { k }
+  begin
+    oa ou k expr-pat { v ki }
+    no cnt < if v q>n epc-ia @ epc-p @ no + ia-num! then
+    no 1+ to no
+    oa ou ki epic-skipsp to k
+    k ou < if oa k + c@ 44 = else false then if k 1+ to k false else true then
+  until
+  no cnt <> { bad }
+  bad 0= if
+    cnt 0 ?do
+      epc-ia @ epc-p @ i + ia-num { o }
+      o 0< o cnt >= or if true to bad then
+      i 0 ?do epc-ia @ epc-p @ i + ia-num o = if true to bad then loop
+    loop
   then
-  cnt ia ! \ 個数を格納
-  \ 重複を避けて追加
+  bad if
+    s"  error - EPIC: the order must place each instruction in a different slot (0 to the number of instructions - 1)." diag-e
+    false epc-ok !
+  then
+  cnt epc-p +! ;
+\ 添字リストを組む
+: epc-build ( oa ou -- ) { oa ou }
+  0 epc-p !
+  epc-cnt @ epc-put
+  epc-cnt @ 0 ?do epc-cnts @ i cells + @ epc-put loop
+  epc-nv @ 0 ?do epc-vals @ i cells + @ epc-put loop
+  ou 0= if 0 epc-put exit then
+  oa ou s" SORT" str=ci if 1 epc-put exit then
+  2 epc-put  oa ou epc-order-list ;
+\ 重複を避けて表に足す
+: epc-add ( r -- ) { r }
+  epc-ia @ { ia }  epc-p @ { p }  epc-stops @ { stops }
   false { dup? }
   vliw-set @ 0 ?do
-    vliw-idx-a i cells + @ { oa }
-    oa arr-n cnt = if
+    vliw-idx-a i cells + @ { oa2 }
+    oa2 arr-n p = if
       true { same }
-      cnt 0 ?do oa i arr-item item-q ia i arr-item item-q q= 0= if false to same then loop
+      p 0 ?do oa2 i arr-item item-q ia i arr-item item-q q= 0= if false to same then loop
       same vliw-stops-a i cells + @ stops = and if vliw-pat-a i cells + @ vliw-pat-u i cells + @ r 2 rf str=cs if true to dup? then then
     then
   loop
   dup? 0= vliw-set @ VLIW-SET-MAX >= and if
-    s"  error - EPIC: too many EPIC declarations." diag-e exit
+    s"  error - EPIC: too many EPIC declarations." diag-e ia arr-free exit
   then
   dup? 0= if
     stops vliw-stops-a vliw-set @ cells + !
     ia vliw-idx-a vliw-set @ cells + !
     r 2 rf hdup vliw-pat-u vliw-set @ cells + !  vliw-pat-a vliw-set @ cells + !
     1 vliw-set +!
-  then ;
+  else ia arr-free then ;
+: epic-row ( row -- ) { r }
+  r 1 rf nip 0= if exit then
+  r 1 rf { sa su }
+  r 3 rf vliw-trim { oa ou }
+  sa su 44 count-ch 1+ epc-ncap !
+  epc-ncap @ 3 * oa ou 44 count-ch + 8 + arr-new epc-ia !
+  epc-ncap @ cells allocate throw epc-cnts !
+  epc-ncap @ cells allocate throw epc-vals !
+  0 epc-cnt !  0 epc-nv !  0 epc-stops !  true epc-ok !
+  sa su epc-indices
+  epc-ok @ if
+    epc-cnt @ 0> if epc-stops @ epc-cnt @ 1- rshift else 0 then if
+      s"  error - EPIC: '!!!!' after the last index code (the stop at the end of the bundle is the value of !!!! in the template)." diag-e
+      false epc-ok !
+    then
+  then
+  epc-ok @ if oa ou epc-build then
+  epc-cnts @ free throw  epc-vals @ free throw
+  epc-ok @ 0= if epc-ia @ arr-free exit then
+  epc-p @ epc-ia @ !  \ 個数を格納
+  r epc-add ;
+: exec-epic ( row -- ) epic-row ;
+
+\ `.vliwlayout`・`.vliwsub` のテンプレートのマスク (dst-t へ) とスロットのマスクの並び (dst-s へ) を読む。
+\ どのスロットのマスクも width ビット (負なら問わない) を立て、マスクどうし (テンプレートとも) は
+\ 重ならないこと。読めればマスクの数、だめなら -1 (axx.py の _vliw_masks() と同じ検査)
+: vliw-masks ( wa wu ta tu sa su width dst-t dst-s -- n ) { wa wu ta tu sa su width dt ds }
+  ta tu vliw-trim nip if ta tu 0 expr-pat drop else q0 then dt q!
+  0 { n } 0 { k }
+  sa su vliw-trim nip if
+    begin
+      sa su k expr-pat { v ki }
+      n VLIW-MAXMASK < if v ds n QB * + q! then
+      n 1+ to n
+      sa su ki epic-skipsp to k
+      k su < if sa k + c@ 44 = else false then if k 1+ to k false else true then
+    until
+  then
+  n 0= dt q-neg? or { bad }
+  n VLIW-MAXMASK min 0 ?do ds i QB * + dup q-zero? swap q-neg? or if true to bad then loop
+  bad if
+    mb-reset s"  error - " mb+ wa wu mb+ s" : give the template mask and at least one slot mask (positive)." mb+ mb-get diag-e -1 exit
+  then
+  n VLIW-MAXMASK > if
+    mb-reset s"  error - " mb+ wa wu mb+ s" : at most 16 slot masks." mb+ mb-get diag-e -1 exit
+  then
+  dt qcopy { seen }
+  n 0 ?do
+    width 0>= if ds i QB * + q-popcnt width <> else false then if
+      mb-reset s"  error - " mb+ wa wu mb+ s" : a slot mask must have as many bits set as the instruction bits (" mb+
+      width mb-n s" )." mb+ mb-get diag-e -1 unloop exit
+    then
+    seen ds i QB * + qand q-zero? 0= if
+      mb-reset s"  error - " mb+ wa wu mb+ s" : the masks overlap." mb+ mb-get diag-e -1 unloop exit
+    then
+    seen ds i QB * + qor to seen
+  loop
+  n ;
+
+\ `.vliwlayout::<テンプレートのマスク>::<スロットのマスク>,...` — fixed のバンドルの欄の置き場所
+\ (axx.py の vliwlayout() と同じ)
+create vm-t QB allot  create vm-s VLIW-MAXMASK QB * allot
+: exec-vliwlayout ( row -- ) { r }
+  s" .vliwlayout" r 1 rf r 2 rf -1 vm-t vm-s vliw-masks { n }
+  n 0< if exit then
+  true VG-HASL vg !  n VG-NLS vg !
+  vm-t VG-LT vg q!  vm-s VG-LS vg VLIW-MAXMASK QB * move ;
+
+: lower-name? ( a u -- f ) { a u }                 \ [a-z][a-z0-9_]* (空も可)
+  u 0= if true exit then
+  a c@ dup 97 >= swap 122 <= and 0= if false exit then
+  true u 1 ?do a i + c@ { c } c 97 >= c 122 <= and c 48 >= c 57 <= and or c 95 = or 0= if drop false then loop ;
+
+\ `.vliwsub::<ビット数>::<命令のビット数>::<テンプレートのマスク>::<スロットのマスク>,...[::<関数>]`
+\ — var・pack のパケットの 1 スロットを `!!&` で結んだ命令の入れ子のバンドルとして組む
+\ (axx.py の vliwsub() と同じ)
+: exec-vliwsub ( row -- ) { r }
+  r 4 rf vliw-trim nip 0= if
+    s"  error - .vliwsub needs bits, instruction bits, a template mask and slot masks." diag-e exit
+  then
+  r 1 rf 0 expr-pat drop { bq }  r 2 rf 0 expr-pat drop { nq }
+  bq q-neg? bq 256 q-nonneg-gt? or if -1 else bq q>n then { b }
+  nq q-neg? nq 256 q-nonneg-gt? or if -1 else nq q>n then { n }
+  b 1 < b 256 > or n 1 < or n b > or if
+    s"  error - .vliwsub: the bits must be 1-256 and the instruction bits 1 to the bits." diag-e exit
+  then
+  s" .vliwsub" r 3 rf r 4 rf n vm-t vm-s vliw-masks { ns }
+  ns 0< if exit then
+  vm-t qcopy { all }
+  ns 0 ?do all vm-s i QB * + qor to all loop
+  b 256 < if all b qshr q-zero? 0= else false then if
+    s"  error - .vliwsub: a mask has bits beyond the bundle bits." diag-e exit
+  then
+  r 5 rf vliw-trim { fa fu }
+  fa fu lower-name? 0= fu 127 > or if
+    mb-reset s"  error - .vliwsub: '" mb+ fa fu mb+ s" ' is not a function name." mb+ mb-get diag-e exit
+  then
+  true VG-HASS vg !  b VG-SBITS vg !  n VG-SN vg !  ns VG-NSM vg !
+  fa VG-FN vg fu move  fu VG-FNU vg !
+  vm-t VG-ST vg q!  vm-s VG-SS vg VLIW-MAXMASK QB * move ;

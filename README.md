@@ -82,7 +82,7 @@ Put string templates in the output field and declare `.textmode`, and a pattern 
 
 ### VLIW, EPIC and any word size
 
-The `.vliw` declaration handles VLIW machines, including the EPIC of Itanium (IA-64, `itanium.axx`). Word sizes from 1 to 64 bits are set with `.bits::12` and the like, covering bit-slice and 4-bit machines. Floating-point immediates from half to quad precision use `!F` / `!D` / `!Q`.
+The `.vliw` declaration handles VLIW machines, including the EPIC of Itanium (IA-64, `itanium.axx`); `EPIC::` index sets and orders, scattered fields (`.vliwlayout`) and nested bundles (`!!&` with `.vliwsub`, Hexagon duplexes) are declared in the pattern file too. Word sizes from 1 to 64 bits are set with `.bits::12` and the like, covering bit-slice and 4-bit machines. Floating-point immediates from half to quad precision use `!F` / `!D` / `!Q`.
 
 ### Any processor, as long as its ISA is a one-to-one finite static transformation
 
@@ -118,9 +118,9 @@ axx has three independent implementations that produce byte-identical output for
 
 | Implementation | Source | Size | Notes |
 | --- | --- | --- | --- |
-| Paxx (Python) | `axx.py` | 14,378 lines | The reference implementation; new features land here first |
-| Caxx (C) | `caxx.c` | 25,016 lines | Fast: the x86\_64 hello world against about 24,000 patterns in about 0.1 s |
-| Faxx (Forth) | `faxx.fs`, `faxxsrc/` (69 files) | 15,882 lines | Runs on gforth, or compiles to an executable with ccforth |
+| Paxx (Python) | `axx.py` | 14,806 lines | The reference implementation; new features land here first |
+| Caxx (C) | `caxx.c` | 25,720 lines | Fast: the x86\_64 hello world against about 24,000 patterns in about 0.1 s |
+| Faxx (Forth) | `faxx.fs`, `faxxsrc/` (69 files) | 16,440 lines | Runs on gforth, or compiles to an executable with ccforth |
 
 The C and Forth versions carry their own 256-bit integer type, so expressions and the mini language wrap around exactly as the Python version does.
 
@@ -136,7 +136,7 @@ make faxx                                                # or build ./faxx with 
 
 ### Testing
 
-`test1` assembles every pattern file / source pair with caxx and paxx, 272 runs on each side, and compares the results with `cmp`. Besides the `-b` images it compares ELF objects (`-o`, ELF64 and ELF32), DWARF (`-g`), listings (`-v`), translated text (`-V`) and the diagnostics on standard error, including the `_err.s` files of lines a pattern file must refuse and the `_edge.s` files of lines at the edges of the ranges.
+`test1` assembles every pattern file / source pair with caxx and paxx, 278 runs on each side, and compares the results with `cmp`. Besides the `-b` images it compares ELF objects (`-o`, ELF64 and ELF32), DWARF (`-g`), listings (`-v`), translated text (`-V`) and the diagnostics on standard error, including the `_err.s` files of lines a pattern file must refuse and the `_edge.s` files of lines at the edges of the ranges.
 
 The two implementations are also checked against each other by differential fuzzing; the disagreements found that way are kept in `regress.axx` and `regress*.s`.
 
@@ -199,6 +199,7 @@ LLVM's AsmMatcher needed dedicated handling for Hexagon's mnemonic-less `r0 = r1
 | Technical manual (full reference) | `Technical_Manual.md` | `Technical_Manual_ja.md` |
 | Introduction paper | `axx_introduction_paper_en.md` | `axx_introduction_paper.md` |
 | ELF generalization | `elf_generalization_en.md` | `elf_generalization.md` |
+| VLIW / EPIC generalization | `vliw_epic_generalization_en.md` | `vliw_epic_generalization.md` |
 | Macro layer reference | `macro_en.md` | `MACRO.md` |
 | Mini language reference | `mini_en.md` | `MINI.md` |
 | Writing pattern files with AI | `axx_ai_pattern_guide_en.md` | `axx_ai_pattern_guide_ja.md` |

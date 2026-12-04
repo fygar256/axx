@@ -76,6 +76,13 @@ elf_generalization.md               the generalization of the ELF output, for
                                     RISC-V, MIPS, x86-64 and a 16-bit-word
                                     machine (Japanese)
 elf_generalization_en.md            the same (English)
+vliw_epic_generalization.md         the generalization of VLIW and EPIC
+                                    bundles: the steps that build a bundle,
+                                    EPIC:: index sets and orders, .vliwlayout
+                                    scattered fields, nested bundles (!!& and
+                                    .vliwsub), relocations, and the Itanium
+                                    and Hexagon duplex examples (Japanese)
+vliw_epic_generalization_en.md      the same (English)
 axx_ai_pattern_guide_ja.md          step-by-step guide to writing pattern
                                     files with AI: AI does the copying of the
                                     instruction tables, people set the scope
@@ -226,10 +233,10 @@ hexagon.axx                         Qualcomm Hexagon V5 to V73 scalar
                                     (mini-language globals); ELF32 objects
                                     with -o (R_HEX_*), every row checked
                                     against llvm-mc 19 and linked with ld.lld
-                                    19; explicit duplexes (duplex a \; b) with
-                                    the ICLASS from the classes of the two
-                                    sub-instructions, checked against llvm-mc
-                                    +duplex (manual 4.9)
+                                    19; explicit duplexes (a !!& b) as nested
+                                    bundles (.vliwsub) with the ICLASS and the
+                                    halves from EPIC:: index sets and sort,
+                                    checked against llvm-mc +duplex (manual 4.9)
 c6000.axx                           TI TMS320C6000 (C674x: the 32-bit
                                     instructions of the C62x, C64x, C64x+,
                                     C67x and C67x+, and the compact 16-bit
@@ -258,7 +265,8 @@ itanium.axx                         Intel Itanium (IA-64): all the instructions
                                     pseudo-ops), bundles with a negative
                                     instruction-bit count (slot 0 at the
                                     bottom) and EPIC:: templates chosen from
-                                    the units and the stops inside a bundle,
+                                    index sets of the units and the stops
+                                    inside a bundle (30 lines),
                                     in/loc/out from the latest alloc, gas
                                     operators (@gprel, @ltoff, @fptr ...),
                                     data1-data8; -o is ELF64 (RELA, R_IA64_*)
@@ -274,6 +282,18 @@ vliwlow.axx                         test pattern file for a negative
                                     the bottom, as in IA-64), stops inside a
                                     bundle (!!!! followed by an instruction
                                     or !!) and !!!! after an EPIC:: index
+vliwgen.axx                         test pattern file for EPIC:: index sets
+                                    and orders (sort and slot numbers), stops
+                                    inside a bundle and .vliwlayout scattered
+                                    template and slot fields
+vliwdir_err.axx                     test pattern file for the errors of the
+                                    EPIC::, .vliwlayout and .vliwsub
+                                    declarations
+vliwsub.axx                         test pattern file for nested bundles
+                                    (!!& and .vliwsub) with a function that
+                                    emits the word
+vliwsubn.axx                        the same without the function (the word
+                                    emitted as bytes)
 vliwslot.axx                        test pattern file for !!# (the number of
                                     the instruction in its bundle) in a
                                     non-EPIC VLIW: Hexagon-style parse bits
@@ -764,9 +784,10 @@ hexagon_reloc.s                     the relocating operands of hexagon.axx
                                     and addends match llvm-mc 19 and the
                                     objects link with ld.lld 19
 hexagon_err.s                       lines hexagon.axx must refuse
-hexagon_dup.s                       duplexes of hexagon.axx (both written
-                                    orders, same-class ordering, stores,
-                                    endloop nops); agrees with llvm-mc +duplex
+hexagon_dup.s                       duplexes of hexagon.axx, a !!& b (both
+                                    written orders, same-class ordering,
+                                    stores, endloop nops); agrees with llvm-mc
+                                    +duplex
 hexagon_dup_err.s                   duplexes hexagon.axx must refuse (not
                                     last, out of range, jumpr r31 with a
                                     store, stores that would be reordered)
@@ -855,6 +876,16 @@ vliwmode.s                          for vliwvar.axx, vliwpack.axx and
 vliwmode_err.s                      for vliwmode_err.axx: a packet larger
                                     than a fetch packet and a NOP instruction
                                     whose size is not one slot
+vliwgen.s                           for vliwgen.axx: sorted and reordered
+                                    bundles, index sets, stops inside a bundle
+vliwgen_err.s                       for vliwgen.axx and vliwdir_err.axx: a
+                                    bundle with no EPIC:: line, !!& without
+                                    .vliwsub, and the declaration errors
+vliwsub.s                           for vliwsub.axx and vliwsubn.axx: nested
+                                    bundles in var packets
+vliwsub_err.s                       for vliwsub.axx: too many instructions in
+                                    a nested bundle, lines outside their scope
+                                    and empty slots
 vliwreloc.s                         for vliwreloc.axx, vliwrelocp.axx,
                                     vliwrelocf.axx and vliwrelocx.axx:
                                     absolute and PC-relative references to an

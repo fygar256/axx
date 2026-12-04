@@ -16,6 +16,7 @@ defer gl-hook ( n -- )
 
 254 constant VLIW-SEP-C
 255 constant VLIW-STOP-C
+249 constant VLIW-SUB-C            \ `!!&`: 入れ子のバンドル (.vliwsub) の中の命令の区切り
 
 \ 文字定数 'c' の終わり (skip_squote_literal)
 : skip-squote ( a u i -- j ) { a u i } 0 0 0 { j k dg }
@@ -108,7 +109,11 @@ variable split-cpos
                 VLIW-STOP-C cmt-b sb-c k 4 + to k
               else
                 inq 0= if a u k 33 33 at2? else false then if
-                  VLIW-SEP-C cmt-b sb-c k 2 + to k
+                  k 2 + u < if a k 2 + + c@ 38 = else false then if
+                    VLIW-SUB-C cmt-b sb-c k 3 + to k
+                  else
+                    VLIW-SEP-C cmt-b sb-c k 2 + to k
+                  then
                 else c cmt-b sb-c  k 1+ to k then
               then
             then
@@ -130,7 +135,7 @@ variable split-cpos
 : vliw-cut ( a u nl -- n ) { a u nl } ar-mark -1 false { m r c }
   true split-quiet !  a u split-comment 2drop rstrip-ws { ca cu }  false split-quiet !
   cu 0> if
-    ca cu + 1- c@ VLIW-SEP-C = to c
+    ca cu + 1- c@ dup VLIW-SEP-C = swap VLIW-SUB-C = or to c
     nl if ca cu + 1- c@ VLIW-STOP-C <> if true to c then then
   then
   c if split-cpos @ to r  r 0< if u to r then then

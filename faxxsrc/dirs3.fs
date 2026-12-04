@@ -248,5 +248,7 @@ lazy-sb ms-b
     20 of endof
     21 of mode 0= if r exec-epic then endof
     22 of mode 0= if r exec-as then endof
+    23 of mode 0= if r exec-vliwlayout then endof
+    24 of mode 0= if r exec-vliwsub then endof
     30 of r mode dir-elf endof
   endcase ;

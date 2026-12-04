@@ -1,0 +1,15 @@
+/* vliwdir_err.axx -- EPIC・.vliwlayout・.vliwsub の宣言の誤り（試験は vliwgen_err.s を読む）
+.vliw::32::8::8::0x00
+EPIC::{1,2::0x1
+EPIC::1,2::0x1::0,0
+EPIC::1,2::0x1::0,1,2
+.vliwlayout::0xf000000f::0x0ff00000,0x0ff00000
+.vliwlayout::0x0::0
+.vliwsub::32::8::0xf0::0xff0,0xff000
+.vliwsub::32::8::0x0f000000::0x00ff0000,0x0000ff00::Bad
+.vliwsub::32::40::0x1::0x2
+.vliwsub::8::8::0x0::0xff00
+.vliwsub::32::8
+A !a :: :: 0xa0|(a&15) :: 1
+B !a :: :: 0xb0|(a&15) :: 2
+C !a :: :: 0xc0|(a&15) :: 3

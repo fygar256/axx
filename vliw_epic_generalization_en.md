@@ -1,0 +1,316 @@
+# The generalization of VLIW and EPIC — how axx builds bundles
+
+axx assembles not only one instruction per line but also machines that
+**pack several instructions into one word (a bundle)**: VLIW (Very Long
+Instruction Word) machines and the EPIC (Explicitly Parallel Instruction
+Computing) of Intel Itanium are the typical ones. How a bundle is built differs
+from machine to machine:
+
+- how many bits each instruction takes and in what order they go (from the
+  top, from the bottom, or into scattered fields)
+- whether there is a "template" field chosen from the kinds of the
+  instructions, and where it is
+- whether the instructions stay in the written order or move to the slot their
+  kind requires
+- what fills the empty slots, or whether the bundle is packed without filling
+- whether a bundle holds a smaller bundle inside (Hexagon's duplex)
+
+axx writes all of these as **declarations in the pattern file**; the assembler
+itself has no per-machine branches. This document gathers the declarations and
+the steps that build a bundle from them.
+
+There are three implementations, `axx.py` (Paxx), `caxx.c` (Caxx) and
+`faxxsrc/` (Faxx, Forth), and they give byte-identical bundles for the same
+input.
+
+---
+
+## 1. Overview of the notation
+
+### 1.1 In the source
+
+| Notation | Meaning |
+|---|---|
+| `a !! b !! c` | put instructions a, b and c in one bundle |
+| `a !! b !!!!` | the stop at the end of the bundle (Itanium's `;;`); it is the value of `!!!!` in the template expression |
+| `a !!!! b !! c` | a stop inside the bundle (after a); used to match `EPIC::` |
+| `a !!& b` | a nested bundle (Hexagon's duplex) in one slot |
+| `!!` at the end or the start of a line | continue the bundle on the next line |
+
+In pattern expressions, `!!!` is the number of instructions in the bundle,
+`!!#` the slot number of the instruction being assembled, and `!!!!` the stop
+at the end of the bundle (0 or 1).
+
+### 1.2 In the pattern file
+
+| Declaration | Role |
+|---|---|
+| `.vliw::<bundle bits>::<instruction bits>::<template bits>::<NOP>[::<mode>]` | the bundle size, the instruction width, the template width and position, the NOP that fills empty slots, and the mode (`fixed`, `var`, `pack`) |
+| `.vliwlayout::<template mask>::<slot mask>,...` | put the template and the slots in scattered fields |
+| `EPIC::<index list>::<template expression>[::<order>]` | the table from the list of instruction indexes to the template and the slot of each instruction |
+| the fourth field of a pattern line | the instruction's index (the key for `EPIC::`) |
+| `.vliwsub::<bits>::<instruction bits>::<template mask>::<slot mask>,...[::<function>]` | the shape of a nested bundle joined with `!!&` |
+
+---
+
+## 2. The steps that build a bundle (`fixed`)
+
+In the `fixed` mode a bundle has a fixed number of slots and a template field.
+axx builds it in this order.
+
+1. **Assemble each slot.** The instructions between `!!` are assembled from the
+   patterns as ordinary lines. Each instruction has the **index** in the
+   fourth field of its pattern line. The positions of inner `!!!!` are kept as
+   a mask, bit k meaning "after slot k".
+2. **Look up the `EPIC::` table.** The first line whose index list and
+   inner-stop mask both match is used (section 3). Without a template field
+   (template bits 0 and a zero `.vliwlayout` template mask) the table is not
+   used, and the bundle is built with template 0 in the written order. No
+   matching line is the error "No vliw instruction-set defined."
+3. **Evaluate the template expression.** The matching line's expression is
+   evaluated with `!!#` = 0 and `!!!!` = the stop at the end of the bundle, and
+   cut to the template width.
+4. **Reorder.** If the matching line has an order, it decides which
+   instruction goes to slot k (section 3.3).
+5. **Fill the empty slots** with the `.vliw` NOP (bytes, or a quoted
+   instruction). Instructions that do not fit are an error.
+6. **Place the fields.** The value of each slot's instruction and the template
+   value go into the fields of the bundle (section 4).
+7. **Emit the bytes** of the bundle value in the `.bits` byte order. `-o`
+   relocations are attached at this step (section 6).
+
+---
+
+## 3. The `EPIC::` table
+
+### 3.1 Index lists
+
+```
+EPIC::1,2::0x8|!!!!
+EPIC::1,2!!!!,2::0x02|!!!!
+```
+
+Indexes are separated by `,`. A `!!!!` after an index means "there is a stop
+inside the bundle after that instruction"; a line matches only when both the
+index list and the positions of the inner stops are the same. The stop at the
+end of the bundle is not matched; it is the value of `!!!!` in the template
+expression.
+
+### 3.2 Index sets
+
+```
+EPIC::{1,5},2::0x10
+```
+
+`{a,b,...}` is an **index set**: it matches when the instruction's index at
+that position is any of the set. Without sets, every list that gives the same
+template had to be written out. On Itanium the A-type instructions (which fit
+an M or an I slot) and the unitless nop, hint and break made 578 `EPIC::`
+lines; with sets they are 30 (section 7.1).
+
+### 3.3 Order
+
+```
+EPIC::{1,2},{1,2}::0x11::sort
+EPIC::3,{1,2}::0x33::1,0
+```
+
+The third field is the **order**.
+
+- Without it, the instructions go to slots 0, 1, ... in the written order.
+- `sort` places them by index value, smallest first (ties keep the written
+  order).
+- A list of numbers gives, for the i-th written instruction, the slot it goes
+  to. `1,0` puts the first one in slot 1 and the second one in slot 0. It
+  names each of 0 to (number of instructions − 1) once.
+
+Reordering is for hardware that fixes "this kind of instruction goes to this
+slot" while the writer should not have to care about the order. In a Hexagon
+duplex, which of the two sub-instructions goes to the upper half depends on
+their kinds (section 7.2).
+
+In a reordered bundle every instruction must take one slot, and no instruction
+may carry an `-o` relocation (both are errors).
+
+---
+
+## 4. Placing the fields
+
+### 4.1 The default placement of `.vliw`
+
+```
+.vliw::128::41::5::00          /* slots 0, 1, 2 from the top, the template at the right (bottom)
+.vliw::128::-41::5::00         /* from the bottom (slot 0 just above the template); IA-64
+.vliw::128::41::-5::00         /* the template at the left (top)
+```
+
+A positive instruction-bit count puts slot 0 at the top, a negative one at the
+bottom. A positive template-bit count puts the template at the right end, a
+negative one at the left end. The number of slots is
+`(bundle bits − template bits) ÷ instruction bits`.
+
+### 4.2 Scattered fields (`.vliwlayout`)
+
+```
+.vliw::32::8::8::0x00
+.vliwlayout::0xf000000f::0x0ff00000,0x000ff000,0x00000ff0
+```
+
+This declaration is for machines whose template or slots are not contiguous
+fields. The template value goes into the set bits of the template mask, and
+the value of the instruction in slot k into the set bits of the slot k mask,
+both **filled from the lowest bit up**. In the example, the low 4 bits of the
+template land in bits 3-0 of the bundle and the high 4 bits in bits 31-28.
+
+- With `.vliwlayout`, the placement of section 4.1 (the signs of the
+  instruction and template bit counts) is not used. The number of slots is the
+  number of slot masks, and the template width is the number of set bits in
+  the template mask.
+- Each slot mask has as many bits set as the instruction bits. No two masks
+  (the template mask included) overlap. At most 16 slot masks.
+- A zero template mask builds the bundle without looking up `EPIC::`.
+
+### 4.3 The deposit operation
+
+Depositing a value v into a mask m walks the set bits of m from the lowest one
+up and places the bits of v there, lowest first.
+
+```
+deposit(m, v):
+    out = 0; k = 0
+    for b in 0 .. 255:
+        if bit b of m is 1:
+            if bit k of v is 1: set bit b of out
+            k = k + 1
+    return out
+```
+
+The bundle value is
+`deposit(template mask, template) | deposit(slot 0 mask, instruction 0) | ...`.
+
+---
+
+## 5. Nested bundles (`!!&` and `.vliwsub`)
+
+### 5.1 Notation
+
+```
+.vliwsub::32::13::0xe0002000::0x1fff0000,0x1fff::dxw
+```
+
+```
+r5 = add(r6,r7) !! r0 = add(r0,#1) !!& r1 = memw(r2+#4)
+```
+
+Instructions joined with `!!&` in a slot are assembled into one word, a
+**nested bundle**. Seen from the outer bundle, a nested bundle is an ordinary
+slot.
+
+### 5.2 The steps
+
+1. The instructions between `!!&` are assembled one by one, trying **only
+   pattern lines with an index (the fourth field)**. Conversely, outside a
+   nested bundle only lines without an index are tried. This lets the same
+   spelling (Hexagon's `r0 = add(r0,#1)` and so on) have one line as an
+   ordinary instruction and another as a sub-instruction.
+2. The index list (with no inner stops) looks up the `EPIC::` table for the
+   template and the order.
+3. The reordered instructions are deposited into the `.vliwsub` slot masks and
+   the template into the template mask, giving a value w of `<bits>` bits.
+4. Without a function, w is emitted as `(bits + 7) ÷ 8` bytes in the `.bits`
+   byte order. With one, `function(w, !!#, !!!)` is called and the words of
+   `.emit` and the return value become the slot's words. The function is
+   written in the mini language (`.func`) and can keep state across packets in
+   globals (`.global`).
+
+### 5.3 Rules
+
+- Each instruction inside takes `(instruction bits + 7) ÷ 8` bytes, and there
+  are at most as many as slot masks.
+- A relocation inside a nested bundle is an error.
+- `!!&` in a pattern file without `.vliwsub` is an error (the rest of the line
+  is not silently dropped).
+- It works in the `fixed`, `var` and `pack` modes.
+- Write `.vliwsub` and the `EPIC::` lines it uses **early** in the pattern
+  file (before the ordinary instruction lines). After matching, axx returns to
+  the directive state as of the chosen line, so a declaration written later
+  stops applying when an ordinary instruction line is chosen. A `.check` that
+  narrows the sub-instruction variables goes, on the contrary, after the
+  ordinary instruction lines.
+
+---
+
+## 6. `-o` relocations
+
+- A bundle whose slots are laid out byte by byte in source order (no template,
+  instruction bits a multiple of 8, no spare bits, and the position of slot 0
+  matching the byte order) gets relocations at word positions, as an ordinary
+  line does.
+- Any other bundle follows the IA-64 psABI: the position is the bundle's
+  address plus the slot number, and a PC-relative field counts from the start
+  of the bundle. A `.vliwlayout` bundle always uses this form.
+- Relocations in a reordered bundle and inside a nested bundle are errors.
+
+---
+
+## 7. Examples
+
+### 7.1 Intel Itanium (`itanium.axx`)
+
+```
+.vliw::128::-41::5::0x8000000
+EPIC::{1,5,7,8,11},{2,5,7,8},{2,5,7,8}::0x0|!!!!            /* MII
+EPIC::{1,5,7,8,11},{2,5,7,8}!!!!,{2,5,7,8}::0x2|!!!!        /* MI;;I
+EPIC::{1,5,7,8,11,12}!!!!,{1,5,7,8,11},{2,5,7,8}::0xa|!!!!  /* M;;MI
+EPIC::{1,5,7,8,11},{2,5,7,8},10::0x10|1                     /* MIB (the B ends the group)
+...
+```
+
+A 128-bit bundle holds three 41-bit instructions and a 5-bit template. The
+indexes are 1 M, 2 I, 3 F, 4 B, 5 A (M or I), 6 L+X, 7 unitless nop and hint
+(M, I, F), 8 unitless break (M, I, F, B), 9 B for slot 2 only, 10 B that ends
+an instruction group (adds a stop), 11 M that starts an instruction group
+(alloc, flushrs, loadrs), and 12 M that ends one (itc.d and others that need a
+stop after them). Sets let one line say that A-type instructions and nops fit
+any slot of their units.
+
+### 7.2 Qualcomm Hexagon duplexes (`hexagon.axx`)
+
+A Hexagon duplex packs two 13-bit sub-instructions into one 32-bit word.
+Which one goes to the upper half (bits 28-16) and which to the lower half
+(12-0) depends on their classes (A, L1, L2, S1, S2), and the ICLASS (bits 31-29
+and 13) depends on the pair of classes.
+
+```
+.vliwsub::32::13::0xe0002000::0x1fff0000,0x1fff::dxw
+EPIC::{indexes of A},{indexes of A}::0x3::sort
+...
+```
+
+- A sub-instruction's index is its class rank × 64 plus its rank within the
+  class by the encoding with the fields zeroed. `sort` then gives the same
+  halves as llvm-mc.
+- The ICLASS goes into the `.vliwsub` template mask `0xe0002000` (scattered
+  fields of 3 bits and 1 bit).
+- Two stores keep the written order (order `0,1`); the pairs llvm-mc does not
+  make into a duplex have no `EPIC::` line, so they give "No vliw
+  instruction-set defined."
+- When an endloop needs words before the duplex for its parse bits, the
+  function `dxw` adds nops.
+
+Every pair (4,932 packets) has been checked byte by byte against llvm-mc 19
+(`-mattr=+duplex`).
+
+---
+
+## 8. Tests
+
+`test1` (Caxx and Paxx) and `test2` (Caxx and Faxx) compare these pairs.
+
+| Pattern file | Source | What is compared |
+|---|---|---|
+| `vliwgen.axx` | `vliwgen.s`, `vliwgen_err.s` | index sets, orders, inner stops and `.vliwlayout`, and their errors |
+| `vliwdir_err.axx` | `vliwgen_err.s` | errors in the `EPIC::`, `.vliwlayout` and `.vliwsub` declarations |
+| `vliwsub.axx`, `vliwsubn.axx` | `vliwsub.s`, `vliwsub_err.s` | nested bundles (with and without a function) and their errors |
+| `itanium.axx` | `itanium*.s` | IA-64 bundles (checked against gas) |
+| `hexagon.axx` | `hexagon_dup.s`, `hexagon_dup_err.s` | duplexes (checked against llvm-mc) |

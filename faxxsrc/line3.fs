@@ -7,6 +7,8 @@ variable vliw-flag-dummy
 
 defer vliw-process ( la lu idxs flag idx -- vflag )      \ `!!` で区切った VLIW パケット
 : vliw-process-nn31 2drop 2drop drop false ; bind vliw-process-nn31 vliw-process
+defer lineassemble-slot ( a u idx -- idxs flag idx )     \ 1 スロット (`!!&` なら入れ子のバンドル。vliw.fs)
+bind lineassemble2 lineassemble-slot
 defer elf-line-begin ( -- )                              \ -o のパス 2 の追跡の起点
 : elf-line-begin-nn32 ; bind elf-line-begin-nn32 elf-line-begin
 defer elf-line-end ( -- )
@@ -48,6 +50,8 @@ defer macro-reset-pass ( -- )
 
 : lstrip-sp ( a u -- a' u' ) begin dup 0> if over c@ 32 = else false then while 1 /string repeat ;
 : first-vliw? ( a u -- f ) lstrip-tab dup 0> if drop c@ vliw-sep? else 2drop false then ;
+: first-brk? ( a u -- f ) lstrip-tab dup 0> if drop c@ vliw-brk? else 2drop false then ;
+: first-sub? ( a u -- f ) lstrip-tab dup 0> if drop c@ VLIW-SUB-C = else 2drop false then ;
 
 : textmode-label? ( -- f )
   textmode @ 0= if false exit then
@@ -101,10 +105,10 @@ defer macro-reset-pass ( -- )
   la lu vliw-parts vliw-cnt !  0 vliw-slot !
   elf-line-begin
   gl-line-mark                       \ pack で組み直すときにグローバルをバンドルの前の値へ戻す
-  la lu 0 lineassemble2 { idxs flag idx }
+  la lu 0 lineassemble-slot { idxs flag idx }
   elf-line-end  false sec-frame !
   flag 0= if
-    la lu first-vliw? report? and if empty-slot-msg diag-e then
+    la lu first-brk? report? and if empty-slot-msg diag-e then
     false exit
   then
   textmode-label? if add-label-text then
@@ -116,6 +120,11 @@ defer macro-reset-pass ( -- )
   idx lu < if
     la idx + lu idx - lstrip-sp first-vliw? vliw-flag @ 0= and if
       report? if no-vliw-msg diag-e then
+      false exit
+    then
+    \ `.vliwsub` の無いパターンで `!!&` が続く行もエラー (axx.py の lineassemble() と同じ)
+    la idx + lu idx - lstrip-sp first-sub? if
+      report? if s"  error - '!!&' joins the instructions of a nested bundle, but the pattern file has no .vliwsub." diag-e then
       false exit
     then
   then

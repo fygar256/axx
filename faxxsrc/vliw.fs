@@ -7,6 +7,12 @@ variable vbuf-n
 64 QB * lazy vidx
 variable vidx-n
 variable vstops                    \ 束の途中の停止 (ビット k がスロット k の後ろ)
+create vsl 65 cells allot          \ k 番目のスロットの頭 (vbuf の中の位置。並べ替えの検査に使う)
+\ 後で読み込むファイル (elf5.fs) が結ぶ口。op 0: ( -- n ) 今の参照の数、op 1: ( n0 -- f ) n0 番から後に
+\ 語に付いた参照があるか、op 2: ( w slot cnt -- ok ) `.vliwsub` の関数を呼んで出したワードを objl に置く
+defer vliw-hook ( ... op -- ... )
+: vliw-hook-nnv4 case 0 of 0 endof 1 of drop false endof 2 of drop drop drop false endof endcase ;
+bind vliw-hook-nnv4 vliw-hook
 
 : vb-append ( -- )
   nobj @ 0 ?do
@@ -22,13 +28,46 @@ variable vstops                    \ 束の途中の停止 (ビット k がス�
   begin i u < if a i + c@ dup 32 = over 9 = or over 10 = or over 13 = or swap 12 = or else false then while i 1+ to i repeat
   i u < if a i + c@ else 0 then ;
 
-\ idxlst と EPIC の組の添字列が同じか
-: epic-match? ( k -- f ) { k }
-  vliw-stops-a k cells + @ vstops @ <> if false exit then
+\ 索引の並び ib (n 個の q) と途中の停止 st が EPIC の組 k に当たるか (集合なら含まれるか)。
+\ axx.py の _epic_match() と同じ
+: epic-match-in? ( k ib n st -- f ) { k ib n st }
+  vliw-stops-a k cells + @ st <> if false exit then
   vliw-idx-a k cells + @ { arr }
-  arr arr-n vidx-n @ <> if false exit then
-  vidx-n @ 0 ?do arr i arr-item item-q vidx i QB * + q= 0= if false unloop exit then loop
+  arr 0 ia-num n <> if false exit then
+  n 1+ { p }
+  n 0 ?do
+    arr i 1+ ia-num { c }
+    false { hit }
+    c 0 ?do arr p i + arr-item item-q ib j QB * + q= if true to hit then loop
+    p c + to p
+    hit 0= if false unloop exit then
+  loop
   true ;
+: epic-match? ( k -- f ) vidx vidx-n @ vstops @ epic-match-in? ;
+: epic-find ( ib n st -- k | -1 ) { ib n st }
+  vliw-set @ 0 ?do i ib n st epic-match-in? if i unloop exit then loop -1 ;
+
+\ 当たった組 k の並べ方で、スロット q に置く命令 (書いた順の番号) を vperm に入れる (k が負なら書いた順)。
+\ axx.py の _epic_order() と同じ (sort は索引の小さい順、等しければ書いた順)。並べ替えれば真
+create vperm 64 cells allot
+: epic-order ( k ib n -- moved ) { k ib n }
+  n 0 ?do i vperm i cells + ! loop
+  k 0< if false exit then
+  vliw-idx-a k cells + @ { arr }
+  arr 0 ia-num { m }  m 1+ { p }
+  m 0 ?do arr i 1+ ia-num p + to p loop
+  arr p ia-num { kind }
+  kind 1 = if
+    n 1 ?do
+      vperm i cells + @ { t }  i 1- { b }
+      begin b 0>= if ib vperm b cells + @ QB * + q>n ib t QB * + q>n > else false then while
+        vperm b cells + @ vperm b 1+ cells + !  b 1- to b
+      repeat
+      t vperm b 1+ cells + !
+    loop
+  then
+  kind 2 = if n 0 ?do i vperm arr p 1+ i + ia-num cells + ! loop then
+  false n 0 ?do vperm i cells + @ i <> if drop true then loop ;
 
 \ 組み立てた res を出力する
 : vliw-emit ( res vbits -- ) { res vbits }
@@ -92,81 +131,121 @@ variable vstops                    \ 束の途中の停止 (ビット k がス�
   elf-emit-relocs
   nobj @ 0 ?do i obj-q i vb-q q! loop ;
 
-: vliw-build ( k -- ok ) { k }
-  vliw-bits @ abs { vbits }
-  vliw-instbits @ q-ones { im }
-  vliw-tmplbits @ abs q-ones { tm }
-  vbits q-ones { pm }
-  0 vliw-slot !                  \ テンプレートの式では !!# は 0 (axx.py と同じ)
+: vliw-reloc-msg ( -- ) s"  error - VLIW: a relocation in a bundle whose instructions an EPIC order reorders is not supported." diag-e ;
+\ 組み立ての途中の値 (1 語の局所変数を抑えるため。gforth 0.7.3 の局所の領域があふれる)
+variable vb-lay  variable vb-at  variable vb-ibyte  variable vb-noi  variable vb-nv  variable vb-vbits
+\ テンプレートの式を評価する (k が負なら 0)。テンプレートの式では !!# は 0 (axx.py と同じ)
+: vb-template ( k -- q ) { k }
+  0 vliw-slot !
   undef-flag @ { prior }  false undef-flag !
-  vliw-pat-a k cells + @ vliw-pat-u k cells + @ 0 expr-pat drop
+  k 0< if s" 0" else vliw-pat-a k cells + @ vliw-pat-u k cells + @ then 0 expr-pat drop
   undef-flag @ report? and if true had-error ! then
-  prior undef-flag @ or undef-flag !
-  tm qand { templ }
-  vliw-instbits @ 7 + 8 / { ibyte }
-  vbits vliw-tmplbits @ abs - vliw-instbits @ / { noi }
-  noi 0<= if
-    mb-reset s"  error - .vliw: vliwtemplatebits (" mb+ vliw-tmplbits @ mb-n s" ) leaves no room for instruction slots in a " mb+
-    vbits mb-n s" -bit packet (vliwinstbits=" mb+ vliw-instbits @ mb-n s" )." mb+ mb-get diag-e false exit
-  then
-  ibyte noi * { target }
-  vbuf-n @ { nv }
-  nv target > if
-    mb-reset s"  error - VLIW: the packet's instructions take " mb+ nv mb-n s"  byte(s) but its slots hold only " mb+ target mb-n s" ." mb+ mb-get diag-e
-    target to nv
-  else
-    target nv - { deficit }
-    deficit ibyte / { fulls }  deficit ibyte mod { rem }
-    fulls vliw-ninst @ vliw-ninst @ fulls + vliw-nops 0= if false exit then
-    vbuf-n @ to nv
-    rem 0> if
-      rem 0 ?do
-        i vliw-nopn @ < if vliw-nop i + c@ else 0 then qn  vbuf nv QB * + q!  nv 1+ to nv
-      loop
+  prior undef-flag @ or undef-flag ! ;
+: vb-layout-ok? ( -- f )
+  vb-lay @ 0= if true exit then
+  VG-NLS vg @ 0 ?do
+    VG-LS vg i QB * + q-popcnt vliw-instbits @ <> if
+      mb-reset s"  error - .vliwlayout: a slot mask must have as many bits set as the instruction bits ("
+      mb+ vliw-instbits @ mb-n s" )." mb+ mb-get diag-e false unloop exit
     then
-  then
-  \ スロットがソースの順にバイト単位で並ぶ形 (ビッグエンディアンでテンプレートが無く、
-  \ 命令のビット数が 8 の倍数で、バンドルに余りが無い) だけ、ワード位置のままリロケーションを付けられる
-  \ スロットがソースの順にバイト単位で並ぶ形 (テンプレートが無く、命令のビット数が 8 の倍数で、
-  \ バンドルに余りが無く、スロット 0 が上位ならビッグエンディアン、下位ならリトルエンディアン) は、
-  \ ワード位置のままリロケーションを付ける。ほかの形は IA-64 の psABI と同じく、位置をバンドルの
-  \ 番地 + スロットの番号にし、PC 相対の欄はバンドルの頭から数える (axx.py の vliwprocess() と同じ)
-  pass @ 2 = o-obj-u @ 0<> and if elf-has-refs? else false then if
-    vliw-tmplbits @ 0= vliw-instbits @ 8 mod 0= and vbits noi vliw-instbits @ * = and
-    endian-big @ 0= vliw-lowfirst @ 0<> = and if
-      nv vbuf-n !  vliw-bundle-relocs
-    else
-      ibyte vliw-slotb !  nv vbuf-n !  vliw-bundle-relocs  0 vliw-slotb !
-    then
-  then
-  0 { cnt } 0 { r }  q0 to r
-  noi 0 ?do
-    q0 { vv }
-    endian-big @ 0= if
-      ibyte 0 ?do
-        cnt nv < if cnt vb-q @ 255 and qn i 8 * qshl vv qor to vv then
-        cnt 1+ to cnt
-      loop
-    else
-      ibyte 0 ?do
-        vv 8 qshl to vv
-        cnt nv < if cnt vb-q @ 255 and qn vv qor to vv then
-        cnt 1+ to cnt
-      loop
-    then
-    vliw-lowfirst @ if
-      vv im qand vliw-instbits @ i * qshl r qor to r
-    else
-      r vliw-instbits @ qshl vv im qand qor to r
+  loop true ;
+\ 並べ方 (EPIC の第 3 欄): スロット q に置く命令。並べ替えるときは、どの命令も 1 スロット
+: vb-reorder ( k -- ok ) { k }
+  vidx-n @ vliw-ninst @ = if k vidx vidx-n @ epic-order else false then 0= if true exit then
+  vliw-ninst @ 0 ?do
+    vsl i 1+ cells + @ vsl i cells + @ - vb-ibyte @ <> if
+      s"  error - VLIW: an EPIC order reorders the instructions, so each must take one slot." diag-e
+      false unloop exit
     then
   loop
-  r pm qand to r
-  vliw-tmplbits @ 0< if
-    templ vbits vliw-tmplbits @ abs - qshl r qor
+  pass @ 2 = o-obj-u @ 0<> and if elf-has-refs? else false then if vliw-reloc-msg false exit then
+  vbuf-n @ QB * allocate throw { tb }
+  vbuf tb vbuf-n @ QB * move
+  vliw-ninst @ 0 ?do
+    tb vperm i cells + @ vb-ibyte @ * QB * +  vbuf i vb-ibyte @ * QB * +  vb-ibyte @ QB * move
+  loop
+  tb free throw  true ;
+\ 埋める NOP を足す (入りきらなければエラーにして切る)。vb-nv に語の数
+: vb-fill ( -- ok )
+  vb-ibyte @ vb-noi @ * { target }
+  vbuf-n @ vb-nv !
+  vb-nv @ target > if
+    mb-reset s"  error - VLIW: the packet's instructions take " mb+ vb-nv @ mb-n s"  byte(s) but its slots hold only " mb+ target mb-n s" ." mb+ mb-get diag-e
+    target vb-nv !  true exit
+  then
+  target vb-nv @ - { deficit }
+  deficit vb-ibyte @ / { fulls }
+  fulls vliw-ninst @ vliw-ninst @ fulls + vliw-nops 0= if false exit then
+  vbuf-n @ vb-nv !
+  deficit vb-ibyte @ mod 0 ?do
+    i vliw-nopn @ < if vliw-nop i + c@ else 0 then qn  vbuf vb-nv @ QB * + q!  1 vb-nv +!
+  loop
+  true ;
+\ スロットがソースの順にバイト単位で並ぶ形 (テンプレートが無く、命令のビット数が 8 の倍数で、
+\ バンドルに余りが無く、スロット 0 が上位ならビッグエンディアン、下位ならリトルエンディアン) は、
+\ ワード位置のままリロケーションを付ける。ほかの形は IA-64 の psABI と同じく、位置をバンドルの
+\ 番地 + スロットの番号にし、PC 相対の欄はバンドルの頭から数える (axx.py の vliwprocess() と同じ)
+: vb-relocs ( -- )
+  pass @ 2 = o-obj-u @ 0<> and if elf-has-refs? else false then 0= if exit then
+  \ `.vliwlayout` の束は欄が飛び飛びなので、いつもバンドルの番地 + スロットの番号
+  vb-lay @ 0= vliw-tmplbits @ 0= and vliw-instbits @ 8 mod 0= and vb-vbits @ vb-noi @ vliw-instbits @ * = and
+  endian-big @ 0= vliw-lowfirst @ 0<> = and if
+    vb-nv @ vbuf-n !  vliw-bundle-relocs
+  else
+    vb-ibyte @ vliw-slotb !  vb-nv @ vbuf-n !  vliw-bundle-relocs  0 vliw-slotb !
+  then ;
+\ スロット j の命令の値 (ibyte 語から)
+: vb-slot-val ( j -- q ) { j }
+  q0 { vv }  j vb-ibyte @ * { c0 }
+  endian-big @ 0= if
+    vb-ibyte @ 0 ?do
+      c0 i + vb-nv @ < if c0 i + vb-q @ 255 and qn i 8 * qshl vv qor to vv then
+    loop
+  else
+    vb-ibyte @ 0 ?do
+      vv 8 qshl to vv
+      c0 i + vb-nv @ < if c0 i + vb-q @ 255 and qn vv qor to vv then
+    loop
+  then
+  vv vliw-instbits @ q-ones qand ;
+: vb-pack ( -- r )
+  q0 { r }
+  vb-noi @ 0 ?do
+    vb-lay @ if
+      VG-LS vg i QB * + i vb-slot-val q-deposit r qor to r
+    else vliw-lowfirst @ if
+      i vb-slot-val vliw-instbits @ i * qshl r qor to r
+    else
+      r vliw-instbits @ qshl i vb-slot-val qor to r
+    then then
+  loop
+  r vb-vbits @ q-ones qand ;
+\ k はテンプレートの組 (負ならテンプレート 0・書いた順)。`.vliwlayout` があれば、テンプレートとスロットを
+\ その欄へ下から詰める (axx.py の vliwprocess() と同じ)
+: vliw-build ( k -- ok ) { k }
+  vliw-bits @ abs vb-vbits !
+  VG-HASL vg @ vb-lay !
+  vb-lay @ if VG-LT vg q-popcnt else vliw-tmplbits @ abs then vb-at !
+  k vb-template vb-at @ q-ones qand { templ }
+  vliw-instbits @ 7 + 8 / vb-ibyte !
+  vb-lay @ if VG-NLS vg @ else vb-vbits @ vb-at @ - vliw-instbits @ / then vb-noi !
+  vb-layout-ok? 0= if false exit then
+  k vb-reorder 0= if false exit then
+  vb-noi @ 0<= if
+    mb-reset s"  error - .vliw: vliwtemplatebits (" mb+ vliw-tmplbits @ mb-n s" ) leaves no room for instruction slots in a " mb+
+    vb-vbits @ mb-n s" -bit packet (vliwinstbits=" mb+ vliw-instbits @ mb-n s" )." mb+ mb-get diag-e false exit
+  then
+  vb-fill 0= if false exit then
+  vb-relocs
+  vb-pack { r }
+  vb-lay @ if
+    VG-LT vg templ q-deposit r qor
+  else vliw-tmplbits @ 0< if
+    templ vb-vbits @ vliw-tmplbits @ abs - qshl r qor
   else
     r vliw-tmplbits @ qshl templ qor
-  then { res }
-  res vbits vliw-emit true ;
+  then then
+  vb-vbits @ vliw-emit true ;
 
 : vliw-empty-slot ( -- ) s"  error - VLIW: empty slot in the packet (nothing before or after a '!!')." diag-e ;
 
@@ -207,7 +286,7 @@ variable vstops                    \ 束の途中の停止 (ビット k がス�
     then
     0 vliw-slot !
     0 true elf-slot-begin
-    la lu 0 lineassemble2 { ni nf nidx }
+    la lu 0 lineassemble-slot { ni nf nidx }
     elf-slot-end
     nf 0= if false exit then
     la lu ni nf nidx vliw-process exit
@@ -217,9 +296,12 @@ variable vstops                    \ 束の途中の停止 (ビット k がス�
   nv pc +!
   true ;
 
+: no-sub-msg ( -- ) s"  error - '!!&' joins the instructions of a nested bundle, but the pattern file has no .vliwsub." diag-e ;
+: vsl-mark ( k -- ) vbuf-n @ swap cells vsl + ! ;    \ k 番目のスロットの頭
+
 : vliw-process-impl ( la lu idxs flag idx -- vflag ) { la lu idxs flag idx }
   0 vbuf-n !  0 vidx-n !
-  vb-append  idxs vidx-add
+  0 vsl-mark  vb-append  idxs vidx-add
   0 vliw-stop !  1 { ns }       \ ns は次の命令の番号 (!!#)
   0 vstops !                    \ 束の途中の停止 (`!!!!` の後ろに命令か `!!` が続く)
   begin
@@ -233,37 +315,144 @@ variable vstops                    \ 束の途中の停止 (ビット k がス�
       then
       la idx + c@ VLIW-SEP-C = if idx 1+ to idx then
       la lu idx peek-lstrip { pk }
-      pk 0= pk VLIW-SEP-C = or pk VLIW-STOP-C = or if vliw-empty-slot false exit then
+      pk 0= pk VLIW-SEP-C = or pk VLIW-STOP-C = or pk VLIW-SUB-C = or if vliw-empty-slot false exit then
       pk 46 = if
         s"  error - directives (e.g. .section/.endsection/.INCLUDE) are not allowed inside VLIW slots (the packet's PC has not advanced yet at this point in the packet)." diag-e
         false exit
       then
       ns vliw-slot !
       vbuf-n @ false elf-slot-begin
-      la lu idx lineassemble2 { ni nf nidx }
+      la lu idx lineassemble-slot { ni nf nidx }
       elf-slot-end
       nf 0= if false exit then
-      ns 1+ to ns
       nidx to idx
+      ns 63 < if ns vsl-mark then
+      ns 1+ to ns
       vb-append  ni vidx-add
       true
-    else false then then
+    else idx lu < if la idx + c@ VLIW-SUB-C = else false then if
+      no-sub-msg false exit
+    else false then then then
   0= until
+  ns 64 < if ns vsl-mark then
   vliw-mode @ if la lu vliw-emit-var exit then
   ns vliw-ninst !
-  vliw-tmplbits @ 0= if
-    1 arr-new { ia } q0 ia 0 arr-item item-num!
-    ia vliw-idx-a !  s" 0" hdup vliw-pat-u ! vliw-pat-a !  1 vliw-set !
-  then
   vliw-instbits @ 0= if s"  error - vliwinstbits is zero; cannot compute instruction slots." diag-e false exit then
-  false { done }  false { ok }
-  vliw-set @ 0 ?do
-    done 0= if
-      i epic-match? vliw-tmplbits @ 0= or if
-        i vliw-build to ok  true to done
+  \ テンプレートが無ければ EPIC の表を引かず、テンプレート 0・書いた順で組む (表は消さない)
+  vliw-tmplbits @ 0<> VG-HASL vg @ if VG-LT vg q-zero? 0= else false then or if
+    vidx vidx-n @ vstops @ epic-find { k }
+    k 0< if s"  error - No vliw instruction-set defined." diag-e false exit then
+    k vliw-build
+  else
+    -1 vliw-build
+  then ;
+bind vliw-process-impl vliw-process
+
+\ ---- 入れ子のバンドル (.vliwsub) ----
+MAXOBJ QB * lazy sbuf
+variable sbuf-n
+create sidx 64 QB * allot
+variable sidx-n
+create ssl 65 cells allot          \ 入れ子の k 番目の命令の頭 (sbuf の中)
+
+\ idx から始まるスロットが `!!&` で結んだ入れ子のバンドルか
+: slot-has-sub? ( a u idx -- f ) { a u idx }
+  u idx ?do
+    a i + c@ vliw-sep? if false unloop exit then
+    a i + c@ VLIW-SUB-C = if true unloop exit then
+  loop false ;
+
+\ `!!&` で結んだ命令を `.vliwsub` の入れ子のバンドルとして 1 語に組む (axx.py の _subbundle())。
+\ 命令は索引 (第 4 欄) を持つパターン行だけで組み、索引の並びで EPIC を引いてテンプレートと並べ方を
+\ 決め、スロットのマスクとテンプレートのマスクへ詰める。関数があれば (値, !!#, !!!) で呼び、出した
+\ ワードを objl に返す。返り値は lineassemble2 と同じ形 (インデックスは 0)
+variable sb-ok  variable sb-k
+\ `!!&` で結んだ命令を 1 つずつ組んで sbuf に積む。返り値は次の位置
+: sb-collect ( a u idx -- idx' ) { a u idx }
+  true vsub-on !  true sb-ok !
+  begin
+    a u idx vliw-skip-sp { j }
+    j u >= if true else a j + c@ vliw-brk? then if
+      vliw-empty-slot  j to idx  false sb-ok !  true
+    else
+      a u j lineassemble2 { ni nf nidx }
+      nidx to idx
+      nf 0= if false sb-ok ! true else
+        sidx-n @ 64 < if sbuf-n @ ssl sidx-n @ cells + !  ni sidx sidx-n @ QB * + q!  1 sidx-n +! then
+        nobj @ 0 ?do
+          sbuf-n @ MAXOBJ >= abort" nested bundle too long"
+          i obj-q sbuf sbuf-n @ QB * + q!  1 sbuf-n +!
+        loop
+        a u idx vliw-skip-sp to j
+        j u < if a j + c@ VLIW-SUB-C = else false then if j 1+ to idx false else j to idx true then
       then
     then
+  until
+  false vsub-on !
+  sbuf-n @ ssl sidx-n @ cells + !
+  idx ;
+: sb-check ( nref0 -- ) { nref0 }
+  sb-ok @ if pass @ 2 = o-obj-u @ 0<> and if nref0 1 vliw-hook else false then else false then if
+    s"  error - VLIW: a relocation inside a nested bundle (.vliwsub) is not supported." diag-e
+    false sb-ok !
+  then
+  sb-ok @ if
+    sidx sidx-n @ 0 epic-find sb-k !
+    sb-k @ 0< if s"  error - No vliw instruction-set defined." diag-e false sb-ok ! then
+  then
+  \ 副命令の error_patterns が成り立った (診断を出して語が空) なら、重ねて出さない
+  sb-ok @ had-error @ and if
+    sidx-n @ 0 ?do ssl i 1+ cells + @ ssl i cells + @ = if false sb-ok ! then loop
+  then
+  sb-ok @ if
+    VG-SN vg @ 7 + 8 / { ibyte }
+    sidx-n @ VG-NSM vg @ > { bad }
+    sidx-n @ 0 ?do ssl i 1+ cells + @ ssl i cells + @ - ibyte <> if true to bad then loop
+    bad if
+      mb-reset s"  error - VLIW: a nested bundle holds at most " mb+ VG-NSM vg @ mb-n s"  instruction(s) of " mb+
+      VG-SN vg @ mb-n s"  bits each." mb+ mb-get diag-e
+      false sb-ok !
+    then
+  then ;
+\ 入れ子の命令 j (sbuf の中) の値
+: sb-val ( j -- q ) { j }
+  q0 { vv }  ssl j cells + @ { st }  VG-SN vg @ 7 + 8 / { ibyte }
+  endian-big @ 0= if
+    ibyte 0 ?do sbuf st i + QB * + @ 255 and qn i 8 * qshl vv qor to vv loop
+  else
+    ibyte 0 ?do vv 8 qshl sbuf st i + QB * + @ 255 and qn qor to vv loop
+  then
+  vv VG-SN vg @ q-ones qand ;
+\ `!!&` で結んだ命令を `.vliwsub` の入れ子のバンドルとして 1 語に組む (axx.py の _subbundle())。
+\ 命令は索引 (第 4 欄) を持つパターン行だけで組み、索引の並びで EPIC を引いてテンプレートと並べ方を
+\ 決め、スロットのマスクとテンプレートのマスクへ詰める。関数があれば (値, !!#, !!!) で呼び、出した
+\ ワードを objl に返す。返り値は lineassemble2 と同じ形 (インデックスは 0)
+: subbundle ( a u idx -- idxs flag idx' ) { a u idx }
+  0 sbuf-n !  0 sidx-n !
+  0 vliw-hook { nref0 }
+  a u idx sb-collect to idx
+  nref0 sb-check
+  sb-ok @ 0= if q0 false idx exit then
+  sb-k @ sidx sidx-n @ epic-order drop
+  \ テンプレートの式の !!# はこのスロットの番号のまま (axx.py と同じ。vb-template は 0 にするので戻す)
+  vliw-slot @ { ss }
+  sb-k @ vb-template VG-ST vg q-popcnt q-ones qand VG-ST vg swap q-deposit { w }
+  ss vliw-slot !
+  sidx-n @ 0 ?do
+    VG-SS vg i QB * + vperm i cells + @ sb-val q-deposit w qor to w
   loop
-  done 0= if s"  error - No vliw instruction-set defined." diag-e false exit then
-  ok ;
-bind vliw-process-impl vliw-process
+  0 nobj !
+  VG-FNU vg @ 0= if
+    VG-SBITS vg @ 7 + 8 / { nb }
+    nb 0 ?do
+      endian-big @ if w nb 1- i - 8 * qshr else w i 8 * qshr then 255 qn qand obj+
+    loop
+    q0 true idx exit
+  then
+  w vliw-slot @ vliw-cnt @ 2 vliw-hook
+  q0 swap idx ;
+
+: lineassemble-slot-impl ( a u idx -- idxs flag idx' ) { a u idx }
+  VG-HASS vg @ if a u idx slot-has-sub? else false then if a u idx subbundle exit then
+  a u idx lineassemble2 ;
+bind lineassemble-slot-impl lineassemble-slot

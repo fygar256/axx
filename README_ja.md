@@ -82,7 +82,7 @@ axx は 1 文字ずつ照合するので、文法はパターンの書き手が�
 
 ### VLIW、EPIC、任意のワード幅
 
-`.vliw` 宣言で、Itanium（IA-64、`itanium.axx`）の EPIC を含む VLIW 機を扱えます。1 ビットから 64 ビットまでのワード幅を `.bits::12` などで指定でき、ビットスライス機や 4 ビット機にも対応します。半精度から四倍精度までの浮動小数点即値は `!F` / `!D` / `!Q` で扱います。
+`.vliw` 宣言で、Itanium（IA-64、`itanium.axx`）の EPIC を含む VLIW 機を扱えます。`EPIC::` の索引の集合と並べ方、飛び飛びの欄（`.vliwlayout`）、入れ子のバンドル（`!!&` と `.vliwsub`。Hexagon の duplex）もパターンファイルで宣言します。1 ビットから 64 ビットまでのワード幅を `.bits::12` などで指定でき、ビットスライス機や 4 ビット機にも対応します。半精度から四倍精度までの浮動小数点即値は `!F` / `!D` / `!Q` で扱います。
 
 ### 1 対 1 で、有限静的変換で書ける ISA なら、どのプロセッサでも
 
@@ -118,9 +118,9 @@ axx には独立した 3 つの実装があり、同じ入力に対してバイ�
 
 | 実装 | ソース | 規模 | 備考 |
 | --- | --- | --- | --- |
-| Paxx（Python） | `axx.py` | 14,378 行 | 参照実装。新機能はまずここに入ります |
-| Caxx（C） | `caxx.c` | 25,016 行 | 高速。約 24,000 パターンに対する x86\_64 の hello world が約 0.1 秒 |
-| Faxx（Forth） | `faxx.fs`、`faxxsrc/`（69 ファイル） | 15,882 行 | gforth で動き、ccforth で実行ファイルにもできます |
+| Paxx（Python） | `axx.py` | 14,806 行 | 参照実装。新機能はまずここに入ります |
+| Caxx（C） | `caxx.c` | 25,720 行 | 高速。約 24,000 パターンに対する x86\_64 の hello world が約 0.1 秒 |
+| Faxx（Forth） | `faxx.fs`、`faxxsrc/`（69 ファイル） | 16,440 行 | gforth で動き、ccforth で実行ファイルにもできます |
 
 C 版と Forth 版は独自の 256 ビット整数型を持っているので、式とミニ言語は Python 版とまったく同じように桁あふれします。
 
@@ -136,7 +136,7 @@ make faxx                                                # または ccforth で
 
 ### テスト
 
-`test1` は、パターンファイルとソースの組をすべて caxx と paxx でアセンブルし（それぞれ 272 回）、結果を `cmp` で比べます。`-b` のイメージに加えて、ELF オブジェクト（`-o`、ELF64 と ELF32）、DWARF（`-g`）、リスティング（`-v`）、翻訳されたテキスト（`-V`）、標準エラーの診断も比べます。パターンファイルが拒むべき行を集めた `_err.s` と、範囲の境目の行を集めた `_edge.s` も含まれます。
+`test1` は、パターンファイルとソースの組をすべて caxx と paxx でアセンブルし（それぞれ 278 回）、結果を `cmp` で比べます。`-b` のイメージに加えて、ELF オブジェクト（`-o`、ELF64 と ELF32）、DWARF（`-g`）、リスティング（`-v`）、翻訳されたテキスト（`-V`）、標準エラーの診断も比べます。パターンファイルが拒むべき行を集めた `_err.s` と、範囲の境目の行を集めた `_edge.s` も含まれます。
 
 2 つの実装は差分ファジングでも突き合わせています。そこで見つかった食い違いは `regress.axx` と `regress*.s` に残してあります。
 
@@ -199,6 +199,7 @@ LLVM の AsmMatcher は、Hexagon のニーモニックのない `r0 = r1` と�
 | 技術マニュアル（完全なリファレンス） | `Technical_Manual.md` | `Technical_Manual_ja.md` |
 | 紹介論文 | `axx_introduction_paper_en.md` | `axx_introduction_paper.md` |
 | ELF の一般化 | `elf_generalization_en.md` | `elf_generalization.md` |
+| VLIW・EPIC の一般化 | `vliw_epic_generalization_en.md` | `vliw_epic_generalization.md` |
 | マクロ層のリファレンス | `macro_en.md` | `MACRO.md` |
 | ミニ言語のリファレンス | `mini_en.md` | `MINI.md` |
 | AI でパターンファイルを書く | `axx_ai_pattern_guide_en.md` | `axx_ai_pattern_guide_ja.md` |

@@ -19,17 +19,18 @@ defer cand-end-fail ( -- )
 : cand-end-fail-nn29 ; bind cand-end-fail-nn29 cand-end-fail
 
 : vliw-sep? ( c -- f ) dup VLIW-SEP-C = swap VLIW-STOP-C = or ;
+: vliw-brk? ( c -- f ) dup vliw-sep? swap VLIW-SUB-C = or ;     \ スロットか入れ子の命令の区切り
 
 \ ---- 語を読む ----
 : p-spc ( a u i -- ta tu i' ) { a u i }                  \ get_param_to_spc
   begin i u < if a i + c@ spc? else false then while i 1+ to i repeat
   i { st }
-  begin i u < if a i + c@ dup 32 <> swap vliw-sep? 0= and else false then while i 1+ to i repeat
+  begin i u < if a i + c@ dup 32 <> swap vliw-brk? 0= and else false then while i 1+ to i repeat
   a st + i st - i ;
 : p-eon ( a u i -- ta tu i' ) { a u i }                  \ get_param_to_eon
   begin i u < if a i + c@ spc? else false then while i 1+ to i repeat
   i { st }
-  begin i u < if a i + c@ vliw-sep? 0= else false then while i 1+ to i repeat
+  begin i u < if a i + c@ vliw-brk? 0= else false then while i 1+ to i repeat
   a st + i st - i ;
 : rstrip-st ( a u -- a u' ) begin dup 0> if 2dup + 1- c@ dup 32 = swap 9 = or else false then while 1- repeat ;
 : strip-spaces ( a u -- a' u' ) { a u }                  \ 空白を全部落とす
@@ -257,6 +258,7 @@ variable sv-endian variable sv-bts variable sv-pad
 variable sv-vb variable sv-vi variable sv-vt variable sv-vf variable sv-vnn variable sv-vset
 create sv-vidx VLIW-SET-MAX cells allot  create sv-vpa VLIW-SET-MAX cells allot  create sv-vpu VLIW-SET-MAX cells allot
 create sv-vstops VLIW-SET-MAX cells allot  variable sv-vlow
+create sv-vgeo VGSZ allot
 4 lazy-om sv-psyms
 1 lazy-om sv-chk
 3 lazy-om sv-enum
@@ -281,6 +283,7 @@ create sv-vstops VLIW-SET-MAX cells allot  variable sv-vlow
   vliw-set @ cells { vn }
   vliw-idx-a sv-vidx vn move  vliw-pat-a sv-vpa vn move  vliw-pat-u sv-vpu vn move
   vliw-stops-a sv-vstops vn move  vliw-lowfirst @ sv-vlow !
+  vgeo sv-vgeo VGSZ move
   numsyms sv-psyms om-copy
   chkmap sv-chk chk-copy
   enumdefs sv-enum om-copy
@@ -296,6 +299,7 @@ create sv-vstops VLIW-SET-MAX cells allot  variable sv-vlow
   sv-vset @ cells { vn }
   sv-vidx vliw-idx-a vn move  sv-vpa vliw-pat-a vn move  sv-vpu vliw-pat-u vn move
   sv-vstops vliw-stops-a vn move  sv-vlow @ vliw-lowfirst !
+  sv-vgeo vgeo VGSZ move
   sv-psyms numsyms om-copy
   sv-chk chkmap chk-copy
   sv-enum enumdefs om-copy
@@ -433,9 +437,13 @@ variable sc-sent  variable sc-idxs
         best-row @ 0< if vars-reset  row 3 rf 0 expr-pat drop sc-idxs ! then
         npalways @ to ai  ncand @ to ci
       else
-        ar-mark { mk }
-        row try-row drop
-        best-row @ row <> if mk ar-release then
+        \ `.vliwsub` があるとき (その行までに処理したとき)、索引 (第 4 欄) を持つ行は入れ子の
+        \ バンドルの中だけ、持たない行は外だけ (axx.py の _match_line() と同じ)
+        VG-HASS vg @ if row 3 rf nip 0<> vsub-on @ 0<> <> else false then 0= if
+          ar-mark { mk }
+          row try-row drop
+          best-row @ row <> if mk ar-release then
+        then
       then
     then then
   repeat ;
