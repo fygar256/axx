@@ -186,7 +186,7 @@ LLVM の AsmMatcher は、Hexagon のニーモニックのない `r0 = r1` と�
 | `patfile/` | プロセッサの ISA 用と翻訳用のパターンファイル（`*.axx`） |
 | `asmsrc/` | そのアセンブリのソース（`*.s`） |
 | `testpat/` | axx の機能を試すテスト用のパターンファイル（`*.axx`） |
-| `testsrc/` | そのアセンブリのソース（`*.s`、`*.tsv`） |
+| `testsrc/` | `testpat/` 用のソースと、`patfile/` の誤り・境目・再配置のテスト（`*.s`、`*.tsv`） |
 | `bfsh/` | Brainfuck インタプリタのビルドと実行のスクリプト |
 | `aarch64tox64/` | Brainfuck インタプリタの AArch64 → x86\_64 移植 |
 | `test1` | 実装どうしの突き合わせ |

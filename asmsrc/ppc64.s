@@ -1,4 +1,4 @@
-; ppc64_test.s -- test source for ppc64.axx / ppc64le.axx (one line per pattern row).
+; ppc64.s -- test source for ppc64.axx / ppc64le.axx (one line per pattern row).
 ; Checked byte-for-byte against GNU as 2.42 -mpower10 (write "." for "$$"
 ; and "#" for ";" when feeding it to GNU as). The big-endian-only
 ; multiple/string rows are left out, so it works for both byte orders.

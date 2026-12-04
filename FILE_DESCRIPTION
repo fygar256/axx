@@ -2,8 +2,10 @@ File description
 
 The repository keeps the pattern files (*.axx) for processor ISAs (and the
 translators) in patfile/ and their assembly sources (*.s) in asmsrc/. The
-pattern files that test the features of axx itself go in testpat/ and their
-sources (*.s, with the .tsv files they import) in testsrc/. In a flat working
+pattern files that test the features of axx itself go in testpat/. The test
+sources (*.s, with the .tsv files they import) go in testsrc/: those for
+testpat/, and the error, edge and relocation tests (*_err.s, *_edge.s,
+*_reloc*.s) of the ISA pattern files. In a flat working
 directory they all sit side by side; test1 and the scripts accept either
 layout. Below, the files are listed by directory and then by subject.
 
@@ -598,73 +600,21 @@ regress.axx                         disagreements between the implementations
                                                 / {{ }}
 
 -------------------------------------------------------------------------------
-asmsrc/: test sources for the CPU pattern files
+asmsrc/: assembly sources for the CPU pattern files
 -------------------------------------------------------------------------------
-  Naming: <cpu>.s is the test assemble file of <cpu>.axx.
-  <cpu>_err.s holds lines the pattern file must refuse (test1 compares the
-  diagnostics); <cpu>_edge.s holds lines it must assemble at the edges of the
-  ranges (test1 compares the -b image).
+  Naming: <cpu>.s is the test assemble file of <cpu>.axx; its error, edge
+  and relocation tests are in testsrc/.
 
 4004.s                              test assemble file for 4004.axx
-4004_edge.s                         JCN / ISZ within the page of the next
-                                    instruction ($$+2)
-4004_err.s                          JCN / ISZ outside that page, values out of
-                                    range
 8048.s                              test assemble file for 8048.axx
-8048_edge.s                         conditional jumps within the page of their
-                                    second byte ($$+1)
-8048_err.s                          immediates, addresses and displacements
-                                    out of range
 8051.s                              test assemble file for 8051.axx
-8051_err.s                          immediates, addresses and displacements
-                                    out of range
 8080.s                              test assemble file for 8080.axx
-8080_err.s                          immediates, addresses and displacements
-                                    out of range
 z80.s                               test assemble file for z80.axx
-z80_err.s                           immediates, addresses and displacements
-                                    out of range
 6502.s                              test assemble file for 6502.axx
-6502_edge.s                         negative addresses, immediates down to
-                                    -0x80, the < / > forced forms
-6502_err.s                          immediates, addresses and displacements
-                                    out of range
 6800.s                              test assemble file for 6800.axx
-6800_edge.s                         immediates down to -0x80 / -0x8000, FCB
-                                    values
-6800_err.s                          immediates, addresses and displacements
-                                    out of range
 6809.s                              test assemble file for 6809.axx
-6809_edge.s                         immediates down to -0x80 / -0x8000, < on
-                                    the page 1 / 2 instructions
-6809_err.s                          immediates, addresses and displacements
-                                    out of range
 68000.s                             test assemble file for 68000.axx
-68000_reloc.s                       -o of 68000.axx (ELF32 M68K): R_68K_32 for
-                                    an .extern with no type, R_68K_PC16 / PC8
-                                    told apart by value, bare branches to an
-                                    external symbol, branches resolved within
-                                    the section, and the addends after .org
-                                    0x10000
-68000_err.s                         displacements, addresses and immediates
-                                    that do not fit their field
 hello.s                             x86_64 hello world, for x86_64.axx
-x86_64_reloc.s                      relocations of x86_64.axx / x86_64m.axx
-                                    for -o: call / jmp / jcc near and short,
-                                    RIP-relative operands, the
-                                    absolute-addressed MOV stores, 32-bit
-                                    immediates and displacements against a
-                                    symbol, ADD / SUB / CMP ... of a register
-                                    and a symbol (the imm32 form), MOV to and
-                                    from [RIP+sym] for 32 / 16 / 8 bits
-                                    (PLT32 / PC32 / PC8 / ABS32 / ABS32S,
-                                    resolved in place for a local label of the
-                                    same section via .elfresolve), checked
-                                    against llvm-mc 19 and ld.lld 19
-x86_64_err.s                        for x86_64.axx / x86_64m.axx: immediates
-                                    out of range (8 / 16 / 32 bits, signed
-                                    when sign-extended) and AH / CH / DH / BH
-                                    where a REX prefix is needed
 x86_64_avx.s                        VEX / EVEX instructions of x86_64.axx /
                                     x86_64m.axx: one register form and one
                                     short-displacement form of every AVX /
@@ -682,33 +632,12 @@ x86_64_rex.s                        REX prefixes of x86_64.axx / x86_64m.axx
                                     three-operand IMUL and the 32 / 16 / 8-bit
                                     MOV with [RIP+label]
 aarch64.s                           test assemble file for aarch64.axx
-aarch64_reloc.s                     relocations of aarch64.axx for -o: every
-                                    instruction relocation against an external
-                                    symbol, branches / adr / literal ldr to a
-                                    local label resolved in place
-                                    (.elfresolve, .elfencode), and data (ABS*,
-                                    PREL*), checked against llvm-mc 19 and
-                                    ld.lld 19
-aarch64_edge.s                      checked against llvm-mc 19: SVE dup / mov
-                                    / mul / smax immediates, branch and adrp
-                                    limits
-aarch64_err.s                       PC-relative targets not a multiple of 4,
-                                    adrp out of range, SVE signed bytes out of
-                                    range
 aarch64_logical_mini_demo.s         test assemble file for
                                     aarch64_logical_mini.axx (also assembles
                                     with aarch64_logical.axx)
-ppc64_test.s                        test assemble file for ppc64.axx /
+ppc64.s                             test assemble file for ppc64.axx /
                                     ppc64le.axx: one line per pattern row,
                                     checked against GNU as byte for byte
-ppc64_reloc_test.s                  every relocatable row against an external
-                                    symbol, for -o; relocations match GNU as
-ppc64_reloc2.s                      the relocations ppc64_reloc_test.s does
-                                    not reach, for -o: DS / DQ-form fields
-                                    with addends whose bits 2-3 are set (the
-                                    mask field of .reloc) and data written as
-                                    label-$$ (REL64 / REL32 / REL16,
-                                    .elfpcguess)
 hello_ppc64.s                       hello world for big-endian PowerPC64 Linux
                                     (ELFv1 function descriptor in .opd):
                                     caxx ppc64.axx hello_ppc64.s -o hello.o
@@ -717,25 +646,8 @@ riscv64.s                           test assemble file for riscv64.axx. it
                                     file declares, and links and runs:
                                     axx riscv64.axx riscv64.s -o out.o &&
                                     ld -m elf64lriscv -o out out.o
-riscv64_reloc2.s                    data relocations of riscv64.axx for -o:
-                                    label-$$ and label differences across
-                                    sections as ADD / SUB pairs (.elfpcguess,
-                                    .elfrelax::0), checked against llvm-mc
 riscv64full.s                       test assemble file for riscv64full.axx:
                                     lines for the rows, every operand class
-riscv64full_reloc.s                 every relocation riscv64full.axx declares,
-                                    against external symbols, for -o:
-                                    axx riscv64full.axx riscv64full_reloc.s
-                                    -o out.o
-riscv64full_reloc2.s                the relocations riscv64full_reloc.s does
-                                    not reach, for -o: la / lla and the global
-                                    loads and stores (PCREL_HI20 + PCREL_LO12
-                                    against a local symbol on the auipc, the
-                                    pair fields of .reloc), label-$$ data and
-                                    label differences, checked against llvm-mc
-riscv64full_edge.s                  checked against llvm-mc 19, c.lui -32 /
-                                    0xfffe0 among them
-riscv64full_err.s                   data directives whose value does not fit
 mips.s                              test assemble file for mips.axx /
                                     mipsel.axx / mips64.axx / mips64el.axx:
                                     every row of the base set of mips_isa.axx,
@@ -752,53 +664,20 @@ mipsr6.s                            test assemble file for mipsr6.axx /
                                     instructions of Release 6, checked against
                                     llvm-mc 19 byte for byte (relocations
                                     included)
-mips_reloc2.s                       o32 relocations for -o (mips.axx and the
-                                    other o32 front files): la with R_MIPS_HI16
-                                    + LO16 (the extra relocations of .reloc)
-                                    and PC-relative data (R_MIPS_PC32),
-                                    checked against llvm-mc 19 and ld.lld
-mips64_reloc2.s                     n64 relocations for -o (mips64.axx and the
-                                    other n64 front files): la / dla with
-                                    HIGHEST + HIGHER + HI16 + LO16 and
-                                    PC-relative data (R_MIPS_PC32, and the
-                                    composite PC32 / 64 for 8 bytes), checked
-                                    against llvm-mc 19 and ld.lld
-mips_err.s                          data directives whose value does not fit
-sparc_test.s                        test assemble file for sparc.axx: one line
+sparc.s                             test assemble file for sparc.axx: one line
                                     per pattern row, checked against llvm-mc
                                     19 byte for byte (and against the manuals
                                     for the rows llvm-mc does not have)
-sparc_reloc.s                       every relocating operand of sparc.axx
-                                    against an external symbol, for -o;
-                                    relocations match llvm-mc 19
-sparc_reloc2.s                      the relocations sparc_reloc.s does not
-                                    reach, for -o: set / setx of a label (the
-                                    fixed form, .islabel), calls and branches
-                                    to a local label resolved in place
-                                    (.elfresolve) and PC-relative data
-                                    (R_SPARC_DISP*), checked against llvm-mc
-                                    19 and ld.lld 19
-sparc_err.s                         data directives whose value does not fit
 hexagon.s                           test assemble file for hexagon.axx: an
                                     even sample of the instruction table
                                     (every 12th) plus packets, endloop,
                                     new-value, extenders and the pseudo
                                     instructions; the whole file matches
                                     llvm-mc 19 byte for byte
-hexagon_reloc.s                     the relocating operands of hexagon.axx
-                                    against an external symbol, for -o
-                                    (branches in later slots, extenders,
-                                    .dd in a VLIW file); the types, offsets
-                                    and addends match llvm-mc 19 and the
-                                    objects link with ld.lld 19
-hexagon_err.s                       lines hexagon.axx must refuse
 hexagon_dup.s                       duplexes of hexagon.axx, a !!& b (both
                                     written orders, same-class ordering,
                                     stores, endloop nops); agrees with llvm-mc
                                     +duplex
-hexagon_dup_err.s                   duplexes hexagon.axx must refuse (not
-                                    last, out of range, jumpr r31 with a
-                                    store, stores that would be reordered)
 c6000.s                             test assemble file for c6000.axx: an
                                     even sample of the instruction table
                                     (every 16th) plus execute packets,
@@ -806,24 +685,12 @@ c6000.s                             test assemble file for c6000.axx: an
                                     SPMASK, control registers and branches;
                                     the whole file matches tic6x-elf-as
                                     2.43.1 byte for byte
-c6000_reloc.s                       the relocating operands of c6000.axx for
-                                    -o (branches to external and global
-                                    symbols, a later slot, mvkl/mvkh/mvk,
-                                    DP-relative loads and addaw, .dd); the
-                                    types, offsets and addends match
-                                    tic6x-elf-as 2.43.1 and the objects link
-                                    with tic6x-elf-ld
 c6000_op.s                          the $ operators of c6000.axx ($GOT,
                                     $DSBT_INDEX, $DPR_GOT, $DPR_BYTE,
                                     $DPR_HWORD, $DPR_WORD with addends,
                                     $PCR_OFFSET in packets); under -o the
                                     bytes and relocations match tic6x-elf-as
                                     2.43.1, -b is compared too
-c6000_err.s                         lines c6000.axx must refuse, under -b
-                                    and -o (a constant out of range is an
-                                    error under -o too; bad $ operators, a
-                                    functional unit used twice, sploop and
-                                    spmask not at the head of a packet)
 c6000_compact.s                     compact regions of c6000.axx (16-bit
                                     forms, padding nops, headers inside an
                                     execute packet, branches counted from the
@@ -832,25 +699,12 @@ c6000_compact.s                     compact regions of c6000.axx (16-bit
                                     disassembles back to the source with
                                     tic6x-elf-objdump and the -o object links
                                     with tic6x-elf-ld
-c6000_compact_err.s                 lines c6000.axx must refuse around compact
-                                    regions, under -b and -o (alignment,
-                                    nesting, two DSZ, data inside a region,
-                                    $PCR_OFFSET, bnop to an external symbol
-                                    under -o, nine instructions in a packet)
 itanium.s                           test assemble file for itanium.axx: bundles
                                     from one in twelve of all the pattern
                                     lines and the bundle rules (in/loc/out,
                                     stops inside a bundle, padding, automatic
                                     stops, unitless nop/break/hint, @rev ...);
                                     the whole file agrees with gas
-itanium_reloc.s                     the relocating lines of itanium.axx with
-                                    an external symbol, local branches
-                                    resolved on the spot and data operators
-                                    (-o; agrees with gas)
-itanium_err.s                       lines itanium.axx must refuse, under -b
-                                    and -o (no frame, units, ranges, @fptr
-                                    with an addend, templates that do not
-                                    exist)
 bf.s                                hello world for the brainfuck virtual CPU
                                     (bf.axx)
 
@@ -929,6 +783,161 @@ bf_sparc.s                          brainfuck interpreter for SPARC V9
                                     (bfsh/bf_sparc_*.sh); the branch targets
                                     are `name: .equ $$` because ld.lld 19 has
                                     no R_SPARC_WDISP22 / 19 / 16
+
+-------------------------------------------------------------------------------
+testsrc/: error, edge and relocation tests of the CPU pattern files
+-------------------------------------------------------------------------------
+  Naming: <cpu>_err.s holds lines the pattern file must refuse (test1
+  compares the diagnostics); <cpu>_edge.s holds lines it must assemble at
+  the edges of the ranges (test1 compares the -b image); <cpu>_reloc*.s
+  holds the relocating lines (test1 compares the -o ELF).
+
+4004_edge.s                         JCN / ISZ within the page of the next
+                                    instruction ($$+2)
+4004_err.s                          JCN / ISZ outside that page, values out of
+                                    range
+8048_edge.s                         conditional jumps within the page of their
+                                    second byte ($$+1)
+8048_err.s                          immediates, addresses and displacements
+                                    out of range
+8051_err.s                          immediates, addresses and displacements
+                                    out of range
+8080_err.s                          immediates, addresses and displacements
+                                    out of range
+z80_err.s                           immediates, addresses and displacements
+                                    out of range
+6502_edge.s                         negative addresses, immediates down to
+                                    -0x80, the < / > forced forms
+6502_err.s                          immediates, addresses and displacements
+                                    out of range
+6800_edge.s                         immediates down to -0x80 / -0x8000, FCB
+                                    values
+6800_err.s                          immediates, addresses and displacements
+                                    out of range
+6809_edge.s                         immediates down to -0x80 / -0x8000, < on
+                                    the page 1 / 2 instructions
+6809_err.s                          immediates, addresses and displacements
+                                    out of range
+68000_reloc.s                       -o of 68000.axx (ELF32 M68K): R_68K_32 for
+                                    an .extern with no type, R_68K_PC16 / PC8
+                                    told apart by value, bare branches to an
+                                    external symbol, branches resolved within
+                                    the section, and the addends after .org
+                                    0x10000
+68000_err.s                         displacements, addresses and immediates
+                                    that do not fit their field
+x86_64_reloc.s                      relocations of x86_64.axx / x86_64m.axx
+                                    for -o: call / jmp / jcc near and short,
+                                    RIP-relative operands, the
+                                    absolute-addressed MOV stores, 32-bit
+                                    immediates and displacements against a
+                                    symbol, ADD / SUB / CMP ... of a register
+                                    and a symbol (the imm32 form), MOV to and
+                                    from [RIP+sym] for 32 / 16 / 8 bits
+                                    (PLT32 / PC32 / PC8 / ABS32 / ABS32S,
+                                    resolved in place for a local label of the
+                                    same section via .elfresolve), checked
+                                    against llvm-mc 19 and ld.lld 19
+x86_64_err.s                        for x86_64.axx / x86_64m.axx: immediates
+                                    out of range (8 / 16 / 32 bits, signed
+                                    when sign-extended) and AH / CH / DH / BH
+                                    where a REX prefix is needed
+aarch64_reloc.s                     relocations of aarch64.axx for -o: every
+                                    instruction relocation against an external
+                                    symbol, branches / adr / literal ldr to a
+                                    local label resolved in place
+                                    (.elfresolve, .elfencode), and data (ABS*,
+                                    PREL*), checked against llvm-mc 19 and
+                                    ld.lld 19
+aarch64_edge.s                      checked against llvm-mc 19: SVE dup / mov
+                                    / mul / smax immediates, branch and adrp
+                                    limits
+aarch64_err.s                       PC-relative targets not a multiple of 4,
+                                    adrp out of range, SVE signed bytes out of
+                                    range
+ppc64_reloc_test.s                  every relocatable row against an external
+                                    symbol, for -o; relocations match GNU as
+ppc64_reloc2.s                      the relocations ppc64_reloc_test.s does
+                                    not reach, for -o: DS / DQ-form fields
+                                    with addends whose bits 2-3 are set (the
+                                    mask field of .reloc) and data written as
+                                    label-$$ (REL64 / REL32 / REL16,
+                                    .elfpcguess)
+riscv64_reloc2.s                    data relocations of riscv64.axx for -o:
+                                    label-$$ and label differences across
+                                    sections as ADD / SUB pairs (.elfpcguess,
+                                    .elfrelax::0), checked against llvm-mc
+riscv64full_reloc.s                 every relocation riscv64full.axx declares,
+                                    against external symbols, for -o:
+                                    axx riscv64full.axx riscv64full_reloc.s
+                                    -o out.o
+riscv64full_reloc2.s                the relocations riscv64full_reloc.s does
+                                    not reach, for -o: la / lla and the global
+                                    loads and stores (PCREL_HI20 + PCREL_LO12
+                                    against a local symbol on the auipc, the
+                                    pair fields of .reloc), label-$$ data and
+                                    label differences, checked against llvm-mc
+riscv64full_edge.s                  checked against llvm-mc 19, c.lui -32 /
+                                    0xfffe0 among them
+riscv64full_err.s                   data directives whose value does not fit
+mips_reloc2.s                       o32 relocations for -o (mips.axx and the
+                                    other o32 front files): la with R_MIPS_HI16
+                                    + LO16 (the extra relocations of .reloc)
+                                    and PC-relative data (R_MIPS_PC32),
+                                    checked against llvm-mc 19 and ld.lld
+mips64_reloc2.s                     n64 relocations for -o (mips64.axx and the
+                                    other n64 front files): la / dla with
+                                    HIGHEST + HIGHER + HI16 + LO16 and
+                                    PC-relative data (R_MIPS_PC32, and the
+                                    composite PC32 / 64 for 8 bytes), checked
+                                    against llvm-mc 19 and ld.lld
+mips_err.s                          data directives whose value does not fit
+sparc_reloc.s                       every relocating operand of sparc.axx
+                                    against an external symbol, for -o;
+                                    relocations match llvm-mc 19
+sparc_reloc2.s                      the relocations sparc_reloc.s does not
+                                    reach, for -o: set / setx of a label (the
+                                    fixed form, .islabel), calls and branches
+                                    to a local label resolved in place
+                                    (.elfresolve) and PC-relative data
+                                    (R_SPARC_DISP*), checked against llvm-mc
+                                    19 and ld.lld 19
+sparc_err.s                         data directives whose value does not fit
+hexagon_reloc.s                     the relocating operands of hexagon.axx
+                                    against an external symbol, for -o
+                                    (branches in later slots, extenders,
+                                    .dd in a VLIW file); the types, offsets
+                                    and addends match llvm-mc 19 and the
+                                    objects link with ld.lld 19
+hexagon_err.s                       lines hexagon.axx must refuse
+hexagon_dup_err.s                   duplexes hexagon.axx must refuse (not
+                                    last, out of range, jumpr r31 with a
+                                    store, stores that would be reordered)
+c6000_reloc.s                       the relocating operands of c6000.axx for
+                                    -o (branches to external and global
+                                    symbols, a later slot, mvkl/mvkh/mvk,
+                                    DP-relative loads and addaw, .dd); the
+                                    types, offsets and addends match
+                                    tic6x-elf-as 2.43.1 and the objects link
+                                    with tic6x-elf-ld
+c6000_err.s                         lines c6000.axx must refuse, under -b
+                                    and -o (a constant out of range is an
+                                    error under -o too; bad $ operators, a
+                                    functional unit used twice, sploop and
+                                    spmask not at the head of a packet)
+c6000_compact_err.s                 lines c6000.axx must refuse around compact
+                                    regions, under -b and -o (alignment,
+                                    nesting, two DSZ, data inside a region,
+                                    $PCR_OFFSET, bnop to an external symbol
+                                    under -o, nine instructions in a packet)
+itanium_reloc.s                     the relocating lines of itanium.axx with
+                                    an external symbol, local branches
+                                    resolved on the spot and data operators
+                                    (-o; agrees with gas)
+itanium_err.s                       lines itanium.axx must refuse, under -b
+                                    and -o (no frame, units, ranges, @fptr
+                                    with an addend, templates that do not
+                                    exist)
 
 -------------------------------------------------------------------------------
 testsrc/: test sources for the VLIW / EPIC and other test pattern files

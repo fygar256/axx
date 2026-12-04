@@ -55,8 +55,9 @@ in the examples that follow can be read as any of them.
 
 In the repository the pattern files for processor ISAs (and the translators)
 live in `patfile/` and their assembly sources in `asmsrc/`; the pattern files
-that test the features of axx live in `testpat/` and their sources in
-`testsrc/`. The examples further down write the bare file names for
+that test the features of axx live in `testpat/`; `testsrc/` holds their
+sources and the error, edge and relocation tests (`*_err.s`, `*_edge.s`,
+`*_reloc*.s`) of the ISA pattern files. The examples further down write the bare file names for
 readability; running them on a fresh clone needs the directory in front, as
 above.
 
@@ -6297,8 +6298,8 @@ The x86_64 pattern file is also maintained separately at
 | **aarch64.axx** | 352 KB | 2,112 (9,431 expanded) | **aarch64.s**, **aarch64_reloc.s**, **aarch64_edge.s**, **aarch64_err.s** | AArch64 (A64): data processing, branches, exception generation, hints, barriers, system registers and SYS aliases, loads and stores, LSE atomics, scalar floating point, Advanced SIMD (vector and scalar) including the LD1-LD4 / ST1-ST4 structure accesses, cryptography, and the scalar extensions (PAuth, MTE, MOPS, FCMA, dot product, BFloat16, matrix multiply, LS64), and the GNU-style relocation modifiers `:lo12:`, `:pg_hi21:`, `:abs_g0:`-`:abs_g3:`, `:prel_g0:`-`:prel_g3:` and `:got:` / `:got_lo12:`, which with `-o` are emitted as relocations for the linker to fill in (`R_AARCH64_ADR_PREL_PG_HI21`, `ADD_ABS_LO12_NC`, the `LDST*_ABS_LO12_NC` family, `MOVW_UABS_G*` / `MOVW_PREL_G*`, `ADR_GOT_PAGE` and `LD64_GOT_LO12_NC`) and which with `-b` axx resolves itself, reading the GOT pair as naming the slot. With `-o` it is an AArch64 object without `-m`; a branch, `adr` or literal `ldr` to a local label of the same section is resolved in place, and the data directives (`.byte` `.hword` `.word` `.quad` `.xword` ...) take ABS / PREL relocations (`aarch64_reloc.s`, checked against llvm-mc 19). Also SVE and SVE2 -- arithmetic, shifts, compares, predicates, element counts, permutes, reductions, the whole load/store family (contiguous, replicating, non-fault, first-fault, gather, scatter, prefetch), the widening and narrowing groups, complex arithmetic and the SVE2 cryptography -- SME: streaming mode, the ZA array, and the integer, floating-point and BFloat16 outer products -- and SME2: the predicate-as-counter registers, the ZT0 lookup table, the multi-vector operations on Z registers, accumulation into the ZA array, and the multi-vector loads and stores in both their consecutive and strided forms |
 | **aarch64_logical.axx** | 9.5 KB | 76 (82 expanded) | **aarch64_logical_mini_demo.s** | The macro-layer version of the same AArch64 logical (immediate) group: the rows are generated with `!def`, and the bitmask immediate is encoded in a `binary_list` expression |
 | **aarch64_logical_mini.axx** | 9.2 KB | 86 | **aarch64_logical_mini_demo.s** | AArch64 logical (immediate): AND/ORR/EOR/ANDS/TST, 32- and 64-bit. Encodes the bitmask immediate with the mini language (section 3.15) |
-| **ppc64.axx** | 2.8 KB | 53 (plus `ppc64_isa.axx`) | **ppc64_test.s**, **ppc64_reloc2.s** and others | PowerPC64 big-endian (ELFv1): sets the byte order and the ELF description (`.elftype` / `.elffield` / `.elfpcguess` / `.elfsection`), then includes `ppc64_isa.axx` |
-| **ppc64le.axx** | 2.8 KB | 54 (plus `ppc64_isa.axx`) | **ppc64_test.s**, **ppc64_reloc2.s** and others | The same for little-endian PowerPC64 (ELFv2) |
+| **ppc64.axx** | 2.8 KB | 53 (plus `ppc64_isa.axx`) | **ppc64.s**, **ppc64_reloc2.s** and others | PowerPC64 big-endian (ELFv1): sets the byte order and the ELF description (`.elftype` / `.elffield` / `.elfpcguess` / `.elfsection`), then includes `ppc64_isa.axx` |
+| **ppc64le.axx** | 2.8 KB | 54 (plus `ppc64_isa.axx`) | **ppc64.s**, **ppc64_reloc2.s** and others | The same for little-endian PowerPC64 (ELFv2) |
 | **ppc64_isa.axx** | 96 KB | 454 (4,776 expanded) | -- | The PowerPC64 instruction set (Power ISA v3.1, POWER10) shared by `ppc64.axx` and `ppc64le.axx`; not passed to axx directly. Fixed point, branches with the extended mnemonics, floating point, decimal floating point, VMX, VSX, quad precision, MMA including the prefixed masked forms, and the prefixed instructions, with a nop inserted before one that would cross a 64-byte boundary. Written with the macro layer and the mini language |
 | **mips.axx** | 919 B | 1 (plus `mips_isa.axx`) | **mips.s**, **mips_ase.s**, **mips_reloc2.s**, **mips_err.s** | MIPS big-endian, o32 (ELF32, REL), up to Release 5: sets the byte order, the ABI and the release, then includes `mips_isa.axx` |
 | **mipsel.axx** | 926 B | 1 (plus `mips_isa.axx`) | **mips.s**, **mips_ase.s**, **mips_reloc2.s** | The same for little-endian, o32 |
@@ -6309,7 +6310,7 @@ The x86_64 pattern file is also maintained separately at
 | **mips64r6.axx** | 938 B | 1 (plus `mips_isa.axx`) | **mipsr6.s** | MIPS64 Release 6, big-endian, n64 |
 | **mips64r6el.axx** | 945 B | 1 (plus `mips_isa.axx`) | **mipsr6.s** | The same for little-endian, n64 |
 | **mips_isa.axx** | 79 KB | 155 (about 5,000 expanded, about 3,570 under Release 6) | -- | The MIPS instruction set shared by the eight files above; not passed to axx directly. MIPS I to MIPS64 Release 6: the whole integer set (with the Release 2 bit-field and byte-swap instructions), the privileged instructions (COP0, TLB), the FPU (the S, D, W, L and PS formats, the sixteen `c.cond` compares, COP1X), COP2, the coprocessor 3 forms of MIPS I, the GNU pseudo-instructions that need no `$at` (`li`, `dli`, `la`, `dla`, `move`, `b` ...) and the relocation modifiers (`%hi`, `%lo`, `%higher`, `%highest`, `%gp_rel`, the `%got` and `%call16` families, the TLS ones, `%pcrel_hi` / `%pcrel_lo`). The extensions DSP (Release 1 and 2, Release 3 under R6), MSA, MT, VZ, EVA, MIPS-3D, SmartMIPS, MCU, XPA, CRC and GINV. When the front file sets `R6()` to 1, the instructions Release 6 removes (branch likely, multiply and divide on HI / LO, the `lwl` family, the `movz` family, the FP condition codes, PS, COP1X ...) are left out, `clz`, `ll` / `sc`, `cache` / `pref`, the `lwc2` family, `jr` ... take their Release 6 encodings, and the new instructions are added (the compact branches, the `aui` family, the PC-relative `lwpc` / `auipc` family, the three-register multiply and divide, `cmp.cond.fmt`, `maddf` and the other FPU ones). The syntax is that of GNU as under `.set noreorder` / `.set noat`. No microMIPS / MIPS16e (the compressed encodings), MDMX or vendor extensions. Under `-o`, o32 is REL (the addend written back into the field) and n64 is RELA (three types per `r_info`), with the PC-relative relocations of Release 6 (`R_MIPS_PC21_S2`, `PC26_S2`, `PC19_S2`, `PC18_S3`, `PCHI16`, `PCLO16`). Written with the macro layer and the mini language |
-| **sparc.axx** | 55 KB | 243 (7,982 expanded) | **sparc_test.s**, **sparc_reloc.s**, **sparc_reloc2.s**, **bf_sparc.s**, **sparc_err.s** | SPARC V7 / V8 / V9 and VIS 1-3: the integer set, the shifts and `sethi`; Bicc / BPcc / FBfcc / FBPfcc / BPr and the V8 CBccc (with `,a` and `,pt` / `,pn`), `call`, `jmpl`, `return` and Tcc; movcc / movr / fmovcc / fmovr; every integer and floating point load and store (the alternate space forms with an ASI number, a `#ASI_*` name or `%asi`, `casa` / `casxa`, `prefetch`); every FPop1 / FPop2 (s, d, q, the conversions, `fcmp`, the UltraSPARC Architecture 2007 `fnadd` family) and the fused multiply-add (`fmadd` ...); `rd` / `wr`, `rdpr` / `wrpr`, the V8 `%psr` family and the UA2005 `rdhpr` / `wrhpr`; `membar` (with the `#StoreLoad` ... names); the V8 coprocessor; the LEON `umac` / `smac` / `pwr`; the synthetic instructions (`cmp`, `mov`, `set` / `setuw` / `setsw` / `setx`, the `clr` family, the `inc` family ...); the operand modifiers (`%hi`, `%lo`, `%hh`, `%hm`, `%h44`, `%m44`, `%l44`, `%hix`, `%lox`, `%pc22`, `%pc10`, the GOT and TLS ones). `-o` writes ELF64 SPARCV9 (RELA). Checked byte-for-byte against llvm-mc 19, and the rows llvm-mc does not have against the encodings of the manuals. Written with the macro layer and the mini language |
+| **sparc.axx** | 55 KB | 243 (7,982 expanded) | **sparc.s**, **sparc_reloc.s**, **sparc_reloc2.s**, **bf_sparc.s**, **sparc_err.s** | SPARC V7 / V8 / V9 and VIS 1-3: the integer set, the shifts and `sethi`; Bicc / BPcc / FBfcc / FBPfcc / BPr and the V8 CBccc (with `,a` and `,pt` / `,pn`), `call`, `jmpl`, `return` and Tcc; movcc / movr / fmovcc / fmovr; every integer and floating point load and store (the alternate space forms with an ASI number, a `#ASI_*` name or `%asi`, `casa` / `casxa`, `prefetch`); every FPop1 / FPop2 (s, d, q, the conversions, `fcmp`, the UltraSPARC Architecture 2007 `fnadd` family) and the fused multiply-add (`fmadd` ...); `rd` / `wr`, `rdpr` / `wrpr`, the V8 `%psr` family and the UA2005 `rdhpr` / `wrhpr`; `membar` (with the `#StoreLoad` ... names); the V8 coprocessor; the LEON `umac` / `smac` / `pwr`; the synthetic instructions (`cmp`, `mov`, `set` / `setuw` / `setsw` / `setx`, the `clr` family, the `inc` family ...); the operand modifiers (`%hi`, `%lo`, `%hh`, `%hm`, `%h44`, `%m44`, `%l44`, `%hix`, `%lox`, `%pc22`, `%pc10`, the GOT and TLS ones). `-o` writes ELF64 SPARCV9 (RELA). Checked byte-for-byte against llvm-mc 19, and the rows llvm-mc does not have against the encodings of the manuals. Written with the macro layer and the mini language |
 | **6809.axx** | 138 KB | 1,950 | **6809.s**, **6809_edge.s**, **6809_err.s** | Motorola 6809 |
 | **68000.axx** | 59 KB | 457 | **68000.s**, **68000_reloc.s**, **68000_err.s** | Motorola 68000. `-o` writes ELF32 M68K (RELA) without `-m`. An `.extern` with no type is `R_68K_32`; 16 / 8 bit PC relative references within the section are resolved by axx |
 | **6800.axx** | 20 KB | 271 | **6800.s**, **6800_edge.s**, **6800_err.s** | Motorola 6800 |
@@ -6394,7 +6395,7 @@ Note that `x86_64.axx` pairs with `hello.s`, not with a file named `x86_64.s`,
 and with `bsection.s` (branches in a section placed after another, under `-b`).
 `epicsketch.axx` also uses `vliw.s`, and `aarch64_logical_mini.axx` pairs with
 `aarch64_logical_mini_demo.s`. `ppc64.axx` and `ppc64le.axx` pair with
-`ppc64_test.s` (one line per pattern row, checked against GNU as byte-for-byte),
+`ppc64.s` (one line per pattern row, checked against GNU as byte-for-byte),
 `ppc64_reloc_test.s` (the relocations under `-o`), `ppc64_reloc2.s` (the DS /
 DQ-form fields with addends whose bits 2-3 are set, and data written as
 `label-$$`; checked against llvm-mc 19 and ld.lld 19) and `hello_ppc64.s` (the
@@ -6408,7 +6409,7 @@ re-encoded and the new instructions of Release 6, checked against llvm-mc 19
 down to the relocations). `mips_reloc2.s` (o32) and `mips64_reloc2.s` (n64) are
 for `-o`: `la` / `dla` and the PC-relative data, checked against llvm-mc 19 and
 ld.lld 19 in all eight front files. `mips_isa.axx` is included by those eight and is never
-passed to axx itself. `sparc.axx` pairs with `sparc_test.s` (one line per pattern
+passed to axx itself. `sparc.axx` pairs with `sparc.s` (one line per pattern
 row, checked against llvm-mc 19 byte-for-byte), `sparc_reloc.s` (the relocations
 under `-o`, checked against llvm-mc 19), `sparc_reloc2.s` (`set` / `setx` of a
 label, branches resolved within a section and PC-relative data, checked against
@@ -6486,7 +6487,7 @@ compared as well. The `islinked.axx` / `islinked.s` pair is compared in the `-o`
 and `mips64el.axx` with `mips.s` and with `mips_ase.s`, the four Release 6 files
 with `mipsr6.s`) also compare their `-o` ELF objects (ELF32 REL for o32, ELF64
 RELA for n64) besides the `-b` binaries. Of the SPARC pairs with
-`sparc_test.s`, `sparc_reloc.s` and `bf_sparc.s`, the last two compare their `-o` ELF objects. The two
+`sparc.s`, `sparc_reloc.s` and `bf_sparc.s`, the last two compare their `-o` ELF objects. The two
 PowerPC64 pairs (`ppc64.axx` and `ppc64le.axx` with `ppc64_reloc2.s`) compare their
 `-o` ELF objects: the DS / DQ-form fields (the mask field of `.reloc`) and the
 PC-relative data of `.elfpcguess`. The two RISC-V pairs (`riscv64full.axx` with
@@ -6583,7 +6584,7 @@ The `aarch64.axx` / `aarch64.s` pair and the eight MIPS pairs of `mips.s` and
 implementation about twenty seconds, against about a second for the C one,
 because every source line is matched against a large pattern set (each MIPS pair
 runs under both `-b` and `-o`, sixteen runs in all). The `sparc.axx` /
-`sparc_test.s` pair is slower still: about ninety seconds in Python, about four
+`sparc.s` pair is slower still: about ninety seconds in Python, about four
 in C. They dominate the running time of `test1`.
 `test.axx` / `test.s` is the only bundled pair `test1` does not cover.
 

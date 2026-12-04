@@ -1,4 +1,4 @@
-; sparc_test.s -- test assemble file for sparc.axx: every pattern row
+; sparc.s -- test assemble file for sparc.axx: every pattern row
 ; of sparc.axx, one source line each (about 2400 lines).
 ;
 ; How it was checked (see the header of sparc.axx):
@@ -18,7 +18,7 @@
 ;     rows) was checked against encodings written out from the manuals.
 ; caxx and axx.py give identical output.
 ;
-;   axx sparc.axx sparc_test.s -b out.bin
+;   axx sparc.axx sparc.s -b out.bin
 
 	add %g1, %g3, %g2
 	add %g1, 0, %g2

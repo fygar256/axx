@@ -104,7 +104,7 @@
 /*     entries (offset, type, symbol, addend) identical, and the linked
 /*     text (GNU ld) identical;
 /*   - the C (caxx) and Python (axx.py) implementations give identical
-/*     output. See ppc64_test.s.
+/*     output. See ppc64.s.
 /* Rechecked against llvm-mc 19 (-mcpu=pwr10) and ld.lld 19 in both
 /* byte orders with ppc64_reloc_test.s at the addends 16 and 12 and with
 /* ppc64_reloc2.s: words and relocation entries identical apart from

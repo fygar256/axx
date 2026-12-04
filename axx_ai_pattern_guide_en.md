@@ -135,7 +135,7 @@ Read the attached specification and the axx technical manual, and build only the
 
 ## Step 3: generate one instruction group at a time
 
-Generate the instructions one group at a time, not all at once. The key is to have the AI write **each pattern line together with a test line that exercises it**. The bundled `ppc64_test.s` and `sparc_test.s` were built the same way, one test line per pattern row.
+Generate the instructions one group at a time, not all at once. The key is to have the AI write **each pattern line together with a test line that exercises it**. The bundled `ppc64.s` and `sparc.s` were built the same way, one test line per pattern row.
 
 **Instructions to give when generating**
 

@@ -151,7 +151,7 @@
 /* instructions, and the impdep1 / impdep2 raw forms.
 /*
 /* Verification. caxx and axx.py give identical output.
-/*   asmsrc/sparc_test.s   every row, about 2400 lines. The rows llvm-mc
+/*   asmsrc/sparc.s        every row, about 2400 lines. The rows llvm-mc
 /*                         19 has are byte-for-byte identical to
 /*                         llvm-mc -triple=sparcv9 -mattr=+vis,+vis2,
 /*                         +vis3,+hard-quad-float,+hasumacsmac (the V8
@@ -163,11 +163,11 @@
 /*                         sttw, setuw / setsw, clrx / clruw, iprefetch,
 /*                         the data rows) were checked against encodings
 /*                         written out from the manuals
-/*   asmsrc/sparc_reloc.s  every relocating operand against an external
+/*   testsrc/sparc_reloc.s every relocating operand against an external
 /*                         symbol: the relocation entries (offset, type,
 /*                         symbol, addend) and the bytes are those of
 /*                         llvm-mc 19
-/*   asmsrc/sparc_reloc2.s set / setx of a label, PC-relative data and
+/*   testsrc/sparc_reloc2.s set / setx of a label, PC-relative data and
 /*                         branches to local labels: the bytes and the
 /*                         relocation entries are those of llvm-mc 19
 /*                         (a local label named by its own symbol), and

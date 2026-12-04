@@ -125,7 +125,7 @@
 /* adrp and :lo12: keep theirs. The data directives (.byte .hword .word
 /* .quad ...) take ABS16 / ABS32 / ABS64, and data written as label-$$,
 /* or as a label minus a label of the section being assembled, takes
-/* PREL16 / PREL32 / PREL64. asmsrc/aarch64_reloc.s was checked against
+/* PREL16 / PREL32 / PREL64. testsrc/aarch64_reloc.s was checked against
 /* llvm-mc 19 and ld.lld 19.
 /* =================================================================== */
 

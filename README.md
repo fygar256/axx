@@ -186,7 +186,7 @@ LLVM's AsmMatcher needed dedicated handling for Hexagon's mnemonic-less `r0 = r1
 | `patfile/` | pattern files for processor ISAs and the translators (`*.axx`) |
 | `asmsrc/` | assembly sources for them (`*.s`) |
 | `testpat/` | pattern files that test the features of axx (`*.axx`) |
-| `testsrc/` | assembly sources for them (`*.s`, `*.tsv`) |
+| `testsrc/` | test sources for `testpat/`, and the error, edge and relocation tests of `patfile/` (`*.s`, `*.tsv`) |
 | `bfsh/` | build and run scripts for the Brainfuck interpreters |
 | `aarch64tox64/` | the AArch64 → x86\_64 port of the Brainfuck interpreter |
 | `test1` | the cross-check of the implementations |

@@ -88,9 +88,9 @@ caxx $TP/ministr.axx $TS/ministr.s -b b150 2>&1 | grep -v '^raw: wrote ' > b150e
 # エラー系は標準エラーの診断を比べる（エラーなので出力ファイルは書かれない）。
 caxx $TP/regress.axx $TS/regress.s -V > b151
 caxx $TP/regress.axx $TS/regresserr.s -b b152 2>&1 | grep -v '^raw: wrote ' > b152e
-# SPARC: sparc_test.s の全行、sparc_reloc.s のリロケーション、bf_sparc.s の ELF
-caxx $P/sparc.axx $S/sparc_test.s -b b153
-caxx $P/sparc.axx $S/sparc_reloc.s -o b154
+# SPARC: sparc.s の全行、sparc_reloc.s のリロケーション、bf_sparc.s の ELF
+caxx $P/sparc.axx $S/sparc.s -b b153
+caxx $P/sparc.axx $TS/sparc_reloc.s -o b154
 caxx $P/sparc.axx $S/bf_sparc.s -o b155 2>/dev/null
 # 回帰テストの続き: -o では .org を後ろへ戻せない（標準エラーの診断で比べる）、
 # 改行が CR だけのファイルと UTF-8 でないバイトを含む行の -v の一覧
@@ -98,28 +98,28 @@ caxx $P/z80.axx $TS/regresself.s -o b156 2>&1 | grep -v '^elf: ' > b156e
 caxx $TP/regress.axx $TS/regresscr.s -v > b157
 # PowerPC64: DS / DQ 形式の欄（.reloc の第 4 欄）と、label-$$ と書いた PC 相対の
 # データ（.elfpcguess）。-o の ELF で比べる。両方のバイト順。
-caxx $P/ppc64.axx $S/ppc64_reloc2.s -o b158
-caxx $P/ppc64le.axx $S/ppc64_reloc2.s -o b159
+caxx $P/ppc64.axx $TS/ppc64_reloc2.s -o b158
+caxx $P/ppc64le.axx $TS/ppc64_reloc2.s -o b159
 # RISC-V: la / lla と大域ロード・ストアの PCREL の対（.reloc の第 5・6 欄とアンカー）、
 # label-$$ と書いた PC 相対のデータ、セクションをまたぐラベル差（.elfrelax::0）。
-caxx $P/riscv64full.axx $S/riscv64full_reloc2.s -o b160
-caxx $P/riscv64.axx $S/riscv64_reloc2.s -o b161
+caxx $P/riscv64full.axx $TS/riscv64full_reloc2.s -o b160
+caxx $P/riscv64.axx $TS/riscv64_reloc2.s -o b161
 # MIPS: la / dla の追加の再配置（HI16+LO16、HIGHEST+HIGHER+HI16+LO16）と PC 相対の
 # データ（R_MIPS_PC32 ほか）。o32 REL ビッグエンディアンと n64 RELA リトルエンディアン。
-caxx $P/mips.axx $S/mips_reloc2.s -o b162
-caxx $P/mips64el.axx $S/mips64_reloc2.s -o b163
+caxx $P/mips.axx $TS/mips_reloc2.s -o b162
+caxx $P/mips64el.axx $TS/mips64_reloc2.s -o b163
 # SPARC: ラベルの set / setx（.islabel と追加の再配置）、セクション内の分岐の解決
 # （.elfresolve）、PC 相対のデータ（R_SPARC_DISP*）。
-caxx $P/sparc.axx $S/sparc_reloc2.s -o b164
+caxx $P/sparc.axx $TS/sparc_reloc2.s -o b164
 # -b で、先頭でないセクション（入り直した後も）にある分岐の変位。
 caxx $P/x86_64.axx $TS/bsection.s -b b165
 # AArch64: 命令とデータの再配置、セクション内の分岐の解決（.elfresolve / .elfencode）。
-caxx $P/aarch64.axx $S/aarch64_reloc.s -o b166
+caxx $P/aarch64.axx $TS/aarch64_reloc.s -o b166
 # x86-64: CALL / JMP / Jcc の近い形と短い形、RIP 相対の参照、絶対アドレッシングの
 # MOV ストア。セクション内の局所ラベルは解決し、外部・大域は PLT32 / PC32 / PC8
 # を持つ（.elfresolve）。両パターンファイルで確かめる。
-caxx $P/x86_64.axx $S/x86_64_reloc.s -o b167
-caxx $P/x86_64m.axx $S/x86_64_reloc.s -o b168
+caxx $P/x86_64.axx $TS/x86_64_reloc.s -o b167
+caxx $P/x86_64m.axx $TS/x86_64_reloc.s -o b168
 # 式・因子のあるべきところに式・因子が無い行は当たらず、.passthru で素通しされる。
 caxx $TP/exprmiss.axx $TS/exprmiss.s -V -b b169 > b169t
 # --elfdesc の .elfanchor と .elfresolve の並び（RISC-V は両方を宣言する）。
@@ -132,25 +132,25 @@ caxx $P/x86_64m.axx $S/x86_64_rex.s -b b172
 caxx $P/x86_64.axx $S/x86_64_avx.s -b b173
 caxx $P/x86_64m.axx $S/x86_64_avx.s -b b174
 # x86-64: 範囲外の即値と、REX の要る行の AH / CH / DH / BH はエラー（標準エラーの診断で比べる）。
-caxx $P/x86_64.axx $S/x86_64_err.s -b b175 2>&1 | grep -v '^raw: wrote ' > b175e
-caxx $P/x86_64m.axx $S/x86_64_err.s -b b176 2>&1 | grep -v '^raw: wrote ' > b176e
-caxx $P/68000.axx $S/68000_reloc.s -o b177
-caxx $P/68000.axx $S/68000_err.s -b b178 2>&1 | grep -v '^raw: wrote ' > b178e
-caxx $P/z80.axx $S/z80_err.s -b b179 2>&1 | grep -v '^raw: wrote ' > b179e
-caxx $P/6502.axx $S/6502_err.s -b b180 2>&1 | grep -v '^raw: wrote ' > b180e
-caxx $P/6800.axx $S/6800_err.s -b b181 2>&1 | grep -v '^raw: wrote ' > b181e
-caxx $P/6809.axx $S/6809_err.s -b b182 2>&1 | grep -v '^raw: wrote ' > b182e
-caxx $P/8080.axx $S/8080_err.s -b b183 2>&1 | grep -v '^raw: wrote ' > b183e
-caxx $P/8051.axx $S/8051_err.s -b b184 2>&1 | grep -v '^raw: wrote ' > b184e
-caxx $P/8048.axx $S/8048_err.s -b b185 2>&1 | grep -v '^raw: wrote ' > b185e
+caxx $P/x86_64.axx $TS/x86_64_err.s -b b175 2>&1 | grep -v '^raw: wrote ' > b175e
+caxx $P/x86_64m.axx $TS/x86_64_err.s -b b176 2>&1 | grep -v '^raw: wrote ' > b176e
+caxx $P/68000.axx $TS/68000_reloc.s -o b177
+caxx $P/68000.axx $TS/68000_err.s -b b178 2>&1 | grep -v '^raw: wrote ' > b178e
+caxx $P/z80.axx $TS/z80_err.s -b b179 2>&1 | grep -v '^raw: wrote ' > b179e
+caxx $P/6502.axx $TS/6502_err.s -b b180 2>&1 | grep -v '^raw: wrote ' > b180e
+caxx $P/6800.axx $TS/6800_err.s -b b181 2>&1 | grep -v '^raw: wrote ' > b181e
+caxx $P/6809.axx $TS/6809_err.s -b b182 2>&1 | grep -v '^raw: wrote ' > b182e
+caxx $P/8080.axx $TS/8080_err.s -b b183 2>&1 | grep -v '^raw: wrote ' > b183e
+caxx $P/8051.axx $TS/8051_err.s -b b184 2>&1 | grep -v '^raw: wrote ' > b184e
+caxx $P/8048.axx $TS/8048_err.s -b b185 2>&1 | grep -v '^raw: wrote ' > b185e
 # 8 ビット系の範囲の境目（負の番地・即値の下限・強制形）と、8048 / 4004 の条件分岐の
 # ページ（8048 は 2 バイト目、4004 は次の命令のページ）。外部の照合（capstone・ucsim・MAME）で見つけたもの。
-caxx $P/6502.axx $S/6502_edge.s -b b186
-caxx $P/6800.axx $S/6800_edge.s -b b187
-caxx $P/6809.axx $S/6809_edge.s -b b188
-caxx $P/8048.axx $S/8048_edge.s -b b189
-caxx $P/4004.axx $S/4004_edge.s -b b190
-caxx $P/4004.axx $S/4004_err.s -b b191 2>&1 | grep -v '^raw: wrote ' > b191e
+caxx $P/6502.axx $TS/6502_edge.s -b b186
+caxx $P/6800.axx $TS/6800_edge.s -b b187
+caxx $P/6809.axx $TS/6809_edge.s -b b188
+caxx $P/8048.axx $TS/8048_edge.s -b b189
+caxx $P/4004.axx $TS/4004_edge.s -b b190
+caxx $P/4004.axx $TS/4004_err.s -b b191 2>&1 | grep -v '^raw: wrote ' > b191e
 # -i のインポートファイルの値（符号・0x・前後の空白・64 ビット超え、読めない値は行ごと捨てる）。
 caxx $P/z80.axx $TS/import_test.s -i $TS/import_test.tsv -b b192
 caxx $P/z80.axx $TS/import_test_err.s -i $TS/import_test_err.tsv -b b193 2>&1 | grep -v '^raw: wrote ' > b193e
@@ -160,13 +160,13 @@ caxx $P/z80.axx $TS/listinc.s -v > b194
 caxx $P/z80.axx $TS/listinc.s -o b195
 # AArch64 / RISC-V の範囲の境目（llvm-mc 19 と照合）: 4 の倍数でない PC 相対と ADRP の範囲、
 # SVE の DUP / MOV / MUL / SMAX の即値、c.lui の -32 / 0xfffe0。
-caxx $P/aarch64.axx $S/aarch64_edge.s -b b196
-caxx $P/aarch64.axx $S/aarch64_err.s -b b197 2>&1 | grep -v '^raw: wrote ' > b197e
-caxx $P/riscv64full.axx $S/riscv64full_edge.s -b b198
+caxx $P/aarch64.axx $TS/aarch64_edge.s -b b196
+caxx $P/aarch64.axx $TS/aarch64_err.s -b b197 2>&1 | grep -v '^raw: wrote ' > b197e
+caxx $P/riscv64full.axx $TS/riscv64full_edge.s -b b198
 # データ定義（db / half / word / quad など）の範囲。以前は検査が無く黙って切り詰めた。
-caxx $P/riscv64full.axx $S/riscv64full_err.s -b b199 2>&1 | grep -v '^raw: wrote ' > b199e
-caxx $P/mips.axx $S/mips_err.s -b b200 2>&1 | grep -v '^raw: wrote ' > b200e
-caxx $P/sparc.axx $S/sparc_err.s -b b201 2>&1 | grep -v '^raw: wrote ' > b201e
+caxx $P/riscv64full.axx $TS/riscv64full_err.s -b b199 2>&1 | grep -v '^raw: wrote ' > b199e
+caxx $P/mips.axx $TS/mips_err.s -b b200 2>&1 | grep -v '^raw: wrote ' > b200e
+caxx $P/sparc.axx $TS/sparc_err.s -b b201 2>&1 | grep -v '^raw: wrote ' > b201e
 # 前方参照の .equ が 16 段を超える連鎖（-d の収束の回数も比べる）と、連鎖で延びた反復の
 # 中での振動の報告。行末の \ の継続が !include 先でもつながること、./ を含むパスで渡した
 # ソースの .include / !include 先の名前。標準出力へ書けないときの報告（/dev/full）。
@@ -217,29 +217,29 @@ caxx $TP/arrcat.axx $TS/arrcat.s -b b244
 caxx $TP/arrcat_err.axx $TS/arrcat_err.s -b b245 2>&1 | grep -v '^raw: wrote ' > b245e
 caxx $TP/labelcolon.axx $TS/labelcolon.s -v > b246
 caxx $P/hexagon.axx $S/hexagon.s -b b247
-caxx $P/hexagon.axx $S/hexagon_reloc.s -o b248
-caxx $P/hexagon.axx $S/hexagon_err.s -b b249 2>&1 | grep -v '^raw: wrote ' > b249e
+caxx $P/hexagon.axx $TS/hexagon_reloc.s -o b248
+caxx $P/hexagon.axx $TS/hexagon_err.s -b b249 2>&1 | grep -v '^raw: wrote ' > b249e
 caxx $P/c6000.axx $S/c6000.s -b b250
-caxx $P/c6000.axx $S/c6000_reloc.s -o b251
-caxx $P/c6000.axx $S/c6000_err.s -b b252 2>&1 | grep -v '^raw: wrote ' > b252e
-caxx $P/c6000.axx $S/c6000_err.s -o b253 2>&1 | grep -v '^elf: wrote ' > b253e
+caxx $P/c6000.axx $TS/c6000_reloc.s -o b251
+caxx $P/c6000.axx $TS/c6000_err.s -b b252 2>&1 | grep -v '^raw: wrote ' > b252e
+caxx $P/c6000.axx $TS/c6000_err.s -o b253 2>&1 | grep -v '^elf: wrote ' > b253e
 caxx $P/c6000.axx $S/c6000_op.s -o b254
 caxx $P/c6000.axx $S/c6000_op.s -b b255
 caxx $TP/islinked.axx $TS/islinked.s -o b256
 caxx $TP/islinked.axx $TS/islinked.s -b b257
 caxx $P/c6000.axx $S/c6000_compact.s -b b258
 caxx $P/c6000.axx $S/c6000_compact.s -o b259
-caxx $P/c6000.axx $S/c6000_compact_err.s -b b260 2>&1 | grep -v '^raw: wrote ' > b260e
-caxx $P/c6000.axx $S/c6000_compact_err.s -o b261 2>&1 | grep -v '^elf: wrote ' > b261e
+caxx $P/c6000.axx $TS/c6000_compact_err.s -b b260 2>&1 | grep -v '^raw: wrote ' > b260e
+caxx $P/c6000.axx $TS/c6000_compact_err.s -o b261 2>&1 | grep -v '^elf: wrote ' > b261e
 caxx $P/itanium.axx $S/itanium.s -b b262
-caxx $P/itanium.axx $S/itanium_reloc.s -o b263
-caxx $P/itanium.axx $S/itanium_err.s -b b264 2>&1 | grep -v '^raw: wrote ' > b264e
-caxx $P/itanium.axx $S/itanium_err.s -o b265 2>&1 | grep -v '^elf: wrote ' > b265e
+caxx $P/itanium.axx $TS/itanium_reloc.s -o b263
+caxx $P/itanium.axx $TS/itanium_err.s -b b264 2>&1 | grep -v '^raw: wrote ' > b264e
+caxx $P/itanium.axx $TS/itanium_err.s -o b265 2>&1 | grep -v '^elf: wrote ' > b265e
 caxx $TP/vliwlow.axx $TS/vliwlow.s -b b266
 caxx $TP/letread.axx $TS/letread.s -b b267
 caxx $TP/letreadu.axx $TS/letread.s -b b268
 caxx $P/hexagon.axx $S/hexagon_dup.s -b b269
-caxx $P/hexagon.axx $S/hexagon_dup_err.s -b b270 2>&1 | grep -v '^raw: wrote ' > b270e
+caxx $P/hexagon.axx $TS/hexagon_dup_err.s -b b270 2>&1 | grep -v '^raw: wrote ' > b270e
 caxx $TP/vliwgen.axx $TS/vliwgen.s -b b271
 caxx $TP/vliwgen.axx $TS/vliwgen_err.s -b b272 2>&1 | grep -v '^raw: wrote ' > b272e
 caxx $TP/vliwdir_err.axx $TS/vliwgen_err.s -b b273 2>&1 | grep -v '^raw: wrote ' > b273e
@@ -410,55 +410,55 @@ faxx $TP/expcap.axx $TS/expcap.s -V -b a149 > a149t
 faxx $TP/ministr.axx $TS/ministr.s -b a150 2>&1 | grep -v '^raw: wrote ' > a150e
 faxx $TP/regress.axx $TS/regress.s -V > a151
 faxx $TP/regress.axx $TS/regresserr.s -b a152 2>&1 | grep -v '^raw: wrote ' > a152e
-faxx $P/sparc.axx $S/sparc_test.s -b a153
-faxx $P/sparc.axx $S/sparc_reloc.s -o a154
+faxx $P/sparc.axx $S/sparc.s -b a153
+faxx $P/sparc.axx $TS/sparc_reloc.s -o a154
 faxx $P/sparc.axx $S/bf_sparc.s -o a155 2>/dev/null
 faxx $P/z80.axx $TS/regresself.s -o a156 2>&1 | grep -v '^elf: ' > a156e
 faxx $TP/regress.axx $TS/regresscr.s -v > a157
-faxx $P/ppc64.axx $S/ppc64_reloc2.s -o a158
-faxx $P/ppc64le.axx $S/ppc64_reloc2.s -o a159
-faxx $P/riscv64full.axx $S/riscv64full_reloc2.s -o a160
-faxx $P/riscv64.axx $S/riscv64_reloc2.s -o a161
-faxx $P/mips.axx $S/mips_reloc2.s -o a162
-faxx $P/mips64el.axx $S/mips64_reloc2.s -o a163
-faxx $P/sparc.axx $S/sparc_reloc2.s -o a164
+faxx $P/ppc64.axx $TS/ppc64_reloc2.s -o a158
+faxx $P/ppc64le.axx $TS/ppc64_reloc2.s -o a159
+faxx $P/riscv64full.axx $TS/riscv64full_reloc2.s -o a160
+faxx $P/riscv64.axx $TS/riscv64_reloc2.s -o a161
+faxx $P/mips.axx $TS/mips_reloc2.s -o a162
+faxx $P/mips64el.axx $TS/mips64_reloc2.s -o a163
+faxx $P/sparc.axx $TS/sparc_reloc2.s -o a164
 faxx $P/x86_64.axx $TS/bsection.s -b a165
-faxx $P/aarch64.axx $S/aarch64_reloc.s -o a166
-faxx $P/x86_64.axx $S/x86_64_reloc.s -o a167
-faxx $P/x86_64m.axx $S/x86_64_reloc.s -o a168
+faxx $P/aarch64.axx $TS/aarch64_reloc.s -o a166
+faxx $P/x86_64.axx $TS/x86_64_reloc.s -o a167
+faxx $P/x86_64m.axx $TS/x86_64_reloc.s -o a168
 faxx $TP/exprmiss.axx $TS/exprmiss.s -V -b a169 > a169t
 faxx $P/riscv64full.axx --elfdesc > a170
 faxx $P/x86_64.axx $S/x86_64_rex.s -b a171
 faxx $P/x86_64m.axx $S/x86_64_rex.s -b a172
 faxx $P/x86_64.axx $S/x86_64_avx.s -b a173
 faxx $P/x86_64m.axx $S/x86_64_avx.s -b a174
-faxx $P/x86_64.axx $S/x86_64_err.s -b a175 2>&1 | grep -v '^raw: wrote ' > a175e
-faxx $P/x86_64m.axx $S/x86_64_err.s -b a176 2>&1 | grep -v '^raw: wrote ' > a176e
-faxx $P/68000.axx $S/68000_reloc.s -o a177
-faxx $P/68000.axx $S/68000_err.s -b a178 2>&1 | grep -v '^raw: wrote ' > a178e
-faxx $P/z80.axx $S/z80_err.s -b a179 2>&1 | grep -v '^raw: wrote ' > a179e
-faxx $P/6502.axx $S/6502_err.s -b a180 2>&1 | grep -v '^raw: wrote ' > a180e
-faxx $P/6800.axx $S/6800_err.s -b a181 2>&1 | grep -v '^raw: wrote ' > a181e
-faxx $P/6809.axx $S/6809_err.s -b a182 2>&1 | grep -v '^raw: wrote ' > a182e
-faxx $P/8080.axx $S/8080_err.s -b a183 2>&1 | grep -v '^raw: wrote ' > a183e
-faxx $P/8051.axx $S/8051_err.s -b a184 2>&1 | grep -v '^raw: wrote ' > a184e
-faxx $P/8048.axx $S/8048_err.s -b a185 2>&1 | grep -v '^raw: wrote ' > a185e
-faxx $P/6502.axx $S/6502_edge.s -b a186
-faxx $P/6800.axx $S/6800_edge.s -b a187
-faxx $P/6809.axx $S/6809_edge.s -b a188
-faxx $P/8048.axx $S/8048_edge.s -b a189
-faxx $P/4004.axx $S/4004_edge.s -b a190
-faxx $P/4004.axx $S/4004_err.s -b a191 2>&1 | grep -v '^raw: wrote ' > a191e
+faxx $P/x86_64.axx $TS/x86_64_err.s -b a175 2>&1 | grep -v '^raw: wrote ' > a175e
+faxx $P/x86_64m.axx $TS/x86_64_err.s -b a176 2>&1 | grep -v '^raw: wrote ' > a176e
+faxx $P/68000.axx $TS/68000_reloc.s -o a177
+faxx $P/68000.axx $TS/68000_err.s -b a178 2>&1 | grep -v '^raw: wrote ' > a178e
+faxx $P/z80.axx $TS/z80_err.s -b a179 2>&1 | grep -v '^raw: wrote ' > a179e
+faxx $P/6502.axx $TS/6502_err.s -b a180 2>&1 | grep -v '^raw: wrote ' > a180e
+faxx $P/6800.axx $TS/6800_err.s -b a181 2>&1 | grep -v '^raw: wrote ' > a181e
+faxx $P/6809.axx $TS/6809_err.s -b a182 2>&1 | grep -v '^raw: wrote ' > a182e
+faxx $P/8080.axx $TS/8080_err.s -b a183 2>&1 | grep -v '^raw: wrote ' > a183e
+faxx $P/8051.axx $TS/8051_err.s -b a184 2>&1 | grep -v '^raw: wrote ' > a184e
+faxx $P/8048.axx $TS/8048_err.s -b a185 2>&1 | grep -v '^raw: wrote ' > a185e
+faxx $P/6502.axx $TS/6502_edge.s -b a186
+faxx $P/6800.axx $TS/6800_edge.s -b a187
+faxx $P/6809.axx $TS/6809_edge.s -b a188
+faxx $P/8048.axx $TS/8048_edge.s -b a189
+faxx $P/4004.axx $TS/4004_edge.s -b a190
+faxx $P/4004.axx $TS/4004_err.s -b a191 2>&1 | grep -v '^raw: wrote ' > a191e
 faxx $P/z80.axx $TS/import_test.s -i $TS/import_test.tsv -b a192
 faxx $P/z80.axx $TS/import_test_err.s -i $TS/import_test_err.tsv -b a193 2>&1 | grep -v '^raw: wrote ' > a193e
 faxx $P/z80.axx $TS/listinc.s -v > a194
 faxx $P/z80.axx $TS/listinc.s -o a195
-faxx $P/aarch64.axx $S/aarch64_edge.s -b a196
-faxx $P/aarch64.axx $S/aarch64_err.s -b a197 2>&1 | grep -v '^raw: wrote ' > a197e
-faxx $P/riscv64full.axx $S/riscv64full_edge.s -b a198
-faxx $P/riscv64full.axx $S/riscv64full_err.s -b a199 2>&1 | grep -v '^raw: wrote ' > a199e
-faxx $P/mips.axx $S/mips_err.s -b a200 2>&1 | grep -v '^raw: wrote ' > a200e
-faxx $P/sparc.axx $S/sparc_err.s -b a201 2>&1 | grep -v '^raw: wrote ' > a201e
+faxx $P/aarch64.axx $TS/aarch64_edge.s -b a196
+faxx $P/aarch64.axx $TS/aarch64_err.s -b a197 2>&1 | grep -v '^raw: wrote ' > a197e
+faxx $P/riscv64full.axx $TS/riscv64full_edge.s -b a198
+faxx $P/riscv64full.axx $TS/riscv64full_err.s -b a199 2>&1 | grep -v '^raw: wrote ' > a199e
+faxx $P/mips.axx $TS/mips_err.s -b a200 2>&1 | grep -v '^raw: wrote ' > a200e
+faxx $P/sparc.axx $TS/sparc_err.s -b a201 2>&1 | grep -v '^raw: wrote ' > a201e
 faxx $P/z80.axx $TS/relaxchain.s -d -b a202 2>&1 | grep -v '^raw: wrote ' > a202e
 faxx $P/6502.axx $TS/relaxosc_err.s -b a203 2>&1 | grep -v '^raw: wrote ' > a203e
 faxx $P/z80.axx ./$TS/contin.s -v > a204
@@ -506,29 +506,29 @@ faxx $TP/arrcat.axx $TS/arrcat.s -b a244
 faxx $TP/arrcat_err.axx $TS/arrcat_err.s -b a245 2>&1 | grep -v '^raw: wrote ' > a245e
 faxx $TP/labelcolon.axx $TS/labelcolon.s -v > a246
 faxx $P/hexagon.axx $S/hexagon.s -b a247
-faxx $P/hexagon.axx $S/hexagon_reloc.s -o a248
-faxx $P/hexagon.axx $S/hexagon_err.s -b a249 2>&1 | grep -v '^raw: wrote ' > a249e
+faxx $P/hexagon.axx $TS/hexagon_reloc.s -o a248
+faxx $P/hexagon.axx $TS/hexagon_err.s -b a249 2>&1 | grep -v '^raw: wrote ' > a249e
 faxx $P/c6000.axx $S/c6000.s -b a250
-faxx $P/c6000.axx $S/c6000_reloc.s -o a251
-faxx $P/c6000.axx $S/c6000_err.s -b a252 2>&1 | grep -v '^raw: wrote ' > a252e
-faxx $P/c6000.axx $S/c6000_err.s -o a253 2>&1 | grep -v '^elf: wrote ' > a253e
+faxx $P/c6000.axx $TS/c6000_reloc.s -o a251
+faxx $P/c6000.axx $TS/c6000_err.s -b a252 2>&1 | grep -v '^raw: wrote ' > a252e
+faxx $P/c6000.axx $TS/c6000_err.s -o a253 2>&1 | grep -v '^elf: wrote ' > a253e
 faxx $P/c6000.axx $S/c6000_op.s -o a254
 faxx $P/c6000.axx $S/c6000_op.s -b a255
 faxx $TP/islinked.axx $TS/islinked.s -o a256
 faxx $TP/islinked.axx $TS/islinked.s -b a257
 faxx $P/c6000.axx $S/c6000_compact.s -b a258
 faxx $P/c6000.axx $S/c6000_compact.s -o a259
-faxx $P/c6000.axx $S/c6000_compact_err.s -b a260 2>&1 | grep -v '^raw: wrote ' > a260e
-faxx $P/c6000.axx $S/c6000_compact_err.s -o a261 2>&1 | grep -v '^elf: wrote ' > a261e
+faxx $P/c6000.axx $TS/c6000_compact_err.s -b a260 2>&1 | grep -v '^raw: wrote ' > a260e
+faxx $P/c6000.axx $TS/c6000_compact_err.s -o a261 2>&1 | grep -v '^elf: wrote ' > a261e
 faxx $P/itanium.axx $S/itanium.s -b a262
-faxx $P/itanium.axx $S/itanium_reloc.s -o a263
-faxx $P/itanium.axx $S/itanium_err.s -b a264 2>&1 | grep -v '^raw: wrote ' > a264e
-faxx $P/itanium.axx $S/itanium_err.s -o a265 2>&1 | grep -v '^elf: wrote ' > a265e
+faxx $P/itanium.axx $TS/itanium_reloc.s -o a263
+faxx $P/itanium.axx $TS/itanium_err.s -b a264 2>&1 | grep -v '^raw: wrote ' > a264e
+faxx $P/itanium.axx $TS/itanium_err.s -o a265 2>&1 | grep -v '^elf: wrote ' > a265e
 faxx $TP/vliwlow.axx $TS/vliwlow.s -b a266
 faxx $TP/letread.axx $TS/letread.s -b a267
 faxx $TP/letreadu.axx $TS/letread.s -b a268
 faxx $P/hexagon.axx $S/hexagon_dup.s -b a269
-faxx $P/hexagon.axx $S/hexagon_dup_err.s -b a270 2>&1 | grep -v '^raw: wrote ' > a270e
+faxx $P/hexagon.axx $TS/hexagon_dup_err.s -b a270 2>&1 | grep -v '^raw: wrote ' > a270e
 faxx $TP/vliwgen.axx $TS/vliwgen.s -b a271
 faxx $TP/vliwgen.axx $TS/vliwgen_err.s -b a272 2>&1 | grep -v '^raw: wrote ' > a272e
 faxx $TP/vliwdir_err.axx $TS/vliwgen_err.s -b a273 2>&1 | grep -v '^raw: wrote ' > a273e

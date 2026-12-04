@@ -202,8 +202,8 @@
 /*                     PC26_S2 PC19_S2 PC18_S3 PCHI16 PCLO16) included.
 /*                     j through a register is jalr $0 like jr, where
 /*                     llvm-mc writes the jr of earlier releases
-/* With -o, the relocations of asmsrc/mips_reloc.s (o32) and
-/* asmsrc/mips64_reloc.s (n64) are those of GNU as (type, offset,
+/* With -o, the relocations of testsrc/mips_reloc.s (o32) and
+/* testsrc/mips64_reloc.s (n64) are those of GNU as (type, offset,
 /* addend), except that a local label is named by its own symbol where
 /* GNU as uses the section symbol plus an offset; both link the same.
 /* Linked with GNU ld next to an object of GNU as, asmsrc/mips_link.s
@@ -211,7 +211,7 @@
 /* of the same sources assembled by GNU as, in both byte orders.
 /* (In a flat binary j / jal hold the target, where GNU as leaves the
 /* field to the linker.)
-/* asmsrc/mips_reloc2.s (o32) and asmsrc/mips64_reloc2.s (n64), the la /
+/* testsrc/mips_reloc2.s (o32) and testsrc/mips64_reloc2.s (n64), the la /
 /* dla forms and the PC-relative data, were checked against llvm-mc 19
 /* in all eight front files: the same words and relocation entries (a
 /* local label named by its own symbol, as above), and the same image

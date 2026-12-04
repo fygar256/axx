@@ -55,8 +55,10 @@ gforth faxx.fs patfile/z80.axx asmsrc/z80.s -b out.bin
 
 リポジトリではプロセッサの ISA 用（と翻訳用）のパターンファイルが `patfile/`、その
 アセンブリソースが `asmsrc/` に、axx の機能を試すテスト用のパターンファイルが
-`testpat/`、そのソースが `testsrc/` に入っています。以降の例では読みやすさのためファイル名だけを書きますが、クローンしたままの
-配置で動かすときは上のようにディレクトリを付けてください。
+`testpat/` に入っています。`testsrc/` にはそのソースと、ISA 用のパターンファイルの誤り・
+境目・再配置のテスト（`*_err.s`・`*_edge.s`・`*_reloc*.s`）が入っています。以降の例では
+読みやすさのためファイル名だけを書きますが、クローンしたままの配置で動かすときは上の
+ようにディレクトリを付けてください。
 
 ## 3 つの実装
 
@@ -5749,8 +5751,8 @@ x86_64 パターンファイルは
 | **aarch64.axx** | 352 KB | 2,112（展開後 9,431） | **aarch64.s**、**aarch64_reloc.s**、**aarch64_edge.s**、**aarch64_err.s** | AArch64 (A64): データ処理、分岐、例外生成、ヒント、バリア、システムレジスタと SYS 別名、ロード／ストア、LSE アトミック、スカラ浮動小数点、Advanced SIMD（LD1〜LD4 / ST1〜ST4 の構造アクセスを含む）、暗号、スカラ拡張（PAuth・MTE・MOPS・FCMA・ドット積・BFloat16・行列積・LS64）。さらに SVE・SVE2（算術、シフト、比較、述語、要素数、置換、リダクション、ギャザー／スキャッタを含むロード／ストア一式、拡幅・縮小群、複素演算、SVE2 暗号）、SME（ストリーミングモード、ZA 配列、整数・浮動小数点・BFloat16 の外積）、SME2（述語カウンタレジスタ、ZT0 参照表、Z レジスタのマルチベクタ演算、ZA への累算、連続形と跨ぎ形のマルチベクタロード／ストア）。GNU 式のリロケーション修飾子（`:lo12:`・`:pg_hi21:`・`:abs_g0:`〜`:abs_g3:`・`:prel_g0:`〜`:prel_g3:`・`:got:`／`:got_lo12:`）は `-o` でリンカ向けのリロケーションとして出し、`-b` では axx 自身が解決する。`-o` では `-m` なしで AArch64 のオブジェクトになり、同じセクションの局所ラベルへの分岐・`adr`・リテラルの `ldr` はその場で解決し、データの命令（`.byte` `.hword` `.word` `.quad` `.xword` など）は ABS / PREL のリロケーションを持つ（`aarch64_reloc.s`、llvm-mc 19 と照合）。マクロ層で記述 |
 | **aarch64_logical.axx** | 9.5 KB | 76（展開後 82） | **aarch64_logical_mini_demo.s** | 同じ AArch64 論理（即値）グループのマクロ層版。行を `!def` で生成し、ビットマスク即値は `binary_list` の式で符号化する |
 | **aarch64_logical_mini.axx** | 9.2 KB | 86 | **aarch64_logical_mini_demo.s** | AArch64 論理（即値）: AND/ORR/EOR/ANDS/TST、32 ビットと 64 ビット。ビットマスク即値をミニ言語（3.15 節）でエンコード |
-| **ppc64.axx** | 2.8 KB | 53（＋ `ppc64_isa.axx`） | **ppc64_test.s**、**ppc64_reloc2.s** ほか | PowerPC64 ビッグエンディアン (ELFv1)。バイト順と ELF 記述（`.elftype`／`.elffield`／`.elfpcguess`／`.elfsection`）を決めて `ppc64_isa.axx` を include する |
-| **ppc64le.axx** | 2.8 KB | 54（＋ `ppc64_isa.axx`） | **ppc64_test.s**、**ppc64_reloc2.s** ほか | 同じくリトルエンディアン (ELFv2) |
+| **ppc64.axx** | 2.8 KB | 53（＋ `ppc64_isa.axx`） | **ppc64.s**、**ppc64_reloc2.s** ほか | PowerPC64 ビッグエンディアン (ELFv1)。バイト順と ELF 記述（`.elftype`／`.elffield`／`.elfpcguess`／`.elfsection`）を決めて `ppc64_isa.axx` を include する |
+| **ppc64le.axx** | 2.8 KB | 54（＋ `ppc64_isa.axx`） | **ppc64.s**、**ppc64_reloc2.s** ほか | 同じくリトルエンディアン (ELFv2) |
 | **ppc64_isa.axx** | 96 KB | 454（展開後 4,776） | — | `ppc64.axx` / `ppc64le.axx` が共有する Power ISA v3.1 (POWER10) の命令セット本体。axx に直接渡さない。固定小数点、拡張ニーモニックを含む分岐、浮動小数点、十進浮動小数点、VMX、VSX、四倍精度、前置形マスク付きを含む MMA、前置命令（64 バイト境界を跨ぐ前置命令の前には nop を入れる）。マクロ層とミニ言語で記述 |
 | **mips.axx** | 919 B | 1（＋ `mips_isa.axx`） | **mips.s**、**mips_ase.s**、**mips_reloc2.s**、**mips_err.s** | MIPS ビッグエンディアン、o32（ELF32、REL）、Release 5 まで。バイト順と ABI とリリースを決めて `mips_isa.axx` を include する |
 | **mipsel.axx** | 926 B | 1（＋ `mips_isa.axx`） | **mips.s**、**mips_ase.s**、**mips_reloc2.s** | 同じくリトルエンディアン、o32 |
@@ -5761,7 +5763,7 @@ x86_64 パターンファイルは
 | **mips64r6.axx** | 938 B | 1（＋ `mips_isa.axx`） | **mipsr6.s** | MIPS64 Release 6、ビッグエンディアン、n64 |
 | **mips64r6el.axx** | 945 B | 1（＋ `mips_isa.axx`） | **mipsr6.s** | 同じくリトルエンディアン、n64 |
 | **mips_isa.axx** | 79 KB | 155（展開後 約 5,000、Release 6 では約 3,570） | — | 上の 8 つが共有する MIPS の命令セット本体。axx に直接渡さない。MIPS I から MIPS64 Release 6 まで: 整数命令一式（Release 2 のビット欄・バイト入れ替え命令を含む）、特権命令（COP0、TLB）、FPU（S・D・W・L・PS の各形式、16 種の `c.cond`、COP1X）、COP2、MIPS I の COP3、GNU の疑似命令（`li`・`dli`・`la`・`dla`・`move`・`b` など、`$at` を使わない範囲）、リロケーション修飾子（`%hi`・`%lo`・`%higher`・`%highest`・`%gp_rel`・`%got` 系・`%call16` 系・TLS 系・`%pcrel_hi` / `%pcrel_lo`）。拡張は DSP（Release 1・2、R6 では Release 3）、MSA、MT、VZ、EVA、MIPS-3D、SmartMIPS、MCU、XPA、CRC、GINV。前置きファイルの `R6()` が 1 なら Release 6 で消えた命令（分岐 likely、HI / LO の乗除算、`lwl` 系、`movz` 系、FP の条件コード、PS、COP1X など）を外し、`clz`・`ll` / `sc`・`cache` / `pref`・`lwc2` 系・`jr` などを Release 6 の符号で出し、新命令（コンパクト分岐、`aui` 系、PC 相対の `lwpc` / `auipc` 系、3 オペランドの乗除算、`cmp.cond.fmt`、`maddf` などの FPU 命令）を足す。構文は `.set noreorder` / `.set noat` の GNU as。microMIPS / MIPS16e（圧縮符号）、MDMX、ベンダー拡張は含まない。`-o` では o32 は REL（加数を欄に書き戻す）、n64 は RELA（`r_info` に 3 つの型）で出し、Release 6 の PC 相対リロケーション（`R_MIPS_PC21_S2`・`PC26_S2`・`PC19_S2`・`PC18_S3`・`PCHI16`・`PCLO16`）も出す。マクロ層とミニ言語で記述 |
-| **sparc.axx** | 55 KB | 243（展開後 7,982） | **sparc_test.s**、**sparc_reloc.s**、**sparc_reloc2.s**、**bf_sparc.s**、**sparc_err.s** | SPARC V7 / V8 / V9 と VIS 1〜3。整数・シフト・`sethi`、Bicc / BPcc / FBfcc / FBPfcc / BPr / V8 の CBccc（`,a` と `,pt` / `,pn`）、`call`・`jmpl`・`return`・Tcc、movcc / movr / fmovcc / fmovr、整数と浮動小数点のロード／ストア一式（代替空間の ASI 番号・`#ASI_*` 名・`%asi`、`casa` / `casxa`、`prefetch`）、FPop1 / FPop2 の全命令（s・d・q、変換、`fcmp`、UltraSPARC Architecture 2007 の `fnadd` 系）、積和（`fmadd` 系）、`rd` / `wr`・`rdpr` / `wrpr`・V8 の `%psr` 系・UA2005 の `rdhpr` / `wrhpr`、`membar`（`#StoreLoad` などの名前）、V8 のコプロセッサ、LEON の `umac` / `smac` / `pwr`、合成命令（`cmp`・`mov`・`set` / `setuw` / `setsw` / `setx`・`clr` 系・`inc` 系など）、修飾子（`%hi`・`%lo`・`%hh`・`%hm`・`%h44`・`%m44`・`%l44`・`%hix`・`%lox`・`%pc22`・`%pc10`・GOT 系・TLS 系）。`-o` は ELF64 SPARCV9（RELA）。llvm-mc 19 とバイト単位で照合し、llvm-mc に無い行は仕様書の符号と照合した。マクロ層とミニ言語で記述 |
+| **sparc.axx** | 55 KB | 243（展開後 7,982） | **sparc.s**、**sparc_reloc.s**、**sparc_reloc2.s**、**bf_sparc.s**、**sparc_err.s** | SPARC V7 / V8 / V9 と VIS 1〜3。整数・シフト・`sethi`、Bicc / BPcc / FBfcc / FBPfcc / BPr / V8 の CBccc（`,a` と `,pt` / `,pn`）、`call`・`jmpl`・`return`・Tcc、movcc / movr / fmovcc / fmovr、整数と浮動小数点のロード／ストア一式（代替空間の ASI 番号・`#ASI_*` 名・`%asi`、`casa` / `casxa`、`prefetch`）、FPop1 / FPop2 の全命令（s・d・q、変換、`fcmp`、UltraSPARC Architecture 2007 の `fnadd` 系）、積和（`fmadd` 系）、`rd` / `wr`・`rdpr` / `wrpr`・V8 の `%psr` 系・UA2005 の `rdhpr` / `wrhpr`、`membar`（`#StoreLoad` などの名前）、V8 のコプロセッサ、LEON の `umac` / `smac` / `pwr`、合成命令（`cmp`・`mov`・`set` / `setuw` / `setsw` / `setx`・`clr` 系・`inc` 系など）、修飾子（`%hi`・`%lo`・`%hh`・`%hm`・`%h44`・`%m44`・`%l44`・`%hix`・`%lox`・`%pc22`・`%pc10`・GOT 系・TLS 系）。`-o` は ELF64 SPARCV9（RELA）。llvm-mc 19 とバイト単位で照合し、llvm-mc に無い行は仕様書の符号と照合した。マクロ層とミニ言語で記述 |
 | **6809.axx** | 138 KB | 1,950 | **6809.s**、**6809_edge.s**、**6809_err.s** | Motorola 6809 |
 | **68000.axx** | 59 KB | 457 | **68000.s**、**68000_reloc.s**、**68000_err.s** | Motorola 68000。`-o` は `-m` なしで ELF32 M68K（RELA）。型を書かない `.extern` は `R_68K_32`、同じセクションへの 16 / 8 ビットの PC 相対は axx が解決する |
 | **6800.axx** | 20 KB | 271 | **6800.s**、**6800_edge.s**、**6800_err.s** | Motorola 6800 |
@@ -5843,7 +5845,7 @@ x86_64 パターンファイルは
 `caxx <パターンファイル> -p <出力>` で書き出せます）。
 
 `x86_64.axx` が対になるのは `hello.s`（と、`-b` で先頭でないセクションの分岐を見る
-`bsection.s`）であって、`x86_64.s` という名前のファイルではないことに注意してください。`ppc64.axx` と `ppc64le.axx` は `ppc64_test.s`（1 行 1
+`bsection.s`）であって、`x86_64.s` という名前のファイルではないことに注意してください。`ppc64.axx` と `ppc64le.axx` は `ppc64.s`（1 行 1
 パターン行、GNU as とバイト単位で照合）・`ppc64_reloc_test.s`（`-o` のリロケーション）・
 `ppc64_reloc2.s`（加数のビット 2〜3 が立つ DS / DQ 形式の欄と、`label-$$` と書いた
 データ。llvm-mc 19 と ld.lld 19 で照合）・`hello_ppc64.s`（ビッグエンディアンの
@@ -5856,7 +5858,7 @@ hello world）と対になり、`ppc64_isa.axx` は
 照合）と対になります。`mips_reloc2.s`（o32）と `mips64_reloc2.s`（n64）は `-o` 用で、
 `la` / `dla` と PC 相対のデータを、8 つの前置きファイルすべてで llvm-mc 19 と ld.lld 19
 と照合しています。`mips_isa.axx` はその 8 つから include されるので直接は
-渡しません。`sparc.axx` は `sparc_test.s`（1 行 1 パターン行、llvm-mc 19 とバイト単位で
+渡しません。`sparc.axx` は `sparc.s`（1 行 1 パターン行、llvm-mc 19 とバイト単位で
 照合）・`sparc_reloc.s`（`-o` のリロケーション、llvm-mc 19 と照合）・`sparc_reloc2.s`
 （ラベルの `set` / `setx`、セクション内で解決する分岐、PC 相対のデータ。llvm-mc 19 と
 ld.lld 19 と照合）・`bf_sparc.s`
@@ -5919,7 +5921,7 @@ REX の要る命令（R8〜R15 や SPL〜DIL と組む、REX.W が付くなど�
 MIPS の 12 組（`mips.axx`・`mipsel.axx`・`mips64.axx`・`mips64el.axx` と `mips.s`・
 `mips_ase.s`、R6 の 4 つと `mipsr6.s`）は、`-b` に加えて `-o` の ELF オブジェクト
 （o32 は ELF32 の REL、n64 は ELF64 の RELA）どうしも比較します。SPARC の組のうち
-`sparc_test.s`・`sparc_reloc.s`・`bf_sparc.s` の 3 組では、後ろの 2 組（`sparc_reloc.s` と `bf_sparc.s`）が `-o` の ELF オブジェクトどうしを比較します。
+`sparc.s`・`sparc_reloc.s`・`bf_sparc.s` の 3 組では、後ろの 2 組（`sparc_reloc.s` と `bf_sparc.s`）が `-o` の ELF オブジェクトどうしを比較します。
 PowerPC64 の 2 組（`ppc64.axx` と `ppc64le.axx` に `ppc64_reloc2.s`）は `-o` の ELF
 オブジェクトどうしを比較します。DS / DQ 形式の欄（`.reloc` のマスクの欄）と
 `.elfpcguess` の PC 相対のデータを見る組です。RISC-V の 2 組（`riscv64full.axx` に
@@ -6006,7 +6008,7 @@ NOP の命令（4.6 節）を `-b` の像で、`vliwpack.axx` では埋めた後
 `aarch64.axx` / `aarch64.s` の組と `mips.s`・`mips_ase.s` の MIPS の 8 組が飛び抜けて
 重く、どれも 1 回あたり Python 実装で 20 秒ほど、C 実装で 1 秒ほどかかります。ソースの
 1 行ごとに大きなパターン集合と照合するためです（MIPS は組ごとに `-b` と `-o` の 2 通りで
-走らせるので計 16 回）。`sparc.axx` / `sparc_test.s` の組はさらに重く、Python 実装で
+走らせるので計 16 回）。`sparc.axx` / `sparc.s` の組はさらに重く、Python 実装で
 90 秒ほど、C 実装で 4 秒ほどかかります。`test1` の所要時間はほぼこれらの組で決まります。
 `test.axx` / `test.s` は同梱の対のうち唯一カバーされていないものです。
 
