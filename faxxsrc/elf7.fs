@@ -3,13 +3,14 @@
 decimal
 
 \ ---- 記録 ----
-12 cells constant RLSZ
+13 cells constant RLSZ
+variable rl-nest  0 rl-nest !       \ 次の rel-add の記録に持たせる入れ子のバンドルの中の欄の在りか (0 は無し)
 variable rl-base  variable rl-n  variable rl-cap
 : rl-init ( -- ) 256 rl-cap !  rl-cap @ RLSZ * allocate throw rl-base !  0 rl-n ! ;
 [undefined] cc-forth [if] rl-init [then]
 : rl-reset ( -- ) 0 rl-n ! ;
 : rl@ ( i -- addr ) RLSZ * rl-base @ + ;
-\ 0=sec-a 1=sec-u 2=off 3=name-a 4=name-u 5=rtype 6..9=addend(q) 10=nbytes 11=fmask
+\ 0=sec-a 1=sec-u 2=off 3=name-a 4=name-u 5=rtype 6..9=addend(q) 10=nbytes 11=fmask 12=入れ子の欄の在りか
 : rel-add ( sa su off na nu rt addend nb fm -- ) { sa su off na nu rt ad nb fm }
   rl-n @ rl-cap @ >= if
     rl-cap @ 2* rl-cap !
@@ -22,6 +23,7 @@ variable rl-base  variable rl-n  variable rl-cap
   rt e 5 cells + !
   ad e 6 cells + q!
   nb e 10 cells + !  fm e 11 cells + !
+  rl-nest @ e 12 cells + !  0 rl-nest !
   1 rl-n +! ;
 : rel-add-n ( sa su off na nu rt addend nb fm -- ) { sa su off na nu rt ad nb fm }
   sa su off na nu rt ad qn nb fm rel-add ;

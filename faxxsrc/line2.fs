@@ -425,12 +425,13 @@ variable sc-sent  variable sc-idxs
   else ha if ai cells palways + @ ai 1+ ci else ci cells cand + @ ai ci 1+ then then ;
 
 : scan-patterns ( -- )
+  vliw-pre
   false sc-sent !  q0 sc-idxs !
   0 0 { ai ci }
   begin ai npalways @ < ci ncand @ < or while
     ai ci pick-row to ci to ai { row }
     row risdir @ if
-      row run-dir-row
+      row rvpre + c@ 0= if row run-dir-row then
     else row row-blank? 0= if
       row rf0 nip 0= if
         true sc-sent !

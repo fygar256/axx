@@ -215,8 +215,14 @@ template land in bits 3-0 of the bundle and the high 4 bits in bits 31-28.
   instruction and template bit counts) is not used. The number of slots is the
   number of slot masks, and the template width is the number of set bits in
   the template mask.
-- Each slot mask has as many bits set as the instruction bits. No two masks
-  (the template mask included) overlap. At most 16 slot masks.
+- Each slot mask has 1 to the instruction bits set (the number of set bits is
+  the slot's width, so slots may differ in width). No two masks (the template
+  mask included) overlap. At most 256 slot masks.
+- Slot k takes an instruction of `(width + 7) ÷ 8` bytes, and instructions
+  start and end on slot boundaries (one of two slots or more takes the sum of
+  their bytes). Empty slots are filled with NOPs of their own size, and the
+  "slot number" of an `-o` relocation's position is looked up from the byte
+  position by the slots' starts.
 - A zero template mask builds the bundle without looking up `EPIC::`.
 
 ### 4.3 The deposit operation
@@ -297,18 +303,20 @@ slot.
 
 ### 5.3 Rules
 
-- Each instruction inside takes `(instruction bits + 7) ÷ 8` bytes, and there
-  are at most as many as slot masks.
+- The instruction in slot s takes `(width + 7) ÷ 8` bytes for the width of
+  its mask, and there are at most as many as slot masks (slots may differ in
+  width).
 - The instructions inside carry `-o` relocations too (section 6).
 - `!!&` in a pattern file without `.vliwsub` is an error (the rest of the line
   is not silently dropped).
 - It works in the `fixed`, `var` and `pack` modes.
-- Write `.vliwsub` and the `EPIC::` lines it uses **early** in the pattern
-  file (before the ordinary instruction lines). After matching, axx returns to
-  the directive state as of the chosen line, so a declaration written later
-  stops applying when an ordinary instruction line is chosen. A `.check` that
-  narrows the sub-instruction variables goes, on the contrary, after the
-  ordinary instruction lines.
+- The VLIW declarations (`.vliw`, `.vliwlayout`, `.vliwsub` to `.vliwsub9`
+  and `EPIC::`) apply to the whole pattern file wherever they are written, as
+  long as every field is a constant (axx processes them in file order before
+  assembling a line and skips them while matching; if any of them is not
+  constant, they take effect from where they are written, as before). A
+  `.check` that narrows the sub-instruction variables goes after the ordinary
+  instruction lines (`.check` applies by position).
 
 ### 5.4 Nested bundles of two levels or more
 
@@ -327,7 +335,7 @@ w 1 !! p 5 !!& q 3 !!&& r 9        /* [w] [ level 1 {p, level 2 {q, r}} ]
   is declared with `.vliwsub` / `.vliwsub<n>`.
 - Seen from the shallower level, a deeper nested bundle is one instruction
   with index 0, and its word (or its function's output) is the instruction's
-  bytes; they must number `(instruction bits + 7) ÷ 8` of the shallower level.
+  bytes; they must number the bytes of its slot in the shallower level.
 - A slot with no separator of a shallower level (`q 1 !!&& r 2`) holds the
   deeper nested bundle directly.
 - A separator of a level with no declaration is an error. Nesting needs the
@@ -350,21 +358,24 @@ w 1 !! p 5 !!& q 3 !!&& r 9        /* [w] [ level 1 {p, level 2 {q, r}} ]
   (an instruction of two slots or more moves as a whole). Such a bundle has a
   template, so the position is the bundle's address plus the slot number.
 - The references inside a nested bundle are moved into its word. A field type
-  (a `.reloc` type with `.elffield`) has its field, counted from the
-  instruction's word that holds the reference, turned into bits of the instruction's value and filled
-  into that slot's mask of `.vliwsub` from the lowest bit up; that gives the
-  field's mask in the word, and the relocation sits at the start of the word
-  (RELA clears the field, REL writes the addend back into it, as llvm-mc puts
-  `R_HEX_6_X` and the like on a sub-instruction of a Hexagon duplex). The field
-  must lie within the instruction's bits, the word is at most 64 bits, and
-  `.elfencode` types cannot be used. The `.elffield` offset is taken as the
-  distance from the head of the instruction to the field, and an extra
-  relocation of `.reloc`, `type@k`, sits k − offset bytes from the start of
-  the word, that is, on a word the function puts before the word (the
-  extender word of a Hexagon duplex; not in a nested bundle of the second or
-  deeper level). A
+  (a `.reloc` type with `.elffield`) sits at the start of the word (as llvm-mc
+  puts `R_HEX_6_X` and the like on a sub-instruction of a Hexagon duplex), and
+  its relocation record keeps the slot masks and word positions of every level
+  and the field's window in the instruction. The field is read and written by
+  taking the slot's instruction bytes out of the word level by level, working
+  on the window as for an ordinary instruction, and depositing them back. So
+  RELA clearing, REL addend write-back, `.elfresolve` and `.elfencode` all
+  work, whatever the word's width (up to 256 bits). The field must lie within
+  the instruction's bits. The `.elffield` offset is taken as the distance from
+  the head of the instruction to the field, and an extra relocation of
+  `.reloc`, `type@k`, sits k − offset bytes from the start of the word, that
+  is, on a word the function puts before the word (the extender word of a
+  Hexagon duplex). In a nested bundle of the second or deeper level that word
+  lies inside an instruction of the shallower level, so the extra relocation
+  becomes a field type inside it and sits at the start of the word. A
   reference without a field type sits on a byte of the word only when a word
-  of the instruction moves to that byte unchanged. When a function emits the
+  of the instruction moves to that byte unchanged (a relocation without a
+  field writes whole bytes only). When a function emits the
   word, the word must be the last `(bits + 7) ÷ 8` words of its output with
   the bits of the fields unchanged.
 
@@ -444,4 +455,8 @@ Every pair (4,932 packets) has been checked byte by byte against llvm-mc 19
 | `vliwsubr.axx`, `vliwsubrf.axx` | `vliwsubr.s`, `vliwsubr_err.s` | relocations inside a nested bundle (`-o`; without and with a function) and their errors |
 | `itanium.axx` | `itanium*.s` | IA-64 bundles (checked against gas) |
 | `vliwsubx.axx` | `vliwsubx.s`, `vliwsubx_err.s` | extra relocations of `.reloc` inside a nested bundle (on a word the function puts before the word; `-o`) and their errors |
+| `vliwsubw.axx`, `vliwsubwr.axx` | `vliwsubw.s` | `-o` fields inside nested bundles: a 128-bit word, `.elfencode` and `.elfresolve` types, an extra relocation of the second level (RELA and REL) |
+| `vliwwidth.axx`, `vliwwidthn.axx` | `vliwwidth.s`, `vliwwidth_err.s`, `vliwwidthn.s`, `vliwwidthn_err.s` | slots of different widths (`.vliwlayout` and `.vliwsub`) and their errors |
+| `vliwmany.axx` | `vliwmany.s` | more than 16 slots (20) |
+| `vliwlate.axx` | `vliwsub.s` | a pattern file with the VLIW declarations after the ordinary instruction lines |
 | `hexagon.axx` | `hexagon_dup.s`, `hexagon_dup_err.s` | duplexes and their constant extenders (checked against llvm-mc) |

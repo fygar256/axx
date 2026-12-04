@@ -1,0 +1,43 @@
+/* vliwsubwr.axx -- 入れ子のバンドルの中の -o の欄（4.7 節）: 64 ビットを超える語、.elfencode の型、2 段目の入れ子の
+/* 追加の再配置。var のパケットの 1 スロットを 128 ビットの 1 段目の入れ子（テンプレートは 127-124、スロット 0 は
+/* 32 ビットで 123-92、スロット 1 は 16 ビットで 15-0）にする。スロット 0 には 2 段目の入れ子（16 ビットの語に
+/* 8 ビットの命令 2 つ。関数 g2 が語の前に 2 バイトを足して 4 バイトにする）を、スロット 1 には F・E を置く。
+/* F の欄は f8（命令の 1 バイト目）、E の欄は .elfencode の型 e8（PC 相対。関数 enc が値の上下 4 ビットを
+/* 入れ替えて詰める。同じセクションのラベルは .elfresolve で axx が解決する）。H の欄 h8 は .elffield の
+/* オフセットが 2 で、追加の再配置 x8@0 は 2 段目の語の 2 バイト前（g2 が足したバイト）に付く。
+/* vliwsubw.s で組む。vliwsubw.axx の REL 版（加数を欄へ書き戻す。e8 は enc で書く）。
+.bits::8
+.elfmachine::164::HEXAGON
+.elfclass::32
+.elfrela::0
+.elftype::abs32::6::4
+.elftype::f8::8::1
+.elffield::f8::0xff
+.elftype::e8::15::1::1
+.elffield::e8::0xff
+.elfencode::e8::enc
+.elfresolve::e8
+.elftype::h8::30::1
+.elffield::h8::0xff::2
+.elftype::x8::28::1
+.elffield::x8::0xff
+.elfwidth::4::abs32
+.vliw::256::128::0::0::var
+.vliwsub::128::32::0xf0000000000000000000000000000000::0x0ffffffff0000000000000000000000,0xffff
+.vliwsub2::16::8::0::0xff00,0x00ff::g2
+EPIC::0,{1,2}::0x7
+EPIC::{1,2}::0x3
+EPIC::3,3::0::sort
+.reloc::f::f8
+.reloc::e::e8
+.reloc::h::h8::0xff::x8@0
+F !f :: :: f&0xff,0x11 :: 1
+E !e :: :: e&0xff,0x22 :: 2
+H !h :: :: h&0xff :: 3
+W !a :: :: a,a>>8,a>>16,a>>24
+.func enc(iv, v)
+.return (iv & 0xffffff00) | ((v & 15) << 4) | ((v >> 4) & 15)
+.endfunc
+.func g2(w, n, c)
+.return [0x5a, 0xa5, w & 0xff, (w >> 8) & 0xff]
+.endfunc

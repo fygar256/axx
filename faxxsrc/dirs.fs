@@ -38,9 +38,11 @@ variable vliw-lowfirst                 \ スロット 0 を下位に置くか (�
 \ バイト単位で並ばない fixed のバンドルのスロットのバイト数 (0 でない間は、リロケーションの位置を
 \ バンドルの番地 + スロットの番号にし、PC 相対の欄はバンドルの頭から数える)
 variable vliw-slotb
+\ .vliwlayout の束のスロットの頭の位置 (ワードの並びの番地、vliw-nslotoffs 個)。スロットの番号はこれで引く
+variable vliw-slotoffs  0 vliw-slotoffs !  variable vliw-nslotoffs  0 vliw-nslotoffs !
 \ `.vliwlayout` (fixed のバンドルの欄の置き場所) と `.vliwsub` (入れ子のバンドル) の宣言。
 \ 写しを 1 回の move で取れるように 1 つの領域に並べる (caxx.c の VliwGeo)。
-16 constant VLIW-MAXMASK
+256 constant VLIW-MAXMASK          \ スロットのマスクの数の上限 (マスクは 256 ビットまで)
 0 constant VG-HASL                 \ .vliwlayout があるか
 1 cells constant VG-NLS            \ スロットのマスクの数
 2 cells constant VG-HASS           \ .vliwsub があるか
@@ -50,15 +52,28 @@ variable vliw-slotb
 6 cells constant VG-FNU            \ 語を出す関数の名前の長さ (0 なら値のバイト)
 8 cells constant VG-FN             \ 関数の名前 (128 バイト)
 VG-FN 128 + constant VG-LT         \ テンプレートのマスク (q)
-VG-LT QB + constant VG-LS          \ スロットのマスク (q を 16 個)
-VG-LS VLIW-MAXMASK QB * + constant VG-ST    \ 入れ子のテンプレートのマスク
-VG-ST QB + constant VG-SS          \ 入れ子のスロットのマスク
-VG-SS VLIW-MAXMASK QB * + constant VG-SUBN   \ 2 段目〜 9 段目の入れ子の宣言 (SUBDSZ ずつ)
+VG-LT QB + constant VG-LS          \ スロットのマスクの並び (q の並びの番地。vmask-intern の表)
+VG-LS 1 cells + constant VG-ST     \ 入れ子のテンプレートのマスク
+VG-ST QB + constant VG-SS          \ 入れ子のスロットのマスクの並び (q の並びの番地)
+VG-SS 1 cells + constant VG-SUBN   \ 2 段目〜 9 段目の入れ子の宣言 (SUBDSZ ずつ)
 VG-LT VG-HASS - constant SUBDA                 \ 1 つの段の宣言の前半 (VG-HASS 〜 VG-FN の終わり)
 VG-SUBN VG-ST - constant SUBDB                 \ 後半 (VG-ST 〜 VG-SS の終わり)
 SUBDA SUBDB + constant SUBDSZ
 VG-SUBN 8 SUBDSZ * + constant VGSZ
 create vgeo VGSZ allot  vgeo VGSZ erase
+\ スロットのマスクの並びを、同じ中身のものは 1 つにまとめた表に置き、その番地を返す (宣言は照合のたびに
+\ 処理し直すので、写しには番地だけを持つ。caxx.c の vliw_mask_intern())
+4096 constant VMI-MAX
+create vmi-tab VMI-MAX 2* cells allot  variable vmi-n  0 vmi-n !
+: vmask-intern ( src n -- a ) { src n }
+  vmi-n @ 0 ?do
+    vmi-tab i 2* cells + @ { ea }
+    vmi-tab i 2* 1+ cells + @ n = if ea n QB * src n QB * compare 0= if ea unloop exit then then
+  loop
+  n QB * 1 max allocate throw { na }
+  src na n QB * move
+  vmi-n @ VMI-MAX < if na vmi-tab vmi-n @ 2* cells + !  n vmi-tab vmi-n @ 2* 1+ cells + !  1 vmi-n +! then
+  na ;
 : vg ( off -- a ) vgeo + ;
 \ 段 lv (2〜9) の宣言の置き場。1 段目は VG-HASS などの欄そのもの。入れ子の段 lv を組む間は、その段の
 \ 宣言をこの欄へ写して使う (sub-load)

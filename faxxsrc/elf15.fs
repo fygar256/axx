@@ -35,9 +35,18 @@ decimal
   e 10 cells + @ { nb }
   e 11 cells + @ { fm }
   e 5 cells + @ { rt }
+  e 12 cells + @ { ns }
   sidx n>s s" :" sconcat off n>s sconcat { ka ku }
-  ka ku rp-written om-find if exit then
+  \ 入れ子のバンドルの中の欄は語の頭に別々の欄を持つので、どれも書き戻す (語から命令の窓を取り出して書く)
+  ns 0= if ka ku rp-written om-find if exit then then
   ka ku rp-written om-put drop
+  ns if
+    rt field-load drop
+    rt rtk mt-encode om-find ?dup if dstr@ na-eu ! na-ea ! 2 else 1 then na-op !
+    aq g-fsh @ qsar na-sv q!  aq na-val q!
+    sidx sec-base sidx sec-len off ns nest-apply drop
+    exit
+  then
   rt field-load { fd? }
   fd? fm 0<> and if fm g-fm ! then
   rt rtk mt-encode om-find ?dup if

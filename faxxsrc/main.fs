@@ -654,6 +654,7 @@ variable iv-prev-pc
   o-pat-a @ o-pat-u @ read-pattern
   build-pat-index
   unordered-plan
+  vliw-pre-scan
   eval-lets
   nrows @ 0 ?do loop
   had-error @ if

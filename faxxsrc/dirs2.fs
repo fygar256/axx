@@ -377,8 +377,8 @@ variable epc-cnt  variable epc-nv  variable epc-stops  variable epc-ok  variable
 : exec-epic ( row -- ) epic-row ;
 
 \ `.vliwlayout`・`.vliwsub` のテンプレートのマスク (dst-t へ) とスロットのマスクの並び (dst-s へ) を読む。
-\ どのスロットのマスクも width ビット (負なら問わない) を立て、マスクどうし (テンプレートとも) は
-\ 重ならないこと。読めればマスクの数、だめなら -1 (axx.py の _vliw_masks() と同じ検査)
+\ どのスロットのマスクも 1〜width ビット (負なら問わない) を立て (立てたビットの数がそのスロットの命令の幅)、
+\ マスクどうし (テンプレートとも) は重ならないこと。読めればマスクの数、だめなら -1 (axx.py の _vliw_masks() と同じ検査)
 : vliw-masks ( wa wu ta tu sa su width dst-t dst-s -- n ) { wa wu ta tu sa su width dt ds }
   ta tu vliw-trim nip if ta tu 0 expr-pat drop else q0 then dt q!
   0 { n } 0 { k }
@@ -397,13 +397,13 @@ variable epc-cnt  variable epc-nv  variable epc-stops  variable epc-ok  variable
     mb-reset s"  error - " mb+ wa wu mb+ s" : give the template mask and at least one slot mask (positive)." mb+ mb-get diag-e -1 exit
   then
   n VLIW-MAXMASK > if
-    mb-reset s"  error - " mb+ wa wu mb+ s" : at most 16 slot masks." mb+ mb-get diag-e -1 exit
+    mb-reset s"  error - " mb+ wa wu mb+ s" : at most " mb+ VLIW-MAXMASK mb-n s"  slot masks." mb+ mb-get diag-e -1 exit
   then
   dt qcopy { seen }
   n 0 ?do
-    width 0>= if ds i QB * + q-popcnt width <> else false then if
-      mb-reset s"  error - " mb+ wa wu mb+ s" : a slot mask must have as many bits set as the instruction bits (" mb+
-      width mb-n s" )." mb+ mb-get diag-e -1 unloop exit
+    width 0>= if ds i QB * + q-popcnt width > else false then if
+      mb-reset s"  error - " mb+ wa wu mb+ s" : a slot mask must have 1 to " mb+
+      width mb-n s"  bits set (the instruction bits)." mb+ mb-get diag-e -1 unloop exit
     then
     seen ds i QB * + qand q-zero? 0= if
       mb-reset s"  error - " mb+ wa wu mb+ s" : the masks overlap." mb+ mb-get diag-e -1 unloop exit
@@ -419,7 +419,7 @@ create vm-t QB allot  create vm-s VLIW-MAXMASK QB * allot
   s" .vliwlayout" r 1 rf r 2 rf -1 vm-t vm-s vliw-masks { n }
   n 0< if exit then
   true VG-HASL vg !  n VG-NLS vg !
-  vm-t VG-LT vg q!  vm-s VG-LS vg VLIW-MAXMASK QB * move ;
+  vm-t VG-LT vg q!  vm-s n vmask-intern VG-LS vg ! ;
 
 : lower-name? ( a u -- f ) { a u }                 \ [a-z][a-z0-9_]* (空も可)
   u 0= if true exit then
@@ -452,7 +452,7 @@ create vm-t QB allot  create vm-s VLIW-MAXMASK QB * allot
   then
   true VG-HASS vg !  b VG-SBITS vg !  n VG-SN vg !  ns VG-NSM vg !
   fa VG-FN vg fu move  fu VG-FNU vg !
-  vm-t VG-ST vg q!  vm-s VG-SS vg VLIW-MAXMASK QB * move ;
+  vm-t VG-ST vg q!  vm-s ns vmask-intern VG-SS vg ! ;
 : exec-vliwsub ( row -- ) s" .vliwsub" vliwsub-impl ;
 \ `.vliwsub2` 〜 `.vliwsub9`: 段 lv の入れ子の宣言 (書き方は .vliwsub と同じ)。1 段目の欄で読んでから
 \ 段 lv の置き場へ写し、1 段目の欄を元へ戻す

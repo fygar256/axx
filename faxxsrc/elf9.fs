@@ -6,6 +6,84 @@ decimal
 variable h-rt  variable h-fm0  variable h-pairs  variable h-ib  variable h-iw  variable h-fw
 variable h-addq 4 cells allot
 variable h-forced
+variable h-nest  0 h-nest !         \ 入れ子のバンドルの中の欄の在りか (emit-sub-field が置く。0 は無し)
+
+\ ---- 入れ子のバンドルの中の欄 (axx.py の _nest_apply()、caxx.c の nest_apply()) ----
+\ mask の立っているビットを下から順に集める (q-deposit の逆)
+: q-gather ( mask v -- r ) { m v } q0 { r } 0 { k }
+  256 0 do
+    m i q-bit if
+      v i q-bit if r k 64 / cells + dup @ 1 k 63 and lshift or swap ! then
+      k 1+ to k
+    then
+  loop r ;
+\ n バイトを .bits のバイト順の値に読む・値を n バイトに書く
+: nb>q ( a n -- q ) { a n } q0 { v }
+  n 0 ?do v 8 qshl  endian-big @ if a i + else a n 1- i - + then c@ qun qor to v loop v ;
+: q>nb ( q a n -- ) { v a n }
+  n 0 ?do v i 8 * qsar @ 255 and  endian-big @ if a n 1- i - + else a i + then c! loop ;
+\ 書き替え方: na-op が 0 なら欄を 0 に、1 なら na-sv を欄へ詰め、2 なら .elfencode の関数 (na-ea na-eu) を
+\ (窓の値, na-val) で呼んだ値にする
+variable na-op  create na-sv QB allot  variable na-ea  variable na-eu  create na-val QB allot
+create na-w 9 32 * allot  create na-i 9 32 * allot  create na-ib 9 cells allot  create na-win 32 allot
+\ a の pos から始まる入れ子のバンドルの語の、nest の欄の窓を書き替える。語から段ごとにスロットの命令のバイトを
+\ 取り出し (na-take1)、いちばん内の命令の窓を書いて (na-window)、段ごとに詰め戻す (na-put1)。窓のうち命令の外の
+\ バイトは 0 として読み、書き戻さない (gforth 0.7.3 の局所の数のため語を分ける)
+variable na-a  variable na-pos  variable na-ns
+: na-lv ( k -- l ) na-ns @ swap nest-lv ;
+: na-wb ( k -- a ) 32 * na-w + ;
+: na-ia ( k -- a ) 32 * na-i + ;
+: na-ib@ ( k -- n ) cells na-ib + @ ;
+: na-take1 ( k -- ok ) { k }
+  k na-lv { l }  l 5 cells + @ { lnb }  l 6 cells + @ { lwo }
+  lnb 32 > l 4 cells + @ 256 > or if false exit then
+  k 0= if na-a @ na-pos @ + else
+    lwo 0< lwo lnb + k 1- na-ib@ > or if false exit then
+    k 1- na-ia lwo +
+  then
+  k na-wb lnb move
+  l 4 cells + @ 7 + 8 / k cells na-ib + !
+  l  k na-wb lnb nb>q  q-gather  k na-ia k na-ib@ q>nb
+  true ;
+: na-window ( -- ok )
+  na-ns @ @ 1- { last }
+  last na-ia { ins }  last na-ib@ { ibn }
+  na-ns @ cell+ @ { d0 }  na-ns @ 2 cells + @ { iw }
+  d0 0< d0 ibn >= or iw 1 < or iw 32 > or if false exit then
+  iw 0 ?do d0 i + ibn < if ins d0 + i + c@ else 0 then na-win i + c! loop
+  na-win iw nb>q { iv }
+  na-op @ 2 = if
+    s" .elfencode" na-ea @ na-eu @ iv na-val elf-call-func 0= if false exit then
+    qn
+  else
+    iv na-ns @ 3 cells + @ qun qnot qand
+    na-op @ 1 = if na-ns @ 3 cells + @ na-sv field-deposit qun qor then
+  then
+  na-win iw q>nb
+  iw 0 ?do d0 i + ibn < if na-win i + c@ ins d0 + i + c! then loop
+  true ;
+: na-put1 ( k -- ) { k }
+  k na-lv { l }  l 5 cells + @ { lnb }
+  k na-wb lnb nb>q  l qnot qand
+  l  k na-ia k na-ib@ nb>q l 4 cells + @ mask-q qand  q-deposit qor
+  lnb 8 * mask-q qand
+  k if k 1- na-ia l 6 cells + @ + else na-a @ na-pos @ + then lnb q>nb ;
+: nest-apply ( a len pos nest -- ok ) { a len pos ns }
+  a na-a !  pos na-pos !  ns na-ns !
+  ns @ 1 < pos 0< or if false exit then
+  pos 0 na-lv 5 cells + @ + len > if false exit then
+  ns @ 0 ?do i na-take1 0= if false unloop exit then loop
+  na-window 0= if false exit then
+  ns @ 0 ?do ns @ 1- i - na-put1 loop
+  true ;
+\ 出力の pos 番目のワードから始まる語に nest-apply をかける (ワードは 8 ビット)
+create na-buf 32 allot
+: nest-apply-obj ( pos nest -- ok ) { pos ns }
+  ns 0 nest-lv 5 cells + @ { nb }
+  pos 0< pos nb + nobj @ > or nb 32 > or if false exit then
+  nb 0 ?do pos i + obj-q @ 255 and na-buf i + c! loop
+  na-buf nb 0 ns nest-apply 0= if false exit then
+  nb 0 ?do na-buf i + c@ qun pos i + obj-q q! loop true ;
 
 : h-field-mask ( -- m ) h-fm0 @ if h-fm0 @ else g-fm @ then ;
 
@@ -47,6 +125,12 @@ variable h-forced
   fits 0= report? and if
     mb-reset s"  error - the reference to '" mb+ na nu mb+ s" ' resolved in its section does not fit the field.  [" mb+ file@ mb+ s" :" mb+ line-no @ mb-n s" ]" mb+
     mb-get diag-e
+  then
+  \ 入れ子のバンドルの中の欄は、語から取り出した命令の窓の上で書く
+  h-nest @ if
+    h-rt @ rtk mt-encode om-find ?dup if dstr@ na-eu ! na-ea ! 2 else 1 then na-op !
+    sv na-sv q!  val na-val q!
+    h-fw @ h-nest @ nest-apply-obj drop  true exit
   then
   \ 命令語を組む
   q0 { iv }
@@ -241,15 +325,18 @@ variable nvr  variable nvr2
 : emit-sub-field ( i -- ) { i }
   i subf@ { e }
   e cell+ @ g-na !  e 2 cells + @ g-nu !  e @ g-first !
-  e 3 cells + @ h-rt !  e 4 cells + @ h-fm0 !  e 10 cells + h-pairs !  e 6 cells + h-addq q!
+  e SUBF-NEST + h-nest !
+  e 3 cells + @ h-rt !  h-nest @ 3 cells + @ h-fm0 !  e 10 cells + h-pairs !  e 6 cells + h-addq q!
   h-rt @ field-load drop
   0 g-foff !  h-fm0 @ g-fm !
   e 5 cells + @ h-ib !  h-ib @ e-bpw @ / 1 max h-iw !
   g-first @ h-fw !
-  g-na @ g-nu @ hint-resolve if exit then
-  h-fw @ h-iw @ + nobj @ <= if h-fw @ h-iw @ g-fm @ words-clear-mask then
+  g-na @ g-nu @ hint-resolve if 0 h-nest ! exit then
+  0 na-op !  h-fw @ h-nest @ nest-apply-obj drop
   h-fw @ sec-bytes { srh }
-  e-sa @ e-su @ srh g-na @ g-nu @ h-rt @ h-addq scale* g-fbias @ qn q+ h-rt @ h-fw @ pcd-q q+ h-ib @ h-fm0 @ rel-add
+  NESTSZ allocate throw { nc }  h-nest @ nc NESTSZ move  nc rl-nest !
+  0 h-nest !
+  e-sa @ e-su @ srh g-na @ g-nu @ h-rt @ h-addq scale* g-fbias @ qn q+ h-rt @ h-fw @ pcd-q q+ h-ib @ 0 rel-add
   g-na @ g-nu @ srh hint-pairs ;
 
 : elf-emit-relocs-impl ( -- )
@@ -322,6 +409,8 @@ create sr-ks 64 cells allot  variable sr-nk
 : sr-fail ( a u -- ) diag-e  true sr-err ! ;
 \ 副命令のワード d の副命令の値の中のシフト量、nw ワードの欄の k 番目のワードの欄の値の中のシフト量
 : sr-vsh ( d -- sh ) endian-big @ if sr-ib @ 1- swap - then 8 * ;
+\ スロット s の命令の幅 (マスクの立っているビットの数) から sr-ib (バイト数)・sr-nmask を決める
+: sr-slot ( s -- ) VG-SS vgs @ swap QB * + q-popcnt dup 7 + 8 / sr-ib ! mask-q sr-nmask q! ;
 : sr-wsh ( k nw -- sh ) endian-big @ if 1- swap - else drop then 8 * ;
 \ 仮のワード位置の参照・ヒント・欄の境目を取り出す
 : sr-take ( -- )
@@ -402,24 +491,72 @@ create sr-ks 64 cells allot  variable sr-nk
   loop
   ok 0= if vm false exit then
   vm  vm sr-nmask qnot qand q-zero? ;
-\ 深い段の入れ子の語の中の欄 (その命令の語の中のマスク) を、この段の語の中のマスクへ移す
+\ 命令のワード d0 から iw ワードの欄のマスク (q) を、命令の値のビットに直す (はみ出せば偽)
+: sr-mask-vmq ( mq iw d0 -- q f ) { m iw d0 }
+  q0 { vm }  true { ok }  0 { sh }  0 { b }  0 { sd }
+  iw 0 ?do
+    ok if
+      i iw sr-wsh to sh
+      sh 256 < if m sh qsar @ 255 and else 0 then to b
+      b if
+        d0 i + to sd
+        sd 0< sd sr-ib @ >= or if false to ok else b qun sd sr-vsh qshl vm qor to vm then
+      then
+    then
+  loop
+  ok 0= if vm false exit then
+  vm  vm sr-nmask qnot qand q-zero? ;
+\ この段のスロット sr-s の 1 段の欄の在りか (命令の中の窓 d0・iw、窓の中のマスク mk) を sr-nst に作る
+create sr-nst NESTSZ allot
+: sr-nest1 ( d0 iw mk -- ) { d0 iw mk }
+  sr-nst NESTSZ erase  1 sr-nst !  d0 sr-nst cell+ !  iw sr-nst 2 cells + !  mk sr-nst 3 cells + !
+  sr-nst 0 nest-lv { l }
+  VG-SS vgs @ sr-s @ QB * + { smq }
+  smq l q!  smq q-popcnt l 4 cells + !  sr-nb @ l 5 cells + !  0 l 6 cells + ! ;
+: sr-beyond ( na nu -- )
+  mb-reset s"  error - VLIW: the field of the relocation to '" mb+ mb+
+  s" ' goes beyond the instruction in a nested bundle (" mb+ sr-dname mb+ s" )." mb+ mb-get sr-fail ;
+\ 深い段の入れ子の語の中の欄を、この段の語の中の欄へ移す (その語はこの段の命令 j の d0 バイト目)。深い段の
+\ 追加の再配置 (関数がその語の前に出したワード、つまりこの段の命令 j の中) は、命令 j の中の型の欄として
+\ この段の語に付ける (axx.py の Assembler._sub_relocs() と同じ)
 : sr-deeper1 ( f -- ) { f }
   0 { d0 }  q0 { vm }  false { ok }  q0 { m }
-  sr-nb @ 8 > if sr-64-msg exit then
-  f 10 cells + @ if
-    mb-reset s"  error - VLIW: the extra relocations of .reloc cannot be used inside a nested bundle of the second or deeper level (" mb+
-    sr-dname mb+ s" )." mb+ mb-get sr-fail exit
-  then
   f @ sr-sw0 @ - 12 rshift sr-j !  f @ sr-sw0 @ - 4095 and to d0
   0 sr-s !  sidx-n @ 0 ?do vperm i cells + @ sr-j @ = if i sr-s ! then loop
-  f 4 cells + @ f 5 cells + @ d0 sr-mask-vm to ok to vm
-  ok 0= if
-    mb-reset s"  error - VLIW: the field of the relocation to '" mb+ f cell+ @ f 2 cells + @ mb+
-    s" ' goes beyond the instruction in a nested bundle (" mb+ sr-dname mb+ s" )." mb+ mb-get sr-fail exit
+  sr-s @ sr-slot
+  f SUBF-MQ + f 5 cells + @ d0 sr-mask-vmq to ok to vm
+  ok 0= if f cell+ @ f 2 cells + @ sr-beyond exit then
+  VG-SS vgs @ sr-s @ QB * + vm q-deposit to m
+  f SUBF-NEST + @ { nlv }
+  nlv 9 >= if
+    mb-reset s"  error - VLIW: too many levels of nested bundles (" mb+ sr-dname mb+ s" )." mb+ mb-get sr-fail exit
   then
-  VG-SS vgs sr-s @ QB * + vm q-deposit to m
-  sr-base @ sr-wo @ +  f cell+ @ f 2 cells + @  f 3 cells + @  m @  sr-nb @  f 6 cells + 0 subf-add
-  m sr-used qor sr-used q! ;
+  f SUBF-NEST + sr-nst NESTSZ move
+  sr-nst 0 nest-lv  sr-nst 1 nest-lv  nlv 7 * cells move
+  d0 sr-nst 1 nest-lv 6 cells + !
+  sr-nst 0 nest-lv { l0 }
+  VG-SS vgs @ sr-s @ QB * + { smq }
+  smq l0 q!  smq q-popcnt l0 4 cells + !  sr-nb @ l0 5 cells + !  0 l0 6 cells + !
+  nlv 1+ sr-nst !
+  sr-base @ sr-wo @ +  f cell+ @ f 2 cells + @  f 3 cells + @  m  sr-nb @  f 6 cells + 0 sr-nst subf-add
+  m sr-used qor sr-used q!
+  bts @ 7 + 8 / 1 max { bpw }
+  f 10 cells + @ 0 ?do
+    f 10 cells + i 2* 1+ cells + @ { prt }  f 10 cells + i 2* 2 + cells + @ { poff }
+    prt rtk mt-anchor om-find if
+      mb-reset s"  error - VLIW: an extra relocation of .reloc with an .elfanchor type cannot be used inside a nested bundle of the second or deeper level ("
+      mb+ sr-dname mb+ s" )." mb+ mb-get sr-fail unloop exit
+    then
+    prt field-load drop  g-fm @ { pmask }
+    poff 0>= if poff bpw / else poff negate bpw + 1- bpw / negate then d0 + { p0 }
+    prt mt-bytes@ 0 max dup 0= if drop 4 then bpw / 1 max { piw }
+    pmask qun piw p0 sr-mask-vmq { pvm pok }
+    pok 0= if f cell+ @ f 2 cells + @ sr-beyond unloop exit then
+    VG-SS vgs @ sr-s @ QB * + pvm q-deposit { pm }
+    p0 piw pmask sr-nest1
+    sr-base @ sr-wo @ +  f cell+ @ f 2 cells + @  prt  pm  sr-nb @  f 6 cells + 0 sr-nst subf-add
+    pm sr-used qor sr-used q!
+  loop ;
 : sr-deeper ( -- )
   nssf @ 0 ?do sr-err @ 0= if i ssubf@ sr-deeper1 then loop ;
 \ .reloc の追加の再配置 pp を、語の頭から k − 欄のオフセット の位置に直して sr-px に置く (関数の出力の中に限る)
@@ -442,12 +579,6 @@ create sr-px 17 cells allot
   loop
   pp @ sr-px !  true ;
 : sr-field ( na nu hi -- ) { na nu hi }
-  h-rt @ rtk mt-encode om-find if
-    mb-reset s"  error - VLIW: a relocation type with .elfencode cannot be used inside a nested bundle (" mb+ sr-dname mb+ s" )." mb+ mb-get sr-fail exit
-  then
-  sr-nb @ 8 > if
-    sr-64-msg exit
-  then
   h-rt @ mt-bytes@ dup 0< if drop 4 then 1 max { iw }
   q0 { vm }  false { bad }
   iw 0 ?do
@@ -463,16 +594,17 @@ create sr-px 17 cells allot
     mb-reset s"  error - VLIW: the field of the relocation to '" mb+ na nu mb+
     s" ' goes beyond the instruction in a nested bundle (" mb+ sr-dname mb+ s" )." mb+ mb-get sr-fail exit
   then
-  VG-SS vgs sr-s @ QB * + vm q-deposit { m }
+  VG-SS vgs @ sr-s @ QB * + vm q-deposit { m }
   na nu hi shint@ 4 cells + @ sr-pairs 0= if exit then
-  sr-base @ sr-wo @ +  na nu  h-rt @  m @  sr-nb @  hi shint-q  sr-px  subf-add
+  sr-d0 @ iw h-field-mask sr-nest1
+  sr-base @ sr-wo @ +  na nu  h-rt @  m  sr-nb @  hi shint-q  sr-px  sr-nst  subf-add
   m sr-used qor sr-used q! ;
 \ 型の無い参照。副命令の 1 ワードが語の 1 バイトにそのまま移るときだけ、そのワード位置へ付け替える
 : sr-plain-k ( d -- k ) { d }                \ 移る先の語のバイト (移らなければ -1)
   d sr-ib @ >= if -1 exit then
   255 qun d sr-vsh qshl { bm }
   bm sr-nmask qnot qand q-zero? 0= if -1 exit then
-  VG-SS vgs sr-s @ QB * + bm q-deposit { m }
+  VG-SS vgs @ sr-s @ QB * + bm q-deposit { m }
   -1 sr-nb @ 0 ?do m 255 qun i sr-nb @ sr-wsh qshl q= if drop i leave then loop { k }
   k 0>= if m sr-used qor sr-used q! then
   k ;
@@ -509,6 +641,7 @@ create sr-px 17 cells allot
     else false then while j 1+ to j repeat
     w0 sr-sw0 @ - 12 rshift sr-j !  w0 sr-sw0 @ - 4095 and sr-d0 !
     0 sr-s !  sidx-n @ 0 ?do vperm i cells + @ sr-j @ = if i sr-s ! then loop
+    sr-s @ sr-slot
     0 w0 shint-find { hi }
     false { fld }
     hi 0>= if 2 w0 shint-find 0< if
@@ -535,8 +668,6 @@ create sr-px 17 cells allot
   sr-sort sr-dedupe
   VG-SBITS vgs @ 7 + 8 / sr-nb !
   nobj @ sr-nb @ - sr-wo !
-  VG-SN vgs @ 7 + 8 / sr-ib !
-  VG-SN vgs @ mask-q sr-nmask q!
   q0 sr-used q!
   sr-wo @ 0< if sub-fn-msg false exit then
   sr-groups

@@ -27,16 +27,25 @@ variable nrefs
 
 \ ---- 入れ子のバンドルの語の中の型の欄 (axx.py の ElfState.sub_fields) ----
 \ [0]=語のワード位置 [1]=name-a [2]=name-u [3]=型 [4]=語の中のマスク [5]=語のバイト数 [6..9]=加数 q
-\ [10..26]=追加の再配置 (pairs と同じ形: 個数、型と語の頭からの位置の対)
-27 cells constant SUBFSZ
+\ [10..26]=追加の再配置 (pairs と同じ形: 個数、型と語の頭からの位置の対) [27..30]=語の中のマスク (q)
+\ [31..97]=欄の在りか (NESTSZ。elf9.fs の nest-apply が使う)
+\ 入れ子のバンドルの中の欄の在りか (axx.py の _Nest、caxx.c の ElfNest): [0]=段の数 [1]=d0 [2]=iw
+\ [3]=窓の中の欄のマスク、段 k は 4 + 7k セルから [0..3]=スロットのマスク (q) [4]=幅 [5]=語のバイト数
+\ [6]=親の段の命令の中の語の位置 (いちばん外は 0)。段は外から順
+67 cells constant NESTSZ
+: nest-lv ( nest k -- a ) 7 * 4 + cells + ;
+98 cells constant SUBFSZ
+27 cells constant SUBF-MQ
+31 cells constant SUBF-NEST
 1024 constant MAXSUBF
 MAXSUBF SUBFSZ * lazy subfs
 variable nsubf  0 nsubf !
 : subf@ ( i -- addr ) SUBFSZ * subfs + ;
-: subf-add ( w a u rt mask nb q p -- ) { w a u rt m nb q p }
+: subf-add ( w a u rt maskq nb q p nest -- ) { w a u rt m nb q p ns }
   nsubf @ MAXSUBF >= if exit then
   nsubf @ subf@ { e }
-  w e !  a u intern e 2 cells + ! e cell+ !  rt e 3 cells + !  m e 4 cells + !  nb e 5 cells + !
+  w e !  a u intern e 2 cells + ! e cell+ !  rt e 3 cells + !  m @ e 4 cells + !  nb e 5 cells + !
+  m e SUBF-MQ + q!  ns e SUBF-NEST + NESTSZ move
   q e 6 cells + q!
   p if p e 10 cells + p @ 2* 1+ cells move else 0 e 10 cells + ! then
   1 nsubf +! ;

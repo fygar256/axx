@@ -28,8 +28,12 @@ variable g-na  variable g-nu  variable g-abs  variable g-first  variable g-nw  v
 
 \ 現在のセクションの先頭からのワード数 (欄の位置)
 : field-pw ( w -- n ) pc @ + e-epc @ - e-cw @ + ;
+\ 出力ワード w のスロットの番号 (.vliwlayout の束ならスロットの頭の位置で引き、ほかは w ÷ slotb)
+: slot-of ( w -- k ) { w }
+  vliw-slotoffs @ 0= if w vliw-slotb @ / exit then
+  0 { k }  vliw-nslotoffs @ 0 ?do vliw-slotoffs @ i cells + @ w <= if i to k then loop k ;
 : sec-bytes ( w -- n )          \ IA-64 の形のバンドルではバンドルの番地 + スロットの番号
-  vliw-slotb @ ?dup if >r 0 field-pw e-bpw @ * swap r> / + exit then
+  vliw-slotb @ if 0 field-pw e-bpw @ * swap slot-of + exit then
   field-pw e-bpw @ * ;
 
 : src-rtype ( sl -- rt|-1 ) ?dup if lab-rtype else -1 then ;

@@ -405,6 +405,20 @@ vliwsub2.axx                        two-level nested bundles (!!&& and
                                     .vliwsub2), !!@ inside a nested bundle,
                                     and a field-type -o relocation through
                                     two levels
+vliwlate.axx                        vliwsub.axx with the VLIW declarations
+                                    after the ordinary instruction lines (they
+                                    apply to the whole file)
+vliwmany.axx                        a .vliwlayout of twenty 1-bit slots (more
+                                    than 16)
+vliwsubw.axx                        -o fields inside nested bundles: a 128-bit
+                                    word, .elfencode and .elfresolve types, an
+                                    extra relocation of a second-level nested
+                                    bundle
+vliwsubwr.axx                       the REL version of vliwsubw.axx
+vliwwidth.axx                       .vliwlayout slots of different widths
+                                    (12, 8 and 8 bits), order, NOPs, -o
+vliwwidthn.axx                      a nested bundle with slots of different
+                                    widths (16 and 4 bits)
 vliwsubx.axx                        an extra relocation of .reloc (type@k)
                                     inside a nested bundle, on the word a
                                     function puts before the bundle word (the
@@ -1044,6 +1058,23 @@ vliwsub2.s                          for vliwsub2.axx: a second-level nested
                                     and a relocation through two levels
 vliwsub2_err.s                      for vliwsub2.axx: a level with no
                                     .vliwsub3 and an empty instruction
+vliwmany.s                          for vliwmany.axx: bundles of four and of
+                                    twenty instructions
+vliwsubw.s                          for vliwsubw.axx and vliwsubwr.axx: fields
+                                    in a 128-bit nested word, .elfencode with
+                                    an external symbol and a local label, an
+                                    extra relocation of a second level
+vliwwidth.s                         for vliwwidth.axx: instructions of 2 and 1
+                                    bytes in slots of 12 and 8 bits, a
+                                    reordered bundle, NOP-filled slots, a
+                                    relocation in slot 1
+vliwwidth_err.s                     for vliwwidth.axx: an instruction that
+                                    ends inside a slot
+vliwwidthn.s                        for vliwwidthn.axx: nested bundles of a
+                                    2-byte and a 1-byte instruction, in both
+                                    written orders
+vliwwidthn_err.s                    for vliwwidthn.axx: a 1-byte instruction
+                                    in the 2-byte slot
 vliwsubx.s                          for vliwsubx.axx: extra relocations on
                                     the words before the bundle word, with a
                                     plain byte reference in the other slot

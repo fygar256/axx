@@ -1,0 +1,13 @@
+/* vliwlate.axx -- VLIW の宣言の置き場所（4.1 節）。vliwsub.axx と同じ中身で、.vliw・.vliwsub・EPIC:: を
+/* ふつうの命令の行より後ろ（ファイルの最後）に書いたもの。VLIW の宣言は定数で書かれていれば位置によらず
+/* ファイル全体に効くので、vliwsub.axx と同じバイトになる。vliwsub.s で組む。
+.func sw(w, n, c)
+.return [(w & 0xff) | n, (w >> 8) & 0xff, (w >> 16) & 0xff, ((w >> 24) & 0xff) | (c << 4)]
+.endfunc
+X !a :: :: 0x10|(a&15) :: 1
+Y !a :: :: 0x20|(a&15) :: 2
+W !a :: :: 0x77,0x66,0x55,a
+.vliw::64::32::0::0::var
+.vliwsub::32::8::0x0f000000::0x00ff0000,0x0000ff00::sw
+EPIC::{1,2},{1,2}::0xe::sort
+EPIC::1,1,1::0x2

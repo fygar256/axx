@@ -267,6 +267,16 @@ caxx $TP/vliwsub2.axx $TS/vliwsub2.s -o b290
 caxx $TP/vliwsub2.axx $TS/vliwsub2_err.s -b b291 2>&1 | grep -v '^raw: wrote ' > b291e
 caxx $TP/vliwsubx.axx $TS/vliwsubx.s -o b292
 caxx $TP/vliwsubx.axx $TS/vliwsubx_err.s -o b293 2>&1 | grep -v '^elf: wrote ' > b293e
+caxx $TP/vliwwidth.axx $TS/vliwwidth.s -b b294
+caxx $TP/vliwwidth.axx $TS/vliwwidth.s -o b295
+caxx $TP/vliwwidth.axx $TS/vliwwidth_err.s -b b296 2>&1 | grep -v '^raw: wrote ' > b296e
+caxx $TP/vliwwidthn.axx $TS/vliwwidthn.s -b b297
+caxx $TP/vliwwidthn.axx $TS/vliwwidthn_err.s -b b298 2>&1 | grep -v '^raw: wrote ' > b298e
+caxx $TP/vliwmany.axx $TS/vliwmany.s -b b299
+caxx $TP/vliwsubw.axx $TS/vliwsubw.s -o b300
+caxx $TP/vliwsubw.axx $TS/vliwsubw.s -b b301
+caxx $TP/vliwsubwr.axx $TS/vliwsubw.s -o b302
+caxx $TP/vliwlate.axx $TS/vliwsub.s -b b303
 
 # 中核 16 組を他のオプションでも突き合わせる。-b だけでは ELF 出力・DWARF・
 # リスティング・テキスト出力の経路が一度も比較されない。
@@ -577,6 +587,16 @@ faxx $TP/vliwsub2.axx $TS/vliwsub2.s -o a290
 faxx $TP/vliwsub2.axx $TS/vliwsub2_err.s -b a291 2>&1 | grep -v '^raw: wrote ' > a291e
 faxx $TP/vliwsubx.axx $TS/vliwsubx.s -o a292
 faxx $TP/vliwsubx.axx $TS/vliwsubx_err.s -o a293 2>&1 | grep -v '^elf: wrote ' > a293e
+faxx $TP/vliwwidth.axx $TS/vliwwidth.s -b a294
+faxx $TP/vliwwidth.axx $TS/vliwwidth.s -o a295
+faxx $TP/vliwwidth.axx $TS/vliwwidth_err.s -b a296 2>&1 | grep -v '^raw: wrote ' > a296e
+faxx $TP/vliwwidthn.axx $TS/vliwwidthn.s -b a297
+faxx $TP/vliwwidthn.axx $TS/vliwwidthn_err.s -b a298 2>&1 | grep -v '^raw: wrote ' > a298e
+faxx $TP/vliwmany.axx $TS/vliwmany.s -b a299
+faxx $TP/vliwsubw.axx $TS/vliwsubw.s -o a300
+faxx $TP/vliwsubw.axx $TS/vliwsubw.s -b a301
+faxx $TP/vliwsubwr.axx $TS/vliwsubw.s -o a302
+faxx $TP/vliwlate.axx $TS/vliwsub.s -b a303
 
 faxx $P/4004.axx $S/4004.s -o a31
 faxx $P/z80.axx $S/z80.s -o a32
@@ -842,6 +862,16 @@ check a290 b290
 check a291e b291e
 check a292 b292
 check a293e b293e
+check a294 b294
+check a295 b295
+check a296e b296e
+check a297 b297
+check a298e b298e
+check a299 b299
+check a300 b300
+check a301 b301
+check a302 b302
+check a303 b303
 
 if [ $FAIL -eq 0 ]; then
     echo "test all passed"

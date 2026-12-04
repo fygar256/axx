@@ -23,7 +23,8 @@ variable vliw-slot                 \ いま組んでいる命令のバンドル�
 \ !!@ を読んだか、vposmap は組み直しのときの書いた順 -> 並べた後の位置 (vposmap-n が負なら無し)
 variable vliw-pos  0 vliw-pos !
 variable vliw-pos-used  false vliw-pos-used !
-create vposmap 64 cells allot
+256 constant VMAXI                  \ 1 つの束（入れ子も）の命令の数の上限
+create vposmap VMAXI cells allot
 variable vposmap-n  -1 vposmap-n !
 variable in-binlist
 \ パターンの照合 (オペランドの取り込みと error_patterns) と .db などの式を読んでいる

@@ -256,3 +256,90 @@ lazy-sb ms-b
     37 of mode 0= if r 8 exec-vliwsubn then endof  38 of mode 0= if r 9 exec-vliwsubn then endof
     30 of r mode dir-elf endof
   endcase ;
+
+\ ---- 位置によらず効かせる VLIW の宣言 (axx.py の _vliw_pre_rows()・Assembler._vliw_pre()) ----
+\ VLIW の宣言 (.vliw・.vliwlayout・.vliwsub〜.vliwsub9・EPIC::) がどれも定数で書かれていれば、各行を組む前に
+\ ファイルの順に処理し、照合の走査では飛ばす。1 つでもそうでなければ、これまでどおり書いた位置で効く。
+MAXROWS lazy rvpre
+variable vliw-pre-any  variable vliw-pre-done
+: vpre-xd? ( c -- f ) { c } c 48 58 within c 65 71 within or c 97 103 within or ;
+: vpre-op? ( c -- f ) { c }
+  c 48 58 within c 32 = or c 9 14 within or if true exit then
+  s" +-*/%()<>|&^~," { a u }
+  u 0 ?do a i + c@ c = if true unloop exit then loop false ;
+\ 数の欄か: 数字・16 進 (0x…)・演算子・カンマ・空白だけ
+: vpre-num? ( a u -- f ) { a u }
+  0 { k }
+  begin k u < while
+    a k + c@ 48 = k 2 + u < and if
+      a k + 1+ c@ 32 or 120 = a k + 2 + c@ vpre-xd? and
+    else false then if
+      k 2 + to k
+      begin k u < if a k + c@ vpre-xd? else false then while k 1+ to k repeat
+    else
+      a k + c@ vpre-op? 0= if false exit then
+      k 1+ to k
+    then
+  repeat true ;
+\ 前後の空白 (' ' と タブ) を除く
+: vpre-trim ( a u -- a' u' ) { a u }
+  begin u 0> if a c@ dup 32 = swap 9 = or else false then while a 1+ to a  u 1- to u repeat
+  begin u 0> if a u + 1- c@ dup 32 = swap 9 = or else false then while u 1- to u repeat
+  a u ;
+: vpre-fname? ( a u -- f ) { a u }
+  u 0= if true exit then
+  a c@ 97 123 within 0= if false exit then
+  u 0 ?do
+    a i + c@ dup 97 123 within over 48 58 within or swap 95 = or 0= if false unloop exit then
+  loop true ;
+\ EPIC:: の索引の欄: `!!!!` と `{` `}` を除いて数の欄か
+: vpre-epic-idx? ( a u -- f ) { a u }
+  u 1 max allocate throw { buf }
+  0 0 { k n }
+  begin k u < while
+    k 4 + u <= if a k + 4 s" !!!!" str=cs else false then if k 4 + to k else
+      a k + c@ dup 123 = over 125 = or if drop else buf n + c!  n 1+ to n then
+      k 1+ to k
+    then
+  repeat
+  buf n vpre-num?  buf free throw ;
+: vliw-pre-ok? ( r -- f ) { r }
+  r rkind @ { k }
+  k 6 = if
+    r 1 rf vpre-num? r 2 rf vpre-num? and r 3 rf vpre-num? and 0= if false exit then
+    r 4 rf vpre-trim dup 0> if drop c@ 34 = else 2drop false then r 4 rf vpre-num? or 0= if false exit then
+    r 5 rf vpre-trim { ma mu }
+    mu 0 ?do ma i + c@ 32 or 97 123 within 0= if false unloop exit then loop
+    true exit
+  then
+  k 23 = if r 1 rf vpre-num? r 2 rf vpre-num? and exit then
+  k 24 = k 31 39 within or if
+    r 1 rf vpre-num? r 2 rf vpre-num? and r 3 rf vpre-num? and r 4 rf vpre-num? and 0= if false exit then
+    r 5 rf vpre-trim vpre-fname? exit
+  then
+  r 1 rf vpre-epic-idx? 0= if false exit then
+  r 3 rf vpre-trim { sa su }
+  su 4 = if sa su s" SORT" str=ci if true exit then then
+  r 3 rf vpre-num? ;
+: vliw-pre-kind? ( r -- f ) { r }
+  r risdir @ 0= if false exit then
+  r rkind @ { k }
+  k 6 = k 23 = or k 24 = or k 31 39 within or if true exit then
+  k 21 = if r 1 rf nip 0<> else false then ;
+: vliw-pre-scan ( -- )
+  false vliw-pre-any !  false vliw-pre-done !
+  nrows @ 0 ?do 0 i rvpre + c! loop
+  unordered-on @ if exit then
+  false { any }
+  nrows @ 0 ?do
+    i vliw-pre-kind? if i vliw-pre-ok? 0= if unloop exit then  true to any then
+  loop
+  any 0= if exit then
+  nrows @ 0 ?do i vliw-pre-kind? if 1 i rvpre + c! then loop
+  true vliw-pre-any ! ;
+\ VLIW の宣言の行をファイルの順に処理する。診断が出なければ、それ以後は処理し直さない
+: vliw-pre ( -- )
+  vliw-pre-any @ 0= vliw-pre-done @ or if exit then
+  diag-count @ { d0 }
+  nrows @ 0 ?do i rvpre + c@ if vars-reset i 0 exec-dir then loop
+  diag-count @ d0 = if true vliw-pre-done ! then ;
