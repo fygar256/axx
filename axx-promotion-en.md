@@ -1,48 +1,84 @@
-﻿# axx — An assembler conceived in 1986, dormant for 38 years
+﻿# axx — one line in, an assembler for any CPU
+
+December 4, 2026
 
 ## The 30-second version
 
-axx aims to let you build an assembler for **any instruction set** from a single declarative text file — no C++, no Scheme, no code generation step.
+axx is a **general assembler**: write one text file, and you have an assembler for any instruction set.
 
 ```
 RET :: 0xc3
 ```
 
-That one line is a complete assembler for the x86_64 `RET` instruction. Stack up lines in the same shape (`instruction syntax :: error conditions :: output bytes`) and you get an assembler for anything from the Intel 4004 to x86_64 with AVX-512.
+That single line is a complete assembler for the x86_64 `RET` instruction. Stack up lines of the same shape (`instruction syntax :: error conditions :: output`) and you get assemblers for real CPUs, from the Intel 4004 to x86_64 with AVX-512, AArch64 with SVE/SME2, the real Intel Itanium, Qualcomm Hexagon and TI C6000. No C++, no Scheme, no code-generation step.
 
 - GitHub: https://github.com/fygar256/axx
 - Author: fygar256 (Taisuke Maekawa)
 - License: MIT
+- Name: **A**rbitrary e**X**tended **X** assembler
 
-## Why it exists
+axx is *general* not in the sense of "widely usable" but in the sense of one mechanism common to every assembler. It turns an assembler from a program written per ISA into data that describes the ISA.
 
-The idea, the name, and a prototype written in C already existed in 1986, when the author was a university student working part-time at Tokyo Denshi Sekkei. The original listing resurfaced 38 years later and was rewritten in Python and released in 2024.
+## An idea from 1986 that took 38 years to bloom
 
-That gap wasn't just dormancy — it doubled as a validation period. VLIW, EPIC, processors whose word size isn't 8 bits: all of these appeared during those 38 years, and the core idea still held up when it was finally implemented. axx supports all of them: the real Intel Itanium (IA-64), Qualcomm Hexagon and TI C6000 run from pattern-file declarations alone.
+The idea, the name and a prototype in C were born in 1986, while the author was a university student working part-time at Tokyo Denshi Sekkei. The original listing resurfaced 38 years later, and axx was rewritten in Python and released in April 2024.
 
-## What's actually been verified
+In those 38 years came VLIW, EPIC, word sizes other than 8 bits and scalable vector extensions. axx takes all of them without changing its core design, so the gap doubled as a long test of the idea.
 
-Not marketing copy — things you can reproduce yourself in a few minutes.
+Development is lively: as of December 4, 2026 the repository has more than 1,650 commits, and work continues.
 
-**Three independent implementations agree byte-for-byte.** axx ships a Python implementation (`axx.py`, nicknamed Paxx, 14,806 lines), a C implementation (`caxx.c`, nicknamed Caxx, 25,720 lines) and a Forth implementation (`faxx.fs` and `faxxsrc/`, nicknamed Faxx, 16,440 lines). The bundled `test1` script assembles all one hundred and sixty bundled pattern/source pairs — from the 4004 to x86_64 to AArch64 to PowerPC64 to MIPS to SPARC to Hexagon to C6000 to Itanium to a Brainfuck virtual CPU — with Caxx and Paxx, 278 runs on each side, and `cmp`s the results: besides the `-b` images, the ELF32 and ELF64 objects, the DWARF, the listings, the text output and the diagnostics on standard error are compared too. `test2` compares the same pairs between Caxx and Faxx. Run it and you get `test all passed`. This isn't a claim; it's reproducible from a fresh clone.
+## What you can check for yourself
 
-**It produces real ELF objects.**
+Not marketing copy: these are things you can reproduce. The results below were run on the author's machine on December 4, 2026.
 
-```sh
-axx patfile/x86_64.axx asmsrc/hello.s -o out.o
-file out.o
-# => out.o: ELF 64-bit LSB relocatable, x86-64, version 1 (SYSV), not stripped
+| What was run | Result |
+| --- | --- |
+| `caxx patfile/x86_64.axx asmsrc/hello.s -o out.o` | `ELF 64-bit LSB relocatable, x86-64` in about 0.11 s; the Python and Forth versions write the same bytes |
+| The same source with the macro-based `x86_64m.axx` | The same bytes as with `x86_64.axx` |
+| `caxx patfile/intel2att.axx asmsrc/intel2att.s -V` fed to GNU as | The translated AT&T text assembles unchanged |
+| `caxx patfile/8080toz80.axx asmsrc/hello8080.s -V` | A CP/M hello world in Z80 notation, labels, comments and indentation kept |
+| `caxx patfile/z80.axx asmsrc/z80.s -v` | A listing of addresses, source lines and output bytes |
+| Every pattern line of `itanium.axx` with random operands against ia64-linux-gnu-as 2.43.1 | All 7,393 bundles match, and all 624 relocations of `-o` |
+| Every Hexagon duplex pair against llvm-mc 19 (`-mattr=+duplex`) | All 4,932 packets match; the 228 pairs llvm-mc does not make into a duplex are all refused by axx |
+| The 41 VLIW and EPIC test pairs across the Python, C and Forth implementations | Byte-identical output and diagnostics |
+
+## Three implementations, one specification
+
+axx has three independent implementations that produce byte-identical output for the same input.
+
+| Implementation | Source | Size | Notes |
+| --- | --- | --- | --- |
+| Paxx (Python) | `axx.py` | 14,806 lines | The reference implementation; new features land here first |
+| Caxx (C) | `caxx.c` | 25,720 lines | Fast: the x86_64 hello world against about 24,000 patterns in about 0.1 s |
+| Faxx (Forth) | `faxx.fs`, `faxxsrc/` (69 files) | 16,440 lines | Runs on gforth, or compiles to an executable with ccforth |
+
+The bundled `test1` script assembles 160 pattern/source pairs with Caxx and Paxx, 278 runs on each side, and `cmp`s the results: besides the `-b` images it compares the ELF32 and ELF64 objects, DWARF, listings, translated text and the diagnostics on standard error. `test2` compares the same pairs between Caxx and Faxx. The C and Forth versions carry their own 256-bit integers, so expressions and the mini language wrap around exactly as the Python version does. The specification stands on its own, apart from any one implementation.
+
+## How axx works, and why it is worth a look
+
+### 1. One line per instruction, transcribed from the manual
+
+Syntax, range checks and output fit on one line. An 8048 example:
+
+```
+ADD A,R!n :: n>7;5 :: n|0x68
 ```
 
-`-o` emits an ELF32/64 relocatable object for FreeBSD or Linux that you can hand straight to `ld`, with optional DWARF debug info. Eleven architectures have their relocation numbering built in, and any other `e_machine` works too — the pattern file declares the relocation types, the ELF class, RELA/REL, the header fields and the section attributes it needs. None of the comparable tools in this space do this (more on that below).
+`add a,r1` emits 0x69, and an out-of-range register number reports error 5. Pattern files look almost like the instruction tables in a datasheet, so they are easy to read and to fix.
 
-**VLIW and EPIC are declarations too.** How several instructions are packed into one word is written in the pattern file: `.vliw` gives the shape of the bundle, `EPIC::` the table from the kinds of the instructions to the template (with index sets such as `{1,5,7}` and slot reordering with `sort`), `.vliwlayout` scattered fields, and `!!&` with `.vliwsub` nested bundles. The real Itanium's full instruction set chooses its templates with 30 `EPIC::` lines and matches ia64-linux-gnu-as on all 7,393 bundles and 624 relocations checked. Hexagon duplexes (two sub-instructions packed into one word) are written `r0 = add(r0,#1) !!& r1 = memw(r2+#4)` and match llvm-mc on all 4,932 packets. [vliw_epic_generalization_en.md](vliw_epic_generalization_en.md) has the details.
+### 2. Free-form syntax with no tokenizer
 
-**The grammar itself is free-form.** axx has no tokenizer; it matches character by character. That means it isn't limited to the conventional "mnemonic plus operands" shape — a register-transfer style instruction like `r1 = r2 + r3` is just as legal a pattern as `MOV A,B`. This isn't incidental: LLVM's assembler-generation machinery (TableGen/AsmMatcher) explicitly assumes mnemonic-led syntax, and had to be specially patched to handle Hexagon's mnemonic-less `r0 = r1` transfer syntax. axx never had that assumption baked in to begin with.
+axx matches character by character, so the pattern author defines the grammar. Classic forms like `MOV A,B` work, and so do assignment-style instructions like `r1 = r2 + r3` and ARM64 notation such as `{v0.4s}`, with no special handling. `.symbolc` / `.labelc` declare which characters may form identifiers, so MIPS names like `$v0` work as they are. LLVM's assembler machinery (TableGen/AsmMatcher) needed dedicated handling for Hexagon's mnemonic-less `r0 = r1` syntax; axx never had that assumption to begin with.
 
-**A macro layer keeps large ISAs maintainable.** The full x86_64 pattern set (through AVX-512/EVEX) is 28,659 pattern lines written flat. The macro-based version is 6,531 — a quarter of the size — and expands back to an identical, byte-for-byte matching pattern set at load time. Runtime cost of matching against ~24,000 patterns is still sub-second in the C implementation (0.2 s to assemble `hello.s`).
+### 3. Matching that does not depend on order
 
-**When an encoding can't be written as an expression, compute it.** The output field of a pattern is normally just data — `0x03,d` emits two bytes — but it can also be `.call f(d)`, which runs a function written in a small procedural language kept in the same pattern file:
+Among all matching patterns, axx picks the most specific one by a specificity score. Special cases need not come first, so pattern files of tens of thousands of lines stay easy to grow. With `.unordered`, directive order becomes free as well.
+
+### 4. Three layers: declarative safety plus computing power
+
+- **Macro layer** (`!def` / `!if` / `!while`): generates patterns or source before loading. The full x86_64 set (through AVX-512/EVEX) is 28,659 pattern lines written flat; the macro-based `x86_64m.axx` is a 9,031-line file that expands to the same pattern set at load time.
+- **Pattern layer**: the declarative core. It is deliberately not Turing-complete, so matching always terminates.
+- **Mini language** (`.func` / `.call`): computes, by name, the encodings no expression can write. It has assignment, `.if`/`.elif`, `.while`, `.for`, recursion, arrays, strings and globals (`.let` / `.global`), and it reads labels and the location counter.
 
 ```
 BR !t :: .call rel8(t)
@@ -57,52 +93,121 @@ d = target - $.
 .endfunc
 ```
 
-It has assignment, `.if`/`.elif`, `.while`, `.for`, recursion, arrays, strings, and `.echo` for debugging, and it can read labels, the location counter and `.setsym` symbols through the assembler's own expression evaluator. `aarch64_logical_mini.axx` uses it for real: AArch64's logical-immediate encoding is a bitmask-to-`N:immr:imms` search that no fixed expression can express, and the whole instruction group fits in 86 pattern lines because of it. Both implementations run the language to the same spec, down to 256-bit wraparound. [MINI.md](MINI.md) / [mini_en.md](mini_en.md) are the reference.
+AArch64's logical immediates need a search that splits a bitmask into `N:immr:imms`, which no fixed expression can do; with the mini language the whole instruction group fits in 86 pattern lines. The mini language is Turing-complete, and the proof ships with axx (`axx_turing_proof_en.md`).
 
-## What's covered today
+### 5. Linkable ELF from code that knows no machine
 
-Bundled and working: **x86_64** (x86_64-v3: segment addressing, AVX/AVX2, BMI1/BMI2, x87, EVEX/AVX-512), **AArch64** (the A64 instruction set — data processing, branches, system, loads and stores, scalar floating point, Advanced SIMD, cryptography and the scalar extensions, plus SVE, SVE2, SME and SME2: the Z and P register files, predication, the whole SVE load/store family including gathers and scatters, the SVE2 widening and complex arithmetic, the SME ZA array and outer products, and the SME2 predicate-as-counter registers, ZT0 lookup table and multi-vector operations), **PowerPC64** (Power ISA v3.1 / POWER10, big- and little-endian: fixed point, branches with the extended mnemonics, floating point, decimal floating point, VMX, VSX, quad precision, MMA including the prefixed masked forms, and the prefixed instructions, with a nop inserted before one that would cross a 64-byte boundary; under `-o` the ELF relocations of the 64-bit PowerPC ABI — `REL24`, `REL14`, the `ADDR16` family for `@l` / `@ha` / `@high` / `@highest` ..., `D34` / `PCREL34` — so objects link with GNU ld), **MIPS** (MIPS I through MIPS64 Release 6, big- and little-endian, o32 and n64: the whole integer set with the Release 2 bit-field and byte-swap instructions, the privileged instructions, the FPU with paired single and COP1X, COP2, the extensions DSP, MSA, MT, VZ, EVA, MIPS-3D, SmartMIPS, MCU, XPA, CRC and GINV, and under Release 6 its re-encoded and new instructions (the compact branches, the PC-relative loads and `auipc`, the three-register multiply and divide, `cmp.cond.fmt` ...), the GNU pseudo-instructions that need no `$at` and the `%hi` / `%lo` / `%higher` / `%highest` / `%got` / `%call16` / TLS / `%pcrel` relocation modifiers — `mips.axx`, `mipsel.axx`, `mips64.axx`, `mips64el.axx` and the Release 6 `mipsr6.axx`, `mipsr6el.axx`, `mips64r6.axx`, `mips64r6el.axx`; the base set is checked byte-for-byte against GNU as, the extensions and Release 6 against llvm-mc; under `-o` o32 objects are ELF32 REL and n64 objects ELF64 RELA, and both link with GNU ld), **SPARC** (V7 / V8 / V9 and VIS 1-3 in one file, `sparc.axx`: the integer set, Bicc / BPcc / FBfcc / FBPfcc / BPr with the `,a` / `,pt` / `,pn` suffixes, Tcc, the conditional moves, every load and store including the alternate space forms and `casa` / `casxa`, every FPop with quad precision, the UltraSPARC Architecture 2005 / 2007 additions, the fused multiply-add, the privileged and hyperprivileged registers, the V8 coprocessor and the LEON extensions, the synthetic instructions such as `set` / `setx` / `mov` / `cmp`, and the `%hi` / `%lo` / `%hh` / `%hm` / `%h44` / `%m44` / `%l44` / GOT / TLS operand modifiers; checked byte-for-byte against llvm-mc, and the rows llvm-mc lacks against the architecture manuals; under `-o` ELF64 SPARCV9 objects that link with ld.lld — the bundled Brainfuck interpreter `bf_sparc.s` runs mandelbrot.bf under qemu-sparc64), **Qualcomm Hexagon** (V5 to V73 scalar instructions, not HVX: `!!` packets, parse bits, constant extenders, new-value, endloop and explicit duplexes with `!!&`; generated from the LLVM 19 instruction tables, every row checked against llvm-mc 19, and the ELF32 objects of `-o` link with ld.lld 19), **TI TMS320C6000** (the C674x 32-bit instructions of the C62x, C64x, C64x+, C67x and C67x+, the C64x+ compact 16-bit instructions with header-based fetch packets, execute packets, predicates and SPLOOP; checked against tic6x-elf-as 2.43.1, linked with tic6x-elf-ld), **Intel Itanium** (all IA-64 instructions: template bundles with stops inside a bundle, predicates, in/loc/out, gas operators such as `@gprel`, `data1` to `data8`; generated from the binutils 2.43.1 tables, every line checked against ia64-linux-gnu-as 2.43.1, and the ELF64 objects of `-o` link with ia64-linux-gnu-ld), **Motorola 6809 / 68000 / 6800**, **MOS 6502**, **Zilog Z80**, **Intel 8080 / 8051 / 8048 / 4004**, and **RISC-V** (RV64: the base set, M, A, F, D, Q, Zfh, C and its Zcb / Zcmp / Zcmt, the bit-manipulation and scalar cryptography groups, Zicond, the cache-block instructions, CSRs by name, the privileged and hypervisor instructions, and the vector extension 1.0 with its crypto and bit-manipulation parts, plus the GNU pseudo-instructions — `riscv64full.axx`, checked against LLVM's assembler; under `-o` the RISC-V relocations link with `ld -m elf64lriscv`. `riscv64.axx` is the small RV64I file that shows how the relocations are declared).
+`-o` emits ELF32/64 relocatable objects that go straight to GNU ld or ld.lld. `-g` adds DWARF, and `.cfi_*` builds `.eh_frame`. The ELF writer has no per-machine branches: relocation types, REL/RELA, bit fields inside instruction words and the layout of `r_info` are all declared in the pattern file. Even the built-in tables for 11 machines are declarations written in advance (`elf_generalization_en.md`).
 
-What AArch64 stops short of is SVE2.1, SME2.1 and the optional extensions the reference assembler used for validation does not accept either (FEAT_SME_F16F16, FEAT_SME_B16B16, FEAT_SME_LUTv2, FEAT_FAMINMAX).
+### 6. VLIW and EPIC from declarations too
 
-ARM (A32/T32) doesn't have a pattern file yet (nor 32-bit PowerPC as an ELF32 target; the PowerPC64 file covers the 64-bit ABI). RISC-V has one for RV64 (not for RV32). That's not a design limitation — it's a labor constraint: the author doesn't currently have real hardware or emulators to validate against, and doing it solo is more than one person wants to take on. The pattern-file format itself is fully documented, and there's nothing architecture-specific stopping someone from writing one. The pattern layer proper is deliberately Turing-incomplete, which is what guarantees pattern matching terminates; where an encoding genuinely needs computation, the mini language above is the escape hatch, and it is invoked only from output fields that ask for it by name.
+How several instructions are packed into one word is declared in the pattern file as well, with no per-machine branches in the assembler (`vliw_epic_generalization_en.md`).
+
+- `.vliw`: the bundle size, the instruction width, the template width and position, the NOP that fills empty slots, and the mode (`fixed`, `var`, `pack`)
+- `EPIC::`: the table from the kinds of the instructions to the template, with **index sets** such as `{1,5,7}` and **slot reordering** with `sort` or `1,0`
+- `.vliwlayout`: masks for machines whose template or slots are **scattered fields**
+- `!!&` and `.vliwsub`: **nested bundles** inside a slot
+
+The real Itanium's full instruction set chooses its templates with 30 `EPIC::` lines, and a Hexagon duplex is written `r0 = add(r0,#1) !!& r1 = memw(r2+#4)`. Both match their reference assemblers byte for byte.
+
+### 7. A translator between assembly languages
+
+Put string templates in the output field and declare `.textmode`, and a pattern file becomes a source-to-source translator.
+
+- `8080toz80.axx`: Intel 8080 source into Z80 notation
+- `intel2att.axx`: x86-64 Intel syntax into AT&T syntax (60 lines expand to 3,437 patterns)
+- `a64tox64_axx.axx`: AArch64 assembly into x86_64, all the way to an executable with axx alone
+
+### 8. Any word size, and floating point
+
+Word sizes from 1 to 64 bits are set with `.bits::12` and the like, covering bit-slice and 4-bit machines. Floating-point immediates from half to quad precision use `!F` / `!D` / `!Q`.
+
+### 9. A theoretical foundation
+
+For an imperative assembly language, axx can process the assembly of any processor whose ISA is a **generic processor ISA**: one where the mapping from assembly to machine code is **one-to-one** and a **finite static transformation**. *One-to-one* means each instruction line corresponds to exactly one piece of machine code; *static* means each line's encoding is decided from the line's text, the pattern-file declarations and the label values; *finite* means finitely many instruction forms, a finite word sequence per line, and an encoding computation that finishes. Section 1.7 of the technical manual states the thesis, and `axx_generality_proof_en.md` proves it. `axxsemantics` formalizes axx in denotational semantics, with relaxation as a fixed point over label environments.
+
+## Supported ISAs
+
+`patfile/` ships 93 pattern files. The major ISAs are checked byte for byte against external reference assemblers, and their ELF output links directly.
+
+| ISA | Coverage | Checked against / links with |
+| --- | --- | --- |
+| x86_64 | x86_64-v3, segments, AVX/AVX2, BMI1/2, x87, EVEX/AVX-512 | VEX/EVEX per llvm-mc 19; links with ld |
+| AArch64 | All of A64, Advanced SIMD, crypto, SVE/SVE2, SME/SME2 | llvm-mc 19 / ld.lld 19 |
+| PowerPC64 | Power ISA v3.1 (POWER10), BE/LE, VMX, VSX, MMA, prefixed instructions | GNU as, GNU ld |
+| RISC-V | All of RV64: I/M/A/F/D/Q/Zfh/C, bit manipulation, scalar crypto, H, V 1.0 | llvm-mc, `ld -m elf64lriscv` |
+| MIPS | MIPS I to MIPS64 Release 6, BE/LE, o32/n64, DSP, MSA and other extensions | GNU as / llvm-mc, GNU ld |
+| SPARC | V7/V8/V9, VIS 1–3, UA2005/2007, LEON | llvm-mc, ld.lld |
+| Hexagon | V5 to V73 scalar instructions (not HVX), packets, constant extenders, new-value, endloop, explicit duplexes with `!!&` | llvm-mc 19 / ld.lld 19 |
+| TI C6000 | C674x 32-bit instructions, C64x+ compact 16-bit instructions with header-based fetch packets, execute packets, predicates, SPLOOP | tic6x-elf-as 2.43.1 / tic6x-elf-ld |
+| Itanium | All IA-64 instructions, template bundles (stops inside a bundle), predicates, in/loc/out, gas operators such as `@gprel` | ia64-linux-gnu-as 2.43.1 / ia64-linux-gnu-ld |
+| Legacy | 68000, 6809, 6800, 6502, Z80, 8080, 8051, 8048, 4004 | capstone, objdump, MAME, ucsim; edge-case and error tests |
+| Special | VLIW and EPIC feature tests, a Brainfuck virtual CPU | Cross-checked between the three implementations |
+
+Pattern files for ARM (A32/T32), RV32 and 32-bit PowerPC are still to be written. That is not a design limit, only a matter of hands. The format is fully documented in the technical manual, so anyone can start one.
 
 ## How it compares
 
-**customasm** (Rust, actively maintained) shares the same core idea — describe an ISA declaratively, get an assembler for it .  Its output formats (binary, hexdump, intelhex, and similar dump formats) stop short of anything like ELF; there's no relocatable-object output at all. If you're building a toy VM or an FPGA CPU, customasm is the better fit. If you need something that links into a real OS binary, axx is the one that does that.
+Most assemblers that cover many CPUs carry the knowledge of each CPU in their own source code. axx moves all of that knowledge into pattern files, so the core stays small and identical for every target, and adding a CPU means writing a text file, not changing and rebuilding the assembler.
 
-**LLVM MC** is the production-grade backend actually used by clang and rustc, with object-format support (ELF, COFF, Mach-O, wasm) and target coverage that axx doesn't come close to. But TableGen alone rarely suffices for a real target — most non-trivial backends carry thousands of lines of hand-written C++ alongside the declarative description. If you need a mainstream architecture in production today, use LLVM. If you want a historical or unusual ISA running from a single file you can actually read end to end, that's axx's territory.
+| Tool | How you add or describe a target | Object output | Best suited for |
+| --- | --- | --- | --- |
+| **axx** | One free-form pattern file; no rebuild | ELF32/64 generated from declarations, DWARF, CFI | Bringing historical, homebrew or unusual ISAs to a real OS from a description you can read end to end |
+| GNU as | C code per CPU inside binutils, then rebuild | ELF, COFF, Mach-O and more | Production toolchains in the GNU ecosystem |
+| LLVM MC | TableGen plus substantial hand-written C++, then rebuild | ELF, COFF, Mach-O, wasm | Production toolchains for mainstream architectures |
+| customasm | Declarative rules (Rust) | Dump formats such as binary, hexdump, intelhex | Homebrew CPUs targeting ROMs or emulators |
+| CGEN | Instruction semantics in Scheme | Generates parts of binutils | Embedded ports of GNU binutils/GDB |
 
-**CGEN** is a Scheme-based CPU description language used to generate parts of GNU binutils/GDB for a handful of embedded architectures. It describes instruction *semantics* (in an RTL-like form) rather than matching surface text patterns, which puts it in a different category from axx or customasm.
+- **A homebrew CPU gets an assembler the same day.** For an FPGA soft core or a teaching CPU that exists only on paper, transcribe the instruction table into a pattern file and you can assemble, and link ELF, right away.
+- **The assembler and the translator are one tool.** Put text instead of bytes in the output field and the same mechanism translates between assembly languages.
+- **Bundling is declared too.** How Hexagon pairs its duplexes and how Itanium chooses its templates live in C/C++ code in LLVM and binutils; in axx they are `EPIC::` and `.vliwsub` declarations.
+
+For deep, optimized support of a particular mainstream CPU inside a large toolchain, GNU as and LLVM MC are the right choice. axx leads along a different axis: reaching any CPU quickly, from a description you can read end to end.
 
 ## Who this is for
 
-- Anyone who wants a real, linkable ELF object out of an assembler for an old CPU (or a homebrew one)
-- OS/bootloader hobbyists who need a toolchain component for an unusual target
-- People interested in assembler design as a subject in its own right
-- Anyone writing a pattern file for a large ISA — it's mechanical and declarative enough that AI-assisted generation works well for it
+- Anyone who wants a real, linkable ELF object out of an assembler for an old CPU or a homebrew one
+- OS and bootloader hobbyists who need a toolchain for an unusual target
+- Anyone who wants to translate or port between assembly languages with declarations alone
+- People interested in what an assembler fundamentally is
+- Anyone writing a pattern file for a large ISA with AI help: the format is declarative and mechanical, which suits it well (`axx_ai_pattern_guide_en.md` has the steps)
 
 ## Try it
 
 ```sh
 git clone https://github.com/fygar256/axx.git
 cd axx
-make                              # builds caxx, paxx and axx in this directory
-sudo make install                 # optional: caxx and paxx into /usr/local/bin, the man page into /usr/share/man/man1
-./axx patfile/z80.axx asmsrc/z80.s -v              # assemble the Z80 sample, print the listing
-./axx patfile/x86_64.axx asmsrc/hello.s -o out.o   # assemble x86_64 hello-world into an ELF object
-./axx patfile/ppc64.axx asmsrc/hello_ppc64.s -o hello.o        # PowerPC64 BE hello-world
-powerpc64-linux-gnu-ld hello.o -o hello                      # links with GNU ld
-./axx patfile/sparc.axx asmsrc/bf_sparc.s -o bf.o --osabi FreeBSD   # SPARC V9 Brainfuck interpreter
-ld.lld -o bf bf.o && qemu-sparc64-static ./bf mandelbrot.bf         # links with ld.lld, runs under qemu (bsd-user)
-./bfsh/bf_riscv64_linux.sh run    # build the RISC-V Brainfuck interpreter and run mandelbrot.bf under qemu
+make                                                   # builds caxx, paxx and axx
+./axx patfile/z80.axx asmsrc/z80.s -v                  # Z80 listing
+./axx patfile/x86_64.axx asmsrc/hello.s -o out.o       # x86_64 ELF object
+./axx patfile/8080toz80.axx asmsrc/hello8080.s -V      # 8080 -> Z80 translation
+./bfsh/bf_x86_64_linux.sh run                          # draw the Mandelbrot set in Brainfuck
+make faxx                                              # optional: build the Forth version with ccforth
+sudo make install                                      # optional: install caxx, paxx, faxx and the man page
 ```
 
-`bfsh/` has one such script per CPU and OS (`bf_<CPU>_<OS>.sh`: x86_64, AArch64, PowerPC64, MIPS, RISC-V, SPARC); `run` builds and runs `mandelbrot.bf`, and Technical_Manual.md Appendix A.4 explains the options and which qemu each one uses.
+`bfsh/` has a script per CPU and OS (x86_64, AArch64, PowerPC64, MIPS, RISC-V, SPARC), so `mandelbrot.bf` runs under qemu as well.
 
-A pattern file for ARM (A32/T32) doesn't exist yet. Getting there — including real hardware/emulator validation — is more than one person can reasonably do alone. If you're interested in taking it on, that's where help would matter most.
+## Documentation
+
+| Topic | English | Japanese |
+| --- | --- | --- |
+| Technical manual (full reference) | `Technical_Manual.md` | `Technical_Manual_ja.md` |
+| Introduction paper | `axx_introduction_paper_en.md` | `axx_introduction_paper.md` |
+| ELF generalization | `elf_generalization_en.md` | `elf_generalization.md` |
+| VLIW / EPIC generalization | `vliw_epic_generalization_en.md` | `vliw_epic_generalization.md` |
+| Macro layer | `macro_en.md` | `MACRO.md` |
+| Mini language | `mini_en.md` | `MINI.md` |
+| Writing pattern files with AI | `axx_ai_pattern_guide_en.md` | `axx_ai_pattern_guide_ja.md` |
+| Proof of the generality proposition | `axx_generality_proof_en.md` | `axx_generality_proof.md` |
+| Proof of Turing completeness | `axx_turing_proof_en.md` | `axx_turing_proof_ja.md` |
+| Denotational semantics | — | `axxsemantics` |
+| Man page | `axx.1.gz` | — |
+
+## Help it grow
+
+Pattern files for ARM (A32/T32), RV32 and 32-bit PowerPC are open for contributors. With validation on real hardware or emulators, they are more than one person can comfortably take on alone. Come and widen the world that starts from one line, `RET :: 0xc3`.
 
 ---
 
-*Every verification claim in this document (byte-identical implementations, actual ELF object generation, the line-count comparison, the Itanium and Hexagon checks) was checked by cloning, building, and running the repository directly
-
+*The table under "What you can check for yourself" was produced by building and running the current repository on December 4, 2026.*
