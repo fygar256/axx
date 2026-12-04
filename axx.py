@@ -11526,8 +11526,8 @@ class _LineRelocs:
         for lname, abs_w, first_widx, num_words in groups:
             self._group(lname, abs_w, first_widx, num_words)
         # 入れ子のバンドルの語の中の型の欄（VLIWProcessor の _sub_relocs() が積んだ順）。
-        for widx, lname, rtype, addend, fdecl, nbytes in st.elf.sub_fields:
-            self._field(lname, widx, rtype, addend, fdecl[0], (), fdecl, nbytes)
+        for widx, lname, rtype, addend, fdecl, nbytes, pair in st.elf.sub_fields:
+            self._field(lname, widx, rtype, addend, fdecl[0], pair, fdecl, nbytes)
 
     # -- 欄の読み書き --
     def _wsh(self, k, nw):
@@ -12269,7 +12269,10 @@ class Assembler:
         仮のワード位置 (level << 20) + (j << 12) + d に積んだ参照を、ふつうの行と同じく（ラベル, 続く
         ワード）で束ねる。型の欄（`.reloc` の型に `.elffield` があるもの）は、命令のワード列の中で
         数えた欄のマスクを命令の値のビットに直し、その段の `.vliwsub` のスロットのマスクへ詰めて
-        語の中のマスクにして、state.elf.sub_fields に積む。ほかの参照は、命令の 1 ワードが語の
+        語の中のマスクにして、state.elf.sub_fields に積む。欄は参照のあるワードから数え（`.elffield` の
+        オフセットは命令の頭から欄までの距離とみなす）、`.reloc` の追加の再配置 `型@k` は語の頭から
+        k − オフセット のバイトに置く（関数が語の前に出したワード。関数の出力の中に限る）。
+        ほかの参照は、命令の 1 ワードが語の
         1 バイトにそのまま移るときだけ、そのワード位置へ付け替える。深い段の入れ子が積んだ語の中の
         欄（仮のワード位置にあるもの）も、同じくこの段の語の中のマスクへ移す。語は出力 out の最後の
         (ビット数 + 7) ÷ 8 ワードで、関数が出したときは欄のビットが w と同じかを確かめる。
@@ -12325,6 +12328,7 @@ class Assembler:
         ibyte = (n + 7) // 8
         nmask = (1 << n) - 1
         mach = elf_machine_table(st)
+        bpw = max(1, (st.bts + 7) // 8)
         slot_of = {j: s for s, j in enumerate(perm)}
 
         def _vsh(d):
@@ -12367,9 +12371,6 @@ class Assembler:
                 if fdecl is not None and hint[2]:
                     fdecl = (hint[2],) + tuple(fdecl[1:])
             if fdecl is not None:
-                if hint[3]:
-                    return _err(f"the extra relocations of .reloc cannot be used inside a "
-                                f"nested bundle ({dname}).")
                 if rtype in mach['encode']:
                     return _err(f"a relocation type with .elfencode cannot be used inside a "
                                 f"nested bundle ({dname}).")
@@ -12377,11 +12378,21 @@ class Assembler:
                     return _err(f"a field relocation inside a nested bundle ({dname}) needs a "
                                 f"bundle word of at most 64 bits.")
                 fmask, foff, fsh, fbias = fdecl
-                vm = _field_vm(fmask, max(1, mach['reloc_bytes'].get(rtype, 4)), d0 + foff)
+                vm = _field_vm(fmask, max(1, mach['reloc_bytes'].get(rtype, 4)), d0)
                 if vm is None:
                     return _beyond(lname)
                 m = _vliw_deposit(sm, vm)
-                e.sub_fields.append((base0 + wo, lname, rtype, hint[1], (m, 0, fsh, fbias), nb))
+                xs = []
+                for prt, k in hint[3]:
+                    xo = (k - foff) // bpw
+                    xw = max(1, (mach['reloc_bytes'].get(prt, 0) or 4) // bpw)
+                    if wo + xo < 0 or wo + xo + xw > len(out):
+                        return _err(f"the extra relocation of .reloc to '{lname}' inside a nested "
+                                    f"bundle ({dname}) must fall on the words that the function "
+                                    f"'{fn}' puts before the bundle word.")
+                    xs.append((prt, xo * bpw))
+                e.sub_fields.append((base0 + wo, lname, rtype, hint[1], (m, 0, fsh, fbias), nb,
+                                     tuple(xs)))
                 used |= m
                 continue
             ks = []
@@ -12403,7 +12414,10 @@ class Assembler:
                         e.insn_reloc_hint[(key[0], nw2) if isinstance(key, tuple) else nw2] = hints[key]
             st._elf_field_breaks.add(base0 + wo + ks[0])
         # 深い段の入れ子の語の中の欄（その命令の語の中のマスク）を、この段の語の中のマスクへ移す。
-        for wi, lname, rtype, addend, fdecl, fnb in subf:
+        for wi, lname, rtype, addend, fdecl, fnb, xs in subf:
+            if xs:
+                return _err(f"the extra relocations of .reloc cannot be used inside a nested "
+                            f"bundle of the second or deeper level ({dname}).")
             if nb > 8:
                 return _err(f"a field relocation inside a nested bundle ({dname}) needs a "
                             f"bundle word of at most 64 bits.")
@@ -12412,7 +12426,7 @@ class Assembler:
             if vm is None:
                 return _beyond(lname)
             m = _vliw_deposit(sms[slot_of[j]], vm)
-            e.sub_fields.append((base0 + wo, lname, rtype, addend, (m,) + tuple(fdecl[1:]), nb))
+            e.sub_fields.append((base0 + wo, lname, rtype, addend, (m,) + tuple(fdecl[1:]), nb, ()))
             used |= m
         if fn:
             order = 'little' if little else 'big'

@@ -13,6 +13,8 @@
 /* （分岐を除く）、immext の語を前に置き、欄には値の下位 6 ビットを入れる。## は
 /* いつも拡張する。分岐の # なしの的は拡張せず、届かなければエラー。分岐の的に書いた
 /* 数は番地（llvm-mc は数を PC からの距離として読む）。immext(#...) は書かない（## を使う）。
+/* duplex の副命令 r = #u6・add(r,#s7) も同じ規則で拡張し、拡張子の語を duplex の語の前に置く
+/* （拡張できるのは上の副命令 1 つだけ。llvm-mc と同じ）。
 /* new-value（memw(r0) = r1.new、if (cmp.eq(r1.new,r2)) jump ...）: 同じパケットの前の
 /* スロットで r1 を書いた命令までの距離を入れる。無ければエラー。
 /* ソースの注意: コメントは ; なので、コンパウンド命令の ; は \; と書く。sa0・gp・usr・
@@ -32,21 +34,25 @@
 /* hxw: スロットごとに書いたレジスタ（new-value の作り手。無ければ -1）
 /* hxl: endloop の印（1 が endloop0、2 が endloop1）、hxo: 頭の endloop のスロットの数
 /* hxn: このパケットで出した語の数
+/* hxv・hxp: duplex の拡張した副命令の値と位置の印（1 << !!@。dxs が置き、dxw が拡張子の語にして消す）
 .let hxw=[-1,-1,-1,-1,-1,-1,-1,-1]
 .let hxl=0
 .let hxo=0
 .let hxn=0
+.let hxv=0
+.let hxp=0
 
 /* hx(語の並び, !!#, !!!, 書くレジスタ, new-value のレジスタ, その欄の位置): 命令の語を
 /* リトルエンディアンで出す。parse bits（ビット 15-14）を語ごとに付け、new-value の欄に
 /* 「同じパケットの前のスロットでそのレジスタを書いた命令までの距離 × 2」を入れる。
 /* パケットの最後のスロットで、endloop に語が足りなければ nop を足す。
 .func hx(ws, n, c, p, r, sh)
-.global hxw, hxl, hxo, hxn
+.global hxw, hxl, hxo, hxn, hxp
 .if n == 0 .then
 hxl = 0
 hxo = 0
 hxn = 0
+hxp = 0
 .endif
 .if r >= 0 .then
 d = 0
@@ -116,11 +122,12 @@ hxn = hxn + .len(ws)
 
 /* el(!!#, 印): endloop0 / endloop1 / endloop01。パケットの頭のスロットに書く。語は出さない。
 .func el(n, f)
-.global hxl, hxo, hxn
+.global hxl, hxo, hxn, hxp
 .if n == 0 .then
 hxl = 0
 hxo = 0
 hxn = 0
+hxp = 0
 .endif
 .if n != hxo .then
 .raise 11
@@ -516,8 +523,9 @@ ENDLOOP01 :: .call el(!!#,3)
 /* sort で llvm-mc と同じ上下になる。ストアどうしは書いた順。jumpr r31 とストア、S2 のストアを先に書いた
 /* S1 とのストアの組は llvm-mc と同じく duplex にできない（当たる EPIC:: が無い）。
 .vliwsub::32::13::0xe0002000::0x1fff0000,0x1fff::dxw
-.error::12::"Invalid operand in a duplex sub-instruction (registers r0-r7, r16-r23; immediates are not extended)."
+.error::12::"Invalid operand in a duplex sub-instruction (registers r0-r7, r16-r23)."
 .error::13::"A duplex must be the last instruction of a packet."
+.error::14::"Only one sub-instruction of a duplex, the one in the high slot, can be extended."
 EPIC::{0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23},{0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23}::0x3::sort
 EPIC::{0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23},{64,65}::0x4::sort
 EPIC::{0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23},{139,140,141,142,143}::0x5::sort
@@ -6443,7 +6451,10 @@ R!!rdd32h:!!rdd32 = ##!ii :: (rdd32h!=rdd32+1)||(rdd32&1)!=0||rdd32<0||rdd32>30;
 .check::rs16::SUBS
 .check::rd16::SUBS
 /* SA1_addi
-rx16 = ADD(rx16in,#!ii) :: rx16in!=rx16;12,ii<-64||ii>63;12 :: @@[2,*(0x0|((((ii)>>0)&0x7f)<<4)|((((((rx16)&7)|(((rx16)&16)>>1))>>0)&0xf)<<0),%%)] :: 0
+.reloc::ii::8_x::0x7f0::32_6_x@0
+rx16 = ADD(rx16in,#!ii) :: ii<-2147483648||ii>4294967295;3,rx16in!=rx16;12 :: .call dxs(.islabel(ii),ii>=-64&&ii<=63,ii,0x0|((((ii)>>0)&0x7f)<<4)|((((((rx16)&7)|(((rx16)&16)>>1))>>0)&0xf)<<0),0x0|(((((ii)&63)>>0)&0x7f)<<4)|((((((rx16)&7)|(((rx16)&16)>>1))>>0)&0xf)<<0),!!@) :: 0
+rx16 = ADD(rx16in,##!ii) :: ii<-2147483648||ii>4294967295;3,rx16in!=rx16;12 :: .call dxs(1,1,ii,0,0x0|(((((ii)&63)>>0)&0x7f)<<4)|((((((rx16)&7)|(((rx16)&16)>>1))>>0)&0xf)<<0),!!@) :: 0
+.clrreloc::ii
 /* SA1_addrx
 rx16 = ADD(rx16in,rs16) :: rx16in!=rx16;12 :: @@[2,*(0x1800|((((((rs16)&7)|(((rs16)&16)>>1))>>0)&0xf)<<4)|((((((rx16)&7)|(((rx16)&16)>>1))>>0)&0xf)<<0),%%)] :: 11
 /* SA1_addsp
@@ -6478,7 +6489,10 @@ rd16 = ADD(rs16,#-1) ::  :: @@[2,*(0x1300|((((((rs16)&7)|(((rs16)&16)>>1))>>0)&0
 /* SA1_inc
 rd16 = ADD(rs16,#1) ::  :: @@[2,*(0x1100|((((((rs16)&7)|(((rs16)&16)>>1))>>0)&0xf)<<4)|((((((rd16)&7)|(((rd16)&16)>>1))>>0)&0xf)<<0),%%)] :: 4
 /* SA1_seti
-rd16 = #!ii :: ii<0||ii>63;12 :: @@[2,*(0x800|((((ii)>>0)&0x3f)<<4)|((((((rd16)&7)|(((rd16)&16)>>1))>>0)&0xf)<<0),%%)] :: 1
+.reloc::ii::6_x::0x3f0::32_6_x@0
+rd16 = #!ii :: ii<-2147483648||ii>4294967295;3 :: .call dxs(.islabel(ii),ii>=0&&ii<=63,ii,0x800|((((ii)>>0)&0x3f)<<4)|((((((rd16)&7)|(((rd16)&16)>>1))>>0)&0xf)<<0),0x800|(((((ii)&63)>>0)&0x3f)<<4)|((((((rd16)&7)|(((rd16)&16)>>1))>>0)&0xf)<<0),!!@) :: 1
+rd16 = ##!ii :: ii<-2147483648||ii>4294967295;3 :: .call dxs(1,1,ii,0,0x800|(((((ii)&63)>>0)&0x3f)<<4)|((((((rd16)&7)|(((rd16)&16)>>1))>>0)&0xf)<<0),!!@) :: 1
+.clrreloc::ii
 /* SA1_setin1
 rd16 = #-1 ::  :: @@[2,*(0x1a00|((((((rd16)&7)|(((rd16)&16)>>1))>>0)&0xf)<<0)|((((n1)>>0)&0x1)<<9),%%)] :: 13
 /* SA1_sxtb
@@ -6556,18 +6570,41 @@ MEMW(SP+#!ii) = rt16 :: ii<0||ii>124||(ii&3)!=0;12 :: @@[2,*(0x800|((((ii)>>2)&0
 MEMW(rs16+#!ii) = #0 :: ii<0||ii>60||(ii&3)!=0;12 :: @@[2,*(0x1000|((((ii)>>2)&0xf)<<0)|((((((rs16)&7)|(((rs16)&16)>>1))>>0)&0xf)<<4),%%)] :: 259
 /* SS2_storewi1
 MEMW(rs16+#!ii) = #1 :: ii<0||ii>60||(ii&3)!=0;12 :: @@[2,*(0x1100|((((ii)>>2)&0xf)<<0)|((((((rs16)&7)|(((rs16)&16)>>1))>>0)&0xf)<<4),%%)] :: 260
+/* dxs(ラベルか, 収まるか, 値, 拡張しない符号, 拡張した符号, !!@): 拡張できる副命令（r = #u6、add(r,#s7)）の
+/* 2 バイト。ラベルを含めば拡張し（## はいつも）、値と位置の印を hxv・hxp に預ける（拡張子の語は dxw が
+/* duplex の語の前に出す）。ラベルでない # の値が欄に収まらなければエラー。
+.func dxs(e, fit, v, s0, s1, p)
+.global hxv, hxp
+.if !e && !fit .then
+.raise 12
+.endif
+.if e .then
+hxv = v
+hxp = hxp | (1 << p)
+.return [s1 & 0xff, (s1 >> 8) & 0xff]
+.endif
+.return [s0 & 0xff, (s0 >> 8) & 0xff]
+.endfunc
+
 /* dxw(語, !!#, !!!): 入れ子のバンドル（duplex）の語を出す（.vliwsub の関数）。parse bits は 00。パケットの
 /* 最後のスロットだけ。endloop の parse bits は duplex の前の語に付き、endloop0 は 1 語、endloop1・endloop01 は
-/* 2 語が要る。足りなければ nop を duplex の前に足す（llvm-mc と同じ）。
+/* 2 語が要る。足りなければ nop を duplex の前に足す（llvm-mc と同じ）。副命令を拡張したときは、その拡張子の
+/* 語（値のビット 31-6）を duplex の直前に置く（endloop の語にも数える）。拡張できるのは上（スロット 0）の
+/* 副命令 1 つだけ（llvm-mc と同じ）。
 .func dxw(w, n, c)
-.global hxw, hxl, hxo, hxn
+.global hxw, hxl, hxo, hxn, hxv, hxp
 .if n == 0 .then
 hxl = 0
 hxo = 0
 hxn = 0
 .endif
+k = hxp
+hxp = 0
 .if n != c - 1 .then
 .raise 13
+.endif
+.if k > 1 .then
+.raise 14
 .endif
 need = 0
 .if hxl & 2 .then
@@ -6576,12 +6613,16 @@ need = 2
 need = 1
 .endif
 out = []
-.while(hxn < need)
+.while(hxn + k < need || k)
 e = 0x4000
 .if (hxn == 0 && (hxl & 1)) || (hxn == 1 && (hxl & 2)) .then
 e = 0x8000
 .endif
 v = 0x7f000000 | e
+.if hxn + k >= need .then
+v = ((hxv >> 6) & 0x3fff) | (((hxv >> 20) & 0xfff) << 16) | e
+k = 0
+.endif
 m = .len(out)
 out[m:m] = [v & 0xff, (v >> 8) & 0xff, (v >> 16) & 0xff, (v >> 24) & 0xff]
 hxn = hxn + 1

@@ -242,7 +242,10 @@ hexagon.axx                         Qualcomm Hexagon V5 to V73 scalar
                                     19; explicit duplexes (a !!& b) as nested
                                     bundles (.vliwsub) with the ICLASS and the
                                     halves from EPIC:: index sets and sort,
-                                    checked against llvm-mc +duplex (manual 4.9)
+                                    constant extenders (##) on the upper
+                                    sub-instruction with R_HEX_32_6_X on the
+                                    extender word, checked against llvm-mc
+                                    +duplex (manual 4.9)
 c6000.axx                           TI TMS320C6000 (C674x: the 32-bit
                                     instructions of the C62x, C64x, C64x+,
                                     C67x and C67x+, and the compact 16-bit
@@ -402,6 +405,10 @@ vliwsub2.axx                        two-level nested bundles (!!&& and
                                     .vliwsub2), !!@ inside a nested bundle,
                                     and a field-type -o relocation through
                                     two levels
+vliwsubx.axx                        an extra relocation of .reloc (type@k)
+                                    inside a nested bundle, on the word a
+                                    function puts before the bundle word (the
+                                    shape of a Hexagon duplex extender)
 vliwtplop.axx                       template expressions that read operands
                                     (variable[k]) in a fixed bundle: values
                                     handed over with ;;w:=, k in the written
@@ -710,8 +717,8 @@ hexagon.s                           test assemble file for hexagon.axx: an
                                     llvm-mc 19 byte for byte
 hexagon_dup.s                       duplexes of hexagon.axx, a !!& b (both
                                     written orders, same-class ordering,
-                                    stores, endloop nops); agrees with llvm-mc
-                                    +duplex
+                                    stores, endloop nops, constant extenders
+                                    with ##); agrees with llvm-mc +duplex
 c6000.s                             test assemble file for c6000.axx: an
                                     even sample of the instruction table
                                     (every 16th) plus execute packets,
@@ -940,13 +947,16 @@ sparc_err.s                         data directives whose value does not fit
 hexagon_reloc.s                     the relocating operands of hexagon.axx
                                     against an external symbol, for -o
                                     (branches in later slots, extenders,
-                                    .dd in a VLIW file); the types, offsets
+                                    extended duplexes, .dd in a VLIW file);
+                                    the types, offsets
                                     and addends match llvm-mc 19 and the
                                     objects link with ld.lld 19
 hexagon_err.s                       lines hexagon.axx must refuse
 hexagon_dup_err.s                   duplexes hexagon.axx must refuse (not
                                     last, out of range, jumpr r31 with a
-                                    store, stores that would be reordered)
+                                    store, stores that would be reordered,
+                                    an extended lower or second
+                                    sub-instruction)
 c6000_reloc.s                       the relocating operands of c6000.axx for
                                     -o (branches to external and global
                                     symbols, a later slot, mvkl/mvkh/mvk,
@@ -1034,6 +1044,11 @@ vliwsub2.s                          for vliwsub2.axx: a second-level nested
                                     and a relocation through two levels
 vliwsub2_err.s                      for vliwsub2.axx: a level with no
                                     .vliwsub3 and an empty instruction
+vliwsubx.s                          for vliwsubx.axx: extra relocations on
+                                    the words before the bundle word, with a
+                                    plain byte reference in the other slot
+vliwsubx_err.s                      for vliwsubx.axx: an extra relocation
+                                    with no word before the bundle word
 vliwtplop.s                         for vliwtplop.axx: bundles of two and
                                     three instructions, one reordered
 vliwtplop_err.s                     for vliwtplop.axx: a k out of range and a

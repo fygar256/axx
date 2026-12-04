@@ -2872,7 +2872,7 @@ typedef struct {
     int        elf_refs_cap;
     /* 入れ子のバンドル（`.vliwsub`）の語の中の型の欄。語のワード位置・ラベル・型・加数・
        語の中のマスク・語のバイト数。行ごとに空にする。axx.py の ElfState.sub_fields と同じ。 */
-    struct { int widx; char *name; int rtype; int64_t addend; uint64_t mask; int nb; } *elf_subf;
+    struct { int widx; char *name; int rtype; int64_t addend; uint64_t mask; int nb; int pair; } *elf_subf;
     int        elf_subf_len;
     int        elf_subf_cap;
     int        elf_current_word_idx;
@@ -9420,6 +9420,22 @@ static void elf_section_attrs(const AsmState *st, const char *name,
 }
 
 /* `.reloc` — その変数が捕らえたラベル参照に使う型を宣言する。 */
+/* `.reloc` の追加の再配置の並び（型と位置 xn 個）を表に入れ、その番号（1 から）を返す。同じ並びは同じ番号。 */
+static int rex_intern(AsmState *st, int xn, const int *xrt, const int *xoff){
+    for(int i = 0; i < st->rex_len; i++){
+        if(st->rex[i].n != xn) continue;
+        int same = 1;
+        for(int k = 0; k < xn; k++)
+            if(st->rex[i].rt[k] != xrt[k] || st->rex[i].off[k] != xoff[k]){ same = 0; break; }
+        if(same) return i + 1;
+    }
+    st->rex = elf_decl_grow(st->rex, &st->rex_cap, st->rex_len, sizeof(st->rex[0]));
+    st->rex[st->rex_len].n = xn;
+    for(int k = 0; k < xn; k++){ st->rex[st->rex_len].rt[k] = xrt[k]; st->rex[st->rex_len].off[k] = xoff[k]; }
+    st->rex_len++;
+    return st->rex_len;
+}
+
 static int dir_reloc(Assembler *asmb, PatEntry *e){
     if(!e || strcmp(e->f[0], ".reloc") != 0) return 0;
     const char *var_str  = e->f[1];
@@ -9519,23 +9535,7 @@ static int dir_reloc(Assembler *asmb, PatEntry *e){
             xrt[xn] = prt; xoff[xn] = (int)poff; xn++;
         }
         free(lst);
-        if(xn > 0){
-            AsmState *st = &asmb->st;
-            for(int i = 0; i < st->rex_len && !pair; i++){
-                if(st->rex[i].n != xn) continue;
-                int same = 1;
-                for(int k = 0; k < xn; k++)
-                    if(st->rex[i].rt[k] != xrt[k] || st->rex[i].off[k] != xoff[k]){ same = 0; break; }
-                if(same) pair = i + 1;
-            }
-            if(!pair){
-                st->rex = elf_decl_grow(st->rex, &st->rex_cap, st->rex_len, sizeof(st->rex[0]));
-                st->rex[st->rex_len].n = xn;
-                for(int k = 0; k < xn; k++){ st->rex[st->rex_len].rt[k] = xrt[k]; st->rex[st->rex_len].off[k] = xoff[k]; }
-                st->rex_len++;
-                pair = st->rex_len;
-            }
-        }
+        if(xn > 0) pair = rex_intern(&asmb->st, xn, xrt, xoff);
     }
     asmb->st.reloc_constraints[idx] = rtype;
     asmb->st.reloc_masks[idx] = fmask;
@@ -16150,9 +16150,9 @@ static void elf_subf_clear(AsmState *st){
     st->elf_subf_len = 0;
 }
 
-/* 入れ子のバンドルの語の中の型の欄を 1 つ積む。 */
+/* 入れ子のバンドルの語の中の型の欄を 1 つ積む。pair は追加の再配置の並び（rex の番号。位置は語の頭から）。 */
 static void elf_subf_push(AsmState *st, int widx, const char *name, int rtype, int64_t addend,
-                          uint64_t mask, int nb){
+                          uint64_t mask, int nb, int pair){
     if(st->elf_subf_len >= st->elf_subf_cap){
         st->elf_subf_cap = st->elf_subf_cap ? st->elf_subf_cap * 2 : 8;
         st->elf_subf = realloc(st->elf_subf, (size_t)st->elf_subf_cap * sizeof(st->elf_subf[0]));
@@ -16164,6 +16164,7 @@ static void elf_subf_push(AsmState *st, int widx, const char *name, int rtype, i
     st->elf_subf[st->elf_subf_len].addend = addend;
     st->elf_subf[st->elf_subf_len].mask = mask;
     st->elf_subf[st->elf_subf_len].nb = nb;
+    st->elf_subf[st->elf_subf_len].pair = pair;
     st->elf_subf_len++;
 }
 
@@ -16346,7 +16347,9 @@ static int sub_field_vm(uint64_t fmask, int iw, int d0, int ibyte, int little, u
    仮のワード位置 (level << 20) + (j << 12) + d に積んだ参照を、ふつうの行と同じく（ラベル, 続く
    ワード）で束ねる。型の欄（`.reloc` の型に `.elffield` があるもの）は、命令のワード列の中で数えた
    欄のマスクを命令の値のビットに直し、その段の `.vliwsub` のスロットのマスクへ詰めて語の中の
-   マスクにして elf_subf に積む。ほかの参照は、命令の 1 ワードが語の 1 バイトにそのまま移るとき
+   マスクにして elf_subf に積む。欄は参照のあるワードから数え（`.elffield` のオフセットは命令の頭から
+   欄までの距離とみなす）、`.reloc` の追加の再配置 `型@k` は語の頭から k − オフセット のバイトに置く
+   （関数が語の前に出したワード。関数の出力の中に限る）。ほかの参照は、命令の 1 ワードが語の 1 バイトにそのまま移るとき
    だけ、そのワード位置へ付け替える。深い段の入れ子が積んだ語の中の欄（仮のワード位置にあるもの）も、
    同じくこの段の語の中のマスクへ移す。語は出力 out の最後の (ビット数 + 7) / 8 ワードで、関数が
    出したときは欄のビットが w と同じかを確かめる。perm は k 番目のスロットに置いた命令、base0 は
@@ -16372,14 +16375,15 @@ static int sub_relocs(Assembler *asmb, int level, const int *perm, int ninst, ui
     }
     st->elf_refs_len = keep;
     int nsf = 0;
-    typedef struct { int widx; char *name; int rtype; int64_t addend; uint64_t mask; int nb; } SubF;
+    typedef struct { int widx; char *name; int rtype; int64_t addend; uint64_t mask; int nb; int pair; } SubF;
     SubF *sf = malloc((size_t)(st->elf_subf_len + 1) * sizeof(SubF));
     if(!sf){ perror("malloc"); exit(1); }
     keep = 0;
     for(int i = 0; i < st->elf_subf_len; i++){
         if(st->elf_subf[i].widx >= sw0){
             sf[nsf++] = (SubF){st->elf_subf[i].widx, st->elf_subf[i].name, st->elf_subf[i].rtype,
-                               st->elf_subf[i].addend, st->elf_subf[i].mask, st->elf_subf[i].nb};
+                               st->elf_subf[i].addend, st->elf_subf[i].mask, st->elf_subf[i].nb,
+                               st->elf_subf[i].pair};
         } else
             st->elf_subf[keep++] = st->elf_subf[i];
     }
@@ -16427,6 +16431,8 @@ static int sub_relocs(Assembler *asmb, int level, const int *perm, int ninst, ui
     int ibyte = (d->n + 7) / 8;
     uint256_t nmask = d->n >= 256 ? u256_not(u256_zero()) : u256_sub(u256_shl(u256_one(), d->n), u256_one());
     const ElfMachineInfo *mt = elf_machine_effective(st);
+    int bpw = (st->bts + 7) / 8;
+    if(bpw < 1) bpw = 1;
     uint256_t used = u256_zero();
     if(wo < 0){
         snprintf(ebuf, sizeof(ebuf), " error - VLIW: the function '%s' of %s must leave the bundle word "
@@ -16455,11 +16461,6 @@ static int sub_relocs(Assembler *asmb, int level, const int *perm, int ninst, ui
             if(fd && rs[gi].fmask){ fdo = *fd; fdo.mask = rs[gi].fmask; fd = &fdo; }
         }
         if(fd){
-            int pr = rs[gi].pair;
-            if(pr > 0 && pr <= st->rex_len && st->rex[pr - 1].n > 0){
-                snprintf(ebuf, sizeof(ebuf), " error - VLIW: the extra relocations of .reloc cannot be used inside a nested bundle (%s).\n", dname);
-                emsg = ebuf; break;
-            }
             if(elf_encode_of(st, rtype)){
                 snprintf(ebuf, sizeof(ebuf), " error - VLIW: a relocation type with .elfencode cannot be used inside a nested bundle (%s).\n", dname);
                 emsg = ebuf; break;
@@ -16471,13 +16472,37 @@ static int sub_relocs(Assembler *asmb, int level, const int *perm, int ninst, ui
             int iw = elf_machine_reloc_bytes(mt, rtype);
             if(iw <= 0) iw = 4;
             uint256_t vm;
-            if(!sub_field_vm(fd->mask, iw, d0 + fd->off, ibyte, little, nmask, &vm)){
+            if(!sub_field_vm(fd->mask, iw, d0, ibyte, little, nmask, &vm)){
                 snprintf(ebuf, sizeof(ebuf), " error - VLIW: the field of the relocation to '%s' goes beyond "
                          "the instruction in a nested bundle (%s).\n", lname, dname);
                 emsg = ebuf; break;
             }
             uint256_t m = vliw_deposit(sm, vm);
-            elf_subf_push(st, base0 + wo, lname, rtype, rs[gi].addend, u256_to_u64(m), nb);
+            /* 追加の再配置は語の頭から k − オフセット へ（関数の出力の中に限る） */
+            int pr = rs[gi].pair, npr = 0;
+            int xn = (pr > 0 && pr <= st->rex_len) ? st->rex[pr - 1].n : 0;
+            if(xn > 0){
+                int xrt[8], xoff[8];
+                for(int k = 0; k < xn && !emsg; k++){
+                    int xr = st->rex[pr - 1].off[k] - fd->off;
+                    int xo = xr >= 0 ? xr / bpw : -((-xr + bpw - 1) / bpw);
+                    int xw = elf_machine_reloc_bytes(mt, st->rex[pr - 1].rt[k]);
+                    if(xw <= 0) xw = 4;
+                    xw /= bpw;
+                    if(xw < 1) xw = 1;
+                    if(wo + xo < 0 || wo + xo + xw > out->len){
+                        snprintf(ebuf, sizeof(ebuf), " error - VLIW: the extra relocation of .reloc to '%s' inside a "
+                                 "nested bundle (%s) must fall on the words that the function '%s' puts before "
+                                 "the bundle word.\n", lname, dname, d->fn);
+                        emsg = ebuf;
+                    }
+                    xrt[k] = st->rex[pr - 1].rt[k];
+                    xoff[k] = xo * bpw;
+                }
+                if(emsg) break;
+                npr = rex_intern(st, xn, xrt, xoff);
+            }
+            elf_subf_push(st, base0 + wo, lname, rtype, rs[gi].addend, u256_to_u64(m), nb, npr);
             used = u256_or(used, m);
             gi = gj;
             continue;
@@ -16531,6 +16556,11 @@ static int sub_relocs(Assembler *asmb, int level, const int *perm, int ninst, ui
             snprintf(ebuf, sizeof(ebuf), " error - VLIW: a field relocation inside a nested bundle (%s) needs a bundle word of at most 64 bits.\n", dname);
             emsg = ebuf; break;
         }
+        if(sf[q].pair > 0){
+            snprintf(ebuf, sizeof(ebuf), " error - VLIW: the extra relocations of .reloc cannot be used inside a nested "
+                     "bundle of the second or deeper level (%s).\n", dname);
+            emsg = ebuf; break;
+        }
         int j = (sf[q].widx - sw0) >> 12, d0 = (sf[q].widx - sw0) & 0xfff;
         int s = 0;
         for(int x = 0; x < ninst; x++) if(perm[x] == j) s = x;
@@ -16541,7 +16571,7 @@ static int sub_relocs(Assembler *asmb, int level, const int *perm, int ninst, ui
             emsg = ebuf; break;
         }
         uint256_t m = vliw_deposit(d->smasks[s], vm);
-        elf_subf_push(st, base0 + wo, sf[q].name, sf[q].rtype, sf[q].addend, u256_to_u64(m), nb);
+        elf_subf_push(st, base0 + wo, sf[q].name, sf[q].rtype, sf[q].addend, u256_to_u64(m), nb, 0);
         used = u256_or(used, m);
     }
     if(!emsg && d->fn[0]){
@@ -19610,7 +19640,8 @@ static void line_relocations(AsmState *st, IntVec *objlp){
         for(int _si = 0; _si < st->elf_subf_len; _si++){
             _valid[_nvalid] = (ElfRef){st->elf_subf[_si].name, 0, st->elf_subf[_si].widx, _nvalid,
                                       st->elf_subf[_si].rtype, st->elf_subf[_si].addend,
-                                      st->elf_subf[_si].mask, 0, st->elf_subf[_si].nb};
+                                      st->elf_subf[_si].mask, st->elf_subf[_si].pair,
+                                      st->elf_subf[_si].nb};
             _nvalid++;
         }
 

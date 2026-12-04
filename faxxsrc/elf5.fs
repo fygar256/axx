@@ -27,16 +27,18 @@ variable nrefs
 
 \ ---- 入れ子のバンドルの語の中の型の欄 (axx.py の ElfState.sub_fields) ----
 \ [0]=語のワード位置 [1]=name-a [2]=name-u [3]=型 [4]=語の中のマスク [5]=語のバイト数 [6..9]=加数 q
-10 cells constant SUBFSZ
+\ [10..26]=追加の再配置 (pairs と同じ形: 個数、型と語の頭からの位置の対)
+27 cells constant SUBFSZ
 1024 constant MAXSUBF
 MAXSUBF SUBFSZ * lazy subfs
 variable nsubf  0 nsubf !
 : subf@ ( i -- addr ) SUBFSZ * subfs + ;
-: subf-add ( w a u rt mask nb q -- ) { w a u rt m nb q }
+: subf-add ( w a u rt mask nb q p -- ) { w a u rt m nb q p }
   nsubf @ MAXSUBF >= if exit then
   nsubf @ subf@ { e }
   w e !  a u intern e 2 cells + ! e cell+ !  rt e 3 cells + !  m e 4 cells + !  nb e 5 cells + !
   q e 6 cells + q!
+  p if p e 10 cells + p @ 2* 1+ cells move else 0 e 10 cells + ! then
   1 nsubf +! ;
 
 \ ---- ヒント ----

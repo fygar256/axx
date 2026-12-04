@@ -241,7 +241,7 @@ variable nvr  variable nvr2
 : emit-sub-field ( i -- ) { i }
   i subf@ { e }
   e cell+ @ g-na !  e 2 cells + @ g-nu !  e @ g-first !
-  e 3 cells + @ h-rt !  e 4 cells + @ h-fm0 !  0 h-pairs !  e 6 cells + h-addq q!
+  e 3 cells + @ h-rt !  e 4 cells + @ h-fm0 !  e 10 cells + h-pairs !  e 6 cells + h-addq q!
   h-rt @ field-load drop
   0 g-foff !  h-fm0 @ g-fm !
   e 5 cells + @ h-ib !  h-ib @ e-bpw @ / 1 max h-iw !
@@ -249,7 +249,8 @@ variable nvr  variable nvr2
   g-na @ g-nu @ hint-resolve if exit then
   h-fw @ h-iw @ + nobj @ <= if h-fw @ h-iw @ g-fm @ words-clear-mask then
   h-fw @ sec-bytes { srh }
-  e-sa @ e-su @ srh g-na @ g-nu @ h-rt @ h-addq scale* g-fbias @ qn q+ h-rt @ h-fw @ pcd-q q+ h-ib @ h-fm0 @ rel-add ;
+  e-sa @ e-su @ srh g-na @ g-nu @ h-rt @ h-addq scale* g-fbias @ qn q+ h-rt @ h-fw @ pcd-q q+ h-ib @ h-fm0 @ rel-add
+  g-na @ g-nu @ srh hint-pairs ;
 
 : elf-emit-relocs-impl ( -- )
   o-obj-u @ 0= pass @ 2 <> or nobj @ 0= or nrefs @ 0= nsubf @ 0= and or if exit then
@@ -405,6 +406,10 @@ create sr-ks 64 cells allot  variable sr-nk
 : sr-deeper1 ( f -- ) { f }
   0 { d0 }  q0 { vm }  false { ok }  q0 { m }
   sr-nb @ 8 > if sr-64-msg exit then
+  f 10 cells + @ if
+    mb-reset s"  error - VLIW: the extra relocations of .reloc cannot be used inside a nested bundle of the second or deeper level (" mb+
+    sr-dname mb+ s" )." mb+ mb-get sr-fail exit
+  then
   f @ sr-sw0 @ - 12 rshift sr-j !  f @ sr-sw0 @ - 4095 and to d0
   0 sr-s !  sidx-n @ 0 ?do vperm i cells + @ sr-j @ = if i sr-s ! then loop
   f 4 cells + @ f 5 cells + @ d0 sr-mask-vm to ok to vm
@@ -413,14 +418,30 @@ create sr-ks 64 cells allot  variable sr-nk
     s" ' goes beyond the instruction in a nested bundle (" mb+ sr-dname mb+ s" )." mb+ mb-get sr-fail exit
   then
   VG-SS vgs sr-s @ QB * + vm q-deposit to m
-  sr-base @ sr-wo @ +  f cell+ @ f 2 cells + @  f 3 cells + @  m @  sr-nb @  f 6 cells + subf-add
+  sr-base @ sr-wo @ +  f cell+ @ f 2 cells + @  f 3 cells + @  m @  sr-nb @  f 6 cells + 0 subf-add
   m sr-used qor sr-used q! ;
 : sr-deeper ( -- )
   nssf @ 0 ?do sr-err @ 0= if i ssubf@ sr-deeper1 then loop ;
+\ .reloc の追加の再配置 pp を、語の頭から k − 欄のオフセット の位置に直して sr-px に置く (関数の出力の中に限る)
+create sr-px 17 cells allot
+: sr-pairs ( na nu pp -- ok ) { na nu pp }
+  0 sr-px !
+  pp 0= if true exit then
+  bts @ 7 + 8 / 1 max { bpw }
+  pp @ 0 ?do
+    pp i 2* 1+ cells + @ { prt }
+    pp i 2* 2 + cells + @ g-foff @ - { xr }
+    xr 0>= if xr bpw / else xr negate bpw + 1- bpw / negate then { xo }
+    prt mt-bytes@ 0 max dup 0= if drop 4 then bpw / 1 max { xw }
+    sr-wo @ xo + 0<  sr-wo @ xo + xw + nobj @ > or if
+      mb-reset s"  error - VLIW: the extra relocation of .reloc to '" mb+ na nu mb+
+      s" ' inside a nested bundle (" mb+ sr-dname mb+ s" ) must fall on the words that the function '" mb+
+      VG-FN vgs VG-FNU vgs @ mb+ s" ' puts before the bundle word." mb+ mb-get sr-fail unloop false exit
+    then
+    prt sr-px i 2* 1+ cells + !  xo bpw * sr-px i 2* 2 + cells + !
+  loop
+  pp @ sr-px !  true ;
 : sr-field ( na nu hi -- ) { na nu hi }
-  hi shint@ 4 cells + @ ?dup if @ 0> else false then if
-    mb-reset s"  error - VLIW: the extra relocations of .reloc cannot be used inside a nested bundle (" mb+ sr-dname mb+ s" )." mb+ mb-get sr-fail exit
-  then
   h-rt @ rtk mt-encode om-find if
     mb-reset s"  error - VLIW: a relocation type with .elfencode cannot be used inside a nested bundle (" mb+ sr-dname mb+ s" )." mb+ mb-get sr-fail exit
   then
@@ -433,7 +454,7 @@ create sr-ks 64 cells allot  variable sr-nk
     i iw sr-wsh { sh }
     sh 64 < if h-field-mask sh rshift 255 and else 0 then { b }
     b if
-      sr-d0 @ g-foff @ + i + { sd }
+      sr-d0 @ i + { sd }
       sd 0< sd sr-ib @ >= or if true to bad leave then
       b qun sd sr-vsh qshl vm qor to vm
     then
@@ -443,7 +464,8 @@ create sr-ks 64 cells allot  variable sr-nk
     s" ' goes beyond the instruction in a nested bundle (" mb+ sr-dname mb+ s" )." mb+ mb-get sr-fail exit
   then
   VG-SS vgs sr-s @ QB * + vm q-deposit { m }
-  sr-base @ sr-wo @ +  na nu  h-rt @  m @  sr-nb @  hi shint-q  subf-add
+  na nu hi shint@ 4 cells + @ sr-pairs 0= if exit then
+  sr-base @ sr-wo @ +  na nu  h-rt @  m @  sr-nb @  hi shint-q  sr-px  subf-add
   m sr-used qor sr-used q! ;
 \ 型の無い参照。副命令の 1 ワードが語の 1 バイトにそのまま移るときだけ、そのワード位置へ付け替える
 : sr-plain-k ( d -- k ) { d }                \ 移る先の語のバイト (移らなければ -1)

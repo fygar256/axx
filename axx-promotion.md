@@ -52,7 +52,7 @@ axx には独立した実装が3つあり、同じ入力に対してバイト単
 | Caxx（C） | `caxx.c` | 25,720行 | 高速。約24,000パターンの x86_64 でも hello が約0.1秒 |
 | Faxx（Forth） | `faxx.fs`、`faxxsrc/`（69ファイル） | 16,440行 | gforth で動き、ccforth で実行ファイルにもできる |
 
-同梱の `test1` スクリプトは、172組のパターン/ソースの対を Caxx と Paxx でアセンブルし（片側293回の実行）、`cmp` で比べます。`-b` のイメージに加えて、ELF32/ELF64 のオブジェクト、DWARF、リスティング、翻訳テキスト、標準エラーの診断まで照合します。`test2` は同じ組を Caxx と Faxx で比べます。C 版と Forth 版は256ビット整数を自前で持ち、式とミニ言語の回り込みまで Python 版と同じに動きます。仕様が実装から独立して定まっていることを示す、心強い体制です。
+同梱の `test1` スクリプトは、174組のパターン/ソースの対を Caxx と Paxx でアセンブルし（片側295回の実行）、`cmp` で比べます。`-b` のイメージに加えて、ELF32/ELF64 のオブジェクト、DWARF、リスティング、翻訳テキスト、標準エラーの診断まで照合します。`test2` は同じ組を Caxx と Faxx で比べます。C 版と Forth 版は256ビット整数を自前で持ち、式とミニ言語の回り込みまで Python 版と同じに動きます。仕様が実装から独立して定まっていることを示す、心強い体制です。
 
 ## axx の仕組みと魅力
 
@@ -138,7 +138,7 @@ AArch64 の論理即値はビットマスクを `N:immr:imms` に分解する探
 | RISC-V | RV64 全体: I/M/A/F/D/Q/Zfh/C、ビット操作、スカラ暗号、H 拡張、V 1.0 | llvm-mc、`ld -m elf64lriscv` |
 | MIPS | MIPS I〜MIPS64 Release 6、BE/LE、o32/n64、DSP・MSA など各拡張 | GNU as / llvm-mc、GNU ld |
 | SPARC | V7/V8/V9、VIS 1〜3、UA2005/2007、LEON | llvm-mc、ld.lld |
-| Hexagon | V5〜V73 のスカラー命令（HVX を除く）、パケット、定数拡張子、new-value、endloop、`!!&` による明示の duplex | llvm-mc 19 / ld.lld 19 |
+| Hexagon | V5〜V73 のスカラー命令（HVX を除く）、パケット、定数拡張子、new-value、endloop、`!!&` による明示の duplex（定数拡張子つき） | llvm-mc 19 / ld.lld 19 |
 | TI C6000 | C674x の32ビット命令、C64x+ の compact の16ビット命令とヘッダ付きフェッチパケット、実行パケット、述語、SPLOOP | tic6x-elf-as 2.43.1 / tic6x-elf-ld |
 | Itanium | IA-64 の全命令、テンプレートのあるバンドル（束の途中の停止）、述語、in/loc/out、gas の `@gprel` などの演算子 | ia64-linux-gnu-as 2.43.1 / ia64-linux-gnu-ld |
 | レガシー | 68000、6809、6800、6502、Z80、8080、8051、8048、4004 | capstone、objdump、MAME、ucsim。境目とエラーのテストつき |

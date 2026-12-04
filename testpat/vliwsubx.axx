@@ -1,0 +1,48 @@
+/* vliwsubx.axx -- 入れ子のバンドルの中の .reloc の追加の再配置（4.7 節）。E の参照は型の欄 x6（.elffield の
+/* オフセット 4）と追加の再配置 x32@0 で、x32 は語の頭から 0 − 4 = −4 バイト、関数 sx が語の前に出す
+/* 4 バイトに付く（Hexagon の duplex の拡張子と同じ形）。N は同じ .reloc で前の語を出さないので、-o では
+/* エラー。vliwsubx.s・vliwsubx_err.s で組む。
+.bits::8
+.elfmachine::164::HEXAGON
+.elfclass::32
+.elfrela::1
+.elftype::abs32::6::4
+.elftype::abs8::8::1
+.elftype::x32::17::4
+.elftype::x6::30::4
+.elffield::x32::0xffffffc0
+.elffield::x6::0x3f::4
+.elfwidth::4::abs32
+.elfwidth::1::abs8
+.vliw::128::32::0::0::var
+.let xe=0
+.let xv=0
+.vliwsub::16::8::0::0xff00,0x00ff::sx
+EPIC::{1,2,3},{1,2,3}::0::sort
+.reloc::e::x6::0x3f::x32@0
+E !e :: :: .call ex(1,e) :: 2
+N !e :: :: .call ex(0,e) :: 3
+.clrreloc::e
+P !a :: :: a :: 1
+W !a :: :: a,a>>8,a>>16,a>>24
+/* ex(前の語を出すか, 値): 命令の 1 バイト（値の下位 6 ビット）。出すなら値を xv に預ける。
+.func ex(f, v)
+.global xe, xv
+.if f .then
+xe = 1
+xv = v
+.endif
+.return [0xc0 | (v & 0x3f)]
+.endfunc
+/* sx(語, !!#, !!!): 預けた値があれば、そのビット 31-6 の 4 バイトを語の前に出す。
+.func sx(w, n, c)
+.global xe, xv
+out = []
+.if xe .then
+out = [xv & 0xc0, (xv >> 8) & 0xff, (xv >> 16) & 0xff, (xv >> 24) & 0xff]
+.endif
+xe = 0
+m = .len(out)
+out[m:m] = [w & 0xff, (w >> 8) & 0xff]
+.return out
+.endfunc

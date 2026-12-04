@@ -350,14 +350,19 @@ w 1 !! p 5 !!& q 3 !!&& r 9        /* [w] [ level 1 {p, level 2 {q, r}} ]
   (an instruction of two slots or more moves as a whole). Such a bundle has a
   template, so the position is the bundle's address plus the slot number.
 - The references inside a nested bundle are moved into its word. A field type
-  (a `.reloc` type with `.elffield`) has its field, counted in the
-  instruction's words, turned into bits of the instruction's value and filled
+  (a `.reloc` type with `.elffield`) has its field, counted from the
+  instruction's word that holds the reference, turned into bits of the instruction's value and filled
   into that slot's mask of `.vliwsub` from the lowest bit up; that gives the
   field's mask in the word, and the relocation sits at the start of the word
   (RELA clears the field, REL writes the addend back into it, as llvm-mc puts
   `R_HEX_6_X` and the like on a sub-instruction of a Hexagon duplex). The field
   must lie within the instruction's bits, the word is at most 64 bits, and
-  `.elfencode` types and the extra relocations of `.reloc` cannot be used. A
+  `.elfencode` types cannot be used. The `.elffield` offset is taken as the
+  distance from the head of the instruction to the field, and an extra
+  relocation of `.reloc`, `type@k`, sits k − offset bytes from the start of
+  the word, that is, on a word the function puts before the word (the
+  extender word of a Hexagon duplex; not in a nested bundle of the second or
+  deeper level). A
   reference without a field type sits on a byte of the word only when a word
   of the instruction moves to that byte unchanged. When a function emits the
   word, the word must be the last `(bits + 7) ÷ 8` words of its output with
@@ -409,6 +414,13 @@ EPIC::{indexes of A},{indexes of A}::0x3::sort
   instruction-set defined."
 - When an endloop needs words before the duplex for its parse bits, the
   function `dxw` adds nops.
+- The extendable sub-instructions (`r = #u6`, `rx = add(rx,#s7)`) are
+  extended with `##` (or a label after `#`), as ordinary instructions are.
+  The sub-instruction's function `dxs` leaves the value and `dxw` puts the
+  extender word just before the duplex. With `-o`, the same
+  `.reloc::ii::6_x::0x3f0::32_6_x@0` as for an ordinary instruction gives
+  `R_HEX_6_X` on the duplex word and `R_HEX_32_6_X` on the extender word. Only
+  the upper sub-instruction can be extended, as in llvm-mc.
 
 Every pair (4,932 packets) has been checked byte by byte against llvm-mc 19
 (`-mattr=+duplex`).
@@ -431,4 +443,5 @@ Every pair (4,932 packets) has been checked byte by byte against llvm-mc 19
 | `vliwvart.axx`, `vliwpackt.axx` | `vliwvart.s`, `vliwmode.s` | templates in `var` and `pack` (before and after the instructions) with their order, and `-o` relocations past a template in front |
 | `vliwsubr.axx`, `vliwsubrf.axx` | `vliwsubr.s`, `vliwsubr_err.s` | relocations inside a nested bundle (`-o`; without and with a function) and their errors |
 | `itanium.axx` | `itanium*.s` | IA-64 bundles (checked against gas) |
-| `hexagon.axx` | `hexagon_dup.s`, `hexagon_dup_err.s` | duplexes (checked against llvm-mc) |
+| `vliwsubx.axx` | `vliwsubx.s`, `vliwsubx_err.s` | extra relocations of `.reloc` inside a nested bundle (on a word the function puts before the word; `-o`) and their errors |
+| `hexagon.axx` | `hexagon_dup.s`, `hexagon_dup_err.s` | duplexes and their constant extenders (checked against llvm-mc) |

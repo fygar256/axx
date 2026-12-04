@@ -52,7 +52,7 @@ axx has three independent implementations that produce byte-identical output for
 | Caxx (C) | `caxx.c` | 25,720 lines | Fast: the x86_64 hello world against about 24,000 patterns in about 0.1 s |
 | Faxx (Forth) | `faxx.fs`, `faxxsrc/` (69 files) | 16,440 lines | Runs on gforth, or compiles to an executable with ccforth |
 
-The bundled `test1` script assembles 172 pattern/source pairs with Caxx and Paxx, 293 runs on each side, and `cmp`s the results: besides the `-b` images it compares the ELF32 and ELF64 objects, DWARF, listings, translated text and the diagnostics on standard error. `test2` compares the same pairs between Caxx and Faxx. The C and Forth versions carry their own 256-bit integers, so expressions and the mini language wrap around exactly as the Python version does. The specification stands on its own, apart from any one implementation.
+The bundled `test1` script assembles 174 pattern/source pairs with Caxx and Paxx, 295 runs on each side, and `cmp`s the results: besides the `-b` images it compares the ELF32 and ELF64 objects, DWARF, listings, translated text and the diagnostics on standard error. `test2` compares the same pairs between Caxx and Faxx. The C and Forth versions carry their own 256-bit integers, so expressions and the mini language wrap around exactly as the Python version does. The specification stands on its own, apart from any one implementation.
 
 ## How axx works, and why it is worth a look
 
@@ -138,7 +138,7 @@ For an imperative assembly language, axx can process the assembly of any process
 | RISC-V | All of RV64: I/M/A/F/D/Q/Zfh/C, bit manipulation, scalar crypto, H, V 1.0 | llvm-mc, `ld -m elf64lriscv` |
 | MIPS | MIPS I to MIPS64 Release 6, BE/LE, o32/n64, DSP, MSA and other extensions | GNU as / llvm-mc, GNU ld |
 | SPARC | V7/V8/V9, VIS 1–3, UA2005/2007, LEON | llvm-mc, ld.lld |
-| Hexagon | V5 to V73 scalar instructions (not HVX), packets, constant extenders, new-value, endloop, explicit duplexes with `!!&` | llvm-mc 19 / ld.lld 19 |
+| Hexagon | V5 to V73 scalar instructions (not HVX), packets, constant extenders, new-value, endloop, explicit duplexes with `!!&` (with constant extenders) | llvm-mc 19 / ld.lld 19 |
 | TI C6000 | C674x 32-bit instructions, C64x+ compact 16-bit instructions with header-based fetch packets, execute packets, predicates, SPLOOP | tic6x-elf-as 2.43.1 / tic6x-elf-ld |
 | Itanium | All IA-64 instructions, template bundles (stops inside a bundle), predicates, in/loc/out, gas operators such as `@gprel` | ia64-linux-gnu-as 2.43.1 / ia64-linux-gnu-ld |
 | Legacy | 68000, 6809, 6800, 6502, Z80, 8080, 8051, 8048, 4004 | capstone, objdump, MAME, ucsim; edge-case and error tests |
