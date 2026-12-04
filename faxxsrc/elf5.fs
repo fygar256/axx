@@ -341,7 +341,7 @@ bind trk-has-refs? elf-has-refs?
 : refs-since? ( n0 -- f ) { n0 } false nrefs @ n0 max n0 ?do i ref@ ref-widx 0>= if drop true leave then loop ;
 \ `.vliwsub` の関数を (値, !!#, !!!) で呼び、出したワードと返り値を objl に積む (axx.py の _subbundle())
 : vsub-call ( w slot cnt -- ok ) { w sl cn }
-  VG-FN vg VG-FNU vg @ { fa fu }
+  VG-FN vgs VG-FNU vgs @ { fa fu }
   fa fu mfuncs om-find ?dup 0= if
     mb-reset s"  error - .vliwsub: no function named '" mb+ fa fu mb+ s" '." mb+ mb-get diag-e false exit
   then

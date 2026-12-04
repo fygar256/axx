@@ -394,6 +394,14 @@ vliwrelocf.axx                      the same in a fixed bundle whose slots are
 vliwrelocx.axx                      the same in a little-endian fixed bundle:
                                     the position is the bundle's address plus
                                     the slot number (the IA-64 psABI form)
+vliwpos.axx                         !!@, the position after an EPIC:: order
+                                    reorders the bundle: a bundle assembled
+                                    again when its sequence changes, a list
+                                    of numbers and a line with no order
+vliwsub2.axx                        two-level nested bundles (!!&& and
+                                    .vliwsub2), !!@ inside a nested bundle,
+                                    and a field-type -o relocation through
+                                    two levels
 vliwtplop.axx                       template expressions that read operands
                                     (variable[k]) in a fixed bundle: values
                                     handed over with ;;w:=, k in the written
@@ -1017,6 +1025,15 @@ vliwreloc.s                         for vliwreloc.axx, vliwrelocp.axx,
                                     absolute and PC-relative references to an
                                     external, a local and a data label in the
                                     second and later slots of bundles
+vliwpos.s                           for vliwpos.axx: bundles of two and three
+                                    instructions, reordered and not
+vliwsub2.s                          for vliwsub2.axx: a second-level nested
+                                    bundle as the second and the first
+                                    instruction of a first-level one, a slot
+                                    that holds a second-level one directly,
+                                    and a relocation through two levels
+vliwsub2_err.s                      for vliwsub2.axx: a level with no
+                                    .vliwsub3 and an empty instruction
 vliwtplop.s                         for vliwtplop.axx: bundles of two and
                                     three instructions, one reordered
 vliwtplop_err.s                     for vliwtplop.axx: a k out of range and a

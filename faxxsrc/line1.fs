@@ -13,6 +13,8 @@ defer gl-hook ( n -- )
 : gl-best-mark 4 gl-hook ;   : gl-best-back 5 gl-hook ;
 : gl-iv-mark 6 gl-hook ;     : gl-iv-keep 7 gl-hook ;    : gl-iv-back 8 gl-hook ;
 : eval-lets 9 gl-hook ;
+\ 入れ子のバンドルの段 lv の前の値を写す・戻す (`!!@` で組み直すとき)
+: gl-sub-mark ( lv -- ) 10 gl-hook ;  : gl-sub-back ( lv -- ) 11 gl-hook ;
 
 254 constant VLIW-SEP-C
 255 constant VLIW-STOP-C
@@ -110,7 +112,9 @@ variable split-cpos
               else
                 inq 0= if a u k 33 33 at2? else false then if
                   k 2 + u < if a k 2 + + c@ 38 = else false then if
-                    VLIW-SUB-C cmt-b sb-c k 3 + to k
+                    \ `!!&` が 1 段目、`!!&&` が 2 段目 …。段の数だけ印を並べる (axx.py と同じ)
+                    k 2 + to k
+                    begin k u < if a k + c@ 38 = else false then while VLIW-SUB-C cmt-b sb-c k 1+ to k repeat
                   else
                     VLIW-SEP-C cmt-b sb-c k 2 + to k
                   then

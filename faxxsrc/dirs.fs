@@ -53,9 +53,19 @@ VG-FN 128 + constant VG-LT         \ テンプレートのマスク (q)
 VG-LT QB + constant VG-LS          \ スロットのマスク (q を 16 個)
 VG-LS VLIW-MAXMASK QB * + constant VG-ST    \ 入れ子のテンプレートのマスク
 VG-ST QB + constant VG-SS          \ 入れ子のスロットのマスク
-VG-SS VLIW-MAXMASK QB * + constant VGSZ
+VG-SS VLIW-MAXMASK QB * + constant VG-SUBN   \ 2 段目〜 9 段目の入れ子の宣言 (SUBDSZ ずつ)
+VG-LT VG-HASS - constant SUBDA                 \ 1 つの段の宣言の前半 (VG-HASS 〜 VG-FN の終わり)
+VG-SUBN VG-ST - constant SUBDB                 \ 後半 (VG-ST 〜 VG-SS の終わり)
+SUBDA SUBDB + constant SUBDSZ
+VG-SUBN 8 SUBDSZ * + constant VGSZ
 create vgeo VGSZ allot  vgeo VGSZ erase
 : vg ( off -- a ) vgeo + ;
+\ 段 lv (2〜9) の宣言の置き場。1 段目は VG-HASS などの欄そのもの。入れ子の段 lv を組む間は、その段の
+\ 宣言をこの欄へ写して使う (sub-load)
+: subd@ ( lv -- a ) 2 - SUBDSZ * VG-SUBN + vg ;
+: sub-save ( dst -- ) { d } VG-HASS vg d SUBDA move  VG-ST vg d SUBDA + SUBDB move ;
+: sub-load ( src -- ) { s } s VG-HASS vg SUBDA move  s SUBDA + VG-ST vg SUBDB move ;
+: sub-has? ( lv -- f ) dup 1 = if drop VG-HASS vg @ exit then dup 2 < over 9 > or if drop false exit then subd@ @ ;
 variable vsub-on                    \ 入れ子のバンドルの中の命令を組んでいるか
 
 \ エラー文言

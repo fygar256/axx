@@ -19,6 +19,12 @@ variable fdiv0-seen
 variable read-float-var            \ _expr_read_float_var
 variable vliw-cnt  variable vliw-stop
 variable vliw-slot                 \ いま組んでいる命令のバンドルの中の番号 (0 起点、!!#)
+\ !!@: いま組んでいる命令の並べ替えた後の位置 (並べ方が決まるまでは書いた順の番号)。vliw-pos-used は
+\ !!@ を読んだか、vposmap は組み直しのときの書いた順 -> 並べた後の位置 (vposmap-n が負なら無し)
+variable vliw-pos  0 vliw-pos !
+variable vliw-pos-used  false vliw-pos-used !
+create vposmap 64 cells allot
+variable vposmap-n  -1 vposmap-n !
 variable in-binlist
 \ パターンの照合 (オペランドの取り込みと error_patterns) と .db などの式を読んでいる
 \ 間だけ立つ印。-o / -E では binary_list の中と同じく、同じセクションのラベルと
@@ -411,6 +417,7 @@ defer recurse-factor
   s" !!!!" qtxt? caps-vliw @ and if 4 adv vliw-stop @ qn exp-float @ if qi>dq then skipsp exit then
   s" !!!" qtxt? caps-vliw @ and if 3 adv vliw-cnt @ qn exp-float @ if qi>dq then skipsp exit then
   s" !!#" qtxt? caps-vliw @ and if 3 adv vliw-slot @ qn exp-float @ if qi>dq then skipsp exit then
+  s" !!@" qtxt? caps-vliw @ and if 3 adv true vliw-pos-used ! vliw-pos @ qn exp-float @ if qi>dq then skipsp exit then
   cur 45 = if
     1 adv recurse-factor dup qundef? 0= if
       exp-float @ if qd fnegate dq else qneg then

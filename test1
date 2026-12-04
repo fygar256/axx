@@ -260,6 +260,11 @@ caxx $TP/vliwpackt.axx $TS/vliwmode.s -b b284
 caxx $TP/vliwtplop.axx $TS/vliwtplop.s -b b285
 caxx $TP/vliwtplop.axx $TS/vliwtplop_err.s -b b286 2>&1 | grep -v '^raw: wrote ' > b286e
 caxx $TP/vliwtplopn.axx $TS/vliwtplopn.s -b b287
+# 並べ替えた後の位置（!!@）と 2 段の入れ子（!!&& と .vliwsub2）。
+caxx $TP/vliwpos.axx $TS/vliwpos.s -b b288
+caxx $TP/vliwsub2.axx $TS/vliwsub2.s -b b289
+caxx $TP/vliwsub2.axx $TS/vliwsub2.s -o b290
+caxx $TP/vliwsub2.axx $TS/vliwsub2_err.s -b b291 2>&1 | grep -v '^raw: wrote ' > b291e
 
 # 中核 16 組を他のオプションでも突き合わせる。-b だけでは ELF 出力・DWARF・
 # リスティング・テキスト出力の経路が一度も比較されない。
@@ -563,6 +568,11 @@ paxx $TP/vliwpackt.axx $TS/vliwmode.s -b a284
 paxx $TP/vliwtplop.axx $TS/vliwtplop.s -b a285
 paxx $TP/vliwtplop.axx $TS/vliwtplop_err.s -b a286 2>&1 | grep -v '^raw: wrote ' > a286e
 paxx $TP/vliwtplopn.axx $TS/vliwtplopn.s -b a287
+# 並べ替えた後の位置（!!@）と 2 段の入れ子（!!&& と .vliwsub2）。
+paxx $TP/vliwpos.axx $TS/vliwpos.s -b a288
+paxx $TP/vliwsub2.axx $TS/vliwsub2.s -b a289
+paxx $TP/vliwsub2.axx $TS/vliwsub2.s -o a290
+paxx $TP/vliwsub2.axx $TS/vliwsub2_err.s -b a291 2>&1 | grep -v '^raw: wrote ' > a291e
 
 paxx $P/4004.axx $S/4004.s -o a31
 paxx $P/z80.axx $S/z80.s -o a32
@@ -822,6 +832,10 @@ check a284 b284
 check a285 b285
 check a286e b286e
 check a287 b287
+check a288 b288
+check a289 b289
+check a290 b290
+check a291e b291e
 
 if [ $FAIL -eq 0 ]; then
     echo "test all passed"

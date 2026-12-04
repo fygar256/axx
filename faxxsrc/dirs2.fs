@@ -429,27 +429,36 @@ create vm-t QB allot  create vm-s VLIW-MAXMASK QB * allot
 \ `.vliwsub::<ビット数>::<命令のビット数>::<テンプレートのマスク>::<スロットのマスク>,...[::<関数>]`
 \ — var・pack のパケットの 1 スロットを `!!&` で結んだ命令の入れ子のバンドルとして組む
 \ (axx.py の vliwsub() と同じ)
-: exec-vliwsub ( row -- ) { r }
+: vliwsub-impl ( row a u -- ) { r da du }
   r 4 rf vliw-trim nip 0= if
-    s"  error - .vliwsub needs bits, instruction bits, a template mask and slot masks." diag-e exit
+    mb-reset s"  error - " mb+ da du mb+ s"  needs bits, instruction bits, a template mask and slot masks." mb+ mb-get diag-e exit
   then
   r 1 rf 0 expr-pat drop { bq }  r 2 rf 0 expr-pat drop { nq }
   bq q-neg? bq 256 q-nonneg-gt? or if -1 else bq q>n then { b }
   nq q-neg? nq 256 q-nonneg-gt? or if -1 else nq q>n then { n }
   b 1 < b 256 > or n 1 < or n b > or if
-    s"  error - .vliwsub: the bits must be 1-256 and the instruction bits 1 to the bits." diag-e exit
+    mb-reset s"  error - " mb+ da du mb+ s" : the bits must be 1-256 and the instruction bits 1 to the bits." mb+ mb-get diag-e exit
   then
-  s" .vliwsub" r 3 rf r 4 rf n vm-t vm-s vliw-masks { ns }
+  da du r 3 rf r 4 rf n vm-t vm-s vliw-masks { ns }
   ns 0< if exit then
   vm-t qcopy { all }
   ns 0 ?do all vm-s i QB * + qor to all loop
   b 256 < if all b qshr q-zero? 0= else false then if
-    s"  error - .vliwsub: a mask has bits beyond the bundle bits." diag-e exit
+    mb-reset s"  error - " mb+ da du mb+ s" : a mask has bits beyond the bundle bits." mb+ mb-get diag-e exit
   then
   r 5 rf vliw-trim { fa fu }
   fa fu lower-name? 0= fu 127 > or if
-    mb-reset s"  error - .vliwsub: '" mb+ fa fu mb+ s" ' is not a function name." mb+ mb-get diag-e exit
+    mb-reset s"  error - " mb+ da du mb+ s" : '" mb+ fa fu mb+ s" ' is not a function name." mb+ mb-get diag-e exit
   then
   true VG-HASS vg !  b VG-SBITS vg !  n VG-SN vg !  ns VG-NSM vg !
   fa VG-FN vg fu move  fu VG-FNU vg !
   vm-t VG-ST vg q!  vm-s VG-SS vg VLIW-MAXMASK QB * move ;
+: exec-vliwsub ( row -- ) s" .vliwsub" vliwsub-impl ;
+\ `.vliwsub2` 〜 `.vliwsub9`: 段 lv の入れ子の宣言 (書き方は .vliwsub と同じ)。1 段目の欄で読んでから
+\ 段 lv の置き場へ写し、1 段目の欄を元へ戻す
+create vsub-tmp SUBDSZ allot
+: exec-vliwsubn ( row lv -- ) { r lv }
+  vsub-tmp sub-save  false VG-HASS vg !
+  r r 0 rf vliw-trim vliwsub-impl
+  VG-HASS vg @ if lv subd@ sub-save then
+  vsub-tmp sub-load ;

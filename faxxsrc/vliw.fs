@@ -22,9 +22,10 @@ defer vliw-subrel ( wq base0 -- ok )
 \ vliw-shift: var / pack で命令の前にテンプレートの語を置いたぶん、-o の参照のワード位置を n ずらす
 defer vliw-shift ( n -- )
 : vliw-shift-nnv7 drop ; bind vliw-shift-nnv7 vliw-shift
-\ 入れ子のバンドルの副命令の参照を仮に積むワード位置 (バンドルのワード位置より十分大きい)。
-\ 副命令 j のワード d は SUB-WIDX + (j << 12) + d (axx.py の Assembler._SUB_WIDX と同じ)
-1048576 constant SUB-WIDX
+\ vliw-subdiscard: 仮のワード位置 base から後ろに積んだ -o の参照・ヒント・欄の境目・入れ子の欄を捨てる
+\ (段 lv の入れ子の命令 j のワード d は仮のワード位置 (lv << 20) + (j << 12) + d に積む)
+defer vliw-subdiscard ( base -- )
+: vliw-subdiscard-nnv8 drop ; bind vliw-subdiscard-nnv8 vliw-subdiscard
 
 : vb-append ( -- )
   nobj @ 0 ?do
@@ -113,12 +114,12 @@ create vperm 64 cells allot
     true exit
   then
   vliw-instbits @ 7 + 8 / { ibyte }
-  vliw-cnt @ { sc }  vliw-slot @ { ss }
+  vliw-cnt @ { sc }  vliw-slot @ { ss }  vliw-pos @ { sp }
   total vliw-cnt !
   true { ok }
   n 0 ?do
     ok if
-      first i + vliw-slot !
+      first i + vliw-slot !  first i + vliw-pos !
       vliw-noptext vliw-noptext-n @ 0 lineassemble2 { ni nf nidx }
       nf 0= if
         mb-reset s"  error - VLIW: the NOP instruction '" mb+ vliw-noptext vliw-noptext-n @ mb+
@@ -133,7 +134,7 @@ create vperm 64 cells allot
       then then
     then
   loop
-  sc vliw-cnt !  ss vliw-slot !
+  sc vliw-cnt !  ss vliw-slot !  sp vliw-pos !
   ok ;
 
 \ バンドルの vbuf-n 語に -o のリロケーションを付ける (axx.py の VLIWProcessor._bundle_relocs())。
@@ -164,11 +165,14 @@ variable vb-lay  variable vb-at  variable vb-ibyte  variable vb-noi  variable vb
 \ テンプレートの式を評価する (k が負なら 0)。テンプレートの式では !!# は 0 (axx.py と同じ)
 : vb-template ( k sbase -- q ) { k sb }
   0 vliw-slot !
+  \ テンプレートの式では !!@ も 0。読んでも組み直しの印は立てない
+  vliw-pos @ { pos0 }  vliw-pos-used @ { used0 }  0 vliw-pos !
   undef-flag @ { prior }  false undef-flag !
   \ 写しの積み場の sb 番から後ろが書いた順の命令ごとの変数の写しで、式の 変数[k] が読む
   sb tpl-base !  nsnap @ sb - tpl-n !
   k 0< if s" 0" else vliw-pat-a k cells + @ vliw-pat-u k cells + @ then 0 expr-pat drop
   -1 tpl-n !
+  pos0 vliw-pos !  used0 vliw-pos-used !
   undef-flag @ report? and if true had-error ! then
   prior undef-flag @ or undef-flag ! ;
 : vb-layout-ok? ( -- f )
@@ -179,6 +183,23 @@ variable vb-lay  variable vb-at  variable vb-ibyte  variable vb-noi  variable vb
       mb+ vliw-instbits @ mb-n s" )." mb+ mb-get diag-e false unloop exit
     then
   loop true ;
+\ !!@ を読んだ命令があり、並べ方で順が変わったか。そうなら vposmap に書いた順 -> 並べた後の位置を入れて真
+variable vp-la  variable vp-lu      \ 組み直す行 (vliw-build が使う)
+: vb-repos? ( k -- f ) { k }
+  vliw-pos-used @ 0= vposmap-n @ 0>= or k 0< or if false exit then
+  vidx-n @ vliw-ninst @ = if k vidx vidx-n @ epic-order else false then 0= if false exit then
+  vliw-ninst @ 0 ?do i vposmap vperm i cells + @ cells + ! loop  vliw-ninst @ vposmap-n !
+  true ;
+\ 並べた後の位置で束を組み直す。ミニ言語のグローバルと -o の参照は行の頭の状態へ戻し、先頭のスロット
+\ から組み直す (axx.py の VLIWProcessor._repos())
+: vliw-repos ( la lu -- vflag ) { la lu }
+  gl-line-back
+  0 vliw-slot !  vposmap @ vliw-pos !
+  0 true elf-slot-begin
+  la lu 0 lineassemble-slot { ni nf nidx }
+  elf-slot-end
+  nf 0= if false exit then
+  la lu ni nf nidx vliw-process ;
 \ 並べ方 (EPIC の第 3 欄): k 番目に置く命令。2 スロット以上の命令はまとまりで動く。-o のパス 2 では、
 \ 参照のワード位置を命令の新しい位置へ付け替え、命令の頭を欄の境目にする (axx.py の VLIWProcessor._reorder())
 create vnew 65 cells allot          \ 書いた順の命令 j を置く新しい頭 (vbuf の中)
@@ -263,6 +284,7 @@ create vnew 65 cells allot          \ 書いた順の命令 j を置く新しい
   vliw-instbits @ 7 + 8 / vb-ibyte !
   vb-lay @ if VG-NLS vg @ else vb-vbits @ vb-at @ - vliw-instbits @ / then vb-noi !
   vb-layout-ok? 0= if false exit then
+  k vb-repos? if vp-la @ vp-lu @ vliw-repos exit then
   k vb-reorder 0= if false exit then
   vb-noi @ 0<= if
     mb-reset s"  error - .vliw: vliwtemplatebits (" mb+ vliw-tmplbits @ mb-n s" ) leaves no room for instruction slots in a " mb+
@@ -317,7 +339,7 @@ create vnew 65 cells allot          \ 書いた順の命令 j を置く新しい
       vliw-pend-n @ 0 ?do vliw-pend i 2* cells + s@ old vliw-move-label loop
       pc @ vliw-pend-pc !
     then
-    0 vliw-slot !
+    0 vliw-slot !  vposmap-n @ 0> if vposmap @ else 0 then vliw-pos !
     0 true elf-slot-begin
     la lu 0 lineassemble-slot { ni nf nidx }
     elf-slot-end
@@ -357,7 +379,7 @@ create vnew 65 cells allot          \ 書いた順の命令 j を置く新しい
         s"  error - directives (e.g. .section/.endsection/.INCLUDE) are not allowed inside VLIW slots (the packet's PC has not advanced yet at this point in the packet)." diag-e
         false exit
       then
-      ns vliw-slot !
+      ns vliw-slot !  vposmap-n @ ns > if vposmap ns cells + @ else ns then vliw-pos !
       vbuf-n @ false elf-slot-begin
       la lu idx lineassemble-slot { ni nf nidx }
       elf-slot-end
@@ -380,12 +402,14 @@ create vnew 65 cells allot          \ 書いた順の命令 j を置く新しい
       vidx vidx-n @ vstops @ epic-find { k }
       k 0< if s"  error - No vliw instruction-set defined." diag-e false exit then
       k sbase vb-template vtplq q!
+      k vb-repos? if la lu vliw-repos exit then
       k vb-reorder drop
       vb-add-template
     then
     la lu vliw-emit-var exit
   then
   vliw-instbits @ 0= if s"  error - vliwinstbits is zero; cannot compute instruction slots." diag-e false exit then
+  la vp-la !  lu vp-lu !
   sbase vp-sbase !
   \ テンプレートが無ければ EPIC の表を引かず、テンプレート 0・書いた順で組む (表は消さない)
   vliw-tmplbits @ 0<> VG-HASL vg @ if VG-LT vg q-zero? 0= else false then or if
@@ -397,12 +421,30 @@ create vnew 65 cells allot          \ 書いた順の命令 j を置く新しい
   then ;
 bind vliw-process-impl vliw-process
 
-\ ---- 入れ子のバンドル (.vliwsub) ----
-MAXOBJ QB * lazy sbuf
-variable sbuf-n
-create sidx 64 QB * allot
-variable sidx-n
-create ssl 65 cells allot          \ 入れ子の k 番目の命令の頭 (sbuf の中)
+\ ---- 入れ子のバンドル (.vliwsub・.vliwsub2 〜 .vliwsub9) ----
+\ 段 lv ごとに置き場を持つ (深い段の入れ子は、浅い段の命令を組む途中で組むので、同じ置き場を使えない)。
+\ sb-lv がいま組んでいる段で、下の語はその段の置き場を指す
+10 constant SBLV
+variable sb-lv  0 sb-lv !
+SBLV MAXOBJ * QB * lazy sbufs
+: sbuf ( -- a ) sb-lv @ MAXOBJ * QB * sbufs + ;
+create sbuf-ns SBLV cells allot      : sbuf-n ( -- a ) sb-lv @ cells sbuf-ns + ;
+create sidxs SBLV 64 * QB * allot    : sidx ( -- a ) sb-lv @ 64 * QB * sidxs + ;
+create sidx-ns SBLV cells allot      : sidx-n ( -- a ) sb-lv @ cells sidx-ns + ;
+create ssls SBLV 65 * cells allot    : ssl ( -- a ) sb-lv @ 65 * cells ssls + ;    \ k 番目の命令の頭
+create sb-oks SBLV cells allot       : sb-ok ( -- a ) sb-lv @ cells sb-oks + ;
+create sb-ks SBLV cells allot        : sb-k ( -- a ) sb-lv @ cells sb-ks + ;
+create sb-base0s SBLV cells allot    : sb-base0 ( -- a ) sb-lv @ cells sb-base0s + ;
+create sb-sbases SBLV cells allot    : sb-sbase ( -- a ) sb-lv @ cells sb-sbases + ;
+create sb-ws SBLV QB * allot         : sb-w ( -- a ) sb-lv @ QB * sb-ws + ;   \ 組んだ語 (関数を呼ぶ間も保つ)
+create sb-posmaps SBLV 64 * cells allot  : sb-posmap ( -- a ) sb-lv @ 64 * cells sb-posmaps + ;
+create sb-pmns SBLV cells allot      : sb-pmn ( -- a ) sb-lv @ cells sb-pmns + ;   \ posmap の数 (負なら無し)
+\ いま組んでいる段の宣言の欄 (off は VG-SN などの 1 段目の欄の位置)。1 段目は VG-SN などの欄そのもの、
+\ 2 段目からは段ごとの置き場 (subd@) の中。パターンの照合のたびにディレクティブの行を処理し直すので、
+\ 宣言を 1 段目の欄へ写して使うことはできない
+: vgs ( off -- a )
+  sb-lv @ 2 < if vg exit then
+  sb-lv @ subd@ swap  dup VG-ST >= if VG-ST - SUBDA + else VG-HASS - then + ;
 
 \ idx から始まるスロットが `!!&` で結んだ入れ子のバンドルか
 : slot-has-sub? ( a u idx -- f ) { a u idx }
@@ -410,27 +452,31 @@ create ssl 65 cells allot          \ 入れ子の k 番目の命令の頭 (sbuf 
     a i + c@ vliw-sep? if false unloop exit then
     a i + c@ VLIW-SUB-C = if true unloop exit then
   loop false ;
+\ j から続く入れ子の区切りの印の数 (`!!&` なら 1、`!!&&` なら 2 …)
+: sub-run ( a u j -- n ) { a u j } j { k }
+  begin k u < if a k + c@ VLIW-SUB-C = else false then while k 1+ to k repeat
+  k j - ;
 
-\ `!!&` で結んだ命令を `.vliwsub` の入れ子のバンドルとして 1 語に組む (axx.py の _subbundle())。
-\ 命令は索引 (第 4 欄) を持つパターン行だけで組み、索引の並びで EPIC を引いてテンプレートと並べ方を
-\ 決め、スロットのマスクとテンプレートのマスクへ詰める。関数があれば (値, !!#, !!!) で呼び、出した
-\ ワードを objl に返す。返り値は lineassemble2 と同じ形 (インデックスは 0)
-variable sb-ok  variable sb-k  variable sb-base0  variable sb-sbase
-create sb-w QB allot                \ 組んだ語 (関数を呼ぶ間も保つ)
 : sb-trk? ( -- f ) pass @ 2 = o-obj-u @ 0<> and ;
-\ `!!&` で結んだ命令を 1 つずつ組んで sbuf に積む。返り値は次の位置。-o のパス 2 では、副命令 j の参照を
-\ 仮のワード位置 SUB-WIDX + (j << 12) から積み、語を組んだ後で語の中へ移す (vliw-subrel)
-: sb-collect ( a u idx -- idx' ) { a u idx }
-  true vsub-on !  true sb-ok !
+defer nest-unit ( a u idx lv -- idxs flag idx' )
+\ 段 lv の入れ子のバンドルの命令 (段 lv + 1 の単位) を 1 つずつ組んで sbuf に積む。返り値は次の位置。
+\ -o のパス 2 では、書いた順 j 番目の命令の参照を仮のワード位置 (lv << 20) + (j << 12) から積み、語を
+\ 組んだ後で語の中へ移す (vliw-subrel)。!!@ は sb-posmap があればその位置、無ければ書いた順の番号。
+\ axx.py の Assembler._sub_collect() と同じ
+: sb-collect ( a u idx lv -- idx' ) { a u idx lv }
+  vsub-on @ { prev }  true vsub-on !  true sb-ok !
   trk-base @ sb-base0 !
-  nsnap @ sb-sbase !                \ 書いた順の副命令ごとの変数の写しの頭
+  nsnap @ sb-sbase !                \ 書いた順の命令ごとの変数の写しの頭
+  0 sbuf-n !  0 sidx-n !
   begin
     a u idx vliw-skip-sp { j }
     j u >= if true else a j + c@ vliw-brk? then if
       vliw-empty-slot  j to idx  false sb-ok !  true
     else
-      SUB-WIDX sidx-n @ 12 lshift + false elf-slot-begin
-      a u j lineassemble2 { ni nf nidx }
+      lv 20 lshift sidx-n @ 12 lshift + false elf-slot-begin
+      sb-pmn @ 0>= sidx-n @ sb-pmn @ < and if sb-posmap sidx-n @ cells + @ else sidx-n @ then vliw-pos !
+      a u j lv 1+ nest-unit { ni nf nidx }
+      lv sb-lv !
       nidx to idx
       nf 0= if false sb-ok ! true else
         sidx-n @ 64 < if sbuf-n @ ssl sidx-n @ cells + !  ni sidx sidx-n @ QB * + q!  1 sidx-n +! then
@@ -440,11 +486,11 @@ create sb-w QB allot                \ 組んだ語 (関数を呼ぶ間も保つ)
           i obj-q sbuf sbuf-n @ QB * + q!  1 sbuf-n +!
         loop
         a u idx vliw-skip-sp to j
-        j u < if a j + c@ VLIW-SUB-C = else false then if j 1+ to idx false else j to idx true then
+        a u j sub-run lv = if j lv + to idx false else j to idx true then
       then
     then
   until
-  false vsub-on !
+  prev vsub-on !
   sb-trk? if sb-base0 @ trk-base !  -1 trk-widx ! then
   sbuf-n @ ssl sidx-n @ cells + !
   idx ;
@@ -453,51 +499,73 @@ create sb-w QB allot                \ 組んだ語 (関数を呼ぶ間も保つ)
     sidx sidx-n @ 0 epic-find sb-k !
     sb-k @ 0< if s"  error - No vliw instruction-set defined." diag-e false sb-ok ! then
   then
-  \ 副命令の error_patterns が成り立った (診断を出して語が空) なら、重ねて出さない
+  \ 命令の error_patterns が成り立った (診断を出して語が空) なら、重ねて出さない
   sb-ok @ had-error @ and if
     sidx-n @ 0 ?do ssl i 1+ cells + @ ssl i cells + @ = if false sb-ok ! then loop
   then
   sb-ok @ if
-    VG-SN vg @ 7 + 8 / { ibyte }
-    sidx-n @ VG-NSM vg @ > { bad }
+    VG-SN vgs @ 7 + 8 / { ibyte }
+    sidx-n @ VG-NSM vgs @ > { bad }
     sidx-n @ 0 ?do ssl i 1+ cells + @ ssl i cells + @ - ibyte <> if true to bad then loop
     bad if
-      mb-reset s"  error - VLIW: a nested bundle holds at most " mb+ VG-NSM vg @ mb-n s"  instruction(s) of " mb+
-      VG-SN vg @ mb-n s"  bits each." mb+ mb-get diag-e
+      mb-reset s"  error - VLIW: a nested bundle holds at most " mb+ VG-NSM vgs @ mb-n s"  instruction(s) of " mb+
+      VG-SN vgs @ mb-n s"  bits each." mb+ mb-get diag-e
       false sb-ok !
     then
   then ;
 \ 入れ子の命令 j (sbuf の中) の値
 : sb-val ( j -- q ) { j }
-  q0 { vv }  ssl j cells + @ { st }  VG-SN vg @ 7 + 8 / { ibyte }
+  q0 { vv }  ssl j cells + @ { st }  VG-SN vgs @ 7 + 8 / { ibyte }
   endian-big @ 0= if
     ibyte 0 ?do sbuf st i + QB * + @ 255 and qn i 8 * qshl vv qor to vv loop
   else
     ibyte 0 ?do vv 8 qshl sbuf st i + QB * + @ 255 and qn qor to vv loop
   then
-  vv VG-SN vg @ q-ones qand ;
-\ `!!&` で結んだ命令を `.vliwsub` の入れ子のバンドルとして 1 語に組む (axx.py の _subbundle())。
-\ 命令は索引 (第 4 欄) を持つパターン行だけで組み、索引の並びで EPIC を引いてテンプレートと並べ方を
-\ 決め、スロットのマスクとテンプレートのマスクへ詰める。関数があれば (値, !!#, !!!) で呼び、出した
-\ ワードを objl に返す。返り値は lineassemble2 と同じ形 (インデックスは 0)
-: subbundle ( a u idx -- idxs flag idx' ) { a u idx }
-  0 sbuf-n !  0 sidx-n !
-  a u idx sb-collect to idx
-  sb-check
+  vv VG-SN vgs @ q-ones qand ;
+\ 命令を集めて EPIC を引き、並べ方を vperm に決める。!!@ を読む命令があり順が変わったら、並べた後の位置で
+\ 集め直す (ミニ言語のグローバルと -o の参照もこの入れ子の前へ戻す)。返り値は次の位置
+: sb-gather ( a u idx lv -- idx' ) { a u idx lv }
+  vliw-pos @ { pos0 }  vliw-pos-used @ { used0 }
+  -1 sb-pmn !
+  lv gl-sub-mark
+  nsnap @ { sbase0 }
+  idx { idx0 }
+  begin
+    sbase0 nsnap !
+    false vliw-pos-used !
+    a u idx0 lv sb-collect to idx
+    sb-check
+    sb-ok @ if
+      sb-k @ sidx sidx-n @ epic-order vliw-pos-used @ and sb-pmn @ 0< and if
+        sidx-n @ 0 ?do i sb-posmap vperm i cells + @ cells + ! loop  sidx-n @ sb-pmn !
+        sb-trk? if lv 20 lshift vliw-subdiscard then
+        lv gl-sub-back
+        false
+      else true then
+    else true then
+  until
+  pos0 vliw-pos !  used0 vliw-pos-used !
+  idx ;
+\ 段 lv の区切りで結んだ命令を、その段の .vliwsub の入れ子のバンドルとして 1 語に組む (axx.py の
+\ Assembler._subbundle())。命令は索引 (第 4 欄) を持つパターン行だけで組み (深い段の入れ子は索引 0 の 1 つの
+\ 命令)、索引の並びで EPIC を引いてテンプレートと並べ方を決め、スロットのマスクとテンプレートのマスクへ
+\ 詰める。関数があれば (値, !!#, !!!) で呼び、出したワードを objl に返す。返り値は lineassemble2 と同じ形
+\ (インデックスは 0)。sb-lv とその段の宣言 (VG-HASS などの欄) は subbundle-impl が用意する
+: sb-body ( a u idx lv -- idxs flag idx' ) { a u idx lv }
+  a u idx lv sb-gather to idx
   sb-ok @ 0= if q0 false idx exit then
-  sb-k @ sidx sidx-n @ epic-order drop
   \ テンプレートの式の !!# はこのスロットの番号のまま (axx.py と同じ。vb-template は 0 にするので戻す)
   vliw-slot @ { ss }
-  sb-k @ sb-sbase @ vb-template VG-ST vg q-popcnt q-ones qand VG-ST vg swap q-deposit { w }
+  sb-k @ sb-sbase @ vb-template VG-ST vgs q-popcnt q-ones qand VG-ST vgs swap q-deposit { w }
   sb-sbase @ nsnap !
   ss vliw-slot !
   sidx-n @ 0 ?do
-    VG-SS vg i QB * + vperm i cells + @ sb-val q-deposit w qor to w
+    VG-SS vgs i QB * + vperm i cells + @ sb-val q-deposit w qor to w
   loop
   0 nobj !
   w sb-w q!
-  VG-FNU vg @ 0= if
-    VG-SBITS vg @ 7 + 8 / { nb }
+  VG-FNU vgs @ 0= if
+    VG-SBITS vgs @ 7 + 8 / { nb }
     nb 0 ?do
       endian-big @ if w nb 1- i - 8 * qshr else w i 8 * qshr then 255 qn qand obj+
     loop
@@ -507,8 +575,37 @@ create sb-w QB allot                \ 組んだ語 (関数を呼ぶ間も保つ)
   w vliw-slot @ vliw-cnt @ 2 vliw-hook
   dup sb-trk? and if drop sb-w sb-base0 @ vliw-subrel then
   q0 swap idx ;
+: subbundle ( a u idx lv -- idxs flag idx' ) { a u idx lv }
+  lv sub-has? 0= if
+    mb-reset s"  error - '!!" mb+ lv 0 ?do s" &" mb+ loop
+    s" ' joins the instructions of a nested bundle of level " mb+ lv mb-n
+    s" , but the pattern file has no .vliwsub" mb+ lv mb-n s" ." mb+ mb-get diag-e
+    q0 false idx exit
+  then
+  sb-lv @ { plv }
+  lv sb-lv !
+  a u idx lv sb-body { ri rf rx }
+  plv sb-lv !
+  ri rf rx ;
+\ idx から始まる段 lv の単位を組む (axx.py の Assembler._nest())。段 lv の区切り (& が lv 個) で結んだものは
+\ 段 lv の入れ子のバンドル。無ければ、深い段の区切りがあれば段 lv + 1 の単位、それも無ければ命令 1 つ。
+\ 深い段ほど強く結ぶ
+: nest-unit-impl ( a u idx lv -- idxs flag idx' ) { a u idx lv }
+  false { deeper }  idx { j }
+  begin j u < if a j + c@ vliw-sep? 0= else false then while
+    a j + c@ VLIW-SUB-C = if
+      a u j sub-run { r }
+      r lv < if u to j else
+        r lv = if a u idx lv subbundle exit then
+        true to deeper  j r + to j
+      then
+    else j 1+ to j then
+  repeat
+  deeper if a u idx lv 1+ recurse exit then
+  a u idx lineassemble2 ;
+bind nest-unit-impl nest-unit
 
 : lineassemble-slot-impl ( a u idx -- idxs flag idx' ) { a u idx }
-  VG-HASS vg @ if a u idx slot-has-sub? else false then if a u idx subbundle exit then
+  VG-HASS vg @ if a u idx slot-has-sub? else false then if a u idx 1 nest-unit exit then
   a u idx lineassemble2 ;
 bind lineassemble-slot-impl lineassemble-slot

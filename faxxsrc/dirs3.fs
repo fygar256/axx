@@ -250,5 +250,9 @@ lazy-sb ms-b
     22 of mode 0= if r exec-as then endof
     23 of mode 0= if r exec-vliwlayout then endof
     24 of mode 0= if r exec-vliwsub then endof
+    31 of mode 0= if r 2 exec-vliwsubn then endof  32 of mode 0= if r 3 exec-vliwsubn then endof
+    33 of mode 0= if r 4 exec-vliwsubn then endof  34 of mode 0= if r 5 exec-vliwsubn then endof
+    35 of mode 0= if r 6 exec-vliwsubn then endof  36 of mode 0= if r 7 exec-vliwsubn then endof
+    37 of mode 0= if r 8 exec-vliwsubn then endof  38 of mode 0= if r 9 exec-vliwsubn then endof
     30 of r mode dir-elf endof
   endcase ;

@@ -35,11 +35,13 @@ input.
 | `a !! b !!!!` | the stop at the end of the bundle (Itanium's `;;`); it is the value of `!!!!` in the template expression |
 | `a !!!! b !! c` | a stop inside the bundle (after a); used to match `EPIC::` |
 | `a !!& b` | a nested bundle (Hexagon's duplex) in one slot |
+| `a !!& b !!&& c` | a second-level nested bundle (`!!&&`); a deeper level binds tighter, so {a, {b, c}}; up to the ninth level |
 | `!!` at the end or the start of a line | continue the bundle on the next line |
 
 In pattern expressions, `!!!` is the number of instructions in the bundle,
-`!!#` the slot number of the instruction being assembled, and `!!!!` the stop
-at the end of the bundle (0 or 1).
+`!!#` the slot number of the instruction being assembled (in the written
+order), `!!@` its position after an order reorders the bundle, and `!!!!` the
+stop at the end of the bundle (0 or 1).
 
 ### 1.2 In the pattern file
 
@@ -50,6 +52,7 @@ at the end of the bundle (0 or 1).
 | `EPIC::<index list>::<template expression>[::<order>]` | the table from the list of instruction indexes to the template and the slot of each instruction |
 | the fourth field of a pattern line | the instruction's index (the key for `EPIC::`) |
 | `.vliwsub::<bits>::<instruction bits>::<template mask>::<slot mask>,...[::<function>]` | the shape of a nested bundle joined with `!!&` |
+| `.vliwsub2::…` to `.vliwsub9::…` | the shapes of the second to the ninth level, joined with `!!&&` and on (written like `.vliwsub`) |
 
 ---
 
@@ -135,7 +138,27 @@ are placed, each from the slot after the one before; when every instruction
 takes one slot, the order is the slot number. The `-o` relocations of a
 reordered instruction go to the slot it moved to (section 6).
 
-### 3.4 Templates that read operands
+### 3.4 The position after reordering, `!!@`
+
+`!!#` is the number in the written order. An encoding expression reads the
+position (from 0) **after** an order reorders the bundle with `!!@`.
+
+```
+A !r :: :: (!!@<<4)|r,(!!#<<4)|0xa :: 2
+EPIC::{1,2},{1,2}::0xa000|!!!::sort
+```
+
+- The order is known only once the indices of the bundle are in, so when an
+  instruction reads `!!@` and the order changes the sequence, the bundle is
+  assembled again from its start with the positions after reordering (the
+  mini-language globals and the `-o` references go back to the start of the
+  line). Write the indices so that they do not depend on `!!@`.
+- When the sequence does not change, `!!@` equals `!!#`. Inside a nested
+  bundle it is the position after reordering within that nested bundle.
+- In a bundle with an instruction of two slots or more it is the
+  instruction's place in the new order. It is 0 in a template expression.
+
+### 3.5 Templates that read operands
 
 In a template expression, `variable[k]` reads the value the variable had just
 after the k-th instruction of the bundle **in the written order** (the same
@@ -287,6 +310,31 @@ slot.
   narrows the sub-instruction variables goes, on the contrary, after the
   ordinary instruction lines.
 
+### 5.4 Nested bundles of two levels or more
+
+```
+.vliwsub::32::14::0xf0000000::0x0fffc000,0x00003fff
+.vliwsub2::14::6::0x3000::0x0fc0,0x003f
+```
+
+```
+w 1 !! p 5 !!& q 3 !!&& r 9        /* [w] [ level 1 {p, level 2 {q, r}} ]
+```
+
+- `!!&&` separates the second level, `!!&&&` the third, and so on. A deeper
+  level binds tighter, so an instruction of a level-n nested bundle can be a
+  nested bundle joined with the level-(n + 1) separator. The shape of level n
+  is declared with `.vliwsub` / `.vliwsub<n>`.
+- Seen from the shallower level, a deeper nested bundle is one instruction
+  with index 0, and its word (or its function's output) is the instruction's
+  bytes; they must number `(instruction bits + 7) ÷ 8` of the shallower level.
+- A slot with no separator of a shallower level (`q 1 !!&& r 2`) holds the
+  deeper nested bundle directly.
+- A separator of a level with no declaration is an error. Nesting needs the
+  first-level declaration `.vliwsub`.
+- A field-type relocation is deposited into the slot masks level by level,
+  which gives its mask in the outermost word (section 6).
+
 ---
 
 ## 6. `-o` relocations
@@ -377,6 +425,8 @@ Every pair (4,932 packets) has been checked byte by byte against llvm-mc 19
 | `vliwdir_err.axx` | `vliwgen_err.s` | errors in the `EPIC::`, `.vliwlayout` and `.vliwsub` declarations |
 | `vliwsub.axx`, `vliwsubn.axx` | `vliwsub.s`, `vliwsub_err.s` | nested bundles (with and without a function) and their errors |
 | `vliwrelocr.axx` | `vliwrelocr.s` | relocations in a reordered bundle, with a two-slot instruction (`-o`) |
+| `vliwpos.axx` | `vliwpos.s` | the position after reordering, `!!@` (assembling again, a list of numbers, a line with no order) |
+| `vliwsub2.axx` | `vliwsub2.s`, `vliwsub2_err.s` | two-level nested bundles (`!!&&` and `.vliwsub2`), `!!@` inside a nested bundle, relocations through two levels (`-o`), and their errors |
 | `vliwtplop.axx`, `vliwtplopn.axx` | `vliwtplop.s`, `vliwtplop_err.s`, `vliwtplopn.s` | templates that read operands (fixed, var, nested) and their errors |
 | `vliwvart.axx`, `vliwpackt.axx` | `vliwvart.s`, `vliwmode.s` | templates in `var` and `pack` (before and after the instructions) with their order, and `-o` relocations past a template in front |
 | `vliwsubr.axx`, `vliwsubrf.axx` | `vliwsubr.s`, `vliwsubr_err.s` | relocations inside a nested bundle (`-o`; without and with a function) and their errors |

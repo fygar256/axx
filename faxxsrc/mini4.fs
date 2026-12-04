@@ -104,6 +104,8 @@ bind mi-exec-impl mi-exec
   loop
   gl-heap gl-init gl-copy ;
 variable gl-line-set
+create gl-subs 10 cells allot  gl-subs 10 cells erase
+: gl-sub ( lv -- om ) cells gl-subs + dup @ ?dup if nip exit then 1 om-new dup rot ! ;
 : gl-hook-impl ( n -- )
   case
     1 of gl-init gl-heap gl-copy endof
@@ -115,6 +117,8 @@ variable gl-line-set
     7 of gl-iv0 gl-ivprev gl-copy endof
     8 of gl-ivprev gl-heap gl-copy endof
     9 of eval-lets-impl endof
+    10 of gl-heap swap gl-sub gl-copy endof
+    11 of gl-sub gl-heap gl-copy endof
   endcase ;
 bind gl-hook-impl gl-hook
 
