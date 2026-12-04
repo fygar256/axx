@@ -238,8 +238,21 @@ variable nvr  variable nvr2
     cnt 1 = if vr2 i cells + @ vr nvr @ cells + !  1 nvr +! then
   loop ;
 
+: emit-sub-field ( i -- ) { i }
+  i subf@ { e }
+  e cell+ @ g-na !  e 2 cells + @ g-nu !  e @ g-first !
+  e 3 cells + @ h-rt !  e 4 cells + @ h-fm0 !  0 h-pairs !  e 6 cells + h-addq q!
+  h-rt @ field-load drop
+  0 g-foff !  h-fm0 @ g-fm !
+  e 5 cells + @ h-ib !  h-ib @ e-bpw @ / 1 max h-iw !
+  g-first @ h-fw !
+  g-na @ g-nu @ hint-resolve if exit then
+  h-fw @ h-iw @ + nobj @ <= if h-fw @ h-iw @ g-fm @ words-clear-mask then
+  h-fw @ sec-bytes { srh }
+  e-sa @ e-su @ srh g-na @ g-nu @ h-rt @ h-addq scale* g-fbias @ qn q+ h-rt @ h-fw @ pcd-q q+ h-ib @ h-fm0 @ rel-add ;
+
 : elf-emit-relocs-impl ( -- )
-  o-obj-u @ 0= pass @ 2 <> or nobj @ 0= or nrefs @ 0= or if exit then
+  o-obj-u @ 0= pass @ 2 <> or nobj @ 0= or nrefs @ 0= nsubf @ 0= and or if exit then
   bts @ 7 + 8 / 1 max e-bpw !
   bts @ e-bts !
   cur-section intern e-su ! e-sa !
@@ -248,8 +261,7 @@ variable nvr  variable nvr2
   mt-word-unit? if 1 else e-bpw @ then e-scale !
   bts @ mask-q e-mask q!
   vr-collect
-  nvr @ 0= if exit then
-  vr-dedupe
+  nvr @ if vr-dedupe then
   0 { ix }
   begin ix nvr @ < while
     vr ix cells + @ ref@ { e }
@@ -263,5 +275,209 @@ variable nvr  variable nvr2
     j ix - e-bpw @ * g-nb !
     emit-group
     j to ix
-  repeat ;
+  repeat
+  \ 入れ子のバンドルの語の中の型の欄 (sub-relocs-impl が積んだ順。axx.py の _LineRelocs.run() と同じ)
+  nsubf @ 0 ?do i emit-sub-field loop ;
 bind elf-emit-relocs-impl elf-emit-relocs
+
+\ ---- 並べ替える束 (vliw.fs の vb-reorder) ----
+\ ワード位置 w が書いた順の命令 j の範囲 [vsl[j], vsl[j+1]) にあれば、新しい頭 vnew[j] からの位置へ移す
+: remap-w ( w n -- w' ) { w n }
+  n 0 ?do
+    vsl i cells + @ { s0 }
+    w s0 >= w vsl i 1+ cells + @ < and if vnew i cells + @ w s0 - + unloop exit then
+  loop w ;
+\ -o の参照・ヒント・欄の境目・入れ子の欄のワード位置を命令の新しい位置へ付け替え、命令の頭を欄の境目に
+\ する (axx.py の VLIWProcessor._reorder())
+: trk-remap ( n -- ) { n }
+  nrefs @ 0 ?do i ref@ { e } e ref-widx 0>= if e ref-widx n remap-w e 2 cells + ! then loop
+  nhints @ 0 ?do i hint@ cell+ { a } a @ n remap-w a ! loop
+  ndbreaks @ 0 ?do i cells dbreaks + { a } a @ n remap-w a ! loop
+  nddfields @ 0 ?do i cells ddfields + { a } a @ n remap-w a ! loop
+  nsubf @ 0 ?do i subf@ { a } a @ n remap-w a ! loop
+  n 0 ?do vnew i cells + @ ?dup if dbreak+ then loop ;
+bind trk-remap vliw-remap
+
+\ ---- 入れ子のバンドルの副命令の参照を語の中へ移す (axx.py の Assembler._sub_relocs()) ----
+\ 副命令 j のワード d は仮のワード位置 SUB-WIDX + (j << 12) + d に積んである (vliw.fs の sb-collect)
+MAXREFS REFSZ * lazy srefs     variable nsr
+MAXH HSZ * lazy shints         MAXH QB * lazy shintq     variable nsh
+create srx MAXREFS cells allot  variable nsrx           \ 並べて重複を除いた srefs の添字
+create srx2 MAXREFS cells allot  variable nsrx2
+variable sr-err  variable sr-wo  variable sr-nb  variable sr-ib  variable sr-base
+variable sr-j  variable sr-d0  variable sr-s
+create sr-used QB allot  create sr-nmask QB allot
+create sr-ks 64 cells allot  variable sr-nk
+: sref@ ( i -- addr ) REFSZ * srefs + ;
+: shint@ ( i -- addr ) HSZ * shints + ;
+: shint-q ( i -- q ) QB * shintq + ;
+: shint-find ( kind w -- i|-1 ) { k w }
+  nsh @ 0 ?do i shint@ { e } e @ k = e cell+ @ w = and if i unloop exit then loop -1 ;
+: sr-fail ( a u -- ) diag-e  true sr-err ! ;
+\ 副命令のワード d の副命令の値の中のシフト量、nw ワードの欄の k 番目のワードの欄の値の中のシフト量
+: sr-vsh ( d -- sh ) endian-big @ if sr-ib @ 1- swap - then 8 * ;
+: sr-wsh ( k nw -- sh ) endian-big @ if 1- swap - else drop then 8 * ;
+\ 仮のワード位置の参照・ヒント・欄の境目を取り出す
+: sr-take ( -- )
+  0 nsr !  0 { keep }
+  nrefs @ 0 ?do
+    i ref@ { e }
+    e ref-widx SUB-WIDX >= if e nsr @ sref@ REFSZ move  1 nsr +!
+    else keep i <> if e keep ref@ REFSZ move then  keep 1+ to keep then
+  loop keep nrefs !
+  0 nsh !  0 to keep
+  nhints @ 0 ?do
+    i hint@ { e }
+    e cell+ @ SUB-WIDX >= if
+      e nsh @ shint@ HSZ move  i hint-q nsh @ shint-q QB move  1 nsh +!
+    else keep i <> if e keep hint@ HSZ move  i hint-q keep hint-q QB move then  keep 1+ to keep then
+  loop keep nhints !
+  0 to keep
+  ndbreaks @ 0 ?do
+    i cells dbreaks + @ dup SUB-WIDX < if keep cells dbreaks + !  keep 1+ to keep else drop then
+  loop keep ndbreaks !
+  0 to keep
+  nddfields @ 0 ?do
+    i cells ddfields + @ dup SUB-WIDX < if keep cells ddfields + !  keep 1+ to keep else drop then
+  loop keep nddfields ! ;
+\ ワード位置の順 (等しければ積んだ順) に並べ、同じ (ラベル, ワード) は最初の 1 つ、違うラベルが同じ
+\ ワードにあれば捨てる (vr-collect・vr-dedupe と同じ)
+: sr-sort ( -- )
+  nsr @ 0 ?do i srx i cells + ! loop  nsr @ nsrx !
+  nsrx @ 1 > if
+    nsrx @ 1 do
+      srx i cells + @ { x }  x sref@ ref-widx { xw }  i { j }
+      begin j 0> if srx j 1- cells + @ sref@ ref-widx xw > else false then while
+        srx j 1- cells + @ srx j cells + !  j 1- to j
+      repeat
+      x srx j cells + !
+    loop
+  then ;
+: sr-dedupe ( -- )
+  0 nsrx2 !
+  nsrx @ 0 ?do
+    srx i cells + @ sref@ { e }
+    false { dup? }
+    nsrx2 @ 0 ?do
+      srx2 i cells + @ sref@ { f }
+      f ref-widx e ref-widx = if f ref-name e ref-name str=cs if true to dup? leave then then
+    loop
+    dup? 0= if srx i cells + @ srx2 nsrx2 @ cells + !  1 nsrx2 +! then
+  loop
+  0 nsrx !
+  nsrx2 @ 0 ?do
+    srx2 i cells + @ sref@ ref-widx { w }
+    0 { cnt }
+    nsrx2 @ 0 ?do srx2 i cells + @ sref@ ref-widx w = if cnt 1+ to cnt then loop
+    cnt 1 = if srx2 i cells + @ srx nsrx @ cells + !  1 nsrx +! then
+  loop ;
+\ 型の欄 (h-rt・h-fm0 と field-load 済み)。副命令の値のビットに直し、スロットのマスクへ詰めて積む
+: sr-field ( na nu hi -- ) { na nu hi }
+  hi shint@ 4 cells + @ ?dup if @ 0> else false then if
+    s"  error - VLIW: the extra relocations of .reloc cannot be used inside a nested bundle (.vliwsub)." sr-fail exit
+  then
+  h-rt @ rtk mt-encode om-find if
+    s"  error - VLIW: a relocation type with .elfencode cannot be used inside a nested bundle (.vliwsub)." sr-fail exit
+  then
+  sr-nb @ 8 > if
+    s"  error - VLIW: a field relocation inside a nested bundle (.vliwsub) needs a bundle word of at most 64 bits." sr-fail exit
+  then
+  h-rt @ mt-bytes@ dup 0< if drop 4 then 1 max { iw }
+  q0 { vm }  false { bad }
+  iw 0 ?do
+    i iw sr-wsh { sh }
+    sh 64 < if h-field-mask sh rshift 255 and else 0 then { b }
+    b if
+      sr-d0 @ g-foff @ + i + { sd }
+      sd 0< sd sr-ib @ >= or if true to bad leave then
+      b qun sd sr-vsh qshl vm qor to vm
+    then
+  loop
+  bad if true else vm sr-nmask qnot qand q-zero? 0= then if
+    mb-reset s"  error - VLIW: the field of the relocation to '" mb+ na nu mb+
+    s" ' goes beyond the instruction in a nested bundle (.vliwsub)." mb+ mb-get sr-fail exit
+  then
+  VG-SS vg sr-s @ QB * + vm q-deposit { m }
+  sr-base @ sr-wo @ +  na nu  h-rt @  m @  sr-nb @  hi shint-q  subf-add
+  m sr-used qor sr-used q! ;
+\ 型の無い参照。副命令の 1 ワードが語の 1 バイトにそのまま移るときだけ、そのワード位置へ付け替える
+: sr-plain-k ( d -- k ) { d }                \ 移る先の語のバイト (移らなければ -1)
+  d sr-ib @ >= if -1 exit then
+  255 qun d sr-vsh qshl { bm }
+  bm sr-nmask qnot qand q-zero? 0= if -1 exit then
+  VG-SS vg sr-s @ QB * + bm q-deposit { m }
+  -1 sr-nb @ 0 ?do m 255 qun i sr-nb @ sr-wsh qshl q= if drop i leave then loop { k }
+  k 0>= if m sr-used qor sr-used q! then
+  k ;
+: sr-hint-copy ( si nw2 kind -- ) { si nw2 k }
+  k nw2 hint-add { ni }
+  ni 0>= if si shint@ 2 cells + ni hint@ 2 cells + 3 cells move  si shint-q ni hint-q QB move then ;
+: sr-plain ( na nu gi nw -- ) { na nu gi nw }
+  0 sr-nk !
+  nw 0 ?do
+    sr-d0 @ i + sr-plain-k { k }
+    k 0< if true else sr-nk @ if k sr-ks sr-nk @ 1- cells + @ 1+ <> else false then then if
+      mb-reset s"  error - VLIW: the relocation to '" mb+ na nu mb+
+      s" ' inside a nested bundle (.vliwsub) must take whole bytes of the bundle word, or a field type (.reloc with .elffield)." mb+
+      mb-get sr-fail unloop exit
+    then
+    k sr-ks sr-nk @ cells + !  1 sr-nk +!
+  loop
+  sr-nk @ 0 ?do
+    srx gi i + cells + @ sref@ { e }
+    e ref-widx { vw }  sr-base @ sr-wo @ + sr-ks i cells + @ + { nw2 }
+    na nu e ref-q nw2 ref-add
+    3 0 ?do i vw shint-find dup 0>= if nw2 i sr-hint-copy else drop then loop
+  loop
+  sr-base @ sr-wo @ + sr-ks @ + dbreak+ ;
+: sr-groups ( -- )
+  0 { ix }
+  begin ix nsrx @ < sr-err @ 0= and while
+    srx ix cells + @ sref@ { e }
+    e ref-name { na nu }  e ref-widx { w0 }
+    ix 1+ { j }
+    begin j nsrx @ < if
+      srx j cells + @ sref@ { f }
+      f ref-name na nu str=cs f ref-widx w0 j ix - + = and
+    else false then while j 1+ to j repeat
+    w0 SUB-WIDX - 12 rshift sr-j !  w0 SUB-WIDX - 4095 and sr-d0 !
+    0 sr-s !  sidx-n @ 0 ?do vperm i cells + @ sr-j @ = if i sr-s ! then loop
+    0 w0 shint-find { hi }
+    false { fld }
+    hi 0>= if 2 w0 shint-find 0< if
+      hi shint@ 2 cells + @ h-rt !  hi shint@ 3 cells + @ h-fm0 !
+      na nu lab-find src-rtype { srt }
+      srt 0>= if na nu extern-untyped om-find 0= if srt h-rt ! then then
+      h-rt @ field-load to fld
+    then then
+    fld if na nu hi sr-field else na nu ix j ix - sr-plain then
+    j to ix
+  repeat ;
+: sub-fn-msg ( -- )
+  mb-reset s"  error - VLIW: the function '" mb+ VG-FN vg VG-FNU vg @ mb+
+  s" ' of .vliwsub must leave the bundle word in its last " mb+ sr-nb @ mb-n
+  s"  word(s) when the nested bundle has a relocation." mb+ mb-get diag-e ;
+: sub-relocs-impl ( wq base0 -- ok ) { wq base0 }
+  base0 sr-base !  false sr-err !
+  sr-take
+  nsr @ 0= if true exit then
+  mach-table
+  sr-sort sr-dedupe
+  VG-SBITS vg @ 7 + 8 / sr-nb !
+  nobj @ sr-nb @ - sr-wo !
+  VG-SN vg @ 7 + 8 / sr-ib !
+  VG-SN vg @ mask-q sr-nmask q!
+  q0 sr-used q!
+  sr-wo @ 0< if sub-fn-msg false exit then
+  sr-groups
+  sr-err @ if false exit then
+  VG-FNU vg @ if
+    q0 { wout }
+    sr-nb @ 0 ?do
+      sr-wo @ i + obj-q @ 255 and qun { by }
+      endian-big @ 0= if by i 8 * qshl wout qor to wout else wout 8 qshl by qor to wout then
+    loop
+    wout wq qxor sr-used qand q-zero? 0= if sub-fn-msg false exit then
+  then
+  true ;
+bind sub-relocs-impl vliw-subrel

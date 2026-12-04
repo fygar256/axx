@@ -246,6 +246,12 @@ caxx $TP/vliwdir_err.axx $TS/vliwgen_err.s -b b273 2>&1 | grep -v '^raw: wrote '
 caxx $TP/vliwsub.axx $TS/vliwsub.s -b b274
 caxx $TP/vliwsubn.axx $TS/vliwsub.s -b b275
 caxx $TP/vliwsub.axx $TS/vliwsub_err.s -b b276 2>&1 | grep -v '^raw: wrote ' > b276e
+# 並べ替える束（2 スロットの命令も動く）と入れ子のバンドルの中のリロケーション（-o）。
+caxx $TP/vliwrelocr.axx $TS/vliwrelocr.s -o b277
+caxx $TP/vliwrelocr.axx $TS/vliwrelocr.s -b b278
+caxx $TP/vliwsubr.axx $TS/vliwsubr.s -o b279
+caxx $TP/vliwsubrf.axx $TS/vliwsubr.s -o b280
+caxx $TP/vliwsubrf.axx $TS/vliwsubr_err.s -o b281 2>&1 | grep -v '^elf: wrote ' > b281e
 
 # 中核 16 組を他のオプションでも突き合わせる。-b だけでは ELF 出力・DWARF・
 # リスティング・テキスト出力の経路が一度も比較されない。
@@ -535,6 +541,12 @@ paxx $TP/vliwdir_err.axx $TS/vliwgen_err.s -b a273 2>&1 | grep -v '^raw: wrote '
 paxx $TP/vliwsub.axx $TS/vliwsub.s -b a274
 paxx $TP/vliwsubn.axx $TS/vliwsub.s -b a275
 paxx $TP/vliwsub.axx $TS/vliwsub_err.s -b a276 2>&1 | grep -v '^raw: wrote ' > a276e
+# 並べ替える束（2 スロットの命令も動く）と入れ子のバンドルの中のリロケーション（-o）。
+paxx $TP/vliwrelocr.axx $TS/vliwrelocr.s -o a277
+paxx $TP/vliwrelocr.axx $TS/vliwrelocr.s -b a278
+paxx $TP/vliwsubr.axx $TS/vliwsubr.s -o a279
+paxx $TP/vliwsubrf.axx $TS/vliwsubr.s -o a280
+paxx $TP/vliwsubrf.axx $TS/vliwsubr_err.s -o a281 2>&1 | grep -v '^elf: wrote ' > a281e
 
 paxx $P/4004.axx $S/4004.s -o a31
 paxx $P/z80.axx $S/z80.s -o a32
@@ -783,6 +795,11 @@ check a273e b273e
 check a274 b274
 check a275 b275
 check a276e b276e
+check a277 b277
+check a278 b278
+check a279 b279
+check a280 b280
+check a281e b281e
 
 if [ $FAIL -eq 0 ]; then
     echo "test all passed"

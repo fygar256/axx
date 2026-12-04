@@ -13,6 +13,15 @@ create vsl 65 cells allot          \ k 番目のスロットの頭 (vbuf の中�
 defer vliw-hook ( ... op -- ... )
 : vliw-hook-nnv4 case 0 of 0 endof 1 of drop false endof 2 of drop drop drop false endof endcase ;
 bind vliw-hook-nnv4 vliw-hook
+\ elf9.fs が結ぶ口。vliw-remap: 並べ替えた n 個の命令の -o の参照のワード位置を新しい位置へ付け替える。
+\ vliw-subrel: 入れ子のバンドルの副命令の参照を、組んだ語 (wq) の中へ移す (base0 はこのスロットの頭)
+defer vliw-remap ( n -- )
+: vliw-remap-nnv5 drop ; bind vliw-remap-nnv5 vliw-remap
+defer vliw-subrel ( wq base0 -- ok )
+: vliw-subrel-nnv6 2drop true ; bind vliw-subrel-nnv6 vliw-subrel
+\ 入れ子のバンドルの副命令の参照を仮に積むワード位置 (バンドルのワード位置より十分大きい)。
+\ 副命令 j のワード d は SUB-WIDX + (j << 12) + d (axx.py の Assembler._SUB_WIDX と同じ)
+1048576 constant SUB-WIDX
 
 : vb-append ( -- )
   nobj @ 0 ?do
@@ -131,7 +140,6 @@ create vperm 64 cells allot
   elf-emit-relocs
   nobj @ 0 ?do i obj-q i vb-q q! loop ;
 
-: vliw-reloc-msg ( -- ) s"  error - VLIW: a relocation in a bundle whose instructions an EPIC order reorders is not supported." diag-e ;
 \ 組み立ての途中の値 (1 語の局所変数を抑えるため。gforth 0.7.3 の局所の領域があふれる)
 variable vb-lay  variable vb-at  variable vb-ibyte  variable vb-noi  variable vb-nv  variable vb-vbits
 \ テンプレートの式を評価する (k が負なら 0)。テンプレートの式では !!# は 0 (axx.py と同じ)
@@ -149,20 +157,23 @@ variable vb-lay  variable vb-at  variable vb-ibyte  variable vb-noi  variable vb
       mb+ vliw-instbits @ mb-n s" )." mb+ mb-get diag-e false unloop exit
     then
   loop true ;
-\ 並べ方 (EPIC の第 3 欄): スロット q に置く命令。並べ替えるときは、どの命令も 1 スロット
+\ 並べ方 (EPIC の第 3 欄): k 番目に置く命令。2 スロット以上の命令はまとまりで動く。-o のパス 2 では、
+\ 参照のワード位置を命令の新しい位置へ付け替え、命令の頭を欄の境目にする (axx.py の VLIWProcessor._reorder())
+create vnew 65 cells allot          \ 書いた順の命令 j を置く新しい頭 (vbuf の中)
 : vb-reorder ( k -- ok ) { k }
   vidx-n @ vliw-ninst @ = if k vidx vidx-n @ epic-order else false then 0= if true exit then
+  0 { o }
   vliw-ninst @ 0 ?do
-    vsl i 1+ cells + @ vsl i cells + @ - vb-ibyte @ <> if
-      s"  error - VLIW: an EPIC order reorders the instructions, so each must take one slot." diag-e
-      false unloop exit
-    then
+    vperm i cells + @ { j }
+    o vnew j cells + !
+    vsl j 1+ cells + @ vsl j cells + @ - o + to o
   loop
-  pass @ 2 = o-obj-u @ 0<> and if elf-has-refs? else false then if vliw-reloc-msg false exit then
+  pass @ 2 = o-obj-u @ 0<> and if vliw-ninst @ vliw-remap then
   vbuf-n @ QB * allocate throw { tb }
   vbuf tb vbuf-n @ QB * move
   vliw-ninst @ 0 ?do
-    tb vperm i cells + @ vb-ibyte @ * QB * +  vbuf i vb-ibyte @ * QB * +  vb-ibyte @ QB * move
+    vsl i cells + @ { s0 }
+    tb s0 QB * +  vbuf vnew i cells + @ QB * +  vsl i 1+ cells + @ s0 - QB * move
   loop
   tb free throw  true ;
 \ 埋める NOP を足す (入りきらなければエラーにして切る)。vb-nv に語の数
@@ -366,15 +377,20 @@ create ssl 65 cells allot          \ 入れ子の k 番目の命令の頭 (sbuf 
 \ 命令は索引 (第 4 欄) を持つパターン行だけで組み、索引の並びで EPIC を引いてテンプレートと並べ方を
 \ 決め、スロットのマスクとテンプレートのマスクへ詰める。関数があれば (値, !!#, !!!) で呼び、出した
 \ ワードを objl に返す。返り値は lineassemble2 と同じ形 (インデックスは 0)
-variable sb-ok  variable sb-k
-\ `!!&` で結んだ命令を 1 つずつ組んで sbuf に積む。返り値は次の位置
+variable sb-ok  variable sb-k  variable sb-base0
+create sb-w QB allot                \ 組んだ語 (関数を呼ぶ間も保つ)
+: sb-trk? ( -- f ) pass @ 2 = o-obj-u @ 0<> and ;
+\ `!!&` で結んだ命令を 1 つずつ組んで sbuf に積む。返り値は次の位置。-o のパス 2 では、副命令 j の参照を
+\ 仮のワード位置 SUB-WIDX + (j << 12) から積み、語を組んだ後で語の中へ移す (vliw-subrel)
 : sb-collect ( a u idx -- idx' ) { a u idx }
   true vsub-on !  true sb-ok !
+  trk-base @ sb-base0 !
   begin
     a u idx vliw-skip-sp { j }
     j u >= if true else a j + c@ vliw-brk? then if
       vliw-empty-slot  j to idx  false sb-ok !  true
     else
+      SUB-WIDX sidx-n @ 12 lshift + false elf-slot-begin
       a u j lineassemble2 { ni nf nidx }
       nidx to idx
       nf 0= if false sb-ok ! true else
@@ -389,13 +405,10 @@ variable sb-ok  variable sb-k
     then
   until
   false vsub-on !
+  sb-trk? if sb-base0 @ trk-base !  -1 trk-widx ! then
   sbuf-n @ ssl sidx-n @ cells + !
   idx ;
-: sb-check ( nref0 -- ) { nref0 }
-  sb-ok @ if pass @ 2 = o-obj-u @ 0<> and if nref0 1 vliw-hook else false then else false then if
-    s"  error - VLIW: a relocation inside a nested bundle (.vliwsub) is not supported." diag-e
-    false sb-ok !
-  then
+: sb-check ( -- )
   sb-ok @ if
     sidx sidx-n @ 0 epic-find sb-k !
     sb-k @ 0< if s"  error - No vliw instruction-set defined." diag-e false sb-ok ! then
@@ -429,9 +442,8 @@ variable sb-ok  variable sb-k
 \ ワードを objl に返す。返り値は lineassemble2 と同じ形 (インデックスは 0)
 : subbundle ( a u idx -- idxs flag idx' ) { a u idx }
   0 sbuf-n !  0 sidx-n !
-  0 vliw-hook { nref0 }
   a u idx sb-collect to idx
-  nref0 sb-check
+  sb-check
   sb-ok @ 0= if q0 false idx exit then
   sb-k @ sidx sidx-n @ epic-order drop
   \ テンプレートの式の !!# はこのスロットの番号のまま (axx.py と同じ。vb-template は 0 にするので戻す)
@@ -442,14 +454,17 @@ variable sb-ok  variable sb-k
     VG-SS vg i QB * + vperm i cells + @ sb-val q-deposit w qor to w
   loop
   0 nobj !
+  w sb-w q!
   VG-FNU vg @ 0= if
     VG-SBITS vg @ 7 + 8 / { nb }
     nb 0 ?do
       endian-big @ if w nb 1- i - 8 * qshr else w i 8 * qshr then 255 qn qand obj+
     loop
-    q0 true idx exit
+    sb-trk? if sb-w sb-base0 @ vliw-subrel else true then
+    q0 swap idx exit
   then
   w vliw-slot @ vliw-cnt @ 2 vliw-hook
+  dup sb-trk? and if drop sb-w sb-base0 @ vliw-subrel then
   q0 swap idx ;
 
 : lineassemble-slot-impl ( a u idx -- idxs flag idx' ) { a u idx }

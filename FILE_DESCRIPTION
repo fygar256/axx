@@ -394,6 +394,18 @@ vliwrelocf.axx                      the same in a fixed bundle whose slots are
 vliwrelocx.axx                      the same in a little-endian fixed bundle:
                                     the position is the bundle's address plus
                                     the slot number (the IA-64 psABI form)
+vliwrelocr.axx                      -o relocations in a fixed bundle that an
+                                    EPIC:: order reorders: a two-slot
+                                    instruction moves as a whole, and its
+                                    references go to the slots it moved to
+vliwsubr.axx                        -o relocations inside a nested bundle
+                                    (.vliwsub): a reference without a type on
+                                    a byte of the word, and a field type
+                                    turned into a mask in the word
+vliwsubrf.axx                       the same with the word emitted by a
+                                    function that adds a word in front (and
+                                    moves the fields when a packet has three
+                                    instructions, for the error test)
 test.axx                            test pattern file of some CPUs
 
 -------------------------------------------------------------------------------
@@ -990,6 +1002,15 @@ vliwreloc.s                         for vliwreloc.axx, vliwrelocp.axx,
                                     absolute and PC-relative references to an
                                     external, a local and a data label in the
                                     second and later slots of bundles
+vliwrelocr.s                        for vliwrelocr.axx: absolute and
+                                    PC-relative references in reordered
+                                    bundles, by a list of numbers and by sort
+vliwsubr.s                          for vliwsubr.axx and vliwsubrf.axx:
+                                    references inside nested bundles whose
+                                    instructions the sort order swaps
+vliwsubr_err.s                      for vliwsubrf.axx: a reference without a
+                                    type in a slot that is not whole bytes,
+                                    and a function that moves the fields
 test.s                              test assemble file for test.axx
 
 -------------------------------------------------------------------------------

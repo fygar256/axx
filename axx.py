@@ -1629,6 +1629,9 @@ class ElfState:
         self.var_to_label: dict = {}
         self.capturing_var: str | None = None
         self.insn_reloc_hint: dict = {}
+        # 入れ子のバンドル（`.vliwsub`）の語の中の型の欄。(語のワード位置, ラベル, 型, 加数,
+        # (語の中のマスク, 0, シフト, 補正), 語のバイト数)。行ごとに空にする。
+        self.sub_fields: list = []
 
         # `-g` の DWARF（line_map は番地 ↔ ソース行）。
         self.gen_debug: bool = False
@@ -8750,6 +8753,7 @@ class VLIWProcessor:
         if full:
             e.label_refs_seen = []
             e.insn_reloc_hint = {}
+            e.sub_fields = []
             st._elf_field_breaks = set()
             st._elf_data_fields = set()
         e.tracking = True
@@ -8771,8 +8775,46 @@ class VLIWProcessor:
         """バンドルのワード列 values に -o のリロケーションを付ける（積んだ参照があるとき）。"""
         st = self.state
         if (st.elf.objfile and st.relax.pas == 2 and values
-                and any(r[2] >= 0 for r in st.elf.label_refs_seen)):
+                and (any(r[2] >= 0 for r in st.elf.label_refs_seen) or st.elf.sub_fields)):
             self.relocs_func(values)
+
+    def _remap_refs(self, fn):
+        """-o の参照・ヒント・欄の境目・入れ子の欄のワード位置を fn で付け替える（caxx.c の vliw_remap_refs()）。"""
+        st = self.state
+        e = st.elf
+        e.label_refs_seen = [(nm, v, fn(w) if w >= 0 else w) for (nm, v, w) in e.label_refs_seen]
+        e.insn_reloc_hint = {((k[0], fn(k[1])) if isinstance(k, tuple) else fn(k)): v
+                             for k, v in e.insn_reloc_hint.items()}
+        st._elf_field_breaks = {fn(w) for w in st._elf_field_breaks}
+        st._elf_data_fields = {fn(w) for w in st._elf_data_fields}
+        e.sub_fields = [(fn(f[0]),) + f[1:] for f in e.sub_fields]
+
+    def _reorder(self, objs, perm):
+        """並べ方 perm（新しい k 番目に置く書いた順の命令）で命令のまとまりを並べ替える。
+
+        命令は何スロットでもよい。-o のパス2では、参照のワード位置を命令の新しい位置へ付け替え、
+        命令の頭を欄の境目にする（caxx.c の vliw_reorder() と同じ）。
+        """
+        st = self.state
+        if st.elf.objfile and st.relax.pas == 2:
+            old, new = [], [0] * len(objs)
+            o = 0
+            for ob in objs:
+                old.append(o)
+                o += len(ob)
+            o = 0
+            for j in perm:
+                new[j] = o
+                o += len(objs[j])
+
+            def fn(w):
+                for j, ob in enumerate(objs):
+                    if old[j] <= w < old[j] + len(ob):
+                        return new[j] + w - old[j]
+                return w
+            self._remap_refs(fn)
+            st._elf_field_breaks |= {b for b in new if b}
+        return [objs[j] for j in perm]
 
     def vliwprocess(self, line, idxs, objl, flag, idx, lineassemble2_func):
         """1 バンドルを組み立てて出力する。
@@ -8859,18 +8901,10 @@ class VLIWProcessor:
             st.diag(f" error - .vliwlayout: a slot mask must have as many bits set as the "
                     f"instruction bits ({vl.instbits}).", set_error=True)
             return False
-        # 並べ方（`EPIC::` の第 3 欄）: スロット k に置く命令。並べ替えるときは、どの命令も 1 スロット。
+        # 並べ方（`EPIC::` の第 3 欄）: k 番目に置く命令。2 スロット以上の命令はまとまりで動く。
         perm = _epic_order(k, idxlst) if has_t else list(range(len(objs)))
         if perm != list(range(len(objs))):
-            if any(len(o) != ibyte for o in objs):
-                st.diag(" error - VLIW: an EPIC order reorders the instructions, so each must "
-                        "take one slot.", set_error=True)
-                return False
-            if st.elf.objfile and st.relax.pas == 2 and any(r[2] >= 0 for r in st.elf.label_refs_seen):
-                st.diag(" error - VLIW: a relocation in a bundle whose instructions an EPIC order "
-                        "reorders is not supported.", set_error=True)
-                return False
-            objs = [objs[j] for j in perm]
+            objs = self._reorder(objs, perm)
         if noi <= 0:
             st.diag(f" error - .vliw: vliwtemplatebits ({vl.templatebits}) "
                     f"leaves no room for instruction slots in a {vbits}-bit packet "
@@ -11339,6 +11373,9 @@ class _LineRelocs:
             gi = gj
         for lname, abs_w, first_widx, num_words in groups:
             self._group(lname, abs_w, first_widx, num_words)
+        # 入れ子のバンドルの語の中の型の欄（VLIWProcessor の _sub_relocs() が積んだ順）。
+        for widx, lname, rtype, addend, fdecl, nbytes in st.elf.sub_fields:
+            self._field(lname, widx, rtype, addend, fdecl[0], (), fdecl, nbytes)
 
     # -- 欄の読み書き --
     def _wsh(self, k, nw):
@@ -11559,14 +11596,17 @@ class _LineRelocs:
             self._put(_dsec, n, _dpair[0] if sg > 0 else _dpair[1], _da, _dnb,
                       _dfmask if _dfd is not None else 0)
 
-    def _field(self, lname, first_widx, rtype, addend, fmask, pair, fdecl):
-        """`.reloc` で型が決まり `.elffield` の欄を持つ参照。"""
+    def _field(self, lname, first_widx, rtype, addend, fmask, pair, fdecl, insn_bytes=0):
+        """`.reloc` で型が決まり `.elffield` の欄を持つ参照。
+
+        insn_bytes が 0 でなければ欄の語のバイト数（入れ子のバンドルの語。型の幅の代わり）。
+        """
         st = self.st
         mach = self.mach
         objl = self.objl
         bpw = self.bpw
         _fmask, _foff, _fsh, _fbias = fdecl
-        _insn_bytes = mach['reloc_bytes'].get(rtype, 4)
+        _insn_bytes = insn_bytes or mach['reloc_bytes'].get(rtype, 4)
         _insn_words = max(1, _insn_bytes // bpw)
         _fw = first_widx + _foff // bpw
         # PC 相対の型の欄の値は、パターンが `$$`（行・バンドルの頭。objl の 0 番目）から
@@ -11890,8 +11930,12 @@ class Assembler:
         """
         st = self.state
         bits, n, tm, sms, fn = st.vliw.sub
+        e = st.elf
+        # -o のパス2では、副命令 j の参照を仮のワード位置 _SUB_WIDX + (j << 12) から積み、
+        # 語を組んだ後で語の中へ移す（_sub_relocs()）。
+        trk = bool(e.objfile and st.relax.pas == 2)
+        base0 = e.widx_base
         objs, idxlst = [], []
-        nref0 = len(st.elf.label_refs_seen)
         st._in_sub = True
         try:
             while True:
@@ -11899,6 +11943,8 @@ class Assembler:
                 if j >= len(line) or line[j] in (VLIW_SEP, VLIW_STOP, VLIW_SUB):
                     st.diag(_VLIW_EMPTY_SLOT_MSG, set_error=True)
                     return 0, [], False, j
+                if trk:
+                    self.vliw_proc._track_slot(self._SUB_WIDX + (len(objs) << 12))
                 idxs, objl, flag, idx = self.lineassemble2(line, j)
                 if not flag:
                     return 0, [], False, idx
@@ -11912,11 +11958,9 @@ class Assembler:
                 break
         finally:
             st._in_sub = False
-        if (st.elf.objfile and st.relax.pas == 2
-                and any(r[2] >= 0 for r in st.elf.label_refs_seen[nref0:])):
-            st.diag(" error - VLIW: a relocation inside a nested bundle (.vliwsub) is not supported.",
-                    set_error=True)
-            return 0, [], False, idx
+            if trk:
+                e.widx_base = base0
+                e.current_word_idx = -1
         k = next((k for k in st.vliw.slotset if _epic_match(k, idxlst, 0)), None)
         if k is None:
             st.diag(" error - No vliw instruction-set defined.", set_error=True)
@@ -11929,7 +11973,7 @@ class Assembler:
             st.diag(f" error - VLIW: a nested bundle holds at most {len(sms)} instruction(s) "
                     f"of {n} bits each.", set_error=True)
             return 0, [], False, idx
-        objs = [objs[j] for j in _epic_order(k, idxlst)]
+        perm = _epic_order(k, idxlst)
         prior = st.error_undefined_label
         st.error_undefined_label = False
         x, _ = self.expr_eval.expression_pat(k[1], 0)
@@ -11938,12 +11982,14 @@ class Assembler:
         st.error_undefined_label = prior or st.error_undefined_label
         order = 'little' if st.endian == 'little' else 'big'
         w = _vliw_deposit(tm, int(x) & ((1 << bin(tm).count('1')) - 1))
-        for j, o in enumerate(objs):
-            vv = int.from_bytes(bytes(b & 0xff for b in o), order) & ((1 << n) - 1)
-            w |= _vliw_deposit(sms[j], vv)
+        for s, j in enumerate(perm):
+            vv = int.from_bytes(bytes(b & 0xff for b in objs[j]), order) & ((1 << n) - 1)
+            w |= _vliw_deposit(sms[s], vv)
         if not fn:
-            nb = (bits + 7) // 8
-            return 0, list(w.to_bytes(nb, order)), True, idx
+            out = list(w.to_bytes((bits + 7) // 8, order))
+            if trk and not self._sub_relocs(perm, w, out, base0):
+                return 0, [], False, idx
+            return 0, out, True, idx
         f = st.func_defs.get(fn)
         if f is None:
             st.diag(f" error - .vliwsub: no function named '{fn}'.", set_error=True)
@@ -11966,7 +12012,151 @@ class Assembler:
             if isinstance(ret, list):
                 ret = [v for e in ret for v in (e if isinstance(e, bytes) else (e,))]
             words = words + (list(ret) if isinstance(ret, (list, bytes)) else [ret])
-        return 0, [_mini_wrap(v) for v in words], True, idx
+        out = [_mini_wrap(v) for v in words]
+        if trk and not self._sub_relocs(perm, w, out, base0):
+            return 0, [], False, idx
+        return 0, out, True, idx
+
+    # 入れ子のバンドルの副命令の参照を仮に積むワード位置（バンドルのワード位置より十分大きい）。
+    # 副命令 j のワード d は _SUB_WIDX + (j << 12) + d。
+    _SUB_WIDX = 1 << 20
+
+    def _sub_relocs(self, perm, w, out, base0):
+        """入れ子のバンドルの副命令の -o の参照を、組んだ語の中へ移す（caxx.c の sub_relocs()）。
+
+        仮のワード位置に積んだ参照を、ふつうの行と同じく（ラベル, 続くワード）で束ねる。
+        型の欄（`.reloc` の型に `.elffield` があるもの）は、副命令のワード列の中で数えた欄の
+        マスクを副命令の値のビットに直し、`.vliwsub` のスロットのマスクへ詰めて語の中のマスクに
+        して、state.elf.sub_fields に積む。ほかの参照は、副命令の 1 ワードが語の 1 バイトに
+        そのまま移るときだけ、そのワード位置へ付け替える。語は出力 out の最後の
+        (ビット数 + 7) ÷ 8 ワードで、関数が出したときは欄のビットが w と同じかを確かめる。
+        out は出力のワード列、base0 はこのスロットのバンドルの中のワード位置。移せなければ偽。
+        """
+        st = self.state
+        e = st.elf
+        bits, n, tm, sms, fn = st.vliw.sub
+        sw0 = self._SUB_WIDX
+
+        def _virt(k):
+            return (k[1] if isinstance(k, tuple) else k) >= sw0
+
+        refs = sorted((r for r in e.label_refs_seen if r[2] >= sw0), key=lambda r: r[2])
+        hints = {k: v for k, v in e.insn_reloc_hint.items() if _virt(k)}
+        e.label_refs_seen = [r for r in e.label_refs_seen if r[2] < sw0]
+        e.insn_reloc_hint = {k: v for k, v in e.insn_reloc_hint.items() if not _virt(k)}
+        st._elf_field_breaks = {b for b in st._elf_field_breaks if b < sw0}
+        st._elf_data_fields = {b for b in st._elf_data_fields if b < sw0}
+        if not refs:
+            return True
+
+        def _err(msg):
+            st.diag(f" error - VLIW: {msg}", set_error=True)
+            return False
+
+        # 同じ（ラベル, ワード）は最初の 1 つ、違うラベルが同じワードにあれば捨てる（_LineRelocs.run() と同じ）。
+        seen = set()
+        refs = [r for r in refs if (r[0], r[2]) not in seen and not seen.add((r[0], r[2]))]
+        names = {}
+        for r in refs:
+            names.setdefault(r[2], set()).add(r[0])
+        refs = [r for r in refs if len(names[r[2]]) == 1]
+        groups = []
+        gi = 0
+        while gi < len(refs):
+            gj = gi + 1
+            while (gj < len(refs) and refs[gj][0] == refs[gi][0]
+                   and refs[gj][2] == refs[gi][2] + (gj - gi)):
+                gj += 1
+            groups.append((refs[gi][0], refs[gi][1], refs[gi][2], gj - gi))
+            gi = gj
+
+        nb = (bits + 7) // 8
+        wo = len(out) - nb
+        if wo < 0:
+            return _err(f"the function '{fn}' of .vliwsub must leave the bundle word in its "
+                        f"last {nb} word(s) when the nested bundle has a relocation.")
+        little = st.endian == 'little'
+        ibyte = (n + 7) // 8
+        nmask = (1 << n) - 1
+        mach = elf_machine_table(st)
+        slot_of = {j: s for s, j in enumerate(perm)}
+
+        def _vsh(d):
+            # 副命令のワード d の、副命令の値の中のシフト量。
+            return 8 * d if little else 8 * (ibyte - 1 - d)
+
+        def _wsh(k, nw):
+            # nw ワードの欄の k 番目のワードの、欄の値の中のシフト量。
+            return 8 * k if little else 8 * (nw - 1 - k)
+
+        used = 0
+        for lname, lval, wi, nw in groups:
+            j, d0 = (wi - sw0) >> 12, (wi - sw0) & 0xfff
+            sm = sms[slot_of[j]]
+            hint = hints.get(wi)
+            fdecl = None
+            if hint is not None and ('d', wi) not in hints:
+                rtype = hint[0]
+                le = st.labels.get(lname)
+                src = _lbl_rtype(le) if le else None
+                if src is not None and lname not in st.extern_untyped:
+                    rtype = src
+                fdecl = insn_reloc_field_decl(st, rtype)
+                if fdecl is not None and hint[2]:
+                    fdecl = (hint[2],) + tuple(fdecl[1:])
+            if fdecl is not None:
+                if hint[3]:
+                    return _err("the extra relocations of .reloc cannot be used inside a "
+                                "nested bundle (.vliwsub).")
+                if rtype in mach['encode']:
+                    return _err("a relocation type with .elfencode cannot be used inside a "
+                                "nested bundle (.vliwsub).")
+                if nb > 8:
+                    return _err("a field relocation inside a nested bundle (.vliwsub) needs a "
+                                "bundle word of at most 64 bits.")
+                fmask, foff, fsh, fbias = fdecl
+                iw = max(1, mach['reloc_bytes'].get(rtype, 4))
+                vm = 0
+                for k in range(iw):
+                    b = (fmask >> _wsh(k, iw)) & 0xff
+                    if b:
+                        sd = d0 + foff + k
+                        if not 0 <= sd < ibyte:
+                            vm = -1
+                            break
+                        vm |= b << _vsh(sd)
+                if vm < 0 or vm & ~nmask:
+                    return _err(f"the field of the relocation to '{lname}' goes beyond the "
+                                f"instruction in a nested bundle (.vliwsub).")
+                m = _vliw_deposit(sm, vm)
+                e.sub_fields.append((base0 + wo, lname, rtype, hint[1], (m, 0, fsh, fbias), nb))
+                used |= m
+                continue
+            ks = []
+            for d in range(d0, d0 + nw):
+                bm = 0xff << _vsh(d)
+                m = -1 if (d >= ibyte or bm & ~nmask) else _vliw_deposit(sm, bm)
+                k = next((k for k in range(nb) if m == 0xff << _wsh(k, nb)), None)
+                if k is None or (ks and k != ks[-1] + 1):
+                    return _err(f"the relocation to '{lname}' inside a nested bundle (.vliwsub) "
+                                f"must take whole bytes of the bundle word, or a field type "
+                                f"(.reloc with .elffield).")
+                ks.append(k)
+                used |= m
+            for q, k in enumerate(ks):
+                vw, nw2 = wi + q, base0 + wo + k
+                e.label_refs_seen.append((lname, lval, nw2))
+                for key in (vw, ('v', vw), ('d', vw)):
+                    if key in hints:
+                        e.insn_reloc_hint[(key[0], nw2) if isinstance(key, tuple) else nw2] = hints[key]
+            st._elf_field_breaks.add(base0 + wo + ks[0])
+        if fn:
+            order = 'little' if little else 'big'
+            wout = int.from_bytes(bytes(int(v) & 0xff for v in out[wo:]), order)
+            if (wout ^ w) & used:
+                return _err(f"the function '{fn}' of .vliwsub must leave the bundle word in its "
+                            f"last {nb} word(s) when the nested bundle has a relocation.")
+        return True
 
     def lineassemble2(self, line, idx):
         """1 命令（VLIW なら 1 スロット）をアセンブルする。返り値は (インデックス, ワード列, 成否, 次の位置)。
@@ -12343,6 +12533,7 @@ class Assembler:
             e.var_to_label = {}
             e.capturing_var = None
             e.insn_reloc_hint = {}
+            e.sub_fields = []
             st._elf_field_breaks = set()
             st._elf_data_fields = set()
 
@@ -12382,7 +12573,8 @@ class Assembler:
 
         if not st.vliw.flag or (idx >= len(line) or line[idx] not in (VLIW_SEP, VLIW_STOP)):
             of = len(objl)
-            if st.elf.objfile and st.relax.pas == 2 and objl and st.elf.label_refs_seen:
+            if (st.elf.objfile and st.relax.pas == 2 and objl
+                    and (st.elf.label_refs_seen or st.elf.sub_fields)):
                 self._line_relocations(objl)
 
             if st.elf.gen_debug and st.relax.pas == 2 and of > 0:

@@ -1,0 +1,28 @@
+/* vliwsubrf.axx -- vliwsubr.axx の語を関数 sf が出すもの。sf は語の前に 1 ワード（0xee）を足し、語の
+/* 下位のバイトに !!# を混ぜる（欄のビットは変えない）。外のパケットの命令が 3 つのときだけ、語の
+/* 上下を入れ替えて欄を動かす（リロケーションがあればエラー）。vliwsubr.s・vliwsubr_err.s で組む。
+.bits::8
+.elfmachine::164::HEXAGON
+.elfclass::32
+.elfrela::1
+.elftype::abs32::6::4
+.elftype::abs8::8::1
+.elftype::f6::30::1
+.elffield::f6::0x3f
+.elfwidth::4::abs32
+.elfwidth::1::abs8
+.elfextern::abs32
+.vliw::128::32::0::0::var
+.vliwsub::32::8::0x0f000000::0x00ff0000,0x00007f80::sf
+EPIC::{1,2,3},{1,2,3}::0xe::sort
+.reloc::f::f6
+P !a :: :: a :: 1
+F !f :: :: 0xc0|(f&0x3f) :: 2
+X !a :: :: 0x10|(a&15) :: 3
+W !a :: :: a,a>>8,a>>16,a>>24
+.func sf(w, n, c)
+.if c == 3 .then
+w = ((w & 0xffff) << 16) | ((w >> 16) & 0xffff)
+.endif
+.return [0xee, (w & 0xff) | n, (w >> 8) & 0xff, (w >> 16) & 0xff, (w >> 24) & 0xff]
+.endfunc

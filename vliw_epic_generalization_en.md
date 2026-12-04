@@ -129,8 +129,11 @@ slot" while the writer should not have to care about the order. In a Hexagon
 duplex, which of the two sub-instructions goes to the upper half depends on
 their kinds (section 7.2).
 
-In a reordered bundle every instruction must take one slot, and no instruction
-may carry an `-o` relocation (both are errors).
+An instruction that takes two slots or more (Itanium's `movl`, for one) moves
+as a whole. A list of numbers then gives the order in which the instructions
+are placed, each from the slot after the one before; when every instruction
+takes one slot, the order is the slot number. The `-o` relocations of a
+reordered instruction go to the slot it moved to (section 6).
 
 ---
 
@@ -227,7 +230,7 @@ slot.
 
 - Each instruction inside takes `(instruction bits + 7) ÷ 8` bytes, and there
   are at most as many as slot masks.
-- A relocation inside a nested bundle is an error.
+- The instructions inside carry `-o` relocations too (section 6).
 - `!!&` in a pattern file without `.vliwsub` is an error (the rest of the line
   is not silently dropped).
 - It works in the `fixed`, `var` and `pack` modes.
@@ -249,7 +252,22 @@ slot.
 - Any other bundle follows the IA-64 psABI: the position is the bundle's
   address plus the slot number, and a PC-relative field counts from the start
   of the bundle. A `.vliwlayout` bundle always uses this form.
-- Relocations in a reordered bundle and inside a nested bundle are errors.
+- In a reordered bundle a relocation goes to the slot its instruction moved to
+  (an instruction of two slots or more moves as a whole). Such a bundle has a
+  template, so the position is the bundle's address plus the slot number.
+- The references inside a nested bundle are moved into its word. A field type
+  (a `.reloc` type with `.elffield`) has its field, counted in the
+  instruction's words, turned into bits of the instruction's value and filled
+  into that slot's mask of `.vliwsub` from the lowest bit up; that gives the
+  field's mask in the word, and the relocation sits at the start of the word
+  (RELA clears the field, REL writes the addend back into it, as llvm-mc puts
+  `R_HEX_6_X` and the like on a sub-instruction of a Hexagon duplex). The field
+  must lie within the instruction's bits, the word is at most 64 bits, and
+  `.elfencode` types and the extra relocations of `.reloc` cannot be used. A
+  reference without a field type sits on a byte of the word only when a word
+  of the instruction moves to that byte unchanged. When a function emits the
+  word, the word must be the last `(bits + 7) ÷ 8` words of its output with
+  the bits of the fields unchanged.
 
 ---
 
@@ -312,5 +330,7 @@ Every pair (4,932 packets) has been checked byte by byte against llvm-mc 19
 | `vliwgen.axx` | `vliwgen.s`, `vliwgen_err.s` | index sets, orders, inner stops and `.vliwlayout`, and their errors |
 | `vliwdir_err.axx` | `vliwgen_err.s` | errors in the `EPIC::`, `.vliwlayout` and `.vliwsub` declarations |
 | `vliwsub.axx`, `vliwsubn.axx` | `vliwsub.s`, `vliwsub_err.s` | nested bundles (with and without a function) and their errors |
+| `vliwrelocr.axx` | `vliwrelocr.s` | relocations in a reordered bundle, with a two-slot instruction (`-o`) |
+| `vliwsubr.axx`, `vliwsubrf.axx` | `vliwsubr.s`, `vliwsubr_err.s` | relocations inside a nested bundle (`-o`; without and with a function) and their errors |
 | `itanium.axx` | `itanium*.s` | IA-64 bundles (checked against gas) |
 | `hexagon.axx` | `hexagon_dup.s`, `hexagon_dup_err.s` | duplexes (checked against llvm-mc) |

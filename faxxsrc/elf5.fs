@@ -25,6 +25,20 @@ variable nrefs
 : ref-widx ( e -- w ) 2 cells + @ ;
 : ref-q ( e -- q ) 4 cells + ;
 
+\ ---- 入れ子のバンドルの語の中の型の欄 (axx.py の ElfState.sub_fields) ----
+\ [0]=語のワード位置 [1]=name-a [2]=name-u [3]=型 [4]=語の中のマスク [5]=語のバイト数 [6..9]=加数 q
+10 cells constant SUBFSZ
+1024 constant MAXSUBF
+MAXSUBF SUBFSZ * lazy subfs
+variable nsubf  0 nsubf !
+: subf@ ( i -- addr ) SUBFSZ * subfs + ;
+: subf-add ( w a u rt mask nb q -- ) { w a u rt m nb q }
+  nsubf @ MAXSUBF >= if exit then
+  nsubf @ subf@ { e }
+  w e !  a u intern e 2 cells + ! e cell+ !  rt e 3 cells + !  m e 4 cells + !  nb e 5 cells + !
+  q e 6 cells + q!
+  1 nsubf +! ;
+
 \ ---- ヒント ----
 8 cells constant HSZ
 4096 constant MAXH
@@ -303,6 +317,7 @@ bind v2l-finish elf-cap-finish
 : trk-line-begin ( -- )
   pass @ 2 = o-obj-u @ 0<> and if
     true trk-on !  0 nrefs !  -1 trk-widx !  -1 trk-cap !  0 nhints !  v2l-clear  0 ndbreaks !  0 nddfields !
+    0 nsubf !
   then ;
 : trk-line-end ( -- ) false trk-on ! ;
 bind trk-line-begin elf-line-begin
@@ -312,12 +327,12 @@ bind trk-line-end elf-line-end
 \ full なら行の頭と同じに、積んだ参照も捨てる (axx.py の VLIWProcessor._track_slot() と同じ)。
 : trk-slot-begin ( base full -- ) { base full }
   pass @ 2 = o-obj-u @ 0<> and 0= if exit then
-  full if 0 nrefs !  0 nhints !  0 ndbreaks !  0 nddfields ! then
+  full if 0 nrefs !  0 nhints !  0 ndbreaks !  0 nddfields !  0 nsubf ! then
   true trk-on !  -1 trk-widx !  -1 trk-cap !  v2l-clear  base trk-base !
   \ 前のスロットの欄と、同じラベルを読むこのスロットの欄を 1 つにまとめない
   base if base dbreak+ then ;
 : trk-slot-end ( -- ) false trk-on !  0 trk-base ! ;
-: trk-has-refs? ( -- f ) false nrefs @ 0 ?do i ref@ ref-widx 0>= if drop true leave then loop ;
+: trk-has-refs? ( -- f ) false nrefs @ 0 ?do i ref@ ref-widx 0>= if drop true leave then loop  nsubf @ 0> or ;
 bind trk-slot-begin elf-slot-begin
 bind trk-slot-end elf-slot-end
 bind trk-has-refs? elf-has-refs?
