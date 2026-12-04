@@ -6602,7 +6602,6 @@ reflects where the work has gone, not the limit of what axx can describe.
 | `elf_generalization.md` / `_en.md` | The generalization of the ELF output (Japanese / English): how `-o` builds a linkable object for any CPU, the machine half declared in the pattern file and the symbol half declared in the source, with worked examples. Same material as sections 3.7.5-3.7.11 and 5.6 |
 | `axx_ai_pattern_guide_ja.md` / `_en.md` | Step-by-step guide to writing pattern files with AI (Japanese / English): AI does the copying of the instruction tables, people set the scope and check the result byte for byte against another assembler |
 | `axxsemantics` | A denotational-semantics formalization of axx, including relaxation read as a fixed point over the label environment. The formulas in it are that document's own construction, not an official specification |
-| `axx_promo.md` | Introductory article (Japanese) |
 | `README.md` | Overview, quick start and demos |
 | `FILE_DESCRIPTION` | Description of every file, by directory |
 | `format_of_exp_imp_file` | Export/import file format |

@@ -91,8 +91,6 @@ axx_ai_pattern_guide_ja.md          step-by-step guide to writing pattern
 axx_ai_pattern_guide_en.md          the same (English)
 axx_introduction_paper.md           introduction paper (Japanese)
 axx_introduction_paper_en.md        introduction paper (English)
-axx_promo.md                        introductory article, "axx in 30 seconds"
-                                    (Japanese)
 axxsemantics                        denotational semantics of axx (Japanese)
 axx_generality_proof.md             proof of the generality proposition
                                     (manual 1.7, axxsemantics 14.1): axx
