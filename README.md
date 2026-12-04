@@ -94,7 +94,7 @@ For an imperative assembly language, axx can process the assembly of any process
 
 ## Supported ISAs
 
-`patfile/` ships 84 pattern files. The major ISAs are checked byte for byte against external reference assemblers, and their ELF output links directly.
+`patfile/` ships 93 pattern files. The major ISAs are checked byte for byte against external reference assemblers, and their ELF output links directly.
 
 | ISA | Coverage | Checked against / links with |
 | --- | --- | --- |
