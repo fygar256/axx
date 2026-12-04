@@ -68,16 +68,16 @@ above.
 
 All three are intended to produce **byte-identical output** for the same input.
 The bundled pattern files, test sources and the `test1` script exist to check
-exactly that for Paxx and Caxx: `test1` assembles all one hundred and fifty-two
+exactly that for Paxx and Caxx: `test1` assembles all one hundred and fifty-four
 bundled pattern/source pairs with both and `cmp`s the results, two hundred and
-seventy runs on each side. Besides the `-b` images it compares the translated
+seventy-two runs on each side. Besides the `-b` images it compares the translated
 text of `-V` (the `.textmode` pairs, `exprmiss.axx`, `regress.axx`), the `.echo`
 lines written to standard error (`echo.axx`, `ministr.axx`), the diagnostics of
 the `_err.s` files and of the regression tests, the ELF objects of the
 relocation tests and the `--elfdesc` output. The sixteen core pairs are run
 under `-o`, `-m 3 -f 32 -o`, `-g -o`, `-v` and `-V` as well, so the ELF32 and
 ELF64 objects, the DWARF, the listing and the text output are compared too, for
-three hundred and four comparisons in all. Appendix B lists them.
+three hundred and six comparisons in all. Appendix B lists them.
 
 Faxx is not run by `test1`. Where this manual says "both implementations" it
 means Paxx and Caxx, the pair `test1` checks; Faxx follows the same rules,
@@ -4661,10 +4661,27 @@ as llvm-mc's objects. The syntax follows llvm-mc, with these differences:
   different order (with the same meaning).
 - ld.lld 19 cannot handle the GP-relative R_HEX_GPREL16_0 to _3.
 - Register names such as `sa0`, `gp`, `usr` and `elr` cannot be labels.
+- **Duplexes (written explicitly).** A 32-bit word of two sub-instructions
+  (SUBINSN) is written `duplex sub-instruction \; sub-instruction` in the last
+  slot of a packet (`r5 = add(r6,r7) !! duplex r0 = add(r0,#1) \; r1 = memw(r2+#4)`).
+  llvm-mc with `-mattr=+duplex` picks pairs by itself; axx makes a duplex only
+  of what is written. The ICLASS (bits 31-29 and 13) comes from the classes of
+  the two sub-instructions (A, L1, L2, S1, S2), like an EPIC template, and the
+  upper (slot 1, bits 28-16) and lower (slot 0, bits 12-0) halves are chosen
+  by llvm-mc's rules whatever the written order (by the pair of classes;
+  within one class the smaller encoding with the fields zeroed goes up; two
+  stores keep the written order). A `jumpr r31` with a store, and two stores
+  whose order would change, cannot be a duplex, as in llvm-mc, and are errors.
+  Sub-instruction registers are r0-r7 and r16-r23, and immediates are not
+  extended. The parse bits of an endloop go on the words before the duplex,
+  and when there are too few, nops are added before it, as llvm-mc does. The
+  sub-instruction tables are per-class `.sub` tables, and every pair (4,932
+  packets) has been checked byte by byte against llvm-mc (`+duplex`).
 
 The tests are `hexagon.s` (an even sample of the instruction table; the whole
-file matches llvm-mc), `hexagon_reloc.s` (`-o`) and `hexagon_err.s` (lines to
-refuse).
+file matches llvm-mc), `hexagon_reloc.s` (`-o`), `hexagon_err.s` (lines to
+refuse), `hexagon_dup.s` (duplexes; matches llvm-mc) and `hexagon_dup_err.s`
+(duplexes to refuse).
 
 ### 4.10 Example: Texas Instruments TMS320C6000 (`c6000.axx`)
 
@@ -6258,7 +6275,7 @@ The x86_64 pattern file is also maintained separately at
 | **intel2att.axx** | 12 KB | 60 (3,437 expanded) | **intel2att.s** | x86-64 Intel to AT&T source translator; `.textmode`, `!Y`, `!L` and macro-layer pattern generation (3.18). The translated text assembles with GNU as |
 | **a64tox64_axx.axx** | 32 KB | 152 (1,903 expanded) | **bf_aarch64.s** | AArch64 to x86_64 source translator whose output `x86_64.axx` assembles; uses the runtimes `a64rt_axx.s` (Linux) and `a64rt_axx_freebsd.s` (FreeBSD) and the declaration file `a64ext.s` (3.18) |
 | **epicsketch.axx** | 539 B | 16 | **vliw.s**, **vliwcont.s**, **vliwint.s** | Sketch of an Itanium-style EPIC (`EPIC::` indexes and templates); test only (formerly `itanium.axx`) |
-| **hexagon.axx** | 510 KB | 4,469 | **hexagon.s**, **hexagon_reloc.s**, **hexagon_err.s** | Qualcomm Hexagon V5 to V73 scalar instructions (not HVX): 1,688 instructions, 147 aliases and 21 pseudo instructions, packets with `!!`, parse bits, constant extenders, new-value operands and `:endloop` (section 4.9). `-o` gives ELF32 (RELA, `R_HEX_*`). Generated from the LLVM 19 instruction tables, every row checked against llvm-mc 19, linked with ld.lld 19 |
+| **hexagon.axx** | 536 KB | 6,632 | **hexagon.s**, **hexagon_reloc.s**, **hexagon_err.s**, **hexagon_dup.s**, **hexagon_dup_err.s** | Qualcomm Hexagon V5 to V73 scalar instructions (not HVX): 1,688 instructions, 147 aliases and 21 pseudo instructions, packets with `!!`, parse bits, constant extenders, new-value operands, `:endloop` and explicit duplexes (section 4.9). `-o` gives ELF32 (RELA, `R_HEX_*`). Generated from the LLVM 19 instruction tables, every row checked against llvm-mc 19, linked with ld.lld 19 |
 | **c6000.axx** | 1,398 KB | 6,078 | **c6000.s**, **c6000_reloc.s**, **c6000_op.s**, **c6000_err.s**, **c6000_compact.s**, **c6000_compact_err.s** | TI TMS320C6000 (C674x: the 32-bit instructions of the C62x, C64x, C64x+, C67x and C67x+, and the compact 16-bit instructions of the C64x+): 415 entries and 235 mnemonics, execute packets with `!!`, the p bit, predicates, PREFER ranks, the SPLOOP ii and SPMASK, gas's operators such as `$GOT`, the check for a functional unit used twice, and the header-based fetch packets of `.compact` (section 4.10). `-o` gives ELF32 (RELA, `R_C6000_*`). Generated from the binutils 2.43.1 instruction table, every line checked against tic6x-elf-as 2.43.1, linked with tic6x-elf-ld |
 | **itanium.axx** | 1,069 KB | 9,338 | **itanium.s**, **itanium_reloc.s**, **itanium_err.s** | All the Intel Itanium (IA-64) instructions. A negative instruction-bit count in `.vliw` puts slot 0 at the bottom, and `EPIC::` indexes with stops inside a bundle choose the template. Predicates `(p6)`, `in`/`loc`/`out` (the sizes of `alloc` kept in mini-language globals), gas operators such as `@gprel`, `data1`-`data8` (section 4.11). `-o` is ELF64 (RELA, `R_IA64_*`), positioned at the bundle's address plus the slot number. Generated from the binutils 2.43.1 tables, every line checked against ia64-linux-gnu-as 2.43.1, linked with ia64-linux-gnu-ld |
 | **vliw.axx** | 192 B | 10 | **vliw.s**, **vliwcont.s**, **vliwint.s**, **vliw_err.s** | Non-EPIC VLIW; test only |
@@ -6357,7 +6374,7 @@ drops the label references it read, so for a symbol only the bytes of the
 immediate field read the label, and the relocation lands on that field). The three-operand `IMUL` with an
 immediate and `MOV` with `[RIP+...]` have their 32 / 16 / 8-bit forms too.
 
-`test1` runs all one hundred and fifty-two pairs through Paxx and Caxx and
+`test1` runs all one hundred and fifty-four pairs through Paxx and Caxx and
 compares the `-b` raw binaries. For the six pairs that use `.textmode`
 (`textmode.axx`, `8080toz80.axx`, `intel2att.axx`, `a64tox64_axx.axx`, `expcap.axx` and `callstr.axx`),
 and for `exprmiss.axx`, which looks at lines let through by `.passthru`, it also compares the translated text each
@@ -6454,7 +6471,7 @@ they do from a file. The `reloctype.s` pair (`x86_64.axx`) compares
 the `-o` relocations of the types chosen with `.reloctype`. The `labelc_err.s` pair
 (`z80.axx`) compares the diagnostics showing that `.labelc` does not reach the
 labels above it. The `vliw_err.s` pair (`vliw.axx`) compares the
-diagnostics of empty slots and of a packet whose instructions do not fit. The `vliwcont.s` pairs (`vliw.axx` and `epicsketch.axx`) compare bundles split over several lines with trailing and leading `!!` (section 4.4) in the `-b` image and the `-v` listing. The `vliwint.s` pairs (the same two) feed the same continuations to interactive mode on standard input and compare the output and the diagnostics. The `vliwslot.s` pairs (`vliwslot.axx` and `vliwslote.axx`) compare the slot number `!!#` (section 4.5) in the `-b` image. The `vliwmode.s` pairs (`vliwvar.axx`, `vliwpack.axx` and `vliwnop.axx`) compare the `.vliw` modes and NOP instructions (section 4.6) in the `-b` image, and for `vliwpack.axx` also the labels and `$$` moved past the padding in the `-v` listing; the `vliwmode_err.s` pair (`vliwmode_err.axx`) compares their diagnostics. The `vliwreloc.s` pairs compare relocations inside bundles (section 4.7) in the `-o` ELF of `vliwreloc.axx`, `vliwrelocp.axx`, `vliwrelocf.axx` and `vliwrelocx.axx` (the bundle's address plus the slot number), and the `vliwlow.s` pair compares negative instruction-bit counts and stops inside a bundle (sections 4.1, 4.2 and 4.4) in the `-b` image. The `letglobal.s` pair compares the mini-language globals (section 3.15) in the `-b` image and the `-v` listing, and the `letglobal_err.s` pairs compare the diagnostics of `letglobal_err.axx` and `letdecl_err.axx`. The `arrcat.s` pair compares `+` of two arrays in the `-b` image, the `arrcat_err.s` pair its errors, and the `labelcolon.s` pair the label rule in the `-v` listing. The `hexagon.s` pair compares a sample of the Hexagon instructions in the `-b` image, the `hexagon_reloc.s` pair the `-o` ELF, and the `hexagon_err.s` pair the diagnostics of the lines to refuse. The `c6000.s` pair compares a sample of the TI C6000 instructions in the `-b` image, the `c6000_reloc.s` pair the `-o` ELF, the `c6000_op.s` pairs the `$` operators in the `-o` ELF and the `-b` image, the `c6000_err.s` pairs the diagnostics of the lines to refuse under `-b` and `-o`, the `c6000_compact.s` pairs compact regions under `-b` and `-o`, and the `c6000_compact_err.s` pairs the diagnostics of the lines to refuse in a region under `-b` and `-o`. The `itanium.s` pair compares a sample of the Itanium instructions and the bundle rules in the `-b` image, the `itanium_reloc.s` pair the `-o` ELF, and the `itanium_err.s` pairs the diagnostics of the lines to refuse under `-b` and `-o`. The `letread.s` pairs compare `#name` reading globals (section 3.15) in the `-b` image of `letread.axx` and of `letreadu.axx` under `.unordered`. The `dirjunk_err.s` pair (`z80.axx`)
+diagnostics of empty slots and of a packet whose instructions do not fit. The `vliwcont.s` pairs (`vliw.axx` and `epicsketch.axx`) compare bundles split over several lines with trailing and leading `!!` (section 4.4) in the `-b` image and the `-v` listing. The `vliwint.s` pairs (the same two) feed the same continuations to interactive mode on standard input and compare the output and the diagnostics. The `vliwslot.s` pairs (`vliwslot.axx` and `vliwslote.axx`) compare the slot number `!!#` (section 4.5) in the `-b` image. The `vliwmode.s` pairs (`vliwvar.axx`, `vliwpack.axx` and `vliwnop.axx`) compare the `.vliw` modes and NOP instructions (section 4.6) in the `-b` image, and for `vliwpack.axx` also the labels and `$$` moved past the padding in the `-v` listing; the `vliwmode_err.s` pair (`vliwmode_err.axx`) compares their diagnostics. The `vliwreloc.s` pairs compare relocations inside bundles (section 4.7) in the `-o` ELF of `vliwreloc.axx`, `vliwrelocp.axx`, `vliwrelocf.axx` and `vliwrelocx.axx` (the bundle's address plus the slot number), and the `vliwlow.s` pair compares negative instruction-bit counts and stops inside a bundle (sections 4.1, 4.2 and 4.4) in the `-b` image. The `letglobal.s` pair compares the mini-language globals (section 3.15) in the `-b` image and the `-v` listing, and the `letglobal_err.s` pairs compare the diagnostics of `letglobal_err.axx` and `letdecl_err.axx`. The `arrcat.s` pair compares `+` of two arrays in the `-b` image, the `arrcat_err.s` pair its errors, and the `labelcolon.s` pair the label rule in the `-v` listing. The `hexagon.s` pair compares a sample of the Hexagon instructions in the `-b` image, the `hexagon_reloc.s` pair the `-o` ELF, the `hexagon_err.s` pair the diagnostics of the lines to refuse, the `hexagon_dup.s` pair duplexes in the `-b` image, and the `hexagon_dup_err.s` pair the diagnostics of duplexes to refuse. The `c6000.s` pair compares a sample of the TI C6000 instructions in the `-b` image, the `c6000_reloc.s` pair the `-o` ELF, the `c6000_op.s` pairs the `$` operators in the `-o` ELF and the `-b` image, the `c6000_err.s` pairs the diagnostics of the lines to refuse under `-b` and `-o`, the `c6000_compact.s` pairs compact regions under `-b` and `-o`, and the `c6000_compact_err.s` pairs the diagnostics of the lines to refuse in a region under `-b` and `-o`. The `itanium.s` pair compares a sample of the Itanium instructions and the bundle rules in the `-b` image, the `itanium_reloc.s` pair the `-o` ELF, and the `itanium_err.s` pairs the diagnostics of the lines to refuse under `-b` and `-o`. The `letread.s` pairs compare `#name` reading globals (section 3.15) in the `-b` image of `letread.axx` and of `letreadu.axx` under `.unordered`. The `dirjunk_err.s` pair (`z80.axx`)
 compares the diagnostics of text left after the argument of a directive. `datadir.s`
 compares the data directives such as `.db` (section 5.3): the `-v` listing built
 with three pattern files of different byte order and word width (`datadir.axx`,
@@ -6469,7 +6486,7 @@ The sixteen core pairs (`4004` `z80` `6502` `6800` `6809` `8080` `8048` `8051`
 `68000` `vliw` `epicsketch` `x86_64` `x86_64m` `bf` `8080toz80` `aarch64`) are run
 under `-o` (the ELF of the pattern's machine; x86-64 ELF64 when it has no `.elfmachine`), `-m 3 -f 32 -o` (ELF32), `-g -o` (with DWARF), `-v` (the
 listing) and `-V` (the text output) as well, to exercise the paths `-b` alone
-never compares, for three hundred and four comparisons in all.
+never compares, for three hundred and six comparisons in all.
 
 When comparing under `-g`, run both implementations in the same directory: DWARF
 records the working directory in `DW_AT_comp_dir`, so running them in different
@@ -6507,8 +6524,8 @@ reflects where the work has gone, not the limit of what axx can describe.
 | `format_of_exp_imp_file` | Export/import file format |
 | `axx.1.gz` | Man page |
 
-`test1` assembles all one hundred and fifty-two bundled pattern/source pairs with
-Paxx and Caxx and compares the results, three hundred and four comparisons
+`test1` assembles all one hundred and fifty-four bundled pattern/source pairs with
+Paxx and Caxx and compares the results, three hundred and six comparisons
 in all (Appendix B lists what each pair compares).
 
 ### C.2 External

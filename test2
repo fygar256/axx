@@ -235,6 +235,8 @@ caxx $P/itanium.axx $S/itanium_err.s -o b265 2>&1 | grep -v '^elf: wrote ' > b26
 caxx $P/vliwlow.axx $S/vliwlow.s -b b266
 caxx $P/letread.axx $S/letread.s -b b267
 caxx $P/letreadu.axx $S/letread.s -b b268
+caxx $P/hexagon.axx $S/hexagon_dup.s -b b269
+caxx $P/hexagon.axx $S/hexagon_dup_err.s -b b270 2>&1 | grep -v '^raw: wrote ' > b270e
 
 # 中核 16 組を他のオプションでも突き合わせる。-b だけでは ELF 出力・DWARF・
 # リスティング・テキスト出力の経路が一度も比較されない。
@@ -516,6 +518,8 @@ faxx $P/itanium.axx $S/itanium_err.s -o a265 2>&1 | grep -v '^elf: wrote ' > a26
 faxx $P/vliwlow.axx $S/vliwlow.s -b a266
 faxx $P/letread.axx $S/letread.s -b a267
 faxx $P/letreadu.axx $S/letread.s -b a268
+faxx $P/hexagon.axx $S/hexagon_dup.s -b a269
+faxx $P/hexagon.axx $S/hexagon_dup_err.s -b a270 2>&1 | grep -v '^raw: wrote ' > a270e
 
 faxx $P/4004.axx $S/4004.s -o a31
 faxx $P/z80.axx $S/z80.s -o a32
@@ -756,6 +760,8 @@ check a265e b265e
 check a266 b266
 check a267 b267
 check a268 b268
+check a269 b269
+check a270e b270e
 
 if [ $FAIL -eq 0 ]; then
     echo "test all passed"

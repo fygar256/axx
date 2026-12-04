@@ -226,7 +226,10 @@ hexagon.axx                         Qualcomm Hexagon V5 to V73 scalar
                                     (mini-language globals); ELF32 objects
                                     with -o (R_HEX_*), every row checked
                                     against llvm-mc 19 and linked with ld.lld
-                                    19
+                                    19; explicit duplexes (duplex a \; b) with
+                                    the ICLASS from the classes of the two
+                                    sub-instructions, checked against llvm-mc
+                                    +duplex (manual 4.9)
 c6000.axx                           TI TMS320C6000 (C674x: the 32-bit
                                     instructions of the C62x, C64x, C64x+,
                                     C67x and C67x+, and the compact 16-bit
@@ -761,6 +764,12 @@ hexagon_reloc.s                     the relocating operands of hexagon.axx
                                     and addends match llvm-mc 19 and the
                                     objects link with ld.lld 19
 hexagon_err.s                       lines hexagon.axx must refuse
+hexagon_dup.s                       duplexes of hexagon.axx (both written
+                                    orders, same-class ordering, stores,
+                                    endloop nops); agrees with llvm-mc +duplex
+hexagon_dup_err.s                   duplexes hexagon.axx must refuse (not
+                                    last, out of range, jumpr r31 with a
+                                    store, stores that would be reordered)
 c6000.s                             test assemble file for c6000.axx: an
                                     even sample of the instruction table
                                     (every 16th) plus execute packets,

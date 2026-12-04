@@ -104,7 +104,7 @@ axx は 1 文字ずつ照合するので、文法はパターンの書き手が�
 | RISC-V | RV64 全体: I/M/A/F/D/Q/Zfh/C、ビット操作、スカラー暗号、H、V 1.0 | llvm-mc、`ld -m elf64lriscv` |
 | MIPS | MIPS I から MIPS64 Release 6、BE/LE、o32/n64、DSP、MSA ほかの拡張 | GNU as / llvm-mc、GNU ld |
 | SPARC | V7/V8/V9、VIS 1–3、UA2005/2007、LEON | llvm-mc、ld.lld |
-| Hexagon | V5〜V73 のスカラー命令（HVX を除く）、パケット、定数拡張子、new-value、endloop | llvm-mc 19 / ld.lld 19 |
+| Hexagon | V5〜V73 のスカラー命令（HVX を除く）、パケット、定数拡張子、new-value、endloop、明示の duplex | llvm-mc 19 / ld.lld 19 |
 | TI C6000 | C674x の 32 ビット命令（C62x・C64x・C64x+・C67x・C67x+）、C64x+ の compact の 16 ビット命令とヘッダ付きフェッチパケット、実行パケット、述語、SPLOOP | tic6x-elf-as 2.43.1 / tic6x-elf-ld |
 | Itanium | IA-64 の全命令、テンプレートのあるバンドル（束の途中の停止）、述語、in/loc/out、gas の @gprel などの演算子 | ia64-linux-gnu-as 2.43.1 / ia64-linux-gnu-ld |
 | レガシー | 68000、6809、6800、6502、Z80、8080、8051、8048、4004 | capstone、objdump、MAME、ucsim。境目とエラーのテストつき |
@@ -136,7 +136,7 @@ make faxx                                                # または ccforth で
 
 ### テスト
 
-`test1` は、パターンファイルとソースの組をすべて caxx と paxx でアセンブルし（それぞれ 270 回）、結果を `cmp` で比べます。`-b` のイメージに加えて、ELF オブジェクト（`-o`、ELF64 と ELF32）、DWARF（`-g`）、リスティング（`-v`）、翻訳されたテキスト（`-V`）、標準エラーの診断も比べます。パターンファイルが拒むべき行を集めた `_err.s` と、範囲の境目の行を集めた `_edge.s` も含まれます。
+`test1` は、パターンファイルとソースの組をすべて caxx と paxx でアセンブルし（それぞれ 272 回）、結果を `cmp` で比べます。`-b` のイメージに加えて、ELF オブジェクト（`-o`、ELF64 と ELF32）、DWARF（`-g`）、リスティング（`-v`）、翻訳されたテキスト（`-V`）、標準エラーの診断も比べます。パターンファイルが拒むべき行を集めた `_err.s` と、範囲の境目の行を集めた `_edge.s` も含まれます。
 
 2 つの実装は差分ファジングでも突き合わせています。そこで見つかった食い違いは `regress.axx` と `regress*.s` に残してあります。
 
