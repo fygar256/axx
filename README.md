@@ -94,7 +94,7 @@ For an imperative assembly language, axx can process the assembly of any process
 
 ## Supported ISAs
 
-`patfile/` ships 93 pattern files. The major ISAs are checked byte for byte against external reference assemblers, and their ELF output links directly.
+`patfile/` ships 36 pattern files for processor ISAs and the translators, and `testpat/` 57 more that test the features of axx. The major ISAs are checked byte for byte against external reference assemblers, and their ELF output links directly.
 
 | ISA | Coverage | Checked against / links with |
 | --- | --- | --- |
@@ -183,8 +183,10 @@ LLVM's AsmMatcher needed dedicated handling for Hexagon's mnemonic-less `r0 = r1
 | Path | Contents |
 | --- | --- |
 | `axx.py`, `caxx.c`, `faxx.fs`, `faxxsrc/` | the three implementations |
-| `patfile/` | pattern files (`*.axx`) |
-| `asmsrc/` | assembly sources and test files (`*.s`, `*.tsv`) |
+| `patfile/` | pattern files for processor ISAs and the translators (`*.axx`) |
+| `asmsrc/` | assembly sources for them (`*.s`) |
+| `testpat/` | pattern files that test the features of axx (`*.axx`) |
+| `testsrc/` | assembly sources for them (`*.s`, `*.tsv`) |
 | `bfsh/` | build and run scripts for the Brainfuck interpreters |
 | `aarch64tox64/` | the AArch64 → x86\_64 port of the Brainfuck interpreter |
 | `test1` | the cross-check of the implementations |

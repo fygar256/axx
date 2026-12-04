@@ -38,7 +38,7 @@
 /*   axx elfpair.axx elfpair.s -o out.o
 /* =================================================================== */
 
-.include "riscv64.axx"
+.include "../patfile/riscv64.axx"
 
 /* --- types this file adds to riscv64.axx -------------------------- */
 .elftype::add32::35            /* R_RISCV_ADD32                     */

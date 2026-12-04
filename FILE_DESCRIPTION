@@ -1,7 +1,9 @@
 File description
 
-The repository keeps the pattern files (*.axx) in patfile/ and the assembly
-sources (*.s, with the .tsv files they import) in asmsrc/. In a flat working
+The repository keeps the pattern files (*.axx) for processor ISAs (and the
+translators) in patfile/ and their assembly sources (*.s) in asmsrc/. The
+pattern files that test the features of axx itself go in testpat/ and their
+sources (*.s, with the .tsv files they import) in testsrc/. In a flat working
 directory they all sit side by side; test1 and the scripts accept either
 layout. Below, the files are listed by directory and then by subject.
 
@@ -276,6 +278,40 @@ itanium.axx                         Intel Itanium (IA-64): all the instructions
                                     number, every line checked against
                                     ia64-linux-gnu-as 2.43.1 and linked with
                                     ia64-linux-gnu-ld (manual 4.11)
+bf.axx                              brainfuck virtual CPU system
+
+-------------------------------------------------------------------------------
+patfile/: translators (.textmode, -V)
+-------------------------------------------------------------------------------
+intel2att.axx                       translates x86-64 Intel syntax source into
+                                    AT&T syntax source text: .textmode with
+                                    `!Y` symbol captures for the register and
+                                    mnemonic sets, `!L` captures so labels and
+                                    expressions keep the spelling they had in
+                                    the input, and the macro layer (`!def` /
+                                    `!while`) to generate the 28
+                                    memory-operand shapes for every operand
+                                    size. swaps the operand order, adds `%` to
+                                    registers and `$` to immediates, rewrites
+                                    [base+index*scale+disp] as
+                                    disp(%base,%index,scale), and derives the
+                                    b / w / l / q suffix (manual 3.18)
+8080toz80.axx                       translates Intel 8080 source into Zilog
+                                    Z80 source text: .textmode, `!L` captures
+                                    and `{{.exp()}}`, so labels and
+                                    expressions keep the spelling they had in
+                                    the input (manual 3.18)
+a64tox64_axx.axx                    translates AArch64 assembly into x86_64
+                                    assembly in the notation of x86_64.axx:
+                                    register mapping, calling-convention glue
+                                    and syscall remapping via a small runtime
+                                    (a64rt_axx*.s). the translated
+                                    bf_aarch64.s runs mandelbrot.bf (manual
+                                    3.18)
+
+-------------------------------------------------------------------------------
+testpat/: VLIW / EPIC, the mini language and other test pattern files
+-------------------------------------------------------------------------------
 vliw.axx                            test pattern file for VLIW
 epicsketch.axx                      test pattern file for Itanium-style EPIC
                                     (a small sketch; formerly itanium.axx)
@@ -356,11 +392,10 @@ vliwrelocf.axx                      the same in a fixed bundle whose slots are
 vliwrelocx.axx                      the same in a little-endian fixed bundle:
                                     the position is the bundle's address plus
                                     the slot number (the IA-64 psABI form)
-bf.axx                              brainfuck virtual CPU system
 test.axx                            test pattern file of some CPUs
 
 -------------------------------------------------------------------------------
-patfile/: pattern files for features of the pattern language
+testpat/: pattern files for features of the pattern language
 -------------------------------------------------------------------------------
 arrindex.axx                        the array-symbol features: bare names as
                                     items, a name used as a subscript, and
@@ -445,7 +480,7 @@ as_uerr.axx                         the errors of .as in an .unordered file:
                                     cycles (manual 3.7.12)
 
 -------------------------------------------------------------------------------
-patfile/: pattern files for the ELF output (-o)
+testpat/: pattern files for the ELF output (-o)
 -------------------------------------------------------------------------------
 elftype.axx                         .elftype: a relocation type name defined
                                     in the pattern file, written in .reloc and
@@ -514,36 +549,7 @@ elfrel.axx                          a REL machine whose relocations live in
                                     the instruction (manual 3.7.7, 3.7.9)
 
 -------------------------------------------------------------------------------
-patfile/: translators (.textmode, -V)
--------------------------------------------------------------------------------
-intel2att.axx                       translates x86-64 Intel syntax source into
-                                    AT&T syntax source text: .textmode with
-                                    `!Y` symbol captures for the register and
-                                    mnemonic sets, `!L` captures so labels and
-                                    expressions keep the spelling they had in
-                                    the input, and the macro layer (`!def` /
-                                    `!while`) to generate the 28
-                                    memory-operand shapes for every operand
-                                    size. swaps the operand order, adds `%` to
-                                    registers and `$` to immediates, rewrites
-                                    [base+index*scale+disp] as
-                                    disp(%base,%index,scale), and derives the
-                                    b / w / l / q suffix (manual 3.18)
-8080toz80.axx                       translates Intel 8080 source into Zilog
-                                    Z80 source text: .textmode, `!L` captures
-                                    and `{{.exp()}}`, so labels and
-                                    expressions keep the spelling they had in
-                                    the input (manual 3.18)
-a64tox64_axx.axx                    translates AArch64 assembly into x86_64
-                                    assembly in the notation of x86_64.axx:
-                                    register mapping, calling-convention glue
-                                    and syscall remapping via a small runtime
-                                    (a64rt_axx*.s). the translated
-                                    bf_aarch64.s runs mandelbrot.bf (manual
-                                    3.18)
-
--------------------------------------------------------------------------------
-patfile/: regression
+testpat/: regression
 -------------------------------------------------------------------------------
 regress.axx                         disagreements between the implementations
                                     found by differential fuzzing, kept as a
@@ -845,139 +851,8 @@ itanium_err.s                       lines itanium.axx must refuse, under -b
                                     and -o (no frame, units, ranges, @fptr
                                     with an addend, templates that do not
                                     exist)
-vliw.s                              test assemble file for vliw.axx and
-                                    epicsketch.axx
-vliwlow.s                           test assemble file for vliwlow.axx
-vliwcont.s                          for vliw.axx and epicsketch.axx: bundles
-                                    split over several lines with a trailing
-                                    !! or a leading !! (comments and blank
-                                    lines in between, a label on the first
-                                    line)
-vliwint.s                           for vliw.axx and epicsketch.axx: the same
-                                    bundle continuations fed to interactive
-                                    mode on standard input (a leading !!
-                                    reassembles the previous line), and the
-                                    errors of empty slots
-vliw_err.s                          for vliw.axx: empty slots and a packet
-                                    whose instructions do not fit, which used
-                                    to be dropped or cut down without an error;
-                                    a !! line followed by an empty slot and a
-                                    last line ending with !!; the .equ error
-                                    for text after the argument shows !! as
-                                    written
-vliwslot.s                          for vliwslot.axx and vliwslote.axx: !!#
-                                    in bundles written on one line, with a
-                                    trailing !! and with a leading !!, and
-                                    in a line that is not a bundle
-vliwmode.s                          for vliwvar.axx, vliwpack.axx and
-                                    vliwnop.axx: bundles that cross a fetch
-                                    packet boundary (labels and $$ moved past
-                                    the padding), a label on a line of its
-                                    own, and an .org that starts a packet in
-                                    the middle of a word
-vliwmode_err.s                      for vliwmode_err.axx: a packet larger
-                                    than a fetch packet and a NOP instruction
-                                    whose size is not one slot
-vliwgen.s                           for vliwgen.axx: sorted and reordered
-                                    bundles, index sets, stops inside a bundle
-vliwgen_err.s                       for vliwgen.axx and vliwdir_err.axx: a
-                                    bundle with no EPIC:: line, !!& without
-                                    .vliwsub, and the declaration errors
-vliwsub.s                           for vliwsub.axx and vliwsubn.axx: nested
-                                    bundles in var packets
-vliwsub_err.s                       for vliwsub.axx: too many instructions in
-                                    a nested bundle, lines outside their scope
-                                    and empty slots
-vliwreloc.s                         for vliwreloc.axx, vliwrelocp.axx,
-                                    vliwrelocf.axx and vliwrelocx.axx:
-                                    absolute and PC-relative references to an
-                                    external, a local and a data label in the
-                                    second and later slots of bundles
 bf.s                                hello world for the brainfuck virtual CPU
                                     (bf.axx)
-test.s                              test assemble file for test.axx
-
--------------------------------------------------------------------------------
-asmsrc/: test sources for the pattern-language features
--------------------------------------------------------------------------------
-arrindex.s                          test assemble file for arrindex.axx
-symcap.s                            test assemble file for symcap.axx
-echo.s                              test assemble file for echo.axx
-passthru.s                          test assemble file for passthru.axx
-datadir.s                           test assemble file for datadir.axx,
-                                    datadirbe.axx and datadirw.axx: numbers,
-                                    strings, labels and relocations under -o
-datadir_err.s                       assembled with datadir.axx: out-of-range
-                                    values, missing values, strings outside
-                                    .db and trailing text
-textmode.s                          test assemble file for textmode.axx
-callstr.s                           test assemble file for callstr.axx
-expcap.s                            test assemble file for expcap.axx
-exprmiss.s                          test assemble file for exprmiss.axx
-ministr.s                           test assemble file for ministr.axx
-islinked.s                          test assemble file for islinked.axx (-o
-                                    and -b)
-letglobal.s                         test assemble file for letglobal.axx
-letglobal_err.s                     for letglobal_err.axx and letdecl_err.axx
-letread.s                           for letread.axx and letreadu.axx
-arrcat.s                            test assemble file for arrcat.axx
-arrcat_err.s                        test assemble file for arrcat_err.axx
-labelcolon.s                        test assemble file for labelcolon.axx
-endsub.s                            test assemble file for endsub.axx
-unordered.s                         test assemble file for unordered.axx
-as.s                                test assemble file for as.axx (-b, and -o
-                                    with -m 62 for the .reloc part)
-as_unord.s                          test assemble file for as_unord.axx
-as_err.s                            assembled with as_err.axx and as_uerr.axx:
-                                    the diagnostics of .as
-
--------------------------------------------------------------------------------
-asmsrc/: test sources for the ELF output (-o)
--------------------------------------------------------------------------------
-elftype.s                           test assemble file for elftype.axx. build
-                                    it with -o and -m 62 to see the
-                                    relocations
-elfgen.s                            test assemble file for elfgen.axx. build
-                                    it with -o to see the relocations and the
-                                    ELF header fields
-elfprio.s                           test assemble file for elfprio.axx. build
-                                    it with -o to see which rank decided each
-                                    relocation
-elfpair.s                           test assemble file for elfpair.axx. the
-                                    relocations, the group and the section
-                                    headers match llvm-mc's for the same code
-elfcfi.s                            test assemble file for elfcfi.axx. the
-                                    .eh_frame rows llvm-dwarfdump reads match
-                                    those of llvm-mc's object for the same
-                                    code
-cfiptr.s                            test assemble file for elfcfi.axx:
-                                    .cfi_personality / .cfi_lsda with absolute
-                                    and PC-relative pointer encodings of 2, 4
-                                    and 8 bytes; the relocation types match
-                                    llvm-mc's (an absolute 4-byte pointer used
-                                    to get R_X86_64_PC32)
-elfmips.s                           test assemble file for elfmips.axx. the
-                                    words and relocations match llvm-mc's, and
-                                    so does the result of linking with ld.lld
-elfmips64.s                         test assemble file for elfmips64.axx.
-                                    readelf -r shows the three types of each
-                                    entry, as for llvm-mc's object
-elfword.s                           test assemble file for elfword.axx
-elfsec.s                            test assemble file for elfsec.axx. build
-                                    it with -o and read the section headers.
-                                    the .note.axx section is a well-formed ELF
-                                    note, so `readelf -n` reads it and the
-                                    SHT_NOTE alignment can be checked
-elfsym.s                            test assemble file for elfsym.axx. build
-                                    it with -o and read the symbol table: the
-                                    types, sizes, bindings, visibilities, the
-                                    st_other byte and the SHN_COMMON symbol
-                                    are all written from the source
-elfrel.s                            test assemble file for elfrel.axx. build
-                                    it with -o: the instruction words and the
-                                    relocations match llvm-mc's for the same
-                                    code, and the object links with
-                                    ld.lld -m armelf
 
 -------------------------------------------------------------------------------
 asmsrc/: translator inputs and runtime
@@ -1056,7 +931,142 @@ bf_sparc.s                          brainfuck interpreter for SPARC V9
                                     no R_SPARC_WDISP22 / 19 / 16
 
 -------------------------------------------------------------------------------
-asmsrc/: regression and assembler behaviour
+testsrc/: test sources for the VLIW / EPIC and other test pattern files
+-------------------------------------------------------------------------------
+vliw.s                              test assemble file for vliw.axx and
+                                    epicsketch.axx
+vliwlow.s                           test assemble file for vliwlow.axx
+vliwcont.s                          for vliw.axx and epicsketch.axx: bundles
+                                    split over several lines with a trailing
+                                    !! or a leading !! (comments and blank
+                                    lines in between, a label on the first
+                                    line)
+vliwint.s                           for vliw.axx and epicsketch.axx: the same
+                                    bundle continuations fed to interactive
+                                    mode on standard input (a leading !!
+                                    reassembles the previous line), and the
+                                    errors of empty slots
+vliw_err.s                          for vliw.axx: empty slots and a packet
+                                    whose instructions do not fit, which used
+                                    to be dropped or cut down without an error;
+                                    a !! line followed by an empty slot and a
+                                    last line ending with !!; the .equ error
+                                    for text after the argument shows !! as
+                                    written
+vliwslot.s                          for vliwslot.axx and vliwslote.axx: !!#
+                                    in bundles written on one line, with a
+                                    trailing !! and with a leading !!, and
+                                    in a line that is not a bundle
+vliwmode.s                          for vliwvar.axx, vliwpack.axx and
+                                    vliwnop.axx: bundles that cross a fetch
+                                    packet boundary (labels and $$ moved past
+                                    the padding), a label on a line of its
+                                    own, and an .org that starts a packet in
+                                    the middle of a word
+vliwmode_err.s                      for vliwmode_err.axx: a packet larger
+                                    than a fetch packet and a NOP instruction
+                                    whose size is not one slot
+vliwgen.s                           for vliwgen.axx: sorted and reordered
+                                    bundles, index sets, stops inside a bundle
+vliwgen_err.s                       for vliwgen.axx and vliwdir_err.axx: a
+                                    bundle with no EPIC:: line, !!& without
+                                    .vliwsub, and the declaration errors
+vliwsub.s                           for vliwsub.axx and vliwsubn.axx: nested
+                                    bundles in var packets
+vliwsub_err.s                       for vliwsub.axx: too many instructions in
+                                    a nested bundle, lines outside their scope
+                                    and empty slots
+vliwreloc.s                         for vliwreloc.axx, vliwrelocp.axx,
+                                    vliwrelocf.axx and vliwrelocx.axx:
+                                    absolute and PC-relative references to an
+                                    external, a local and a data label in the
+                                    second and later slots of bundles
+test.s                              test assemble file for test.axx
+
+-------------------------------------------------------------------------------
+testsrc/: test sources for the pattern-language features
+-------------------------------------------------------------------------------
+arrindex.s                          test assemble file for arrindex.axx
+symcap.s                            test assemble file for symcap.axx
+echo.s                              test assemble file for echo.axx
+passthru.s                          test assemble file for passthru.axx
+datadir.s                           test assemble file for datadir.axx,
+                                    datadirbe.axx and datadirw.axx: numbers,
+                                    strings, labels and relocations under -o
+datadir_err.s                       assembled with datadir.axx: out-of-range
+                                    values, missing values, strings outside
+                                    .db and trailing text
+textmode.s                          test assemble file for textmode.axx
+callstr.s                           test assemble file for callstr.axx
+expcap.s                            test assemble file for expcap.axx
+exprmiss.s                          test assemble file for exprmiss.axx
+ministr.s                           test assemble file for ministr.axx
+islinked.s                          test assemble file for islinked.axx (-o
+                                    and -b)
+letglobal.s                         test assemble file for letglobal.axx
+letglobal_err.s                     for letglobal_err.axx and letdecl_err.axx
+letread.s                           for letread.axx and letreadu.axx
+arrcat.s                            test assemble file for arrcat.axx
+arrcat_err.s                        test assemble file for arrcat_err.axx
+labelcolon.s                        test assemble file for labelcolon.axx
+endsub.s                            test assemble file for endsub.axx
+unordered.s                         test assemble file for unordered.axx
+as.s                                test assemble file for as.axx (-b, and -o
+                                    with -m 62 for the .reloc part)
+as_unord.s                          test assemble file for as_unord.axx
+as_err.s                            assembled with as_err.axx and as_uerr.axx:
+                                    the diagnostics of .as
+
+-------------------------------------------------------------------------------
+testsrc/: test sources for the ELF output (-o)
+-------------------------------------------------------------------------------
+elftype.s                           test assemble file for elftype.axx. build
+                                    it with -o and -m 62 to see the
+                                    relocations
+elfgen.s                            test assemble file for elfgen.axx. build
+                                    it with -o to see the relocations and the
+                                    ELF header fields
+elfprio.s                           test assemble file for elfprio.axx. build
+                                    it with -o to see which rank decided each
+                                    relocation
+elfpair.s                           test assemble file for elfpair.axx. the
+                                    relocations, the group and the section
+                                    headers match llvm-mc's for the same code
+elfcfi.s                            test assemble file for elfcfi.axx. the
+                                    .eh_frame rows llvm-dwarfdump reads match
+                                    those of llvm-mc's object for the same
+                                    code
+cfiptr.s                            test assemble file for elfcfi.axx:
+                                    .cfi_personality / .cfi_lsda with absolute
+                                    and PC-relative pointer encodings of 2, 4
+                                    and 8 bytes; the relocation types match
+                                    llvm-mc's (an absolute 4-byte pointer used
+                                    to get R_X86_64_PC32)
+elfmips.s                           test assemble file for elfmips.axx. the
+                                    words and relocations match llvm-mc's, and
+                                    so does the result of linking with ld.lld
+elfmips64.s                         test assemble file for elfmips64.axx.
+                                    readelf -r shows the three types of each
+                                    entry, as for llvm-mc's object
+elfword.s                           test assemble file for elfword.axx
+elfsec.s                            test assemble file for elfsec.axx. build
+                                    it with -o and read the section headers.
+                                    the .note.axx section is a well-formed ELF
+                                    note, so `readelf -n` reads it and the
+                                    SHT_NOTE alignment can be checked
+elfsym.s                            test assemble file for elfsym.axx. build
+                                    it with -o and read the symbol table: the
+                                    types, sizes, bindings, visibilities, the
+                                    st_other byte and the SHN_COMMON symbol
+                                    are all written from the source
+elfrel.s                            test assemble file for elfrel.axx. build
+                                    it with -o: the instruction words and the
+                                    relocations match llvm-mc's for the same
+                                    code, and the object links with
+                                    ld.lld -m armelf
+
+-------------------------------------------------------------------------------
+testsrc/: regression and assembler behaviour
 -------------------------------------------------------------------------------
 regress.s                           test assemble file for regress.axx (-V
                                     text)

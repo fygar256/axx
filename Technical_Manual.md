@@ -53,8 +53,10 @@ this directory. `make install` does not install `axx`, so with the installed
 programs type `paxx` (Python), `caxx` (C) or `faxx` (Forth) instead. The `axx`
 in the examples that follow can be read as any of them.
 
-In the repository the pattern files live in `patfile/` and the assembly sources
-in `asmsrc/`. The examples further down write the bare file names for
+In the repository the pattern files for processor ISAs (and the translators)
+live in `patfile/` and their assembly sources in `asmsrc/`; the pattern files
+that test the features of axx live in `testpat/` and their sources in
+`testsrc/`. The examples further down write the bare file names for
 readability; running them on a fresh clone needs the directory in front, as
 above.
 

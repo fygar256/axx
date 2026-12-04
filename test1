@@ -1,10 +1,13 @@
 #!/bin/sh
 
-# パターンファイルとアセンブリソースの置き場。リポジトリでは patfile/ と
-# asmsrc/ に分かれ、作業場ではどちらも同じ階層にある。どちらでもそのまま
-# 走るようにここで決める（パスを手で書き換えると組を落としやすい）。
-P=patfile; [ -d "$P" ] || P=.
-S=asmsrc;  [ -d "$S" ] || S=.
+# パターンファイルとアセンブリソースの置き場。プロセッサの ISA 用は patfile/ と
+# asmsrc/、axx の機能を試すテスト用は testpat/ と testsrc/ に分かれる。どこも
+# 無ければ同じ階層を見る。どちらでもそのまま走るようにここで決める（パスを
+# 手で書き換えると組を落としやすい）。
+P=patfile;  [ -d "$P" ]  || P=.
+S=asmsrc;   [ -d "$S" ]  || S=.
+TP=testpat; [ -d "$TP" ] || TP=.
+TS=testsrc; [ -d "$TS" ] || TS=.
 
 caxx $P/4004.axx $S/4004.s -b b0
 caxx $P/z80.axx $S/z80.s -b b1
@@ -15,40 +18,40 @@ caxx $P/8080.axx $S/8080.s -b b5
 caxx $P/8048.axx $S/8048.s -b b6
 caxx $P/8051.axx $S/8051.s -b b7
 caxx $P/68000.axx $S/68000.s -b b8
-caxx $P/vliw.axx $S/vliw.s -b b9
-caxx $P/epicsketch.axx $S/vliw.s -b b10
+caxx $TP/vliw.axx $TS/vliw.s -b b9
+caxx $TP/epicsketch.axx $TS/vliw.s -b b10
 caxx $P/x86_64.axx $S/hello.s -b b11
 caxx $P/x86_64m.axx $S/hello.s -b b12
 caxx $P/aarch64_logical_mini.axx $S/aarch64_logical_mini_demo.s -b b13
 caxx $P/bf.axx $S/bf.s -b b14
-caxx $P/arrindex.axx $S/arrindex.s -b b15
-caxx $P/passthru.axx $S/passthru.s -b b16
-caxx $P/textmode.axx $S/textmode.s -b b17
+caxx $TP/arrindex.axx $TS/arrindex.s -b b15
+caxx $TP/passthru.axx $TS/passthru.s -b b16
+caxx $TP/textmode.axx $TS/textmode.s -b b17
 caxx $P/8080toz80.axx $S/hello8080.s -b b18
-caxx $P/textmode.axx $S/textmode.s -V > b19
+caxx $TP/textmode.axx $TS/textmode.s -V > b19
 caxx $P/8080toz80.axx $S/hello8080.s -V > b20
 caxx $P/aarch64.axx $S/aarch64.s -b b21
-caxx $P/elftype.axx $S/elftype.s -o b22 -m 62
-caxx $P/elfgen.axx $S/elfgen.s -o b23
-caxx $P/symcap.axx $S/symcap.s -b b24
-caxx $P/echo.axx $S/echo.s -b b25 2>&1 | grep -v '^raw: wrote ' > b25e
-caxx $P/elfprio.axx $S/elfprio.s -o b26
-caxx $P/elfsec.axx $S/elfsec.s -o b27
-caxx $P/endsub.axx $S/endsub.s -b b28
+caxx $TP/elftype.axx $TS/elftype.s -o b22 -m 62
+caxx $TP/elfgen.axx $TS/elfgen.s -o b23
+caxx $TP/symcap.axx $TS/symcap.s -b b24
+caxx $TP/echo.axx $TS/echo.s -b b25 2>&1 | grep -v '^raw: wrote ' > b25e
+caxx $TP/elfprio.axx $TS/elfprio.s -o b26
+caxx $TP/elfsec.axx $TS/elfsec.s -o b27
+caxx $TP/endsub.axx $TS/endsub.s -b b28
 caxx $P/intel2att.axx $S/intel2att.s -b b29
 caxx $P/intel2att.axx $S/intel2att.s -V > b30
 # 番号が飛んでいるのは、下の 31〜110 を付け替えずに後から足したためである。
-caxx $P/elfsym.axx $S/elfsym.s -o b111
+caxx $TP/elfsym.axx $TS/elfsym.s -o b111
 caxx $P/riscv64.axx $S/riscv64.s -o b112
-caxx $P/elfrel.axx $S/elfrel.s -o b113
+caxx $TP/elfrel.axx $TS/elfrel.s -o b113
 caxx $P/aarch64.axx -m 183 --elfdesc > b114
-caxx $P/elfpair.axx $S/elfpair.s -o b115
-caxx $P/elfmips.axx $S/elfmips.s -o b116
-caxx $P/elfmips64.axx $S/elfmips64.s -o b117
-caxx $P/elfword.axx $S/elfword.s -o b118
-caxx $P/elfpair.axx --elfdesc > b119
-caxx $P/elfcfi.axx $S/elfcfi.s -o b120
-caxx $P/elfcfi.axx $S/elfcfi.s -m 3 -f 32 -o b121
+caxx $TP/elfpair.axx $TS/elfpair.s -o b115
+caxx $TP/elfmips.axx $TS/elfmips.s -o b116
+caxx $TP/elfmips64.axx $TS/elfmips64.s -o b117
+caxx $TP/elfword.axx $TS/elfword.s -o b118
+caxx $TP/elfpair.axx --elfdesc > b119
+caxx $TP/elfcfi.axx $TS/elfcfi.s -o b120
+caxx $TP/elfcfi.axx $TS/elfcfi.s -m 3 -f 32 -o b121
 # MIPS 4 種（mips_isa.axx を共有する前置きファイル）で mips.s の全行を組む。
 caxx $P/mips.axx $S/mips.s -b b122
 caxx $P/mipsel.axx $S/mips.s -b b123
@@ -76,23 +79,23 @@ caxx $P/mipsr6.axx $S/mipsr6.s -o b142
 caxx $P/mipsr6el.axx $S/mipsr6.s -o b143
 caxx $P/mips64r6.axx $S/mipsr6.s -o b144
 caxx $P/mips64r6el.axx $S/mipsr6.s -o b145
-caxx $P/unordered.axx $S/unordered.s -b b146
+caxx $TP/unordered.axx $TS/unordered.s -b b146
 caxx $P/a64tox64_axx.axx $S/bf_aarch64.s -V > b147
 caxx $P/a64tox64_axx.axx $S/bf_aarch64.s -b b148
-caxx $P/expcap.axx $S/expcap.s -V -b b149 > b149t
-caxx $P/ministr.axx $S/ministr.s -b b150 2>&1 | grep -v '^raw: wrote ' > b150e
+caxx $TP/expcap.axx $TS/expcap.s -V -b b149 > b149t
+caxx $TP/ministr.axx $TS/ministr.s -b b150 2>&1 | grep -v '^raw: wrote ' > b150e
 # 差分ファジングで見つけて直した食い違いの回帰テスト。正常系は -V のテキスト、
 # エラー系は標準エラーの診断を比べる（エラーなので出力ファイルは書かれない）。
-caxx $P/regress.axx $S/regress.s -V > b151
-caxx $P/regress.axx $S/regresserr.s -b b152 2>&1 | grep -v '^raw: wrote ' > b152e
+caxx $TP/regress.axx $TS/regress.s -V > b151
+caxx $TP/regress.axx $TS/regresserr.s -b b152 2>&1 | grep -v '^raw: wrote ' > b152e
 # SPARC: sparc_test.s の全行、sparc_reloc.s のリロケーション、bf_sparc.s の ELF
 caxx $P/sparc.axx $S/sparc_test.s -b b153
 caxx $P/sparc.axx $S/sparc_reloc.s -o b154
 caxx $P/sparc.axx $S/bf_sparc.s -o b155 2>/dev/null
 # 回帰テストの続き: -o では .org を後ろへ戻せない（標準エラーの診断で比べる）、
 # 改行が CR だけのファイルと UTF-8 でないバイトを含む行の -v の一覧
-caxx $P/z80.axx $S/regresself.s -o b156 2>&1 | grep -v '^elf: ' > b156e
-caxx $P/regress.axx $S/regresscr.s -v > b157
+caxx $P/z80.axx $TS/regresself.s -o b156 2>&1 | grep -v '^elf: ' > b156e
+caxx $TP/regress.axx $TS/regresscr.s -v > b157
 # PowerPC64: DS / DQ 形式の欄（.reloc の第 4 欄）と、label-$$ と書いた PC 相対の
 # データ（.elfpcguess）。-o の ELF で比べる。両方のバイト順。
 caxx $P/ppc64.axx $S/ppc64_reloc2.s -o b158
@@ -109,7 +112,7 @@ caxx $P/mips64el.axx $S/mips64_reloc2.s -o b163
 # （.elfresolve）、PC 相対のデータ（R_SPARC_DISP*）。
 caxx $P/sparc.axx $S/sparc_reloc2.s -o b164
 # -b で、先頭でないセクション（入り直した後も）にある分岐の変位。
-caxx $P/x86_64.axx $S/bsection.s -b b165
+caxx $P/x86_64.axx $TS/bsection.s -b b165
 # AArch64: 命令とデータの再配置、セクション内の分岐の解決（.elfresolve / .elfencode）。
 caxx $P/aarch64.axx $S/aarch64_reloc.s -o b166
 # x86-64: CALL / JMP / Jcc の近い形と短い形、RIP 相対の参照、絶対アドレッシングの
@@ -118,7 +121,7 @@ caxx $P/aarch64.axx $S/aarch64_reloc.s -o b166
 caxx $P/x86_64.axx $S/x86_64_reloc.s -o b167
 caxx $P/x86_64m.axx $S/x86_64_reloc.s -o b168
 # 式・因子のあるべきところに式・因子が無い行は当たらず、.passthru で素通しされる。
-caxx $P/exprmiss.axx $S/exprmiss.s -V -b b169 > b169t
+caxx $TP/exprmiss.axx $TS/exprmiss.s -V -b b169 > b169t
 # --elfdesc の .elfanchor と .elfresolve の並び（RISC-V は両方を宣言する）。
 caxx $P/riscv64full.axx --elfdesc > b170
 # x86-64: R8-R15 の REX（[disp+index]・CR / DR・VMREAD / VMWRITE・PEXTR*・MOVDG / MOVQG）。
@@ -149,12 +152,12 @@ caxx $P/8048.axx $S/8048_edge.s -b b189
 caxx $P/4004.axx $S/4004_edge.s -b b190
 caxx $P/4004.axx $S/4004_err.s -b b191 2>&1 | grep -v '^raw: wrote ' > b191e
 # -i のインポートファイルの値（符号・0x・前後の空白・64 ビット超え、読めない値は行ごと捨てる）。
-caxx $P/z80.axx $S/import_test.s -i $S/import_test.tsv -b b192
-caxx $P/z80.axx $S/import_test_err.s -i $S/import_test_err.tsv -b b193 2>&1 | grep -v '^raw: wrote ' > b193e
+caxx $P/z80.axx $TS/import_test.s -i $TS/import_test.tsv -b b192
+caxx $P/z80.axx $TS/import_test_err.s -i $TS/import_test_err.tsv -b b193 2>&1 | grep -v '^raw: wrote ' > b193e
 # -v の一覧で .include の行と include 先の行が分かれること、.section を書かないときの
 # -o の .text が末尾の .org まで届くこと。
-caxx $P/z80.axx $S/listinc.s -v > b194
-caxx $P/z80.axx $S/listinc.s -o b195
+caxx $P/z80.axx $TS/listinc.s -v > b194
+caxx $P/z80.axx $TS/listinc.s -o b195
 # AArch64 / RISC-V の範囲の境目（llvm-mc 19 と照合）: 4 の倍数でない PC 相対と ADRP の範囲、
 # SVE の DUP / MOV / MUL / SMAX の即値、c.lui の -32 / 0xfffe0。
 caxx $P/aarch64.axx $S/aarch64_edge.s -b b196
@@ -167,52 +170,52 @@ caxx $P/sparc.axx $S/sparc_err.s -b b201 2>&1 | grep -v '^raw: wrote ' > b201e
 # 前方参照の .equ が 16 段を超える連鎖（-d の収束の回数も比べる）と、連鎖で延びた反復の
 # 中での振動の報告。行末の \ の継続が !include 先でもつながること、./ を含むパスで渡した
 # ソースの .include / !include 先の名前。標準出力へ書けないときの報告（/dev/full）。
-caxx $P/z80.axx $S/relaxchain.s -d -b b202 2>&1 | grep -v '^raw: wrote ' > b202e
-caxx $P/6502.axx $S/relaxosc_err.s -b b203 2>&1 | grep -v '^raw: wrote ' > b203e
-caxx $P/z80.axx ./$S/contin.s -v > b204
+caxx $P/z80.axx $TS/relaxchain.s -d -b b202 2>&1 | grep -v '^raw: wrote ' > b202e
+caxx $P/6502.axx $TS/relaxosc_err.s -b b203 2>&1 | grep -v '^raw: wrote ' > b203e
+caxx $P/z80.axx ./$TS/contin.s -v > b204
 caxx $P/z80.axx $S/z80.s -v > /dev/full 2> b205e
 caxx $P/z80.axx $S/z80.s -P > /dev/full 2>> b205e
-caxx $P/elfcfi.axx $S/cfiptr.s -o b206
-caxx $P/regress.axx stdin -v < $S/regresscr.s > b207
-caxx $P/x86_64.axx $S/reloctype.s -o b208
-caxx $P/z80.axx $S/labelc_err.s -b b209 2>&1 | grep -v '^raw: wrote ' > b209e
-caxx $P/vliw.axx $S/vliw_err.s -b b210 2>&1 | grep -v '^raw: wrote ' > b210e
-caxx $P/z80.axx $S/dirjunk_err.s -b b211 2>&1 | grep -v '^raw: wrote ' > b211e
-caxx $P/datadir.axx $S/datadir.s -v > b212
-caxx $P/datadirbe.axx $S/datadir.s -v > b213
-caxx $P/datadirw.axx $S/datadir.s -v > b214
-caxx $P/datadir.axx $S/datadir.s -o b215
-caxx $P/datadir.axx $S/datadir_err.s -b b216 2>&1 | grep -v '^raw: wrote ' > b216e
-caxx $P/callstr.axx $S/callstr.s -b b217
-caxx $P/callstr.axx $S/callstr.s -V > b218t
-caxx $P/as.axx $S/as.s -b b219
-caxx $P/as.axx $S/as.s -m 62 -o b220
-caxx $P/as_unord.axx $S/as_unord.s -b b221
-caxx $P/as_err.axx $S/as_err.s -b b222 2>&1 | grep -v '^raw: wrote ' > b222e
-caxx $P/as_uerr.axx $S/as_err.s -b b223 2>&1 | grep -v '^raw: wrote ' > b223e
-caxx $P/vliw.axx $S/vliwcont.s -b b224
-caxx $P/epicsketch.axx $S/vliwcont.s -b b225
-caxx $P/vliw.axx $S/vliwcont.s -v > b226
-caxx $P/vliw.axx < $S/vliwint.s > b227 2>&1
-caxx $P/epicsketch.axx < $S/vliwint.s > b228 2>&1
-caxx $P/vliwslot.axx $S/vliwslot.s -b b229
-caxx $P/vliwslote.axx $S/vliwslot.s -b b230
-caxx $P/vliwvar.axx $S/vliwmode.s -b b231
-caxx $P/vliwpack.axx $S/vliwmode.s -b b232
-caxx $P/vliwnop.axx $S/vliwmode.s -b b233
-caxx $P/vliwpack.axx $S/vliwmode.s -v > b234
-caxx $P/vliwmode_err.axx $S/vliwmode_err.s -b b235 2>&1 | grep -v '^raw: wrote ' > b235e
-caxx $P/vliwreloc.axx $S/vliwreloc.s -o b236
-caxx $P/vliwrelocp.axx $S/vliwreloc.s -o b237
-caxx $P/vliwrelocf.axx $S/vliwreloc.s -o b238
-caxx $P/vliwrelocx.axx $S/vliwreloc.s -o b239
-caxx $P/letglobal.axx $S/letglobal.s -b b240
-caxx $P/letglobal.axx $S/letglobal.s -v > b241
-caxx $P/letglobal_err.axx $S/letglobal_err.s -b b242 2>&1 | grep -v '^raw: wrote ' > b242e
-caxx $P/letdecl_err.axx $S/letglobal_err.s -b b243 2>&1 | grep -v '^raw: wrote ' > b243e
-caxx $P/arrcat.axx $S/arrcat.s -b b244
-caxx $P/arrcat_err.axx $S/arrcat_err.s -b b245 2>&1 | grep -v '^raw: wrote ' > b245e
-caxx $P/labelcolon.axx $S/labelcolon.s -v > b246
+caxx $TP/elfcfi.axx $TS/cfiptr.s -o b206
+caxx $TP/regress.axx stdin -v < $TS/regresscr.s > b207
+caxx $P/x86_64.axx $TS/reloctype.s -o b208
+caxx $P/z80.axx $TS/labelc_err.s -b b209 2>&1 | grep -v '^raw: wrote ' > b209e
+caxx $TP/vliw.axx $TS/vliw_err.s -b b210 2>&1 | grep -v '^raw: wrote ' > b210e
+caxx $P/z80.axx $TS/dirjunk_err.s -b b211 2>&1 | grep -v '^raw: wrote ' > b211e
+caxx $TP/datadir.axx $TS/datadir.s -v > b212
+caxx $TP/datadirbe.axx $TS/datadir.s -v > b213
+caxx $TP/datadirw.axx $TS/datadir.s -v > b214
+caxx $TP/datadir.axx $TS/datadir.s -o b215
+caxx $TP/datadir.axx $TS/datadir_err.s -b b216 2>&1 | grep -v '^raw: wrote ' > b216e
+caxx $TP/callstr.axx $TS/callstr.s -b b217
+caxx $TP/callstr.axx $TS/callstr.s -V > b218t
+caxx $TP/as.axx $TS/as.s -b b219
+caxx $TP/as.axx $TS/as.s -m 62 -o b220
+caxx $TP/as_unord.axx $TS/as_unord.s -b b221
+caxx $TP/as_err.axx $TS/as_err.s -b b222 2>&1 | grep -v '^raw: wrote ' > b222e
+caxx $TP/as_uerr.axx $TS/as_err.s -b b223 2>&1 | grep -v '^raw: wrote ' > b223e
+caxx $TP/vliw.axx $TS/vliwcont.s -b b224
+caxx $TP/epicsketch.axx $TS/vliwcont.s -b b225
+caxx $TP/vliw.axx $TS/vliwcont.s -v > b226
+caxx $TP/vliw.axx < $TS/vliwint.s > b227 2>&1
+caxx $TP/epicsketch.axx < $TS/vliwint.s > b228 2>&1
+caxx $TP/vliwslot.axx $TS/vliwslot.s -b b229
+caxx $TP/vliwslote.axx $TS/vliwslot.s -b b230
+caxx $TP/vliwvar.axx $TS/vliwmode.s -b b231
+caxx $TP/vliwpack.axx $TS/vliwmode.s -b b232
+caxx $TP/vliwnop.axx $TS/vliwmode.s -b b233
+caxx $TP/vliwpack.axx $TS/vliwmode.s -v > b234
+caxx $TP/vliwmode_err.axx $TS/vliwmode_err.s -b b235 2>&1 | grep -v '^raw: wrote ' > b235e
+caxx $TP/vliwreloc.axx $TS/vliwreloc.s -o b236
+caxx $TP/vliwrelocp.axx $TS/vliwreloc.s -o b237
+caxx $TP/vliwrelocf.axx $TS/vliwreloc.s -o b238
+caxx $TP/vliwrelocx.axx $TS/vliwreloc.s -o b239
+caxx $TP/letglobal.axx $TS/letglobal.s -b b240
+caxx $TP/letglobal.axx $TS/letglobal.s -v > b241
+caxx $TP/letglobal_err.axx $TS/letglobal_err.s -b b242 2>&1 | grep -v '^raw: wrote ' > b242e
+caxx $TP/letdecl_err.axx $TS/letglobal_err.s -b b243 2>&1 | grep -v '^raw: wrote ' > b243e
+caxx $TP/arrcat.axx $TS/arrcat.s -b b244
+caxx $TP/arrcat_err.axx $TS/arrcat_err.s -b b245 2>&1 | grep -v '^raw: wrote ' > b245e
+caxx $TP/labelcolon.axx $TS/labelcolon.s -v > b246
 caxx $P/hexagon.axx $S/hexagon.s -b b247
 caxx $P/hexagon.axx $S/hexagon_reloc.s -o b248
 caxx $P/hexagon.axx $S/hexagon_err.s -b b249 2>&1 | grep -v '^raw: wrote ' > b249e
@@ -222,8 +225,8 @@ caxx $P/c6000.axx $S/c6000_err.s -b b252 2>&1 | grep -v '^raw: wrote ' > b252e
 caxx $P/c6000.axx $S/c6000_err.s -o b253 2>&1 | grep -v '^elf: wrote ' > b253e
 caxx $P/c6000.axx $S/c6000_op.s -o b254
 caxx $P/c6000.axx $S/c6000_op.s -b b255
-caxx $P/islinked.axx $S/islinked.s -o b256
-caxx $P/islinked.axx $S/islinked.s -b b257
+caxx $TP/islinked.axx $TS/islinked.s -o b256
+caxx $TP/islinked.axx $TS/islinked.s -b b257
 caxx $P/c6000.axx $S/c6000_compact.s -b b258
 caxx $P/c6000.axx $S/c6000_compact.s -o b259
 caxx $P/c6000.axx $S/c6000_compact_err.s -b b260 2>&1 | grep -v '^raw: wrote ' > b260e
@@ -232,17 +235,17 @@ caxx $P/itanium.axx $S/itanium.s -b b262
 caxx $P/itanium.axx $S/itanium_reloc.s -o b263
 caxx $P/itanium.axx $S/itanium_err.s -b b264 2>&1 | grep -v '^raw: wrote ' > b264e
 caxx $P/itanium.axx $S/itanium_err.s -o b265 2>&1 | grep -v '^elf: wrote ' > b265e
-caxx $P/vliwlow.axx $S/vliwlow.s -b b266
-caxx $P/letread.axx $S/letread.s -b b267
-caxx $P/letreadu.axx $S/letread.s -b b268
+caxx $TP/vliwlow.axx $TS/vliwlow.s -b b266
+caxx $TP/letread.axx $TS/letread.s -b b267
+caxx $TP/letreadu.axx $TS/letread.s -b b268
 caxx $P/hexagon.axx $S/hexagon_dup.s -b b269
 caxx $P/hexagon.axx $S/hexagon_dup_err.s -b b270 2>&1 | grep -v '^raw: wrote ' > b270e
-caxx $P/vliwgen.axx $S/vliwgen.s -b b271
-caxx $P/vliwgen.axx $S/vliwgen_err.s -b b272 2>&1 | grep -v '^raw: wrote ' > b272e
-caxx $P/vliwdir_err.axx $S/vliwgen_err.s -b b273 2>&1 | grep -v '^raw: wrote ' > b273e
-caxx $P/vliwsub.axx $S/vliwsub.s -b b274
-caxx $P/vliwsubn.axx $S/vliwsub.s -b b275
-caxx $P/vliwsub.axx $S/vliwsub_err.s -b b276 2>&1 | grep -v '^raw: wrote ' > b276e
+caxx $TP/vliwgen.axx $TS/vliwgen.s -b b271
+caxx $TP/vliwgen.axx $TS/vliwgen_err.s -b b272 2>&1 | grep -v '^raw: wrote ' > b272e
+caxx $TP/vliwdir_err.axx $TS/vliwgen_err.s -b b273 2>&1 | grep -v '^raw: wrote ' > b273e
+caxx $TP/vliwsub.axx $TS/vliwsub.s -b b274
+caxx $TP/vliwsubn.axx $TS/vliwsub.s -b b275
+caxx $TP/vliwsub.axx $TS/vliwsub_err.s -b b276 2>&1 | grep -v '^raw: wrote ' > b276e
 
 # 中核 16 組を他のオプションでも突き合わせる。-b だけでは ELF 出力・DWARF・
 # リスティング・テキスト出力の経路が一度も比較されない。
@@ -258,8 +261,8 @@ caxx $P/8080.axx $S/8080.s -o b36
 caxx $P/8048.axx $S/8048.s -o b37
 caxx $P/8051.axx $S/8051.s -o b38
 caxx $P/68000.axx $S/68000.s -o b39
-caxx $P/vliw.axx $S/vliw.s -o b40
-caxx $P/epicsketch.axx $S/vliw.s -o b41
+caxx $TP/vliw.axx $TS/vliw.s -o b40
+caxx $TP/epicsketch.axx $TS/vliw.s -o b41
 caxx $P/x86_64.axx $S/hello.s -o b42
 caxx $P/x86_64m.axx $S/hello.s -o b43
 caxx $P/bf.axx $S/bf.s -o b44
@@ -275,8 +278,8 @@ caxx $P/8080.axx $S/8080.s -m 3 -f 32 -o b52
 caxx $P/8048.axx $S/8048.s -m 3 -f 32 -o b53
 caxx $P/8051.axx $S/8051.s -m 3 -f 32 -o b54
 caxx $P/68000.axx $S/68000.s -m 3 -f 32 -o b55
-caxx $P/vliw.axx $S/vliw.s -m 3 -f 32 -o b56
-caxx $P/epicsketch.axx $S/vliw.s -m 3 -f 32 -o b57
+caxx $TP/vliw.axx $TS/vliw.s -m 3 -f 32 -o b56
+caxx $TP/epicsketch.axx $TS/vliw.s -m 3 -f 32 -o b57
 caxx $P/x86_64.axx $S/hello.s -m 3 -f 32 -o b58
 caxx $P/x86_64m.axx $S/hello.s -m 3 -f 32 -o b59
 caxx $P/bf.axx $S/bf.s -m 3 -f 32 -o b60
@@ -292,8 +295,8 @@ caxx $P/8080.axx $S/8080.s -g -o b68
 caxx $P/8048.axx $S/8048.s -g -o b69
 caxx $P/8051.axx $S/8051.s -g -o b70
 caxx $P/68000.axx $S/68000.s -g -o b71
-caxx $P/vliw.axx $S/vliw.s -g -o b72
-caxx $P/epicsketch.axx $S/vliw.s -g -o b73
+caxx $TP/vliw.axx $TS/vliw.s -g -o b72
+caxx $TP/epicsketch.axx $TS/vliw.s -g -o b73
 caxx $P/x86_64.axx $S/hello.s -g -o b74
 caxx $P/x86_64m.axx $S/hello.s -g -o b75
 caxx $P/bf.axx $S/bf.s -g -o b76
@@ -309,8 +312,8 @@ caxx $P/8080.axx $S/8080.s -v -b b84 > b84v
 caxx $P/8048.axx $S/8048.s -v -b b85 > b85v
 caxx $P/8051.axx $S/8051.s -v -b b86 > b86v
 caxx $P/68000.axx $S/68000.s -v -b b87 > b87v
-caxx $P/vliw.axx $S/vliw.s -v -b b88 > b88v
-caxx $P/epicsketch.axx $S/vliw.s -v -b b89 > b89v
+caxx $TP/vliw.axx $TS/vliw.s -v -b b88 > b88v
+caxx $TP/epicsketch.axx $TS/vliw.s -v -b b89 > b89v
 caxx $P/x86_64.axx $S/hello.s -v -b b90 > b90v
 caxx $P/x86_64m.axx $S/hello.s -v -b b91 > b91v
 caxx $P/bf.axx $S/bf.s -v -b b92 > b92v
@@ -326,8 +329,8 @@ caxx $P/8080.axx $S/8080.s -V -b b100 > b100t
 caxx $P/8048.axx $S/8048.s -V -b b101 > b101t
 caxx $P/8051.axx $S/8051.s -V -b b102 > b102t
 caxx $P/68000.axx $S/68000.s -V -b b103 > b103t
-caxx $P/vliw.axx $S/vliw.s -V -b b104 > b104t
-caxx $P/epicsketch.axx $S/vliw.s -V -b b105 > b105t
+caxx $TP/vliw.axx $TS/vliw.s -V -b b104 > b104t
+caxx $TP/epicsketch.axx $TS/vliw.s -V -b b105 > b105t
 caxx $P/x86_64.axx $S/hello.s -V -b b106 > b106t
 caxx $P/x86_64m.axx $S/hello.s -V -b b107 > b107t
 caxx $P/bf.axx $S/bf.s -V -b b108 > b108t
@@ -343,39 +346,39 @@ paxx $P/8080.axx $S/8080.s -b a5
 paxx $P/8048.axx $S/8048.s -b a6
 paxx $P/8051.axx $S/8051.s -b a7
 paxx $P/68000.axx $S/68000.s -b a8
-paxx $P/vliw.axx $S/vliw.s -b a9
-paxx $P/epicsketch.axx $S/vliw.s -b a10
+paxx $TP/vliw.axx $TS/vliw.s -b a9
+paxx $TP/epicsketch.axx $TS/vliw.s -b a10
 paxx $P/x86_64.axx $S/hello.s -b a11
 paxx $P/x86_64m.axx $S/hello.s -b a12
 paxx $P/aarch64_logical_mini.axx $S/aarch64_logical_mini_demo.s -b a13
 paxx $P/bf.axx $S/bf.s -b a14
-paxx $P/arrindex.axx $S/arrindex.s -b a15
-paxx $P/passthru.axx $S/passthru.s -b a16
-paxx $P/textmode.axx $S/textmode.s -b a17
+paxx $TP/arrindex.axx $TS/arrindex.s -b a15
+paxx $TP/passthru.axx $TS/passthru.s -b a16
+paxx $TP/textmode.axx $TS/textmode.s -b a17
 paxx $P/8080toz80.axx $S/hello8080.s -b a18
-paxx $P/textmode.axx $S/textmode.s -V > a19
+paxx $TP/textmode.axx $TS/textmode.s -V > a19
 paxx $P/8080toz80.axx $S/hello8080.s -V > a20
 paxx $P/aarch64.axx $S/aarch64.s -b a21
-paxx $P/elftype.axx $S/elftype.s -o a22 -m 62
-paxx $P/elfgen.axx $S/elfgen.s -o a23
-paxx $P/symcap.axx $S/symcap.s -b a24
-paxx $P/echo.axx $S/echo.s -b a25 2>&1 | grep -v '^raw: wrote ' > a25e
-paxx $P/elfprio.axx $S/elfprio.s -o a26
-paxx $P/elfsec.axx $S/elfsec.s -o a27
-paxx $P/endsub.axx $S/endsub.s -b a28
+paxx $TP/elftype.axx $TS/elftype.s -o a22 -m 62
+paxx $TP/elfgen.axx $TS/elfgen.s -o a23
+paxx $TP/symcap.axx $TS/symcap.s -b a24
+paxx $TP/echo.axx $TS/echo.s -b a25 2>&1 | grep -v '^raw: wrote ' > a25e
+paxx $TP/elfprio.axx $TS/elfprio.s -o a26
+paxx $TP/elfsec.axx $TS/elfsec.s -o a27
+paxx $TP/endsub.axx $TS/endsub.s -b a28
 paxx $P/intel2att.axx $S/intel2att.s -b a29
 paxx $P/intel2att.axx $S/intel2att.s -V > a30
-paxx $P/elfsym.axx $S/elfsym.s -o a111
+paxx $TP/elfsym.axx $TS/elfsym.s -o a111
 paxx $P/riscv64.axx $S/riscv64.s -o a112
-paxx $P/elfrel.axx $S/elfrel.s -o a113
+paxx $TP/elfrel.axx $TS/elfrel.s -o a113
 paxx $P/aarch64.axx -m 183 --elfdesc > a114
-paxx $P/elfpair.axx $S/elfpair.s -o a115
-paxx $P/elfmips.axx $S/elfmips.s -o a116
-paxx $P/elfmips64.axx $S/elfmips64.s -o a117
-paxx $P/elfword.axx $S/elfword.s -o a118
-paxx $P/elfpair.axx --elfdesc > a119
-paxx $P/elfcfi.axx $S/elfcfi.s -o a120
-paxx $P/elfcfi.axx $S/elfcfi.s -m 3 -f 32 -o a121
+paxx $TP/elfpair.axx $TS/elfpair.s -o a115
+paxx $TP/elfmips.axx $TS/elfmips.s -o a116
+paxx $TP/elfmips64.axx $TS/elfmips64.s -o a117
+paxx $TP/elfword.axx $TS/elfword.s -o a118
+paxx $TP/elfpair.axx --elfdesc > a119
+paxx $TP/elfcfi.axx $TS/elfcfi.s -o a120
+paxx $TP/elfcfi.axx $TS/elfcfi.s -m 3 -f 32 -o a121
 paxx $P/mips.axx $S/mips.s -b a122
 paxx $P/mipsel.axx $S/mips.s -b a123
 paxx $P/mips64.axx $S/mips.s -b a124
@@ -400,18 +403,18 @@ paxx $P/mipsr6.axx $S/mipsr6.s -o a142
 paxx $P/mipsr6el.axx $S/mipsr6.s -o a143
 paxx $P/mips64r6.axx $S/mipsr6.s -o a144
 paxx $P/mips64r6el.axx $S/mipsr6.s -o a145
-paxx $P/unordered.axx $S/unordered.s -b a146
+paxx $TP/unordered.axx $TS/unordered.s -b a146
 paxx $P/a64tox64_axx.axx $S/bf_aarch64.s -V > a147
 paxx $P/a64tox64_axx.axx $S/bf_aarch64.s -b a148
-paxx $P/expcap.axx $S/expcap.s -V -b a149 > a149t
-paxx $P/ministr.axx $S/ministr.s -b a150 2>&1 | grep -v '^raw: wrote ' > a150e
-paxx $P/regress.axx $S/regress.s -V > a151
-paxx $P/regress.axx $S/regresserr.s -b a152 2>&1 | grep -v '^raw: wrote ' > a152e
+paxx $TP/expcap.axx $TS/expcap.s -V -b a149 > a149t
+paxx $TP/ministr.axx $TS/ministr.s -b a150 2>&1 | grep -v '^raw: wrote ' > a150e
+paxx $TP/regress.axx $TS/regress.s -V > a151
+paxx $TP/regress.axx $TS/regresserr.s -b a152 2>&1 | grep -v '^raw: wrote ' > a152e
 paxx $P/sparc.axx $S/sparc_test.s -b a153
 paxx $P/sparc.axx $S/sparc_reloc.s -o a154
 paxx $P/sparc.axx $S/bf_sparc.s -o a155 2>/dev/null
-paxx $P/z80.axx $S/regresself.s -o a156 2>&1 | grep -v '^elf: ' > a156e
-paxx $P/regress.axx $S/regresscr.s -v > a157
+paxx $P/z80.axx $TS/regresself.s -o a156 2>&1 | grep -v '^elf: ' > a156e
+paxx $TP/regress.axx $TS/regresscr.s -v > a157
 paxx $P/ppc64.axx $S/ppc64_reloc2.s -o a158
 paxx $P/ppc64le.axx $S/ppc64_reloc2.s -o a159
 paxx $P/riscv64full.axx $S/riscv64full_reloc2.s -o a160
@@ -419,11 +422,11 @@ paxx $P/riscv64.axx $S/riscv64_reloc2.s -o a161
 paxx $P/mips.axx $S/mips_reloc2.s -o a162
 paxx $P/mips64el.axx $S/mips64_reloc2.s -o a163
 paxx $P/sparc.axx $S/sparc_reloc2.s -o a164
-paxx $P/x86_64.axx $S/bsection.s -b a165
+paxx $P/x86_64.axx $TS/bsection.s -b a165
 paxx $P/aarch64.axx $S/aarch64_reloc.s -o a166
 paxx $P/x86_64.axx $S/x86_64_reloc.s -o a167
 paxx $P/x86_64m.axx $S/x86_64_reloc.s -o a168
-paxx $P/exprmiss.axx $S/exprmiss.s -V -b a169 > a169t
+paxx $TP/exprmiss.axx $TS/exprmiss.s -V -b a169 > a169t
 paxx $P/riscv64full.axx --elfdesc > a170
 paxx $P/x86_64.axx $S/x86_64_rex.s -b a171
 paxx $P/x86_64m.axx $S/x86_64_rex.s -b a172
@@ -446,62 +449,62 @@ paxx $P/6809.axx $S/6809_edge.s -b a188
 paxx $P/8048.axx $S/8048_edge.s -b a189
 paxx $P/4004.axx $S/4004_edge.s -b a190
 paxx $P/4004.axx $S/4004_err.s -b a191 2>&1 | grep -v '^raw: wrote ' > a191e
-paxx $P/z80.axx $S/import_test.s -i $S/import_test.tsv -b a192
-paxx $P/z80.axx $S/import_test_err.s -i $S/import_test_err.tsv -b a193 2>&1 | grep -v '^raw: wrote ' > a193e
-paxx $P/z80.axx $S/listinc.s -v > a194
-paxx $P/z80.axx $S/listinc.s -o a195
+paxx $P/z80.axx $TS/import_test.s -i $TS/import_test.tsv -b a192
+paxx $P/z80.axx $TS/import_test_err.s -i $TS/import_test_err.tsv -b a193 2>&1 | grep -v '^raw: wrote ' > a193e
+paxx $P/z80.axx $TS/listinc.s -v > a194
+paxx $P/z80.axx $TS/listinc.s -o a195
 paxx $P/aarch64.axx $S/aarch64_edge.s -b a196
 paxx $P/aarch64.axx $S/aarch64_err.s -b a197 2>&1 | grep -v '^raw: wrote ' > a197e
 paxx $P/riscv64full.axx $S/riscv64full_edge.s -b a198
 paxx $P/riscv64full.axx $S/riscv64full_err.s -b a199 2>&1 | grep -v '^raw: wrote ' > a199e
 paxx $P/mips.axx $S/mips_err.s -b a200 2>&1 | grep -v '^raw: wrote ' > a200e
 paxx $P/sparc.axx $S/sparc_err.s -b a201 2>&1 | grep -v '^raw: wrote ' > a201e
-paxx $P/z80.axx $S/relaxchain.s -d -b a202 2>&1 | grep -v '^raw: wrote ' > a202e
-paxx $P/6502.axx $S/relaxosc_err.s -b a203 2>&1 | grep -v '^raw: wrote ' > a203e
-paxx $P/z80.axx ./$S/contin.s -v > a204
+paxx $P/z80.axx $TS/relaxchain.s -d -b a202 2>&1 | grep -v '^raw: wrote ' > a202e
+paxx $P/6502.axx $TS/relaxosc_err.s -b a203 2>&1 | grep -v '^raw: wrote ' > a203e
+paxx $P/z80.axx ./$TS/contin.s -v > a204
 paxx $P/z80.axx $S/z80.s -v > /dev/full 2> a205e
 paxx $P/z80.axx $S/z80.s -P > /dev/full 2>> a205e
-paxx $P/elfcfi.axx $S/cfiptr.s -o a206
-paxx $P/regress.axx stdin -v < $S/regresscr.s > a207
-paxx $P/x86_64.axx $S/reloctype.s -o a208
-paxx $P/z80.axx $S/labelc_err.s -b a209 2>&1 | grep -v '^raw: wrote ' > a209e
-paxx $P/vliw.axx $S/vliw_err.s -b a210 2>&1 | grep -v '^raw: wrote ' > a210e
-paxx $P/z80.axx $S/dirjunk_err.s -b a211 2>&1 | grep -v '^raw: wrote ' > a211e
-paxx $P/datadir.axx $S/datadir.s -v > a212
-paxx $P/datadirbe.axx $S/datadir.s -v > a213
-paxx $P/datadirw.axx $S/datadir.s -v > a214
-paxx $P/datadir.axx $S/datadir.s -o a215
-paxx $P/datadir.axx $S/datadir_err.s -b a216 2>&1 | grep -v '^raw: wrote ' > a216e
-paxx $P/callstr.axx $S/callstr.s -b a217
-paxx $P/callstr.axx $S/callstr.s -V > a218t
-paxx $P/as.axx $S/as.s -b a219
-paxx $P/as.axx $S/as.s -m 62 -o a220
-paxx $P/as_unord.axx $S/as_unord.s -b a221
-paxx $P/as_err.axx $S/as_err.s -b a222 2>&1 | grep -v '^raw: wrote ' > a222e
-paxx $P/as_uerr.axx $S/as_err.s -b a223 2>&1 | grep -v '^raw: wrote ' > a223e
-paxx $P/vliw.axx $S/vliwcont.s -b a224
-paxx $P/epicsketch.axx $S/vliwcont.s -b a225
-paxx $P/vliw.axx $S/vliwcont.s -v > a226
-paxx $P/vliw.axx < $S/vliwint.s > a227 2>&1
-paxx $P/epicsketch.axx < $S/vliwint.s > a228 2>&1
-paxx $P/vliwslot.axx $S/vliwslot.s -b a229
-paxx $P/vliwslote.axx $S/vliwslot.s -b a230
-paxx $P/vliwvar.axx $S/vliwmode.s -b a231
-paxx $P/vliwpack.axx $S/vliwmode.s -b a232
-paxx $P/vliwnop.axx $S/vliwmode.s -b a233
-paxx $P/vliwpack.axx $S/vliwmode.s -v > a234
-paxx $P/vliwmode_err.axx $S/vliwmode_err.s -b a235 2>&1 | grep -v '^raw: wrote ' > a235e
-paxx $P/vliwreloc.axx $S/vliwreloc.s -o a236
-paxx $P/vliwrelocp.axx $S/vliwreloc.s -o a237
-paxx $P/vliwrelocf.axx $S/vliwreloc.s -o a238
-paxx $P/vliwrelocx.axx $S/vliwreloc.s -o a239
-paxx $P/letglobal.axx $S/letglobal.s -b a240
-paxx $P/letglobal.axx $S/letglobal.s -v > a241
-paxx $P/letglobal_err.axx $S/letglobal_err.s -b a242 2>&1 | grep -v '^raw: wrote ' > a242e
-paxx $P/letdecl_err.axx $S/letglobal_err.s -b a243 2>&1 | grep -v '^raw: wrote ' > a243e
-paxx $P/arrcat.axx $S/arrcat.s -b a244
-paxx $P/arrcat_err.axx $S/arrcat_err.s -b a245 2>&1 | grep -v '^raw: wrote ' > a245e
-paxx $P/labelcolon.axx $S/labelcolon.s -v > a246
+paxx $TP/elfcfi.axx $TS/cfiptr.s -o a206
+paxx $TP/regress.axx stdin -v < $TS/regresscr.s > a207
+paxx $P/x86_64.axx $TS/reloctype.s -o a208
+paxx $P/z80.axx $TS/labelc_err.s -b a209 2>&1 | grep -v '^raw: wrote ' > a209e
+paxx $TP/vliw.axx $TS/vliw_err.s -b a210 2>&1 | grep -v '^raw: wrote ' > a210e
+paxx $P/z80.axx $TS/dirjunk_err.s -b a211 2>&1 | grep -v '^raw: wrote ' > a211e
+paxx $TP/datadir.axx $TS/datadir.s -v > a212
+paxx $TP/datadirbe.axx $TS/datadir.s -v > a213
+paxx $TP/datadirw.axx $TS/datadir.s -v > a214
+paxx $TP/datadir.axx $TS/datadir.s -o a215
+paxx $TP/datadir.axx $TS/datadir_err.s -b a216 2>&1 | grep -v '^raw: wrote ' > a216e
+paxx $TP/callstr.axx $TS/callstr.s -b a217
+paxx $TP/callstr.axx $TS/callstr.s -V > a218t
+paxx $TP/as.axx $TS/as.s -b a219
+paxx $TP/as.axx $TS/as.s -m 62 -o a220
+paxx $TP/as_unord.axx $TS/as_unord.s -b a221
+paxx $TP/as_err.axx $TS/as_err.s -b a222 2>&1 | grep -v '^raw: wrote ' > a222e
+paxx $TP/as_uerr.axx $TS/as_err.s -b a223 2>&1 | grep -v '^raw: wrote ' > a223e
+paxx $TP/vliw.axx $TS/vliwcont.s -b a224
+paxx $TP/epicsketch.axx $TS/vliwcont.s -b a225
+paxx $TP/vliw.axx $TS/vliwcont.s -v > a226
+paxx $TP/vliw.axx < $TS/vliwint.s > a227 2>&1
+paxx $TP/epicsketch.axx < $TS/vliwint.s > a228 2>&1
+paxx $TP/vliwslot.axx $TS/vliwslot.s -b a229
+paxx $TP/vliwslote.axx $TS/vliwslot.s -b a230
+paxx $TP/vliwvar.axx $TS/vliwmode.s -b a231
+paxx $TP/vliwpack.axx $TS/vliwmode.s -b a232
+paxx $TP/vliwnop.axx $TS/vliwmode.s -b a233
+paxx $TP/vliwpack.axx $TS/vliwmode.s -v > a234
+paxx $TP/vliwmode_err.axx $TS/vliwmode_err.s -b a235 2>&1 | grep -v '^raw: wrote ' > a235e
+paxx $TP/vliwreloc.axx $TS/vliwreloc.s -o a236
+paxx $TP/vliwrelocp.axx $TS/vliwreloc.s -o a237
+paxx $TP/vliwrelocf.axx $TS/vliwreloc.s -o a238
+paxx $TP/vliwrelocx.axx $TS/vliwreloc.s -o a239
+paxx $TP/letglobal.axx $TS/letglobal.s -b a240
+paxx $TP/letglobal.axx $TS/letglobal.s -v > a241
+paxx $TP/letglobal_err.axx $TS/letglobal_err.s -b a242 2>&1 | grep -v '^raw: wrote ' > a242e
+paxx $TP/letdecl_err.axx $TS/letglobal_err.s -b a243 2>&1 | grep -v '^raw: wrote ' > a243e
+paxx $TP/arrcat.axx $TS/arrcat.s -b a244
+paxx $TP/arrcat_err.axx $TS/arrcat_err.s -b a245 2>&1 | grep -v '^raw: wrote ' > a245e
+paxx $TP/labelcolon.axx $TS/labelcolon.s -v > a246
 paxx $P/hexagon.axx $S/hexagon.s -b a247
 paxx $P/hexagon.axx $S/hexagon_reloc.s -o a248
 paxx $P/hexagon.axx $S/hexagon_err.s -b a249 2>&1 | grep -v '^raw: wrote ' > a249e
@@ -511,8 +514,8 @@ paxx $P/c6000.axx $S/c6000_err.s -b a252 2>&1 | grep -v '^raw: wrote ' > a252e
 paxx $P/c6000.axx $S/c6000_err.s -o a253 2>&1 | grep -v '^elf: wrote ' > a253e
 paxx $P/c6000.axx $S/c6000_op.s -o a254
 paxx $P/c6000.axx $S/c6000_op.s -b a255
-paxx $P/islinked.axx $S/islinked.s -o a256
-paxx $P/islinked.axx $S/islinked.s -b a257
+paxx $TP/islinked.axx $TS/islinked.s -o a256
+paxx $TP/islinked.axx $TS/islinked.s -b a257
 paxx $P/c6000.axx $S/c6000_compact.s -b a258
 paxx $P/c6000.axx $S/c6000_compact.s -o a259
 paxx $P/c6000.axx $S/c6000_compact_err.s -b a260 2>&1 | grep -v '^raw: wrote ' > a260e
@@ -521,17 +524,17 @@ paxx $P/itanium.axx $S/itanium.s -b a262
 paxx $P/itanium.axx $S/itanium_reloc.s -o a263
 paxx $P/itanium.axx $S/itanium_err.s -b a264 2>&1 | grep -v '^raw: wrote ' > a264e
 paxx $P/itanium.axx $S/itanium_err.s -o a265 2>&1 | grep -v '^elf: wrote ' > a265e
-paxx $P/vliwlow.axx $S/vliwlow.s -b a266
-paxx $P/letread.axx $S/letread.s -b a267
-paxx $P/letreadu.axx $S/letread.s -b a268
+paxx $TP/vliwlow.axx $TS/vliwlow.s -b a266
+paxx $TP/letread.axx $TS/letread.s -b a267
+paxx $TP/letreadu.axx $TS/letread.s -b a268
 paxx $P/hexagon.axx $S/hexagon_dup.s -b a269
 paxx $P/hexagon.axx $S/hexagon_dup_err.s -b a270 2>&1 | grep -v '^raw: wrote ' > a270e
-paxx $P/vliwgen.axx $S/vliwgen.s -b a271
-paxx $P/vliwgen.axx $S/vliwgen_err.s -b a272 2>&1 | grep -v '^raw: wrote ' > a272e
-paxx $P/vliwdir_err.axx $S/vliwgen_err.s -b a273 2>&1 | grep -v '^raw: wrote ' > a273e
-paxx $P/vliwsub.axx $S/vliwsub.s -b a274
-paxx $P/vliwsubn.axx $S/vliwsub.s -b a275
-paxx $P/vliwsub.axx $S/vliwsub_err.s -b a276 2>&1 | grep -v '^raw: wrote ' > a276e
+paxx $TP/vliwgen.axx $TS/vliwgen.s -b a271
+paxx $TP/vliwgen.axx $TS/vliwgen_err.s -b a272 2>&1 | grep -v '^raw: wrote ' > a272e
+paxx $TP/vliwdir_err.axx $TS/vliwgen_err.s -b a273 2>&1 | grep -v '^raw: wrote ' > a273e
+paxx $TP/vliwsub.axx $TS/vliwsub.s -b a274
+paxx $TP/vliwsubn.axx $TS/vliwsub.s -b a275
+paxx $TP/vliwsub.axx $TS/vliwsub_err.s -b a276 2>&1 | grep -v '^raw: wrote ' > a276e
 
 paxx $P/4004.axx $S/4004.s -o a31
 paxx $P/z80.axx $S/z80.s -o a32
@@ -542,8 +545,8 @@ paxx $P/8080.axx $S/8080.s -o a36
 paxx $P/8048.axx $S/8048.s -o a37
 paxx $P/8051.axx $S/8051.s -o a38
 paxx $P/68000.axx $S/68000.s -o a39
-paxx $P/vliw.axx $S/vliw.s -o a40
-paxx $P/epicsketch.axx $S/vliw.s -o a41
+paxx $TP/vliw.axx $TS/vliw.s -o a40
+paxx $TP/epicsketch.axx $TS/vliw.s -o a41
 paxx $P/x86_64.axx $S/hello.s -o a42
 paxx $P/x86_64m.axx $S/hello.s -o a43
 paxx $P/bf.axx $S/bf.s -o a44
@@ -559,8 +562,8 @@ paxx $P/8080.axx $S/8080.s -m 3 -f 32 -o a52
 paxx $P/8048.axx $S/8048.s -m 3 -f 32 -o a53
 paxx $P/8051.axx $S/8051.s -m 3 -f 32 -o a54
 paxx $P/68000.axx $S/68000.s -m 3 -f 32 -o a55
-paxx $P/vliw.axx $S/vliw.s -m 3 -f 32 -o a56
-paxx $P/epicsketch.axx $S/vliw.s -m 3 -f 32 -o a57
+paxx $TP/vliw.axx $TS/vliw.s -m 3 -f 32 -o a56
+paxx $TP/epicsketch.axx $TS/vliw.s -m 3 -f 32 -o a57
 paxx $P/x86_64.axx $S/hello.s -m 3 -f 32 -o a58
 paxx $P/x86_64m.axx $S/hello.s -m 3 -f 32 -o a59
 paxx $P/bf.axx $S/bf.s -m 3 -f 32 -o a60
@@ -576,8 +579,8 @@ paxx $P/8080.axx $S/8080.s -g -o a68
 paxx $P/8048.axx $S/8048.s -g -o a69
 paxx $P/8051.axx $S/8051.s -g -o a70
 paxx $P/68000.axx $S/68000.s -g -o a71
-paxx $P/vliw.axx $S/vliw.s -g -o a72
-paxx $P/epicsketch.axx $S/vliw.s -g -o a73
+paxx $TP/vliw.axx $TS/vliw.s -g -o a72
+paxx $TP/epicsketch.axx $TS/vliw.s -g -o a73
 paxx $P/x86_64.axx $S/hello.s -g -o a74
 paxx $P/x86_64m.axx $S/hello.s -g -o a75
 paxx $P/bf.axx $S/bf.s -g -o a76
@@ -593,8 +596,8 @@ paxx $P/8080.axx $S/8080.s -v -b a84 > a84v
 paxx $P/8048.axx $S/8048.s -v -b a85 > a85v
 paxx $P/8051.axx $S/8051.s -v -b a86 > a86v
 paxx $P/68000.axx $S/68000.s -v -b a87 > a87v
-paxx $P/vliw.axx $S/vliw.s -v -b a88 > a88v
-paxx $P/epicsketch.axx $S/vliw.s -v -b a89 > a89v
+paxx $TP/vliw.axx $TS/vliw.s -v -b a88 > a88v
+paxx $TP/epicsketch.axx $TS/vliw.s -v -b a89 > a89v
 paxx $P/x86_64.axx $S/hello.s -v -b a90 > a90v
 paxx $P/x86_64m.axx $S/hello.s -v -b a91 > a91v
 paxx $P/bf.axx $S/bf.s -v -b a92 > a92v
@@ -610,8 +613,8 @@ paxx $P/8080.axx $S/8080.s -V -b a100 > a100t
 paxx $P/8048.axx $S/8048.s -V -b a101 > a101t
 paxx $P/8051.axx $S/8051.s -V -b a102 > a102t
 paxx $P/68000.axx $S/68000.s -V -b a103 > a103t
-paxx $P/vliw.axx $S/vliw.s -V -b a104 > a104t
-paxx $P/epicsketch.axx $S/vliw.s -V -b a105 > a105t
+paxx $TP/vliw.axx $TS/vliw.s -V -b a104 > a104t
+paxx $TP/epicsketch.axx $TS/vliw.s -V -b a105 > a105t
 paxx $P/x86_64.axx $S/hello.s -V -b a106 > a106t
 paxx $P/x86_64m.axx $S/hello.s -V -b a107 > a107t
 paxx $P/bf.axx $S/bf.s -V -b a108 > a108t
