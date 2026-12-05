@@ -250,10 +250,7 @@ lazy-sb ms-b
     22 of mode 0= if r exec-as then endof
     23 of mode 0= if r exec-vliwlayout then endof
     24 of mode 0= if r exec-vliwsub then endof
-    31 of mode 0= if r 2 exec-vliwsubn then endof  32 of mode 0= if r 3 exec-vliwsubn then endof
-    33 of mode 0= if r 4 exec-vliwsubn then endof  34 of mode 0= if r 5 exec-vliwsubn then endof
-    35 of mode 0= if r 6 exec-vliwsubn then endof  36 of mode 0= if r 7 exec-vliwsubn then endof
-    37 of mode 0= if r 8 exec-vliwsubn then endof  38 of mode 0= if r 9 exec-vliwsubn then endof
+    31 of mode 0= if r r 0 rf vsub-level exec-vliwsubn then endof
     30 of r mode dir-elf endof
   endcase ;
 
@@ -262,6 +259,8 @@ lazy-sb ms-b
 \ ファイルの順に処理し、照合の走査では飛ばす。1 つでもそうでなければ、これまでどおり書いた位置で効く。
 MAXROWS lazy rvpre
 variable vliw-pre-any  variable vliw-pre-done
+variable vliw-pre-dyn               \ 定数でない VLIW の宣言があるか (シンボルを変える宣言と一緒に毎回処理する)
+defer vliw-pre-dyn-run ( -- )
 : vpre-xd? ( c -- f ) { c } c 48 58 within c 65 71 within or c 97 103 within or ;
 : vpre-op? ( c -- f ) { c }
   c 48 58 within c 32 = or c 9 14 within or if true exit then
@@ -313,7 +312,7 @@ variable vliw-pre-any  variable vliw-pre-done
     true exit
   then
   k 23 = if r 1 rf vpre-num? r 2 rf vpre-num? and exit then
-  k 24 = k 31 39 within or if
+  k 24 = k 31 = or if
     r 1 rf vpre-num? r 2 rf vpre-num? and r 3 rf vpre-num? and r 4 rf vpre-num? and 0= if false exit then
     r 5 rf vpre-trim vpre-fname? exit
   then
@@ -324,15 +323,15 @@ variable vliw-pre-any  variable vliw-pre-done
 : vliw-pre-kind? ( r -- f ) { r }
   r risdir @ 0= if false exit then
   r rkind @ { k }
-  k 6 = k 23 = or k 24 = or k 31 39 within or if true exit then
+  k 6 = k 23 = or k 24 = or k 31 = or if true exit then
   k 21 = if r 1 rf nip 0<> else false then ;
 : vliw-pre-scan ( -- )
-  false vliw-pre-any !  false vliw-pre-done !
+  false vliw-pre-any !  false vliw-pre-done !  false vliw-pre-dyn !
   nrows @ 0 ?do 0 i rvpre + c! loop
   unordered-on @ if exit then
   false { any }
   nrows @ 0 ?do
-    i vliw-pre-kind? if i vliw-pre-ok? 0= if unloop exit then  true to any then
+    i vliw-pre-kind? if i vliw-pre-ok? 0= if true vliw-pre-dyn ! then  true to any then
   loop
   any 0= if exit then
   nrows @ 0 ?do i vliw-pre-kind? if 1 i rvpre + c! then loop
@@ -340,6 +339,7 @@ variable vliw-pre-any  variable vliw-pre-done
 \ VLIW の宣言の行をファイルの順に処理する。診断が出なければ、それ以後は処理し直さない
 : vliw-pre ( -- )
   vliw-pre-any @ 0= vliw-pre-done @ or if exit then
+  vliw-pre-dyn @ if vliw-pre-dyn-run exit then
   diag-count @ { d0 }
   nrows @ 0 ?do i rvpre + c@ if vars-reset i 0 exec-dir then loop
   diag-count @ d0 = if true vliw-pre-done ! then ;

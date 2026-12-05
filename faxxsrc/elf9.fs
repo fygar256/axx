@@ -17,40 +17,41 @@ variable h-nest  0 h-nest !         \ 入れ子のバンドルの中の欄の在
       k 1+ to k
     then
   loop r ;
-\ n バイトを .bits のバイト順の値に読む・値を n バイトに書く
+\ ワード (.bits) n 個のセルの並びを .bits のバイト順の値に読む・値をワード n 個に書く
 : nb>q ( a n -- q ) { a n } q0 { v }
-  n 0 ?do v 8 qshl  endian-big @ if a i + else a n 1- i - + then c@ qun qor to v loop v ;
+  n 0 ?do v bts @ qshl  endian-big @ if a i cells + else a n 1- i - cells + then @ vwm and qun qor to v loop v ;
 : q>nb ( q a n -- ) { v a n }
-  n 0 ?do v i 8 * qsar @ 255 and  endian-big @ if a n 1- i - + else a i + then c! loop ;
+  n 0 ?do v i bts @ * qsar @ vwm and  endian-big @ if a n 1- i - cells + else a i cells + then ! loop ;
 \ 書き替え方: na-op が 0 なら欄を 0 に、1 なら na-sv を欄へ詰め、2 なら .elfencode の関数 (na-ea na-eu) を
 \ (窓の値, na-val) で呼んだ値にする
 variable na-op  create na-sv QB allot  variable na-ea  variable na-eu  create na-val QB allot
-create na-w 9 32 * allot  create na-i 9 32 * allot  create na-ib 9 cells allot  create na-win 32 allot
+255 256 * cells lazy na-w  255 256 * cells lazy na-i  create na-ib 255 cells allot
+create na-win 256 cells allot
 \ a の pos から始まる入れ子のバンドルの語の、nest の欄の窓を書き替える。語から段ごとにスロットの命令のバイトを
 \ 取り出し (na-take1)、いちばん内の命令の窓を書いて (na-window)、段ごとに詰め戻す (na-put1)。窓のうち命令の外の
 \ バイトは 0 として読み、書き戻さない (gforth 0.7.3 の局所の数のため語を分ける)
 variable na-a  variable na-pos  variable na-ns
 : na-lv ( k -- l ) na-ns @ swap nest-lv ;
-: na-wb ( k -- a ) 32 * na-w + ;
-: na-ia ( k -- a ) 32 * na-i + ;
+: na-wb ( k -- a ) 256 * cells na-w + ;
+: na-ia ( k -- a ) 256 * cells na-i + ;
 : na-ib@ ( k -- n ) cells na-ib + @ ;
 : na-take1 ( k -- ok ) { k }
   k na-lv { l }  l 5 cells + @ { lnb }  l 6 cells + @ { lwo }
-  lnb 32 > l 4 cells + @ 256 > or if false exit then
-  k 0= if na-a @ na-pos @ + else
+  lnb 256 > l 4 cells + @ 256 > or if false exit then
+  k 0= if na-a @ na-pos @ cells + else
     lwo 0< lwo lnb + k 1- na-ib@ > or if false exit then
-    k 1- na-ia lwo +
+    k 1- na-ia lwo cells +
   then
-  k na-wb lnb move
-  l 4 cells + @ 7 + 8 / k cells na-ib + !
+  k na-wb lnb cells move
+  l 4 cells + @ vwn k cells na-ib + !
   l  k na-wb lnb nb>q  q-gather  k na-ia k na-ib@ q>nb
   true ;
 : na-window ( -- ok )
   na-ns @ @ 1- { last }
   last na-ia { ins }  last na-ib@ { ibn }
   na-ns @ cell+ @ { d0 }  na-ns @ 2 cells + @ { iw }
-  d0 0< d0 ibn >= or iw 1 < or iw 32 > or if false exit then
-  iw 0 ?do d0 i + ibn < if ins d0 + i + c@ else 0 then na-win i + c! loop
+  d0 0< d0 ibn >= or iw 1 < or iw 256 > or if false exit then
+  iw 0 ?do d0 i + ibn < if ins d0 i + cells + @ else 0 then na-win i cells + ! loop
   na-win iw nb>q { iv }
   na-op @ 2 = if
     s" .elfencode" na-ea @ na-eu @ iv na-val elf-call-func 0= if false exit then
@@ -60,14 +61,14 @@ variable na-a  variable na-pos  variable na-ns
     na-op @ 1 = if na-ns @ 3 cells + @ na-sv field-deposit qun qor then
   then
   na-win iw q>nb
-  iw 0 ?do d0 i + ibn < if na-win i + c@ ins d0 + i + c! then loop
+  iw 0 ?do d0 i + ibn < if na-win i cells + @ ins d0 i + cells + ! then loop
   true ;
 : na-put1 ( k -- ) { k }
   k na-lv { l }  l 5 cells + @ { lnb }
   k na-wb lnb nb>q  l qnot qand
   l  k na-ia k na-ib@ nb>q l 4 cells + @ mask-q qand  q-deposit qor
-  lnb 8 * mask-q qand
-  k if k 1- na-ia l 6 cells + @ + else na-a @ na-pos @ + then lnb q>nb ;
+  lnb bts @ * mask-q qand
+  k if k 1- na-ia l 6 cells + @ cells + else na-a @ na-pos @ cells + then lnb q>nb ;
 : nest-apply ( a len pos nest -- ok ) { a len pos ns }
   a na-a !  pos na-pos !  ns na-ns !
   ns @ 1 < pos 0< or if false exit then
@@ -76,14 +77,14 @@ variable na-a  variable na-pos  variable na-ns
   na-window 0= if false exit then
   ns @ 0 ?do ns @ 1- i - na-put1 loop
   true ;
-\ 出力の pos 番目のワードから始まる語に nest-apply をかける (ワードは 8 ビット)
-create na-buf 32 allot
+\ 出力の pos 番目のワードから始まる語に nest-apply をかける
+create na-buf 256 cells allot
 : nest-apply-obj ( pos nest -- ok ) { pos ns }
   ns 0 nest-lv 5 cells + @ { nb }
-  pos 0< pos nb + nobj @ > or nb 32 > or if false exit then
-  nb 0 ?do pos i + obj-q @ 255 and na-buf i + c! loop
+  pos 0< pos nb + nobj @ > or nb 256 > or if false exit then
+  nb 0 ?do pos i + obj-q @ vwm and na-buf i cells + ! loop
   na-buf nb 0 ns nest-apply 0= if false exit then
-  nb 0 ?do na-buf i + c@ qun pos i + obj-q q! loop true ;
+  nb 0 ?do na-buf i cells + @ qun pos i + obj-q q! loop true ;
 
 : h-field-mask ( -- m ) h-fm0 @ if h-fm0 @ else g-fm @ then ;
 
@@ -334,7 +335,9 @@ variable nvr  variable nvr2
   g-na @ g-nu @ hint-resolve if 0 h-nest ! exit then
   0 na-op !  h-fw @ h-nest @ nest-apply-obj drop
   h-fw @ sec-bytes { srh }
-  NESTSZ allocate throw { nc }  h-nest @ nc NESTSZ move  nc rl-nest !
+  \ 記録に持たせる写しは段の数だけ
+  h-nest @ @ 7 * 4 + cells { nsz }
+  nsz allocate throw { nc }  h-nest @ nc nsz move  nc rl-nest !
   0 h-nest !
   e-sa @ e-su @ srh g-na @ g-nu @ h-rt @ h-addq scale* g-fbias @ qn q+ h-rt @ h-fw @ pcd-q q+ h-ib @ 0 rel-add
   g-na @ g-nu @ srh hint-pairs ;
@@ -408,10 +411,10 @@ create sr-ks 64 cells allot  variable sr-nk
   nsh @ 0 ?do i shint@ { e } e @ k = e cell+ @ w = and if i unloop exit then loop -1 ;
 : sr-fail ( a u -- ) diag-e  true sr-err ! ;
 \ 副命令のワード d の副命令の値の中のシフト量、nw ワードの欄の k 番目のワードの欄の値の中のシフト量
-: sr-vsh ( d -- sh ) endian-big @ if sr-ib @ 1- swap - then 8 * ;
+: sr-vsh ( d -- sh ) endian-big @ if sr-ib @ 1- swap - then bts @ * ;
 \ スロット s の命令の幅 (マスクの立っているビットの数) から sr-ib (バイト数)・sr-nmask を決める
-: sr-slot ( s -- ) VG-SS vgs @ swap QB * + q-popcnt dup 7 + 8 / sr-ib ! mask-q sr-nmask q! ;
-: sr-wsh ( k nw -- sh ) endian-big @ if 1- swap - else drop then 8 * ;
+: sr-slot ( s -- ) VG-SS vgs @ swap QB * + q-popcnt dup vwn sr-ib ! mask-q sr-nmask q! ;
+: sr-wsh ( k nw -- sh ) endian-big @ if 1- swap - else drop then bts @ * ;
 \ 仮のワード位置の参照・ヒント・欄の境目を取り出す
 : sr-take ( -- )
   0 nsr !  0 { keep }
@@ -497,7 +500,7 @@ create sr-ks 64 cells allot  variable sr-nk
   iw 0 ?do
     ok if
       i iw sr-wsh to sh
-      sh 256 < if m sh qsar @ 255 and else 0 then to b
+      sh 256 < if m sh qsar @ vwm and else 0 then to b
       b if
         d0 i + to sd
         sd 0< sd sr-ib @ >= or if false to ok else b qun sd sr-vsh qshl vm qor to vm then
@@ -528,7 +531,7 @@ create sr-nst NESTSZ allot
   ok 0= if f cell+ @ f 2 cells + @ sr-beyond exit then
   VG-SS vgs @ sr-s @ QB * + vm q-deposit to m
   f SUBF-NEST + @ { nlv }
-  nlv 9 >= if
+  nlv 255 >= if
     mb-reset s"  error - VLIW: too many levels of nested bundles (" mb+ sr-dname mb+ s" )." mb+ mb-get sr-fail exit
   then
   f SUBF-NEST + sr-nst NESTSZ move
@@ -579,11 +582,11 @@ create sr-px 17 cells allot
   loop
   pp @ sr-px !  true ;
 : sr-field ( na nu hi -- ) { na nu hi }
-  h-rt @ mt-bytes@ dup 0< if drop 4 then 1 max { iw }
+  h-rt @ mt-bytes@ dup 0< if drop 4 then bts @ 7 + 8 / 1 max / 1 max { iw }
   q0 { vm }  false { bad }
   iw 0 ?do
     i iw sr-wsh { sh }
-    sh 64 < if h-field-mask sh rshift 255 and else 0 then { b }
+    sh 64 < if h-field-mask sh rshift vwm and else 0 then { b }
     b if
       sr-d0 @ i + { sd }
       sd 0< sd sr-ib @ >= or if true to bad leave then
@@ -602,10 +605,10 @@ create sr-px 17 cells allot
 \ 型の無い参照。副命令の 1 ワードが語の 1 バイトにそのまま移るときだけ、そのワード位置へ付け替える
 : sr-plain-k ( d -- k ) { d }                \ 移る先の語のバイト (移らなければ -1)
   d sr-ib @ >= if -1 exit then
-  255 qun d sr-vsh qshl { bm }
+  vwm qun d sr-vsh qshl { bm }
   bm sr-nmask qnot qand q-zero? 0= if -1 exit then
   VG-SS vgs @ sr-s @ QB * + bm q-deposit { m }
-  -1 sr-nb @ 0 ?do m 255 qun i sr-nb @ sr-wsh qshl q= if drop i leave then loop { k }
+  -1 sr-nb @ 0 ?do m vwm qun i sr-nb @ sr-wsh qshl q= if drop i leave then loop { k }
   k 0>= if m sr-used qor sr-used q! then
   k ;
 : sr-hint-copy ( si nw2 kind -- ) { si nw2 k }
@@ -661,12 +664,12 @@ create sr-px 17 cells allot
   base0 sr-base !  false sr-err !
   sb-lv @ 20 lshift sr-sw0 !
   s" .vliwsub" sr-dn swap move  8 sr-dnu !
-  sb-lv @ 1 > if sb-lv @ 48 + sr-dn 8 + c!  9 sr-dnu ! then
+  sb-lv @ 1 > if sb-lv @ n>s { da du } da sr-dn 8 + du move  8 du + sr-dnu ! then
   sr-take
   nsr @ 0= nssf @ 0= and if true exit then
   mach-table
   sr-sort sr-dedupe
-  VG-SBITS vgs @ 7 + 8 / sr-nb !
+  VG-SBITS vgs @ vwn sr-nb !
   nobj @ sr-nb @ - sr-wo !
   q0 sr-used q!
   sr-wo @ 0< if sub-fn-msg false exit then
@@ -677,8 +680,8 @@ create sr-px 17 cells allot
   VG-FNU vgs @ if
     q0 { wout }
     sr-nb @ 0 ?do
-      sr-wo @ i + obj-q @ 255 and qun { by }
-      endian-big @ 0= if by i 8 * qshl wout qor to wout else wout 8 qshl by qor to wout then
+      sr-wo @ i + obj-q @ vwm and qun { by }
+      endian-big @ 0= if by i bts @ * qshl wout qor to wout else wout bts @ qshl by qor to wout then
     loop
     wout wq qxor sr-used qand q-zero? 0= if sub-fn-msg false exit then
   then

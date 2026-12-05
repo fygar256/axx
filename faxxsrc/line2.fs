@@ -305,6 +305,40 @@ create sv-vgeo VGSZ allot
   sv-enum enumdefs om-copy
   snap-extra-restore ;
 
+\ VLIW の宣言の状態だけの写し (定数でない VLIW の宣言の処理で使う)
+create vs-nop 1024 allot  create vs-ntxt 256 allot  variable vs-ntxtn  variable vs-vmode
+variable vs-vb variable vs-vi variable vs-vt variable vs-vf variable vs-vnn variable vs-vset variable vs-vlow
+create vs-vidx VLIW-SET-MAX cells allot  create vs-vpa VLIW-SET-MAX cells allot  create vs-vpu VLIW-SET-MAX cells allot
+create vs-vstops VLIW-SET-MAX cells allot  create vs-vgeo VGSZ allot
+: vstate-save ( -- )
+  vliw-bits @ vs-vb !  vliw-instbits @ vs-vi !  vliw-tmplbits @ vs-vt !  vliw-flag @ vs-vf !
+  vliw-nopn @ vs-vnn !  vliw-nop vs-nop 1024 move
+  vliw-mode @ vs-vmode !  vliw-noptext vs-ntxt 256 move  vliw-noptext-n @ vs-ntxtn !
+  vliw-set @ vs-vset !  vliw-set @ cells { vn }
+  vliw-idx-a vs-vidx vn move  vliw-pat-a vs-vpa vn move  vliw-pat-u vs-vpu vn move
+  vliw-stops-a vs-vstops vn move  vliw-lowfirst @ vs-vlow !
+  vgeo vs-vgeo VGSZ move ;
+: vstate-load ( -- )
+  vs-vb @ vliw-bits !  vs-vi @ vliw-instbits !  vs-vt @ vliw-tmplbits !  vs-vf @ vliw-flag !
+  vs-vnn @ vliw-nopn !  vs-nop vliw-nop 1024 move
+  vs-vmode @ vliw-mode !  vs-ntxt vliw-noptext 256 move  vs-ntxtn @ vliw-noptext-n !
+  vs-vset @ vliw-set !  vs-vset @ cells { vn }
+  vs-vidx vliw-idx-a vn move  vs-vpa vliw-pat-a vn move  vs-vpu vliw-pat-u vn move
+  vs-vstops vliw-stops-a vn move  vs-vlow @ vliw-lowfirst !
+  vs-vgeo vgeo VGSZ move ;
+\ 定数でない VLIW の宣言 (axx.py の Assembler._vliw_pre() の pat_vliwdyn): シンボルを変える宣言
+\ (.setsym・.clearsym・.free) と VLIW の宣言をファイルの順に処理し、VLIW の状態だけを残す
+: vliw-pre-dyn-impl ( -- )
+  snap-take
+  nrows @ 0 ?do
+    i risdir @ if
+      i rvpre + c@  i rkind @ dup 1 = over 2 = or swap 12 = or  or if vars-reset i 0 exec-dir then
+    then
+  loop
+  vstate-save  snap-restore  vstate-load
+  false snap-live ! ;
+bind vliw-pre-dyn-impl vliw-pre-dyn-run
+
 : dir-modifies? ( kind -- f )
   dup 13 = over 14 = or over 15 = or over 18 = or over 19 = or swap 20 = or 0= ;
 

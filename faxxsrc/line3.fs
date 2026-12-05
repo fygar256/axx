@@ -105,6 +105,9 @@ defer macro-reset-pass ( -- )
   la lu vliw-parts vliw-cnt !  0 vliw-slot !
   0 vliw-pos !  false vliw-pos-used !  -1 vposmap-n !
   0 nsnap !
+  \ 束の中の命令の式の 変数[k] の文脈 (行に !! か !!!! があれば束)
+  false lu 0 ?do la i + c@ dup 254 = swap 255 = or if drop true leave then loop opv-on !
+  0 opv-base !  -1 opv-full !  false opv-fwd !  vliw-cnt @ opv-n !
   elf-line-begin
   gl-line-mark                       \ pack で組み直すときにグローバルをバンドルの前の値へ戻す
   la lu 0 lineassemble-slot { idxs flag idx }

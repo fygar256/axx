@@ -6,7 +6,8 @@ MAXOBJ QB * lazy vbuf
 variable vbuf-n
 VMAXI QB * lazy vidx
 variable vidx-n
-variable vstops                    \ 束の途中の停止 (ビット k がスロット k の後ろ)
+\ 束の途中の停止 (vstopb の k バイト目が 1 ならスロット k の後ろ)
+VMAXI lazy vstopb
 create vsl VMAXI 1+ cells allot          \ k 番目のスロットの頭 (vbuf の中の位置。並べ替えの検査に使う)
 \ 後で読み込むファイル (elf5.fs) が結ぶ口。op 0: ( -- n ) 今の参照の数、op 1: ( n0 -- f ) n0 番から後に
 \ 語に付いた参照があるか、op 2: ( w slot cnt -- ok ) `.vliwsub` の関数を呼んで出したワードを objl に置く
@@ -35,16 +36,33 @@ defer vliw-subdiscard ( base -- )
 : vidx-add ( q -- ) vidx-n @ VMAXI < if vidx vidx-n @ QB * + q! 1 vidx-n +! else drop then ;
 : vb-q ( i -- q ) QB * vbuf + ;
 : q-ones ( n -- q ) q1 swap qshl q1 q- ;
+\ ワード (.bits のビット数) の数とマスク、NOP のコードの k 番目のワード (コードの下位から)
+: vwn ( bits -- n ) bts @ + 1- bts @ / ;
+: vwm ( -- m ) bts @ 64 >= if -1 else 1 bts @ lshift 1- then ;
+: vnopv ( -- u ) 0 8 0 do vliw-nop i + c@ i 8 * lshift or loop ;
+: vnopw ( k -- w ) bts @ * dup 64 >= if drop 0 else vnopv swap rshift vwm and then ;
+\ q の並び a の n 語 (ワード) を .bits のバイト順で 1 つの値 (q) にする
+: qw>q ( a n -- q ) { a n }
+  q0 { v }
+  n 0 ?do
+    a i QB * + @ vwm and qun  endian-big @ if n 1- i - else i then bts @ * qshl v qor to v
+  loop v ;
+\ 値 q を .bits のバイト順のワード n 個にして obj に足す
+: q>obj ( q n -- ) { v n }
+  n 0 ?do v endian-big @ if n 1- i - else i then bts @ * qsar @ vwm and qun obj+ loop ;
 
 : vliw-skip-sp ( a u i -- i' ) { a u i } begin i u < if a i + c@ spc? else false then while i 1+ to i repeat i ;
 : peek-lstrip ( a u i -- c ) { a u i }          \ i 以降の最初の空白でない文字 (なければ 0)
   begin i u < if a i + c@ dup 32 = over 9 = or over 10 = or over 13 = or swap 12 = or else false then while i 1+ to i repeat
   i u < if a i + c@ else 0 then ;
 
-\ 索引の並び ib (n 個の q) と途中の停止 st が EPIC の組 k に当たるか (集合なら含まれるか)。
-\ axx.py の _epic_match() と同じ
+\ 索引の並び ib (n 個の q) と途中の停止 st (n バイトの 0/1。0 なら停止なし) が EPIC の組 k に当たるか
+\ (集合なら含まれるか)。axx.py の _epic_match() と同じ
 : epic-match-in? ( k ib n st -- f ) { k ib n st }
-  vliw-stops-a k cells + @ st <> if false exit then
+  vliw-stops-a k cells + @ { es }
+  n 0 ?do
+    es if es i + c@ else 0 then  st if st i + c@ else 0 then <> if false unloop exit then
+  loop
   vliw-idx-a k cells + @ { arr }
   arr 0 ia-num n <> if false exit then
   n 1+ { p }
@@ -56,7 +74,7 @@ defer vliw-subdiscard ( base -- )
     hit 0= if false unloop exit then
   loop
   true ;
-: epic-match? ( k -- f ) vidx vidx-n @ vstops @ epic-match-in? ;
+: epic-match? ( k -- f ) vidx vidx-n @ vstopb epic-match-in? ;
 : epic-find ( ib n st -- k | -1 ) { ib n st }
   vliw-set @ 0 ?do i ib n st epic-match-in? if i unloop exit then loop -1 ;
 
@@ -108,11 +126,11 @@ create vperm VMAXI cells allot
 \ パターンから組む。組めないか 1 スロットの長さと違えば偽。
 \ vnop-sizes が 0 でなければ k 番目の NOP の長さの並び (.vliwlayout のスロットのバイト数。NOP のバイトはその長さだけ)
 variable vnop-sizes  0 vnop-sizes !
-: vnop-size ( k -- n ) vnop-sizes @ ?dup if swap cells + @ else drop vliw-instbits @ 7 + 8 / then ;
+: vnop-size ( k -- n ) vnop-sizes @ ?dup if swap cells + @ else drop vliw-instbits @ vwn then ;
 : vliw-nops ( n first total -- ok ) { n first total }
   vliw-noptext-n @ 0= if
     n 0 ?do
-      vliw-nopn @ i vnop-size min 0 ?do vliw-nop i + c@ qn  vbuf vbuf-n @ QB * + q!  1 vbuf-n +! loop
+      i vnop-size 0 ?do i vnopw qun  vbuf vbuf-n @ QB * + q!  1 vbuf-n +! loop
     loop
     true exit
   then
@@ -150,15 +168,15 @@ variable vnop-sizes  0 vnop-sizes !
 create vtplq QB allot
 variable vp-sbase                  \ vliw-build のテンプレートが読む変数の写しの頭
 : vb-add-template ( -- )
-  vliw-tmplbits @ abs 8 / { tb }
+  vliw-tmplbits @ abs bts @ / { tb }
   vliw-tmplbits @ 0< if
     vbuf vbuf tb QB * + vbuf-n @ QB * move
     tb 0 ?do
-      vtplq endian-big @ if tb 1- i - else i then 8 * qsar 255 qn qand  vbuf i QB * + q!
+      vtplq endian-big @ if tb 1- i - else i then bts @ * qsar @ vwm and qun  vbuf i QB * + q!
     loop
   else
     tb 0 ?do
-      vtplq endian-big @ if tb 1- i - else i then 8 * qsar 255 qn qand  vbuf vbuf-n @ i + QB * + q!
+      vtplq endian-big @ if tb 1- i - else i then bts @ * qsar @ vwm and qun  vbuf vbuf-n @ i + QB * + q!
     loop
   then
   tb vbuf-n +! ;
@@ -192,7 +210,7 @@ create vb-loffs VLIW-MAXMASK 1+ cells allot
   0 vb-loffs !
   VG-NLS vg @ 0 ?do
     VG-LS vg @ i QB * + q-popcnt dup vb-lwidth i cells + !
-    7 + 8 / dup vb-lsize i cells + !
+    vwn dup vb-lsize i cells + !
     vb-loffs i cells + @ + vb-loffs i 1+ cells + !
   loop true ;
 : vb-on-loff? ( n -- f ) { n } vb-noi @ 1+ 0 ?do vb-loffs i cells + @ n = if true unloop exit then loop false ;
@@ -207,6 +225,7 @@ variable vp-la  variable vp-lu      \ 組み直す行 (vliw-build が使う)
 \ から組み直す (axx.py の VLIWProcessor._repos())
 : vliw-repos ( la lu -- vflag ) { la lu }
   gl-line-back
+  nsnap @ opv-base !
   0 vliw-slot !  vposmap @ vliw-pos !
   0 true elf-slot-begin
   la lu 0 lineassemble-slot { ni nf nidx }
@@ -267,7 +286,7 @@ variable vb-moved                    \ 並べ替えたか (並べ替えたら i 
   fulls vliw-ninst @ vliw-ninst @ fulls + vliw-nops 0= if false exit then
   vbuf-n @ vb-nv !
   deficit vb-ibyte @ mod 0 ?do
-    i vliw-nopn @ < if vliw-nop i + c@ else 0 then qn  vbuf vb-nv @ QB * + q!  1 vb-nv +!
+    i vnopw qun  vbuf vb-nv @ QB * + q!  1 vb-nv +!
   loop
   true ;
 \ スロットがソースの順にバイト単位で並ぶ形 (テンプレートが無く、命令のビット数が 8 の倍数で、
@@ -277,7 +296,7 @@ variable vb-moved                    \ 並べ替えたか (並べ替えたら i 
 : vb-relocs ( -- )
   pass @ 2 = o-obj-u @ 0<> and if elf-has-refs? else false then 0= if exit then
   \ `.vliwlayout` の束は欄が飛び飛びなので、いつもバンドルの番地 + スロットの番号
-  vb-lay @ 0= vliw-tmplbits @ 0= and vliw-instbits @ 8 mod 0= and vb-vbits @ vb-noi @ vliw-instbits @ * = and
+  vb-lay @ 0= vliw-tmplbits @ 0= and vliw-instbits @ bts @ mod 0= and vb-vbits @ vb-noi @ vliw-instbits @ * = and
   endian-big @ 0= vliw-lowfirst @ 0<> = and if
     vb-nv @ vbuf-n !  vliw-bundle-relocs
   else
@@ -301,6 +320,61 @@ variable vb-moved                    \ 並べ替えたか (並べ替えたら i 
     loop
   then
   vv vb-lay @ if vb-lwidth j cells + @ else vliw-instbits @ then q-ones qand ;
+\ 束はビットの並び (1 ビット 1 バイト) で組む (式の幅 256 ビットに縛られない。axx.py の vliwprocess() と同じ値)
+variable vbB  variable vbN  variable vb-nw
+create vb-sbits 8200 allot          \ スロットの値のビット (幅は 8192 まで)
+: vbb! ( p -- ) dup 0>= over vbN @ < and if vbB @ + 1 swap c! else drop then ;
+\ スロット j の値を vb-sbits に (幅 wj)
+: vb-slot-bits ( j -- wj ) { j }
+  vb-lay @ if vb-lwidth j cells + @ else vliw-instbits @ then { wj }
+  vb-lay @ if vb-loffs j cells + @ else j vb-ibyte @ * then { c0 }
+  vb-lay @ if vb-lsize j cells + @ else vb-ibyte @ then { jb }
+  vb-sbits wj 1+ erase
+  jb 0 ?do
+    c0 i + vb-nv @ < if c0 i + vb-q @ vwm and else 0 then { sw }
+    endian-big @ if jb 1- i - else i then bts @ * { sbase }
+    bts @ 0 ?do
+      sbase i + wj < if sw i rshift 1 and if 1 vb-sbits sbase + i + c! then then
+    loop
+  loop
+  wj ;
+\ スロットとテンプレートをビットの並びへ置く
+: vb-place-slot ( j -- ) { j }
+  j vb-slot-bits { wj }
+  vb-lay @ if
+    VG-LS vg @ j QB * + { m }  0 { k }
+    256 0 ?do
+      k wj < if m i q-bit if
+        i vb-vbits @ < if vb-sbits k + c@ if i vbb! then then  k 1+ to k
+      then then
+    loop
+  else
+    vliw-lowfirst @ if vliw-instbits @ j * else vliw-instbits @ vb-noi @ 1- j - * then
+    vliw-tmplbits @ 0> if vb-at @ + then { pbase }
+    wj 0 ?do vb-sbits i + c@ if pbase i + vbb! then loop
+  then ;
+: vb-compose ( templ -- ) { templ }
+  vb-vbits @ bts @ < if 1 else vb-vbits @ vwn then vb-nw !
+  vb-nw @ bts @ * vb-vbits @ + 512 + vbN !
+  vbN @ allocate throw vbB !  vbB @ vbN @ erase
+  vb-noi @ 0 ?do i vb-place-slot loop
+  vb-lay @ if
+    0 { tk }
+    256 0 ?do VG-LT vg i q-bit if templ tk q-bit if i vbb! then tk 1+ to tk then loop
+  else
+    vliw-tmplbits @ 0< if vb-vbits @ vb-at @ - else 0 then { tbase }
+    vb-at @ 256 min 0 ?do templ i q-bit if tbase i + vbb! then loop
+  then ;
+\ ビットの並びを .bits のワードにして出す
+: vb-emit-bits ( -- )
+  vb-vbits @ bts @ < if vbN @ vb-vbits @ ?do 0 vbB @ i + c! loop then
+  vb-nw @ 0 ?do
+    endian-big @ vb-vbits @ bts @ >= and if vb-nw @ 1- i - else i then bts @ * { ebase }
+    0 bts @ 0 ?do vbB @ ebase + i + c@ if 1 i lshift or then loop { ew }
+    pc @ i + ew qun outbin
+  loop
+  vb-nw @ pc +!
+  vbB @ free throw ;
 : vb-pack ( -- r )
   q0 { r }
   vb-noi @ 0 ?do
@@ -320,7 +394,7 @@ variable vb-moved                    \ 並べ替えたか (並べ替えたら i 
   VG-HASL vg @ vb-lay !
   vb-lay @ if VG-LT vg q-popcnt else vliw-tmplbits @ abs then vb-at !
   k vp-sbase @ vb-template vb-at @ q-ones qand { templ }
-  vliw-instbits @ 7 + 8 / vb-ibyte !
+  vliw-instbits @ vwn vb-ibyte !
   vb-lay @ if VG-NLS vg @ else vb-vbits @ vb-at @ - vliw-instbits @ / then vb-noi !
   vb-layout-ok? 0= if false exit then
   k vb-repos? if vp-la @ vp-lu @ vliw-repos exit then
@@ -331,15 +405,7 @@ variable vb-moved                    \ 並べ替えたか (並べ替えたら i 
   then
   vb-fill 0= if false exit then
   vb-relocs
-  vb-pack { r }
-  vb-lay @ if
-    VG-LT vg templ q-deposit r qor
-  else vliw-tmplbits @ 0< if
-    templ vb-vbits @ vliw-tmplbits @ abs - qshl r qor
-  else
-    r vliw-tmplbits @ qshl templ qor
-  then then
-  vb-vbits @ vliw-emit true ;
+  templ vb-compose vb-emit-bits true ;
 
 : vliw-empty-slot ( -- ) s"  error - VLIW: empty slot in the packet (nothing before or after a '!!')." diag-e ;
 
@@ -357,17 +423,22 @@ variable vb-moved                    \ 並べ替えたか (並べ替えたら i 
 \ 移し、バンドルを次のフェッチパケットの頭で組み直す。
 : vliw-emit-var ( la lu -- ok ) { la lu }
   vbuf-n @ { nv }
-  vliw-bits @ 8 / { fp }
+  \ 大きさは .bits のワードで数える
+  vliw-bits @ bts @ mod vliw-instbits @ bts @ mod or if
+    mb-reset s"  error - .vliw: the var and pack modes need vliwbits and vliwinstbits that are multiples of the word bits ("
+    mb+ bts @ mb-n s" )." mb+ mb-get diag-e false exit
+  then
+  vliw-bits @ bts @ / { fp }
   nv fp > if
     mb-reset s"  error - VLIW: the packet's instructions take " mb+ nv mb-n s"  byte(s) but its slots hold only " mb+ fp mb-n s" ." mb+ mb-get diag-e
     fp to nv
   then
   pc @ fp mod { off }
   vliw-mode @ 2 = off 0<> and off nv + fp > and if
-    fp off - vliw-instbits @ 8 / /mod { rem full }
+    fp off - vliw-instbits @ bts @ / /mod { rem full }
     0 vbuf-n !
     rem 0 ?do
-      i vliw-nopn @ < if vliw-nop i + c@ else 0 then qn  vbuf vbuf-n @ QB * + q!  1 vbuf-n +!
+      i vnopw qun  vbuf vbuf-n @ QB * + q!  1 vbuf-n +!
     loop
     gl-line-back                     \ 組み直すバンドルと埋める NOP はバンドルの前のグローバルから
     full 0 full vliw-nops 0= if false exit then
@@ -386,7 +457,7 @@ variable vb-moved                    \ 並べ替えたか (並べ替えたら i 
     la lu ni nf nidx vliw-process exit
   then
   \ 命令の前にテンプレートの語を置いたぶん、参照のワード位置をずらす (axx.py の _vliw_emit_var())
-  vliw-tmplbits @ 0< pass @ 2 = and o-obj-u @ 0<> and if vliw-tmplbits @ negate 8 / vliw-shift then
+  vliw-tmplbits @ 0< pass @ 2 = and o-obj-u @ 0<> and if vliw-tmplbits @ negate bts @ / vliw-shift then
   nv vbuf-n !  vliw-bundle-relocs
   nv 0 ?do pc @ i + i vb-q outbin loop
   nv pc +!
@@ -397,18 +468,18 @@ variable vb-moved                    \ 並べ替えたか (並べ替えたら i 
 
 : vliw-process-impl ( la lu idxs flag idx -- vflag ) { la lu idxs flag idx }
   \ 書いた順の命令ごとの、組んだ直後の変数の写し (テンプレートの式の 変数[k] が読む)
-  nsnap @ { sbase }  vsnap-push
+  nsnap @ { sbase }  vsnap-push  sbase opv-base !
   0 vbuf-n !  0 vidx-n !
   0 vsl-mark  vb-append  idxs vidx-add
   0 vliw-stop !  1 { ns }       \ ns は次の命令の番号 (!!#)
-  0 vstops !                    \ 束の途中の停止 (`!!!!` の後ろに命令か `!!` が続く)
+  vstopb VMAXI erase            \ 束の途中の停止 (`!!!!` の後ろに命令か `!!` が続く)
   begin
     la lu idx vliw-skip-sp to idx
     idx lu < if la idx + c@ VLIW-STOP-C = else false then if
       idx 1+ to idx  1 vliw-stop !  true
     else idx lu < if la idx + c@ VLIW-SEP-C = vliw-stop @ 0<> or else false then if
       vliw-stop @ if
-        ns 1- 31 < if 1 ns 1- lshift vstops @ or vstops ! then
+        ns 1- VMAXI < if 1 vstopb ns 1- + c! then
         0 vliw-stop !
       then
       la idx + c@ VLIW-SEP-C = if idx 1+ to idx then
@@ -434,15 +505,31 @@ variable vb-moved                    \ 並べ替えたか (並べ替えたら i 
   0= until
   ns VMAXI < if ns vsl-mark then
   ns vliw-ninst !
+  opv-on @ opv-fwd @ and opv-full @ 0< and if
+    \ 命令の式がまだ組んでいない命令の 変数[k] を読んだ: 1 回目の写しを読んで束を組み直す (ミニ言語の
+    \ グローバルと -o の参照は行の頭の状態へ戻す。axx.py の vliwprocess() と同じ)
+    sbase opv-full !  nsnap @ opv-base !
+    gl-line-back
+    0 vliw-slot !  vposmap-n @ 0> if vposmap @ else 0 then vliw-pos !
+    0 true elf-slot-begin
+    la lu 0 lineassemble-slot { ni2 nf2 nidx2 }
+    elf-slot-end
+    nf2 0= if false exit then
+    la lu ni2 nf2 nidx2 vliw-process exit
+  then
   vliw-mode @ if
     \ テンプレートがあれば EPIC を引いて値と並べ方を決め、テンプレートの語を命令の前 (負) か後ろ (正)
     \ に置く (axx.py の vliwprocess() と同じ)
     vliw-tmplbits @ if
-      vidx vidx-n @ vstops @ epic-find { k }
+      vidx vidx-n @ vstopb epic-find { k }
       k 0< if s"  error - No vliw instruction-set defined." diag-e false exit then
       k sbase vb-template vtplq q!
       k vb-repos? if la lu vliw-repos exit then
       k vb-reorder drop
+      vliw-tmplbits @ abs bts @ mod if
+        mb-reset s"  error - .vliw: the var and pack modes need vliwtemplatebits that is a multiple of the word bits ("
+        mb+ bts @ mb-n s" )." mb+ mb-get diag-e false exit
+      then
       vb-add-template
     then
     la lu vliw-emit-var exit
@@ -452,7 +539,7 @@ variable vb-moved                    \ 並べ替えたか (並べ替えたら i 
   sbase vp-sbase !
   \ テンプレートが無ければ EPIC の表を引かず、テンプレート 0・書いた順で組む (表は消さない)
   vliw-tmplbits @ 0<> VG-HASL vg @ if VG-LT vg q-zero? 0= else false then or if
-    vidx vidx-n @ vstops @ epic-find { k }
+    vidx vidx-n @ vstopb epic-find { k }
     k 0< if s"  error - No vliw instruction-set defined." diag-e false exit then
     k vliw-build
   else
@@ -460,24 +547,43 @@ variable vb-moved                    \ 並べ替えたか (並べ替えたら i 
   then ;
 bind vliw-process-impl vliw-process
 
-\ ---- 入れ子のバンドル (.vliwsub・.vliwsub2 〜 .vliwsub9) ----
+\ ---- 入れ子のバンドル (.vliwsub・.vliwsub2 〜 .vliwsub255) ----
 \ 段 lv ごとに置き場を持つ (深い段の入れ子は、浅い段の命令を組む途中で組むので、同じ置き場を使えない)。
 \ sb-lv がいま組んでいる段で、下の語はその段の置き場を指す
-10 constant SBLV
+256 constant SBLV
 variable sb-lv  0 sb-lv !
-SBLV MAXOBJ * QB * lazy sbufs
-: sbuf ( -- a ) sb-lv @ MAXOBJ * QB * sbufs + ;
-create sbuf-ns SBLV cells allot      : sbuf-n ( -- a ) sb-lv @ cells sbuf-ns + ;
-create sidxs SBLV VMAXI * QB * allot    : sidx ( -- a ) sb-lv @ VMAXI * QB * sidxs + ;
-create sidx-ns SBLV cells allot      : sidx-n ( -- a ) sb-lv @ cells sidx-ns + ;
-create ssls SBLV VMAXI 1+ * cells allot    : ssl ( -- a ) sb-lv @ VMAXI 1+ * cells ssls + ;    \ k 番目の命令の頭
-create sb-oks SBLV cells allot       : sb-ok ( -- a ) sb-lv @ cells sb-oks + ;
-create sb-ks SBLV cells allot        : sb-k ( -- a ) sb-lv @ cells sb-ks + ;
-create sb-base0s SBLV cells allot    : sb-base0 ( -- a ) sb-lv @ cells sb-base0s + ;
-create sb-sbases SBLV cells allot    : sb-sbase ( -- a ) sb-lv @ cells sb-sbases + ;
-create sb-ws SBLV QB * allot         : sb-w ( -- a ) sb-lv @ QB * sb-ws + ;   \ 組んだ語 (関数を呼ぶ間も保つ)
-create sb-posmaps SBLV VMAXI * cells allot  : sb-posmap ( -- a ) sb-lv @ VMAXI * cells sb-posmaps + ;
-create sb-pmns SBLV cells allot      : sb-pmn ( -- a ) sb-lv @ cells sb-pmns + ;   \ posmap の数 (負なら無し)
+\ 段ごとの置き場は、その段を初めて組むときに確保する (段は 255 まで)
+0 constant SBO-BUF
+SBO-BUF MAXOBJ QB * + constant SBO-BUFN
+SBO-BUFN 1 cells + constant SBO-IDX
+SBO-IDX VMAXI QB * + constant SBO-IDXN
+SBO-IDXN 1 cells + constant SBO-SSL
+SBO-SSL VMAXI 1+ cells + constant SBO-OK
+SBO-OK 1 cells + constant SBO-K
+SBO-K 1 cells + constant SBO-BASE0
+SBO-BASE0 1 cells + constant SBO-SBASE
+SBO-SBASE 1 cells + constant SBO-ORG
+SBO-ORG 1 cells + constant SBO-W
+SBO-W QB + constant SBO-POSMAP
+SBO-POSMAP VMAXI cells + constant SBO-PMN
+SBO-PMN 1 cells + constant SBOSZ
+create sblv-tab SBLV cells allot  sblv-tab SBLV cells erase
+: sbblk ( -- a )
+  sb-lv @ cells sblv-tab + dup @ ?dup if nip exit then
+  SBOSZ allocate throw dup SBOSZ erase  dup rot ! ;
+: sbuf ( -- a ) sbblk SBO-BUF + ;
+: sbuf-n ( -- a ) sbblk SBO-BUFN + ;
+: sidx ( -- a ) sbblk SBO-IDX + ;
+: sidx-n ( -- a ) sbblk SBO-IDXN + ;
+: ssl ( -- a ) sbblk SBO-SSL + ;                     \ k 番目の命令の頭
+: sb-ok ( -- a ) sbblk SBO-OK + ;
+: sb-k ( -- a ) sbblk SBO-K + ;
+: sb-base0 ( -- a ) sbblk SBO-BASE0 + ;
+: sb-sbase ( -- a ) sbblk SBO-SBASE + ;
+: sb-org ( -- a ) sbblk SBO-ORG + ;                   \ 入れ子の前の写しの積み場の頭
+: sb-w ( -- a ) sbblk SBO-W + ;                       \ 組んだ語 (関数を呼ぶ間も保つ)
+: sb-posmap ( -- a ) sbblk SBO-POSMAP + ;
+: sb-pmn ( -- a ) sbblk SBO-PMN + ;                   \ posmap の数 (負なら無し)
 \ いま組んでいる段の宣言の欄 (off は VG-SN などの 1 段目の欄の位置)。1 段目は VG-SN などの欄そのもの、
 \ 2 段目からは段ごとの置き場 (subd@) の中。パターンの照合のたびにディレクティブの行を処理し直すので、
 \ 宣言を 1 段目の欄へ写して使うことはできない
@@ -495,6 +601,17 @@ create sb-pmns SBLV cells allot      : sb-pmn ( -- a ) sb-lv @ cells sb-pmns + ;
 : sub-run ( a u j -- n ) { a u j } j { k }
   begin k u < if a k + c@ VLIW-SUB-C = else false then while k 1+ to k repeat
   k j - ;
+\ idx から始まる段 lv の入れ子のバンドルの命令の数 (段 lv の区切りの数 + 1。axx.py の _sub_count())
+: sub-count ( a u idx lv -- n ) { a u idx lv }
+  1 { n }  idx { j }
+  begin j u < if a j + c@ dup VLIW-SEP-C <> swap VLIW-STOP-C <> and else false then while
+    a j + c@ VLIW-SUB-C = if
+      a u j sub-run { r }
+      r lv < if n exit then
+      r lv = if n 1+ to n then
+      j r + to j
+    else j 1+ to j then
+  repeat n ;
 
 : sb-trk? ( -- f ) pass @ 2 = o-obj-u @ 0<> and ;
 defer nest-unit ( a u idx lv -- idxs flag idx' )
@@ -535,7 +652,7 @@ defer nest-unit ( a u idx lv -- idxs flag idx' )
   idx ;
 \ いま組んでいる段のスロット s の幅 (マスクの立っているビットの数) とバイト数
 : sb-swidth ( s -- n ) VG-SS vgs @ swap QB * + q-popcnt ;
-: sb-ssize ( s -- n ) sb-swidth 7 + 8 / ;
+: sb-ssize ( s -- n ) sb-swidth vwn ;
 : sb-check ( -- )
   sb-ok @ if
     sidx sidx-n @ 0 epic-find sb-k !
@@ -572,13 +689,8 @@ defer nest-unit ( a u idx lv -- idxs flag idx' )
   then ;
 \ 入れ子の命令 j (sbuf の中) をスロット s に置くときの値 (s のマスクの幅だけ)
 : sb-val ( j s -- q ) { j s }
-  q0 { vv }  ssl j cells + @ { st }  s sb-swidth { sw }  sw 7 + 8 / { ibyte }
-  endian-big @ 0= if
-    ibyte 0 ?do sbuf st i + QB * + @ 255 and qn i 8 * qshl vv qor to vv loop
-  else
-    ibyte 0 ?do vv 8 qshl sbuf st i + QB * + @ 255 and qn qor to vv loop
-  then
-  vv sw q-ones qand ;
+  ssl j cells + @ { st }  s sb-swidth { sw }
+  sbuf st QB * + sw vwn qw>q sw q-ones qand ;
 \ 命令を集めて EPIC を引き、並べ方を vperm に決める。!!@ を読む命令があり順が変わったら、並べた後の位置で
 \ 集め直す (ミニ言語のグローバルと -o の参照もこの入れ子の前へ戻す)。返り値は次の位置
 : sb-gather ( a u idx lv -- idx' ) { a u idx lv }
@@ -587,10 +699,21 @@ defer nest-unit ( a u idx lv -- idxs flag idx' )
   lv gl-sub-mark
   nsnap @ { sbase0 }
   idx { idx0 }
+  \ 入れ子の中の命令の式の 変数[k] はこの入れ子の命令を読む (外の束の文脈は後で戻す)
+  opv-on @ opv-base @ opv-full @ opv-fwd @ opv-n @ { o-on o-base o-full o-fwd o-n }
+  true opv-on !  -1 opv-full !  false opv-fwd !  a u idx0 lv sub-count opv-n !
+  sbase0 { sbc }
   begin
-    sbase0 nsnap !
+    sbc nsnap !  sbc opv-base !
     false vliw-pos-used !
     a u idx0 lv sb-collect to idx
+    opv-fwd @ opv-full @ 0< and sb-ok @ and if
+      \ まだ組んでいない命令の 変数[k] を読んだ: 1 回目の写しを読んで組み直す
+      sbc opv-full !  nsnap @ to sbc
+      sb-trk? if lv 20 lshift vliw-subdiscard then
+      lv gl-sub-back
+      false
+    else
     sb-check
     sb-ok @ if
       sb-k @ sidx sidx-n @ epic-order vliw-pos-used @ and sb-pmn @ 0< and if
@@ -600,8 +723,11 @@ defer nest-unit ( a u idx lv -- idxs flag idx' )
         false
       else true then
     else true then
+    then
   until
   pos0 vliw-pos !  used0 vliw-pos-used !
+  o-on opv-on !  o-base opv-base !  o-full opv-full !  o-fwd opv-fwd !  o-n opv-n !
+  sbase0 sb-org !
   idx ;
 \ 段 lv の区切りで結んだ命令を、その段の .vliwsub の入れ子のバンドルとして 1 語に組む (axx.py の
 \ Assembler._subbundle())。命令は索引 (第 4 欄) を持つパターン行だけで組み (深い段の入れ子は索引 0 の 1 つの
@@ -614,7 +740,7 @@ defer nest-unit ( a u idx lv -- idxs flag idx' )
   \ テンプレートの式の !!# はこのスロットの番号のまま (axx.py と同じ。vb-template は 0 にするので戻す)
   vliw-slot @ { ss }
   sb-k @ sb-sbase @ vb-template VG-ST vgs q-popcnt q-ones qand VG-ST vgs swap q-deposit { w }
-  sb-sbase @ nsnap !
+  sb-org @ nsnap !
   ss vliw-slot !
   sidx-n @ 0 ?do
     VG-SS vgs @ i QB * + vperm i cells + @ i sb-val q-deposit w qor to w
@@ -622,10 +748,7 @@ defer nest-unit ( a u idx lv -- idxs flag idx' )
   0 nobj !
   w sb-w q!
   VG-FNU vgs @ 0= if
-    VG-SBITS vgs @ 7 + 8 / { nb }
-    nb 0 ?do
-      endian-big @ if w nb 1- i - 8 * qshr else w i 8 * qshr then 255 qn qand obj+
-    loop
+    w VG-SBITS vgs @ vwn q>obj
     sb-trk? if sb-w sb-base0 @ vliw-subrel else true then
     q0 swap idx exit
   then

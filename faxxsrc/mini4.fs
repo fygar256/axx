@@ -104,7 +104,7 @@ bind mi-exec-impl mi-exec
   loop
   gl-heap gl-init gl-copy ;
 variable gl-line-set
-create gl-subs 10 cells allot  gl-subs 10 cells erase
+create gl-subs 256 cells allot  gl-subs 256 cells erase     \ 段ごと (入れ子は 255 段まで)
 : gl-sub ( lv -- om ) cells gl-subs + dup @ ?dup if nip exit then 1 om-new dup rot ! ;
 : gl-hook-impl ( n -- )
   case

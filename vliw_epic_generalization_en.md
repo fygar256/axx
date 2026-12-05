@@ -35,7 +35,7 @@ input.
 | `a !! b !!!!` | the stop at the end of the bundle (Itanium's `;;`); it is the value of `!!!!` in the template expression |
 | `a !!!! b !! c` | a stop inside the bundle (after a); used to match `EPIC::` |
 | `a !!& b` | a nested bundle (Hexagon's duplex) in one slot |
-| `a !!& b !!&& c` | a second-level nested bundle (`!!&&`); a deeper level binds tighter, so {a, {b, c}}; up to the ninth level |
+| `a !!& b !!&& c` | a second-level nested bundle (`!!&&`); a deeper level binds tighter, so {a, {b, c}}; up to the 255th level |
 | `!!` at the end or the start of a line | continue the bundle on the next line |
 
 In pattern expressions, `!!!` is the number of instructions in the bundle,
@@ -52,7 +52,7 @@ stop at the end of the bundle (0 or 1).
 | `EPIC::<index list>::<template expression>[::<order>]` | the table from the list of instruction indexes to the template and the slot of each instruction |
 | the fourth field of a pattern line | the instruction's index (the key for `EPIC::`) |
 | `.vliwsub::<bits>::<instruction bits>::<template mask>::<slot mask>,...[::<function>]` | the shape of a nested bundle joined with `!!&` |
-| `.vliwsub2::…` to `.vliwsub9::…` | the shapes of the second to the ninth level, joined with `!!&&` and on (written like `.vliwsub`) |
+| `.vliwsub2::…` to `.vliwsub255::…` | the shapes of the second to the 255th level, joined with `!!&&` and on (written like `.vliwsub`) |
 
 ---
 
@@ -178,8 +178,12 @@ EPIC::{1,2},{1,2},{1,2}::0xb000|(w[!!!-1]<<8)
 - For the slot of a nested bundle the variables are those just after its last
   instruction. In the template of a nested bundle, k counts its instructions
   in the written order.
-- It works in `fixed`, `var`, `pack` and `.vliwsub`. It cannot be used outside
-  a template expression.
+- It works in `fixed`, `var`, `pack` and `.vliwsub`.
+- The pattern expressions of an instruction inside a bundle (`binary_list`,
+  `error_patterns`) can read the variables of the k-th instruction in the
+  written order of the same bundle (or nested bundle) too. Reading one not
+  assembled yet (itself or a later one) reads 0 the first time; the bundle is
+  then assembled again, reading the values of the first time.
 
 ---
 
@@ -197,6 +201,14 @@ A positive instruction-bit count puts slot 0 at the top, a negative one at the
 bottom. A positive template-bit count puts the template at the right end, a
 negative one at the left end. The number of slots is
 `(bundle bits − template bits) ÷ instruction bits`.
+
+Sizes are counted in words (the bits of `.bits`). A one-slot instruction takes
+the instruction bits rounded up to words, and the bundle its bits rounded up to
+words: 16-bit words with `.bits::16`. The bundle is built from the
+instructions' words as a list of bits, so it can be wider than an
+expression's 256 bits (up to 8192). Masks and template values are expressions
+and stay within 256 bits. Stops in the middle of a bundle are kept as a list
+of positions, so there is no limit on the number of instructions.
 
 ### 4.2 Scattered fields (`.vliwlayout`)
 
@@ -257,7 +269,7 @@ in `fixed`.
 .vliw::256::32::32::"nop"::pack    /* address -> [insn][insn][template 4 bytes]
 ```
 
-- The template bits are a multiple of 8. The bytes of the word follow `.bits`.
+- The template bits are a multiple of 8 and of the word bits (`.bits`). The words follow `.bits`.
 - The value and the order come from the `EPIC::` table as in `fixed`
   (section 3).
 - The template word counts in the bundle's length, so whether a `pack` bundle
@@ -310,11 +322,12 @@ slot.
 - `!!&` in a pattern file without `.vliwsub` is an error (the rest of the line
   is not silently dropped).
 - It works in the `fixed`, `var` and `pack` modes.
-- The VLIW declarations (`.vliw`, `.vliwlayout`, `.vliwsub` to `.vliwsub9`
-  and `EPIC::`) apply to the whole pattern file wherever they are written, as
-  long as every field is a constant (axx processes them in file order before
-  assembling a line and skips them while matching; if any of them is not
-  constant, they take effect from where they are written, as before). A
+- The VLIW declarations (`.vliw`, `.vliwlayout`, `.vliwsub` to `.vliwsub255`
+  and `EPIC::`) apply to the whole pattern file wherever they are written
+  (axx processes them in file order before assembling a line and skips them
+  while matching; when a field is not constant, a `.setsym` name for one, they
+  are processed in file order with `.setsym`, `.clearsym` and `.free` and
+  evaluated with the symbols' values at their position). A
   `.check` that narrows the sub-instruction variables goes after the ordinary
   instruction lines (`.check` applies by position).
 
@@ -459,4 +472,10 @@ Every pair (4,932 packets) has been checked byte by byte against llvm-mc 19
 | `vliwwidth.axx`, `vliwwidthn.axx` | `vliwwidth.s`, `vliwwidth_err.s`, `vliwwidthn.s`, `vliwwidthn_err.s` | slots of different widths (`.vliwlayout` and `.vliwsub`) and their errors |
 | `vliwmany.axx` | `vliwmany.s` | more than 16 slots (20) |
 | `vliwlate.axx` | `vliwsub.s` | a pattern file with the VLIW declarations after the ordinary instruction lines |
+| `vliwword.axx`, `vliwwordv.axx`, `vliwwordp.axx`, `vliwwordl.axx` | `vliwword.s`, `vliwwordv.s`, `vliwwordp.s`, `vliwwordl.s` | words that are not 8 bits (16 and 12 bits) in fixed, var, pack, `.vliwlayout`, nested bundles and `-o` |
+| `vliwbig.axx` | `vliwbig.s` | a bundle wider than 256 bits |
+| `vliwstop.axx` | `vliwstop.s` | a stop in the middle of an 80-instruction bundle |
+| `vliwopr.axx` | `vliwopr.s`, `vliwopr_err.s` | `variable[k]` in instruction expressions (assembling again, nested bundles) and its errors |
+| `vliwlated.axx` | `vliwsub.s` | a pattern file with non-constant VLIW declarations written last |
+| `vliwdeep.axx` | `vliwdeep.s` | twelve levels of nesting |
 | `hexagon.axx` | `hexagon_dup.s`, `hexagon_dup_err.s` | duplexes and their constant extenders (checked against llvm-mc) |

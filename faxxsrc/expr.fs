@@ -266,12 +266,22 @@ defer expr
   cur 93 = if 1 adv else
     mb-reset s"  error - '" mb+ a n mb+ s" [': missing ']'." mb+ mb-get xerr
   then
-  kq q-neg? kq 1 qw kq 2 qw or kq 3 qw or 0<> or kq @ tpl-n @ >= or if
+  tpl-n @ 0>= { tpl }
+  tpl if tpl-n @ else opv-n @ then { nlim }
+  kq q-neg? kq 1 qw kq 2 qw or kq 3 qw or 0<> or kq @ nlim >= or if
     mb-reset s"  error - VLIW: '" mb+ a n mb+ s" [" mb+ kq q>dec mb+
-    s" ]' in the template is out of range (the bundle has " mb+ tpl-n @ mb-n s"  instruction(s))." mb+ mb-get xerr
+    tpl if s" ]' in the template is out of range (the bundle has " else s" ]' is out of range (the bundle has " then
+    mb+ nlim mb-n s"  instruction(s))." mb+ mb-get xerr
     q0 exit
   then
-  vswap snap-out  tpl-base @ kq @ + snap@ snap-in
+  \ 束の中の命令の式: 組んだ命令はその写し、まだ組んでいない命令は 0 にして組み直しの印を立てる
+  \ (組み直しでは 1 回目の写しを読む。axx.py の _tpl_opvar() と同じ)
+  tpl if tpl-base @ kq @ + else
+    opv-full @ 0>= if opv-full @ kq @ + else
+      kq @ nsnap @ opv-base @ - < if opv-base @ kq @ + else true opv-fwd ! q0 exit then
+    then
+  then { snk }
+  vswap snap-out  snk snap@ snap-in
   a n false vslot { sl }
   sl var-for-mode qcopy { x }
   in-match @ 0= size-mode @ 0= and report? and if
@@ -287,7 +297,7 @@ defer expr
 
 : patvar-term ( n -- q ) { n } 0 0 0 0 0 { a sl x prior cu }
   ex-a @ ep @ + to a
-  tpl-n @ 0>= n ch 91 = and if a n tpl-opvar exit then
+  tpl-n @ 0>= opv-on @ or n ch 91 = and if a n tpl-opvar exit then
   n ch 58 = n 1+ ch 61 = and if
     n 2 + adv
     a n true vslot to sl

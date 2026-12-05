@@ -227,9 +227,9 @@ lazy-sb gs-b
   then
   mode vliw-mode !  lowfirst vliw-lowfirst !  ta vliw-noptext tu move  tu vliw-noptext-n !
   b vliw-bits !  n vliw-instbits !  t vliw-tmplbits !  true vliw-flag !
-  n 8 / n 8 mod 0= if 0 else 1 then + { nb }
-  nb vliw-nopn !
-  nb 0 ?do nop 255 and vliw-nop i + c!  nop 8 rshift to nop loop ;
+  \ NOP のコードの値そのものを 8 バイトで持つ (埋めるときに vnopw がワードに分ける)
+  8 vliw-nopn !
+  8 0 ?do nop 255 and vliw-nop i + c!  nop 8 rshift to nop loop ;
 
 : bang4? ( a u j -- f ) { a u j }                   \ j から `!!!!` か
   j 4 + u > if false exit then
@@ -293,7 +293,7 @@ variable epc-cnt  variable epc-nv  variable epc-stops  variable epc-ok  variable
     epc-ok @ if
       sa su idx epic-skipsp to j
       sa su j bang4? if
-        epc-cnt @ 1- 31 < if 1 epc-cnt @ 1- lshift epc-stops @ or epc-stops ! then
+        epc-cnt @ 0> if 1 epc-stops @ epc-cnt @ 1- + c! then
         sa su j 4 + epic-skipsp to idx
       then
       idx su < if sa idx + c@ 44 = else false then if idx 1+ to idx false else true then
@@ -332,23 +332,30 @@ variable epc-cnt  variable epc-nv  variable epc-stops  variable epc-ok  variable
   ou 0= if 0 epc-put exit then
   oa ou s" SORT" str=ci if 1 epc-put exit then
   2 epc-put  oa ou epc-order-list ;
+\ 停止の並び a (0 なら停止なし) と b (n バイト。any は b に停止があるか) が同じか
+: stops-same? ( a b n any -- f ) { a b n any }
+  a 0= if any 0= exit then
+  any 0= if false exit then
+  a n b n compare 0= ;
 \ 重複を避けて表に足す
 : epc-add ( r -- ) { r }
-  epc-ia @ { ia }  epc-p @ { p }  epc-stops @ { stops }
+  epc-ia @ { ia }  epc-p @ { p }  epc-cnt @ { cnt }
+  \ 束の途中の停止は索引ごとの 0/1 のバイトの並び (停止が無ければ 0)
+  false { anys }  cnt 0 ?do epc-stops @ i + c@ if true to anys then loop
   false { dup? }
   vliw-set @ 0 ?do
     vliw-idx-a i cells + @ { oa2 }
     oa2 arr-n p = if
       true { same }
       p 0 ?do oa2 i arr-item item-q ia i arr-item item-q q= 0= if false to same then loop
-      same vliw-stops-a i cells + @ stops = and if vliw-pat-a i cells + @ vliw-pat-u i cells + @ r 2 rf str=cs if true to dup? then then
+      same vliw-stops-a i cells + @ epc-stops @ cnt anys stops-same? and if vliw-pat-a i cells + @ vliw-pat-u i cells + @ r 2 rf str=cs if true to dup? then then
     then
   loop
   dup? 0= vliw-set @ VLIW-SET-MAX >= and if
     s"  error - EPIC: too many EPIC declarations." diag-e ia arr-free exit
   then
   dup? 0= if
-    stops vliw-stops-a vliw-set @ cells + !
+    anys if cnt allocate throw dup epc-stops @ swap cnt move else 0 then vliw-stops-a vliw-set @ cells + !
     ia vliw-idx-a vliw-set @ cells + !
     r 2 rf hdup vliw-pat-u vliw-set @ cells + !  vliw-pat-a vliw-set @ cells + !
     1 vliw-set +!
@@ -361,19 +368,21 @@ variable epc-cnt  variable epc-nv  variable epc-stops  variable epc-ok  variable
   epc-ncap @ 3 * oa ou 44 count-ch + 8 + arr-new epc-ia !
   epc-ncap @ cells allocate throw epc-cnts !
   epc-ncap @ cells allocate throw epc-vals !
-  0 epc-cnt !  0 epc-nv !  0 epc-stops !  true epc-ok !
+  epc-ncap @ 1 max allocate throw epc-stops !  epc-stops @ epc-ncap @ 1 max erase
+  0 epc-cnt !  0 epc-nv !  true epc-ok !
   sa su epc-indices
   epc-ok @ if
-    epc-cnt @ 0> if epc-stops @ epc-cnt @ 1- rshift else 0 then if
+    epc-cnt @ 0> if epc-stops @ epc-cnt @ 1- + c@ else 0 then if
       s"  error - EPIC: '!!!!' after the last index code (the stop at the end of the bundle is the value of !!!! in the template)." diag-e
       false epc-ok !
     then
   then
   epc-ok @ if oa ou epc-build then
   epc-cnts @ free throw  epc-vals @ free throw
-  epc-ok @ 0= if epc-ia @ arr-free exit then
+  epc-ok @ 0= if epc-ia @ arr-free  epc-stops @ free throw exit then
   epc-p @ epc-ia @ !  \ 個数を格納
-  r epc-add ;
+  r epc-add
+  epc-stops @ free throw ;
 : exec-epic ( row -- ) epic-row ;
 
 \ `.vliwlayout`・`.vliwsub` のテンプレートのマスク (dst-t へ) とスロットのマスクの並び (dst-s へ) を読む。
@@ -454,11 +463,19 @@ create vm-t QB allot  create vm-s VLIW-MAXMASK QB * allot
   fa VG-FN vg fu move  fu VG-FNU vg !
   vm-t VG-ST vg q!  vm-s ns vmask-intern VG-SS vg ! ;
 : exec-vliwsub ( row -- ) s" .vliwsub" vliwsub-impl ;
-\ `.vliwsub2` 〜 `.vliwsub9`: 段 lv の入れ子の宣言 (書き方は .vliwsub と同じ)。1 段目の欄で読んでから
-\ 段 lv の置き場へ写し、1 段目の欄を元へ戻す
+\ `.vliwsub2` 〜 `.vliwsub255`: 段 lv の入れ子の宣言 (書き方は .vliwsub と同じ)。1 段目の欄で読んでから、段の
+\ 宣言の表を写して段 lv を替え (同じ中身の表にまとめる)、1 段目の欄を元へ戻す
 create vsub-tmp SUBDSZ allot
 : exec-vliwsubn ( row lv -- ) { r lv }
   vsub-tmp sub-save  false VG-HASS vg !
   r r 0 rf vliw-trim vliwsub-impl
-  VG-HASS vg @ if lv subd@ sub-save then
+  VG-HASS vg @ if
+    VG-NSUBD vg @ lv 1- max { nn }
+    nn SUBDSZ * 1 max allocate throw { t }
+    t nn SUBDSZ * erase
+    VG-NSUBD vg @ if VG-SUBN vg @ t VG-NSUBD vg @ SUBDSZ * move then
+    t lv 2 - SUBDSZ * + sub-save
+    t nn SUBDSZ * vbytes-intern VG-SUBN vg !  nn VG-NSUBD vg !
+    t free throw
+  then
   vsub-tmp sub-load ;

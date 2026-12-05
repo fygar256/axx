@@ -141,6 +141,10 @@ MAXSNAP SNAPSZ * lazy vsnaps
 variable nsnap  0 nsnap !
 variable tpl-base  0 tpl-base !
 variable tpl-n  -1 tpl-n !
+\ 束の中の命令の式の 変数[k] (axx.py の VLIWState.opv_*): opv-on は束 (入れ子ならその入れ子) を組んでいるか、
+\ opv-base はいま組んでいる回の写しの頭、opv-full は組み直しのときの 1 回目の写しの頭 (負なら無し)、opv-fwd は
+\ まだ組んでいない命令を読んだか、opv-n は束の命令の数
+variable opv-on  variable opv-base  variable opv-full  -1 opv-full !  variable opv-fwd  variable opv-n
 create vswap SNAPSZ allot
 : snap@ ( i -- addr ) SNAPSZ * vsnaps + ;
 : snap-out ( dst -- ) { d }                \ いまの束縛を d へ写す

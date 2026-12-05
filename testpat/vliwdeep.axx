@@ -1,0 +1,20 @@
+/* vliwdeep.axx -- 10 段を超える入れ子のバンドル（4.4 節）。段 L（1〜12）の語は 8 × (14 − L) ビットで、スロット 0
+/* （上位）に段 L + 1 の入れ子の語を、スロット 1（下位 8 ビット）に 1 バイトの命令 B を置く。いちばん深い 12 段目は
+/* B を 2 つ。var の束のスロットに 1 段目の 13 バイトの語を置く。vliwdeep.s で組む。
+.vliw::256::8::0::0::var
+.vliwsub::104::96::0::0xffffffffffffffffffffffff00,0xff
+.vliwsub2::96::88::0::0xffffffffffffffffffffff00,0xff
+.vliwsub3::88::80::0::0xffffffffffffffffffff00,0xff
+.vliwsub4::80::72::0::0xffffffffffffffffff00,0xff
+.vliwsub5::72::64::0::0xffffffffffffffff00,0xff
+.vliwsub6::64::56::0::0xffffffffffffff00,0xff
+.vliwsub7::56::48::0::0xffffffffffff00,0xff
+.vliwsub8::48::40::0::0xffffffffff00,0xff
+.vliwsub9::40::32::0::0xffffffff00,0xff
+.vliwsub10::32::24::0::0xffffff00,0xff
+.vliwsub11::24::16::0::0xffff00,0xff
+.vliwsub12::16::8::0::0xff00,0xff
+EPIC::0,1::0
+EPIC::1,1::0
+B !a :: :: a :: 1
+W !a :: :: a,a>>8

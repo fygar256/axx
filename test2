@@ -277,6 +277,17 @@ caxx $TP/vliwsubw.axx $TS/vliwsubw.s -o b300
 caxx $TP/vliwsubw.axx $TS/vliwsubw.s -b b301
 caxx $TP/vliwsubwr.axx $TS/vliwsubw.s -o b302
 caxx $TP/vliwlate.axx $TS/vliwsub.s -b b303
+caxx $TP/vliwword.axx $TS/vliwword.s -b b304
+caxx $TP/vliwword.axx $TS/vliwword.s -o b305
+caxx $TP/vliwwordv.axx $TS/vliwwordv.s -b b306
+caxx $TP/vliwwordp.axx $TS/vliwwordp.s -b b307
+caxx $TP/vliwwordl.axx $TS/vliwwordl.s -b b308
+caxx $TP/vliwbig.axx $TS/vliwbig.s -b b309
+caxx $TP/vliwopr.axx $TS/vliwopr.s -b b310
+caxx $TP/vliwopr.axx $TS/vliwopr_err.s -b b311 2>&1 | grep -v '^raw: wrote ' > b311e
+caxx $TP/vliwlated.axx $TS/vliwsub.s -b b312
+caxx $TP/vliwdeep.axx $TS/vliwdeep.s -b b313
+caxx $TP/vliwstop.axx $TS/vliwstop.s -b b314
 
 # 中核 16 組を他のオプションでも突き合わせる。-b だけでは ELF 出力・DWARF・
 # リスティング・テキスト出力の経路が一度も比較されない。
@@ -597,6 +608,17 @@ faxx $TP/vliwsubw.axx $TS/vliwsubw.s -o a300
 faxx $TP/vliwsubw.axx $TS/vliwsubw.s -b a301
 faxx $TP/vliwsubwr.axx $TS/vliwsubw.s -o a302
 faxx $TP/vliwlate.axx $TS/vliwsub.s -b a303
+faxx $TP/vliwword.axx $TS/vliwword.s -b a304
+faxx $TP/vliwword.axx $TS/vliwword.s -o a305
+faxx $TP/vliwwordv.axx $TS/vliwwordv.s -b a306
+faxx $TP/vliwwordp.axx $TS/vliwwordp.s -b a307
+faxx $TP/vliwwordl.axx $TS/vliwwordl.s -b a308
+faxx $TP/vliwbig.axx $TS/vliwbig.s -b a309
+faxx $TP/vliwopr.axx $TS/vliwopr.s -b a310
+faxx $TP/vliwopr.axx $TS/vliwopr_err.s -b a311 2>&1 | grep -v '^raw: wrote ' > a311e
+faxx $TP/vliwlated.axx $TS/vliwsub.s -b a312
+faxx $TP/vliwdeep.axx $TS/vliwdeep.s -b a313
+faxx $TP/vliwstop.axx $TS/vliwstop.s -b a314
 
 faxx $P/4004.axx $S/4004.s -o a31
 faxx $P/z80.axx $S/z80.s -o a32
@@ -872,6 +894,17 @@ check a300 b300
 check a301 b301
 check a302 b302
 check a303 b303
+check a304 b304
+check a305 b305
+check a306 b306
+check a307 b307
+check a308 b308
+check a309 b309
+check a310 b310
+check a311e b311e
+check a312 b312
+check a313 b313
+check a314 b314
 
 if [ $FAIL -eq 0 ]; then
     echo "test all passed"

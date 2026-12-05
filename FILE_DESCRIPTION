@@ -405,6 +405,23 @@ vliwsub2.axx                        two-level nested bundles (!!&& and
                                     .vliwsub2), !!@ inside a nested bundle,
                                     and a field-type -o relocation through
                                     two levels
+vliwbig.axx                         a fixed bundle of 520 bits (wider than an
+                                    expression's 256 bits)
+vliwdeep.axx                        nested bundles of twelve levels
+                                    (.vliwsub2 to .vliwsub12)
+vliwlated.axx                       non-constant VLIW declarations (.setsym
+                                    names) after the ordinary instruction lines
+vliwopr.axx                         variable[k] in the expressions of
+                                    instructions inside a bundle
+vliwstop.axx                        a stop in the middle of an 80-instruction
+                                    bundle
+vliwword.axx                        a fixed bundle and nested bundles of 16-bit
+                                    words (.bits::16), with an -o field
+vliwwordl.axx                       a .vliwlayout of 12-bit words
+vliwwordp.axx                       a pack bundle of 16-bit words with a NOP
+                                    instruction
+vliwwordv.axx                       a var bundle of 16-bit words with a
+                                    template word in front
 vliwlate.axx                        vliwsub.axx with the VLIW declarations
                                     after the ordinary instruction lines (they
                                     apply to the whole file)
@@ -760,6 +777,10 @@ itanium.s                           test assemble file for itanium.axx: bundles
                                     stops inside a bundle, padding, automatic
                                     stops, unitless nop/break/hint, @rev ...);
                                     the whole file agrees with gas
+hello_ia64.s                        hello world for IA-64 Linux with
+                                    itanium.axx (write and exit through
+                                    break.i 0x100000); the code and data agree
+                                    with gas, also after linking with ld
 bf.s                                hello world for the brainfuck virtual CPU
                                     (bf.axx)
 
@@ -1058,6 +1079,23 @@ vliwsub2.s                          for vliwsub2.axx: a second-level nested
                                     and a relocation through two levels
 vliwsub2_err.s                      for vliwsub2.axx: a level with no
                                     .vliwsub3 and an empty instruction
+vliwbig.s                           for vliwbig.axx: a full bundle and one
+                                    filled with NOPs
+vliwdeep.s                          for vliwdeep.axx: twelve levels of nesting
+                                    in a bundle and alone
+vliwopr.s                           for vliwopr.axx: reading earlier and later
+                                    instructions, inside nested bundles too
+vliwopr_err.s                       for vliwopr.axx: a k out of range
+vliwstop.s                          for vliwstop.axx: bundles with and without
+                                    a stop after the 71st instruction
+vliwword.s                          for vliwword.axx: two-word instructions,
+                                    nested bundles, an external symbol
+vliwwordl.s                         for vliwwordl.axx: full and NOP-filled
+                                    bundles
+vliwwordp.s                         for vliwwordp.axx: bundles that cross the
+                                    fetch packet
+vliwwordv.s                         for vliwwordv.axx: reordered bundles and a
+                                    template word
 vliwmany.s                          for vliwmany.axx: bundles of four and of
                                     twenty instructions
 vliwsubw.s                          for vliwsubw.axx and vliwsubwr.axx: fields

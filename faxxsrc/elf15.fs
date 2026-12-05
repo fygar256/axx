@@ -44,7 +44,14 @@ decimal
     rt field-load drop
     rt rtk mt-encode om-find ?dup if dstr@ na-eu ! na-ea ! 2 else 1 then na-op !
     aq g-fsh @ qsar na-sv q!  aq na-val q!
-    sidx sec-base sidx sec-len off ns nest-apply drop
+    \ 語のワード (bpw バイトずつ) を読み、書き替えて戻す
+    ns 0 nest-lv 5 cells + @ { nnb }
+    off 0< off nnb e-bpw @ * + sidx sec-len > or nnb 256 > or if exit then
+    sidx sec-base off + { na0 }
+    nnb 0 ?do na0 i e-bpw @ * + rp-word@ e-mask @ and na-buf i cells + ! loop
+    na-buf nnb 0 ns nest-apply if
+      nnb 0 ?do na-buf i cells + @ na0 i e-bpw @ * + rp-word! loop
+    then
     exit
   then
   rt field-load { fd? }

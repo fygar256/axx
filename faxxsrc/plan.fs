@@ -5,7 +5,7 @@ decimal
 \ ---- .unordered ----
 : is-first-kind? ( kind -- f )          \ .unordered .symbolc .bits .padding .vliw .passthru .eol .textmode
   dup 20 = over 5 = or over 4 = or over 3 = or over 6 = or over 13 = or over 14 = or
-  over 23 = or over 24 = or over 31 39 within or swap 15 = or ;
+  over 23 = or over 24 = or over 31 = or swap 15 = or ;
 : is-banned-kind? ( kind -- f ) dup 2 = over 8 = or over 17 = or over 10 = or swap 12 = or ;
 : kind-name ( kind -- a u )
   case
@@ -16,8 +16,7 @@ decimal
     17 of s" .clrenum" endof 18 of s" .error" endof    19 of s" .echo" endof    20 of s" .unordered" endof
     21 of s" EPIC" endof     22 of s" .as" endof
     23 of s" .vliwlayout" endof  24 of s" .vliwsub" endof
-    31 of s" .vliwsub2" endof  32 of s" .vliwsub3" endof  33 of s" .vliwsub4" endof  34 of s" .vliwsub5" endof
-    35 of s" .vliwsub6" endof  36 of s" .vliwsub7" endof  37 of s" .vliwsub8" endof  38 of s" .vliwsub9" endof
+    31 of s" .vliwsub2" endof
     drop s" " 0
   endcase ;
 
@@ -54,8 +53,10 @@ lazy-sb ul-b
     ul-b sb-clear s" error code " ul-b sb+ ca cu ul-b sb+  ul-b sb$ sdup true exit
   then
   k is-first-kind? k 20 <> and if
-    k kind-name sdup
-    ul-b sb-clear s" '" ul-b sb+ k kind-name ul-b sb+ s" '" ul-b sb+  ul-b sb$ sdup true exit
+    \ .vliwsub2 〜 は段ごとに別の鍵 (行の名前)
+    k 31 = if r 0 rf trim else k kind-name then { na nu }
+    na nu sdup
+    ul-b sb-clear s" '" ul-b sb+ na nu ul-b sb+ s" '" ul-b sb+  ul-b sb$ sdup true exit
   then
   k 21 = if s" EPIC" s" 'EPIC'" true exit then
   false ;

@@ -52,7 +52,7 @@ axx has three independent implementations that produce byte-identical output for
 | Caxx (C) | `caxx.c` | 25,720 lines | Fast: the x86_64 hello world against about 24,000 patterns in about 0.1 s |
 | Faxx (Forth) | `faxx.fs`, `faxxsrc/` (69 files) | 16,440 lines | Runs on gforth, or compiles to an executable with ccforth |
 
-The bundled `test1` script assembles 182 pattern/source pairs with Caxx and Paxx, 305 runs on each side, and `cmp`s the results: besides the `-b` images it compares the ELF32 and ELF64 objects, DWARF, listings, translated text and the diagnostics on standard error. `test2` compares the same pairs between Caxx and Faxx. The C and Forth versions carry their own 256-bit integers, so expressions and the mini language wrap around exactly as the Python version does. The specification stands on its own, apart from any one implementation.
+The bundled `test1` script assembles 192 pattern/source pairs with Caxx and Paxx, 316 runs on each side, and `cmp`s the results: besides the `-b` images it compares the ELF32 and ELF64 objects, DWARF, listings, translated text and the diagnostics on standard error. `test2` compares the same pairs between Caxx and Faxx. The C and Forth versions carry their own 256-bit integers, so expressions and the mini language wrap around exactly as the Python version does. The specification stands on its own, apart from any one implementation.
 
 ## How axx works, and why it is worth a look
 

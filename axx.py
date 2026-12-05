@@ -346,8 +346,9 @@ def _pat_dir_line_invariant(i):
     return False
 
 
-# 入れ子のバンドルの宣言: `.vliwsub` が 1 段目、`.vliwsub2` 〜 `.vliwsub9` が 2 段目〜 9 段目。
-_VLIWSUB_NAMES = ('.vliwsub',) + tuple(f'.vliwsub{k}' for k in range(2, 10))
+# 入れ子のバンドルの宣言: `.vliwsub` が 1 段目、`.vliwsub2` 〜 `.vliwsub255` が 2 段目〜 255 段目
+# （caxx.c の VLIW_MAXLEVEL）。
+_VLIWSUB_NAMES = ('.vliwsub',) + tuple(f'.vliwsub{k}' for k in range(2, 256))
 
 _HOIST_FIELD_OF = {'.bits': 'bits', '.padding': 'padding', '.symbolc': 'symbolc',
                    '.vliw': 'vliw', '.vliwlayout': 'vliw'}
@@ -434,12 +435,14 @@ def _pat_dir_skip(_i):
 
 
 def _vliw_pre_rows(pat, isdir):
-    """VLIW の宣言（`.vliw`・`.vliwlayout`・`.vliwsub`〜`.vliwsub9`・`EPIC::`）の行の並び。
+    """VLIW の宣言（`.vliw`・`.vliwlayout`・`.vliwsub`〜・`EPIC::`）の行の並びと、定数でない宣言があるか。
 
-    どれも _vliw_pre_ok() なら、その行を位置によらずファイル全体に効かせる（各行を組む前にファイルの順に
-    処理し、照合の走査では飛ばす）。1 つでもそうでなければ空（これまでどおり書いた位置で効く）。
+    宣言は位置によらずファイル全体に効かせる（各行を組む前にファイルの順に処理し、照合の走査では飛ばす）。
+    定数でない宣言（_vliw_pre_ok() が偽）があれば、`.setsym`・`.clearsym`・`.free` と一緒にファイルの順に
+    処理し、その位置のシンボルの値で評価する（Assembler._vliw_pre()）。
     """
     rows = []
+    dyn = False
     for r, i in enumerate(pat):
         if i is None or not isdir[r] or not i[0]:
             continue
@@ -447,9 +450,9 @@ def _vliw_pre_rows(pat, isdir):
         if (nm in ('.vliw', '.vliwlayout') or nm in _VLIWSUB_NAMES
                 or (len(nm) == 4 and StringUtils.upper(nm) == 'EPIC' and len(i) > 1 and i[1] != '')):
             if not _vliw_pre_ok(i):
-                return []
+                dyn = True
             rows.append(r)
-    return rows
+    return rows, dyn
 
 
 # `.unordered` で使えないディレクティブ（位置の意味しか持たない）と、先に処理する設定もの。
@@ -1550,6 +1553,7 @@ class VLIWState:
     def __init__(self):
         self.instbits = 41
         self.nop = []
+        self.nopv = 0
         self.bits = 128
         self.slotset = []
         self.flag = False
@@ -1563,20 +1567,27 @@ class VLIWState:
         self.ltmask = None
         self.lsmasks = None
         self.sub = None
-        # 2 段目より深い入れ子のバンドルの宣言（`.vliwsub2` 〜 `.vliwsub9`）。段 → sub と同じ形。
+        # 2 段目より深い入れ子のバンドルの宣言（`.vliwsub2` 〜 `.vliwsub255`）。段 → sub と同じ形。
         self.subn = {}
         # `!!@`: いま組んでいる命令の、並べ替えた後の位置（並べ方が決まるまでは書いた順の番号）。
         # pos_used は `!!@` を読んだか、posmap は組み直しのときの書いた順 → 並べ替えた後の位置。
         self.pos = 0
         self.pos_used = False
         self.posmap = None
+        # 束の中の命令の式の `変数[k]`: opv_cur は組んでいる束（入れ子ならその入れ子）の命令ごとの変数の写し
+        # （束の外なら None）、opv_n はその命令の数、opv_full は組み直しのときの 1 回目の写し、opv_fwd は
+        # まだ組んでいない命令を読んだか。
+        self.opv_cur = None
+        self.opv_full = None
+        self.opv_fwd = False
+        self.opv_n = 0
 
     def save(self, slotset=True):
         """宣言の部分（stop・cnt・slot を除く）を写し取る。"""
         return (self.bits, self.instbits, self.templatebits, self.flag,
                 list(self.nop), list(self.slotset) if slotset else None,
                 self.mode, self.noptext, self.lowfirst, self.ltmask, self.lsmasks, self.sub,
-                dict(self.subn))
+                dict(self.subn), self.nopv)
 
     def load(self, snap):
         """save() で写した宣言の部分を戻す。"""
@@ -1586,10 +1597,15 @@ class VLIWState:
             self.slotset = list(snap[5])
         self.mode, self.noptext, self.lowfirst, self.ltmask, self.lsmasks, self.sub = snap[6:12]
         self.subn = dict(snap[12])
+        self.nopv = snap[13]
 
     def sub_decl(self, level):
         """段 level の入れ子のバンドルの宣言（無ければ None）。"""
         return self.sub if level == 1 else self.subn.get(level)
+
+    def nopw(self, n, u):
+        """埋める NOP のコードの u ビットのワード n 個（コードの下位から）。"""
+        return [(self.nopv >> (u * k)) & ((1 << u) - 1) for k in range(n)]
 
     def has_template(self):
         """テンプレートがあるか（`EPIC::` の表を引くか）。"""
@@ -1606,6 +1622,27 @@ def _vliw_deposit(mask, v):
         v >>= 1
         mask ^= low
     return out
+
+
+def _vw(bits, u):
+    """bits ビットを入れる u ビットのワードの数。"""
+    return (bits + u - 1) // u
+
+
+def _w2i(ws, n, u, little):
+    """u ビットのワードの並び ws（n 個に 0 で足す）を、.bits のバイト順で 1 つの整数にする。"""
+    m = (1 << u) - 1
+    ws = [int(x) & m for x in ws] + [0] * max(0, n - len(ws))
+    v = 0
+    for k, x in enumerate(ws[:n]):
+        v |= x << (u * k if little else u * (n - 1 - k))
+    return v
+
+
+def _i2w(v, n, u, little):
+    """整数 v を、.bits のバイト順の u ビットのワード n 個にする。"""
+    m = (1 << u) - 1
+    return [(v >> (u * k if little else u * (n - 1 - k))) & m for k in range(n)]
 
 
 def _vliw_gather(mask, v):
@@ -1641,10 +1678,10 @@ class _Nest:
                      self.d0, self.iw, self.mask)
 
 
-def _nest_apply(buf, pos, nest, order, fn):
-    """buf[pos:] から始まる入れ子のバンドルの語の、nest の欄の窓の値 iv を fn(iv) に替える。
+def _nest_apply(buf, pos, nest, u, little, fn):
+    """buf[pos:]（u ビットのワードの並び）から始まる入れ子のバンドルの語の、nest の欄の窓の値 iv を fn(iv) に替える。
 
-    語から段ごとにスロットの命令のバイトを取り出し、いちばん内の命令の窓を読み、fn の値を書いて、
+    語から段ごとにスロットの命令のワードを取り出し、いちばん内の命令の窓を読み、fn の値を書いて、
     段ごとにスロットへ詰め戻す。fn が None を返すか窓がはみ出せば何もせず偽。caxx.c の nest_apply()。
     """
     lv = nest.levels
@@ -1652,30 +1689,29 @@ def _nest_apply(buf, pos, nest, order, fn):
         return False
     words, insts = [], []
     for k, (sm, sw, nb, wo) in enumerate(lv):
-        wb = [int(b) & 0xff for b in buf[pos:pos + nb]] if k == 0 else insts[-1][wo:wo + nb]
+        wb = [int(b) for b in buf[pos:pos + nb]] if k == 0 else insts[-1][wo:wo + nb]
         if len(wb) != nb:
             return False
         words.append(wb)
-        sv = _vliw_gather(sm, int.from_bytes(bytes(wb), order))
-        insts.append(list(sv.to_bytes((sw + 7) // 8, order)))
-    # 窓のうち命令の外のバイト（欄のマスクが 0 のところ）は 0 として読み、書き戻さない。
+        sv = _vliw_gather(sm, _w2i(wb, nb, u, little))
+        insts.append(_i2w(sv, _vw(sw, u), u, little))
+    # 窓のうち命令の外のワード（欄のマスクが 0 のところ）は 0 として読み、書き戻さない。
     ins = insts[-1]
     d0, iw = nest.d0, nest.iw
     if d0 < 0 or d0 >= len(ins):
         return False
-    win = ins[d0:d0 + iw] + [0] * max(0, d0 + iw - len(ins))
-    nv = fn(int.from_bytes(bytes(win), order))
+    nv = fn(_w2i(ins[d0:d0 + iw], iw, u, little))
     if nv is None:
         return False
-    nwin = list((int(nv) & ((1 << (8 * iw)) - 1)).to_bytes(iw, order))
+    nwin = _i2w(int(nv) & ((1 << (u * iw)) - 1), iw, u, little)
     n_in = min(iw, len(ins) - d0)
     ins[d0:d0 + n_in] = nwin[:n_in]
     for k in range(len(lv) - 1, -1, -1):
         sm, sw, nb, wo = lv[k]
-        wv = int.from_bytes(bytes(words[k]), order)
-        iv = int.from_bytes(bytes(insts[k]), order) & ((1 << sw) - 1)
+        wv = _w2i(words[k], nb, u, little)
+        iv = _w2i(insts[k], _vw(sw, u), u, little) & ((1 << sw) - 1)
         wv = (wv & ~sm) | _vliw_deposit(sm, iv)
-        nwb = list((wv & ((1 << (8 * nb)) - 1)).to_bytes(nb, order))
+        nwb = _i2w(wv & ((1 << (u * nb)) - 1), nb, u, little)
         if k:
             insts[k - 1][wo:wo + nb] = nwb
         else:
@@ -1869,6 +1905,7 @@ class AssemblerState:
         # 位置によらず効かせる VLIW の宣言の行と、そのハンドラ、処理し終えたか（Assembler._vliw_pre()）。
         self.pat_vliwpre: list = []
         self.pat_vliwpre_fn: list = []
+        self.pat_vliwdyn = False
         self.vliw_pre_ok = False
         self.hoist_rows = 0
         self.hoist_fields = set()
@@ -3698,7 +3735,8 @@ class ExpressionEvaluator:
                 undef = st.error_undefined_label
                 st.error_undefined_label = prior or undef
                 self.var_manager.put_tagged(ch, x, undef)
-            elif st.tpl_opvars is not None and s[idx + vnl:idx + vnl + 1] == '[':
+            elif ((st.tpl_opvars is not None or st.vliw.opv_cur is not None)
+                  and s[idx + vnl:idx + vnl + 1] == '['):
                 x, idx = self._tpl_opvar(ch, s, idx + vnl + 1)
             else:
                 x = self._patvar_read(ch)
@@ -3740,7 +3778,19 @@ class ExpressionEvaluator:
         else:
             st.diag(f" error - '{ch}[': missing ']'.", set_error=True)
         k = int(k)
-        if not 0 <= k < len(opv):
+        if opv is None:
+            # 束の中の命令の式: 組んだ命令はその写し、まだ組んでいない命令は 0 にして組み直しの印を立てる
+            # （組み直しでは 1 回目の写しを読む）。
+            vl = st.vliw
+            if not 0 <= k < vl.opv_n:
+                st.diag(f" error - VLIW: '{ch}[{k}]' is out of range "
+                        f"(the bundle has {vl.opv_n} instruction(s)).", set_error=True)
+                return 0, StringUtils.skipspc(s, idx)
+            opv = vl.opv_full if vl.opv_full is not None else vl.opv_cur
+            if k >= len(opv):
+                vl.opv_fwd = True
+                return 0, StringUtils.skipspc(s, idx)
+        elif not 0 <= k < len(opv):
             st.diag(f" error - VLIW: '{ch}[{k}]' in the template is out of range "
                     f"(the bundle has {len(opv)} instruction(s)).", set_error=True)
             return 0, StringUtils.skipspc(s, idx)
@@ -4557,6 +4607,7 @@ class DirectiveProcessor:
         vl = st.vliw
         vl.bits, vl.instbits, vl.templatebits, vl.flag = b, n, t, True
         vl.nop = [(v4 >> (8 * k)) & 0xff for k in range((n + 7) // 8)]
+        vl.nopv = v4
         vl.mode, vl.noptext, vl.lowfirst = mode, noptext, lowfirst
         return True
 
@@ -4618,7 +4669,7 @@ class DirectiveProcessor:
         """`.vliwsub::<ビット数>::<命令のビット数>::<テンプレートのマスク>::<スロットのマスク>,...[::<関数>]`
         — var・pack のパケットの 1 スロットを `!!&` で結んだ命令の入れ子のバンドルとして組む。
 
-        `.vliwsub2` 〜 `.vliwsub9` は 2 段目〜 9 段目（`!!&&` 〜）の入れ子の宣言（書き方は同じ）。
+        `.vliwsub2` 〜 `.vliwsub255` は 2 段目〜 255 段目（`!!&&` 〜）の入れ子の宣言（書き方は同じ）。
         関数を書けば、組んだ値を (値, !!#, !!!) で渡し、返った語の並びを出す。caxx.c の dir_vliwsub() と同じ。
         """
         st = self.state
@@ -9036,8 +9087,10 @@ class VLIWProcessor:
         vl = st.vliw
         objs = [objl]
         idxlst = [idxs]
-        # 書いた順の命令ごとの、組んだ直後の変数の写し（テンプレートの式の `変数[k]` が読む）。
+        # 書いた順の命令ごとの、組んだ直後の変数の写し（テンプレートの式と命令の式の `変数[k]` が読む）。
         opv = [self._opsnap()]
+        if vl.opv_cur is not None:
+            vl.opv_cur = opv
         vl.stop = 0
         # 束の途中の停止（`!!!!` の後ろに命令か `!!` が続く）。ビット k がスロット k の後ろ。
         stops = 0
@@ -9081,6 +9134,24 @@ class VLIWProcessor:
             else:
                 break
 
+        if vl.opv_fwd and vl.opv_full is None and vl.opv_cur is not None:
+            # 命令の式がまだ組んでいない命令の `変数[k]` を読んだ: 1 回目の写しを読んで束を組み直す
+            # （ミニ言語のグローバルと -o の参照は行の頭の状態へ戻す。caxx.c の vliwprocess()）。
+            vl.opv_full = opv
+            vl.opv_cur = []
+            if st.mini_line_snap is not None:
+                st.mini_globals = _mini_gcopy(st.mini_line_snap)
+            vl.slot = 0
+            vl.pos = vl.posmap[0] if vl.posmap else 0
+            self._track_slot(0, full=True)
+            try:
+                idxs, objl, flag, idx = lineassemble2_func(line, 0)
+            finally:
+                self._track_end()
+            if not flag:
+                return False
+            return self.vliwprocess(line, idxs, objl, flag, idx, lineassemble2_func)
+
         if vl.mode != 'fixed':
             # テンプレートがあれば `EPIC::` を引いて値と並べ方を決め、テンプレートの語を
             # 命令の前（負）か後ろ（正）に置く（caxx.c の vliwprocess() と同じ）。
@@ -9098,9 +9169,13 @@ class VLIWProcessor:
                     return r
                 if perm != list(range(len(objs))):
                     objs = self._reorder(objs, perm)
-                tb = abs(vl.templatebits) // 8
-                order = 'little' if st.endian == 'little' else 'big'
-                tpl = list((int(x) & ((1 << (8 * tb)) - 1)).to_bytes(tb, order))
+                u = st.bts
+                if abs(vl.templatebits) % u:
+                    st.diag(f" error - .vliw: the var and pack modes need vliwtemplatebits that is "
+                            f"a multiple of the word bits ({u}).", set_error=True)
+                    return False
+                tb = abs(vl.templatebits) // u
+                tpl = _i2w(int(x) & ((1 << (u * tb)) - 1), tb, u, st.endian == 'little')
             return self._vliw_emit_var(line, objs, lineassemble2_func, tpl)
         has_t = vl.has_template()
         vbits = abs(vl.bits)
@@ -9121,7 +9196,10 @@ class VLIWProcessor:
         if layout:
             tbits = bin(vl.ltmask).count('1')
         templ = x & ((1 << tbits) - 1)
-        ibyte = (vl.instbits + 7) // 8
+        # 命令・スロットの大きさは u ビット（.bits）のワードで数える。
+        u = st.bts
+        little = st.endian == 'little'
+        ibyte = _vw(vl.instbits, u)
         noi = len(vl.lsmasks) if layout else (vbits - tbits) // vl.instbits
         if layout and any(bin(m).count('1') > vl.instbits for m in vl.lsmasks):
             st.diag(f" error - .vliwlayout: a slot mask must have 1 to {vl.instbits} bits set "
@@ -9129,7 +9207,7 @@ class VLIWProcessor:
             return False
         # `.vliwlayout` のスロット k の幅はマスクの立っているビットの数、バイト数は (幅 + 7) ÷ 8。
         widths = [bin(m).count('1') for m in vl.lsmasks] if layout else [vl.instbits] * max(noi, 0)
-        sizes = [(wd + 7) // 8 for wd in widths]
+        sizes = [_vw(wd, u) for wd in widths]
         offs = list(itertools.accumulate([0] + sizes))
         # 並べ方（`EPIC::` の第 3 欄）: k 番目に置く命令。2 スロット以上の命令はまとまりで動く。
         perm = _epic_order(k, idxlst) if has_t else list(range(len(objs)))
@@ -9170,15 +9248,16 @@ class VLIWProcessor:
             pad = self._vliw_nops(full, len(objs), len(objs) + full, lineassemble2_func)
             if pad is None:
                 return False
-            values += pad + (vl.nop + [0] * rem)[:rem]
-        if st.elf.objfile and st.relax.pas == 2 and any(r[2] >= 0 for r in st.elf.label_refs_seen):
+            values += pad + vl.nopw(rem, u)
+        if (st.elf.objfile and st.relax.pas == 2
+                and (any(r[2] >= 0 for r in st.elf.label_refs_seen) or st.elf.sub_fields)):
             # スロットがソースの順にバイト単位で並ぶ形（テンプレートが無く、命令のビット数が
             # 8 の倍数で、バンドルに余りが無く、スロット 0 が上位ならビッグエンディアン、下位なら
             # リトルエンディアン）は、ワード位置のままリロケーションを付ける。ほかの形は IA-64 の
             # psABI と同じく、位置をバンドルの番地＋スロットの番号にし、PC 相対の欄はバンドルの
             # 頭から数える（caxx.c の vliwprocess() と同じ）。
             # `.vliwlayout` の束は欄が飛び飛びなので、いつもバンドルの番地＋スロットの番号。
-            if (not layout and vl.templatebits == 0 and vl.instbits % 8 == 0 and vbits == noi * vl.instbits
+            if (not layout and vl.templatebits == 0 and vl.instbits % u == 0 and vbits == noi * vl.instbits
                     and (st.endian == 'little') == vl.lowfirst):
                 self._bundle_relocs(values)
             else:
@@ -9193,12 +9272,10 @@ class VLIWProcessor:
         r = 0
         for j in range(noi):
             if layout:
-                chunk = bytes(b & 0xff for b in values[offs[j]:offs[j + 1]])
-                vv = int.from_bytes(chunk.ljust(sizes[j], b'\0'), order) & ((1 << widths[j]) - 1)
+                vv = _w2i(values[offs[j]:offs[j + 1]], sizes[j], u, little) & ((1 << widths[j]) - 1)
                 r |= _vliw_deposit(vl.lsmasks[j], vv)
                 continue
-            chunk = bytes(b & 0xff for b in values[j * ibyte:(j + 1) * ibyte])
-            vv = int.from_bytes(chunk.ljust(ibyte, b'\0'), order) & ((1 << vl.instbits) - 1)
+            vv = _w2i(values[j * ibyte:(j + 1) * ibyte], ibyte, u, little) & ((1 << vl.instbits) - 1)
             if vl.lowfirst:
                 r |= vv << (vl.instbits * j)
             else:
@@ -9208,12 +9285,12 @@ class VLIWProcessor:
             res = r | _vliw_deposit(vl.ltmask, templ)
         else:
             res = r | (templ << (vbits - tbits)) if vl.templatebits < 0 else (r << vl.templatebits) | templ
-        if vbits < 8:
+        if vbits < u:
             self.binary_writer.outbin(st.pc, res & ((1 << vbits) - 1))
             st.pc += 1
         else:
-            nb = (vbits + 7) // 8
-            for cnt, b in enumerate((res & ((1 << (8 * nb)) - 1)).to_bytes(nb, order)):
+            nb = _vw(vbits, u)
+            for cnt, b in enumerate(_i2w(res, nb, u, little)):
                 self.binary_writer.outbin(st.pc + cnt, b)
             st.pc += nb
         return True
@@ -9260,6 +9337,8 @@ class VLIWProcessor:
         vl.posmap = [perm.index(q) for q in range(len(perm))]
         if st.mini_line_snap is not None:
             st.mini_globals = _mini_gcopy(st.mini_line_snap)
+        if vl.opv_cur is not None:
+            vl.opv_cur = []
         vl.slot = 0
         vl.pos = vl.posmap[0]
         self._track_slot(0, full=True)
@@ -9280,11 +9359,12 @@ class VLIWProcessor:
         """
         st = self.state
         vl = st.vliw
-        ibyte = (vl.instbits + 7) // 8
+        u = st.bts
+        ibyte = _vw(vl.instbits, u)
         if sizes is None:
             sizes = [ibyte] * n
         if not vl.noptext:
-            return [b for z in sizes for b in vl.nop[:z]]
+            return [b for z in sizes for b in vl.nopw(z, u)]
         out = []
         saved = (vl.cnt, vl.slot, vl.pos)
         try:
@@ -9319,21 +9399,27 @@ class VLIWProcessor:
         values = [m for j in objs for m in j]
         if tpl:
             values = tpl + values if vl.templatebits < 0 else values + tpl
-        fp = vl.bits // 8
+        # 大きさは u ビット（.bits）のワードで数える。
+        u = st.bts
+        if vl.bits % u or vl.instbits % u:
+            st.diag(f" error - .vliw: the var and pack modes need vliwbits and vliwinstbits that are "
+                    f"multiples of the word bits ({u}).", set_error=True)
+            return False
+        fp = vl.bits // u
         if len(values) > fp:
             st.diag(f" error - VLIW: the packet's instructions take {len(values)} "
                     f"byte(s) but its slots hold only {fp}.", set_error=True)
             values = values[:fp]
         off = st.pc % fp
         if vl.mode == 'pack' and off and off + len(values) > fp:
-            full, rem = divmod(fp - off, (vl.instbits + 7) // 8)
+            full, rem = divmod(fp - off, vl.instbits // u)
             # 組み直すバンドルと埋める NOP は、バンドルの前のグローバルから（caxx.c と同じ）。
             if st.mini_line_snap is not None:
                 st.mini_globals = _mini_gcopy(st.mini_line_snap)
             pad = self._vliw_nops(full, 0, full, lineassemble2_func)
             if pad is None:
                 return False
-            pad = (vl.nop + [0] * rem)[:rem] + pad
+            pad = vl.nopw(rem, u) + pad
             old = st.pc
             for cnt, b in enumerate(pad):
                 self.binary_writer.outbin(old + cnt, b)
@@ -11927,7 +12013,6 @@ class _LineRelocs:
         objl = self.objl
         bpw = self.bpw
         _fmask, _foff, _fsh, _fbias = fdecl
-        _order = 'little' if self.little else 'big'
         if nest is not None:
             _fmask = nest.mask
         _insn_bytes = insn_bytes or mach['reloc_bytes'].get(rtype, 4)
@@ -11976,7 +12061,7 @@ class _LineRelocs:
                             r = self.asm._elf_call_func('.elfencode', _renc, [iv, _val])
                             return iv if r is None else int(r)
                         return (iv & ~_fmask) | _field_deposit(_fmask, _sv)
-                    _nest_apply(objl, _fw, nest, _order, _rfn)
+                    _nest_apply(objl, _fw, nest, self.bts, self.little, _rfn)
                     return
                 _iv = 0
                 for _k in range(_insn_words):
@@ -11991,7 +12076,7 @@ class _LineRelocs:
                     objl[_fw + _k] = (_iv >> self._wsh(_k, _insn_words)) & self.wm
                 return
         if nest is not None:
-            _nest_apply(objl, _fw, nest, _order, lambda iv: iv & ~_fmask)
+            _nest_apply(objl, _fw, nest, self.bts, self.little, lambda iv: iv & ~_fmask)
         elif _fw + _insn_words <= len(objl):
             self._clear_mask(_fw, _insn_words, _fmask)
         _sec_rel_h = self._sec_off(_fw)
@@ -12257,6 +12342,22 @@ class Assembler:
             return self._nest(line, idx, 1)
         return self.lineassemble2(line, idx)
 
+    def _sub_count(self, line, idx, level):
+        """idx から始まる段 level の入れ子のバンドルの命令の数（段 level の区切りの数 + 1）。"""
+        n = 1
+        j = idx
+        while j < len(line) and line[j] not in (VLIW_SEP, VLIW_STOP):
+            if line[j] == VLIW_SUB:
+                r = self._sub_run(line, j)
+                if r < level:
+                    break
+                if r == level:
+                    n += 1
+                j += r
+                continue
+            j += 1
+        return n
+
     @staticmethod
     def _sub_run(line, j):
         """j から続く入れ子の区切りの印の数（`!!&` なら 1、`!!&&` なら 2 …）。"""
@@ -12302,6 +12403,7 @@ class Assembler:
         trk = bool(e.objfile and st.relax.pas == 2)
         base0 = e.widx_base
         objs, idxlst, opv = [], [], []
+        vl.opv_cur = opv
         prev_in_sub = st._in_sub
         st._in_sub = True
         try:
@@ -12366,6 +12468,9 @@ class Assembler:
         base0 = e.widx_base
         g0 = _mini_gcopy(st.mini_globals)
         pos0, used0 = vl.pos, vl.pos_used
+        # 入れ子の中の命令の式の `変数[k]` はこの入れ子の命令を読む（外の束の文脈は後で戻す）。
+        opv0 = (vl.opv_cur, vl.opv_full, vl.opv_fwd, vl.opv_n)
+        vl.opv_full, vl.opv_fwd, vl.opv_n = None, False, self._sub_count(line, idx, level)
         posmap = None
         start = idx
         try:
@@ -12374,6 +12479,13 @@ class Assembler:
                 ok, objs, idxlst, opv, idx = self._sub_collect(line, start, level, posmap)
                 if not ok:
                     return 0, [], False, idx
+                if vl.opv_fwd and vl.opv_full is None:
+                    # まだ組んでいない命令の `変数[k]` を読んだ: 1 回目の写しを読んで組み直す。
+                    vl.opv_full = opv
+                    if trk:
+                        self._sub_discard(level << 20)
+                    st.mini_globals = _mini_gcopy(g0)
+                    continue
                 k = next((k for k in vl.slotset if _epic_match(k, idxlst, 0)), None)
                 if k is None:
                     st.diag(" error - No vliw instruction-set defined.", set_error=True)
@@ -12381,8 +12493,8 @@ class Assembler:
                 # 副命令の error_patterns が成り立った（診断を出して語が空）なら、重ねて出さない。
                 if st.had_error and any(not o for o in objs):
                     return 0, [], False, idx
-                # スロット s の命令はそのマスクの幅の (幅 + 7) ÷ 8 バイト。
-                sizes = [(bin(m).count('1') + 7) // 8 for m in sms]
+                # スロット s の命令はそのマスクの幅を入れる u ビット（.bits）のワードの数。
+                sizes = [_vw(bin(m).count('1'), st.bts) for m in sms]
                 perm = _epic_order(k, idxlst)
                 if len(objs) > len(sms) or any(len(objs[j]) != sizes[q] for q, j in enumerate(perm)):
                     if len(set(sizes)) <= 1:
@@ -12404,6 +12516,7 @@ class Assembler:
                 break
         finally:
             vl.pos, vl.pos_used = pos0, used0
+            vl.opv_cur, vl.opv_full, vl.opv_fwd, vl.opv_n = opv0
         prior = st.error_undefined_label
         st.error_undefined_label = False
         st.tpl_opvars = opv
@@ -12416,13 +12529,15 @@ class Assembler:
         if st.error_undefined_label and st.should_report_errors():
             st.had_error = True
         st.error_undefined_label = prior or st.error_undefined_label
-        order = 'little' if st.endian == 'little' else 'big'
+        u = st.bts
+        little = st.endian == 'little'
         w = _vliw_deposit(tm, int(x) & ((1 << bin(tm).count('1')) - 1))
         for s, j in enumerate(perm):
-            vv = int.from_bytes(bytes(b & 0xff for b in objs[j]), order) & ((1 << bin(sms[s]).count('1')) - 1)
+            sw = bin(sms[s]).count('1')
+            vv = _w2i(objs[j], _vw(sw, u), u, little) & ((1 << sw) - 1)
             w |= _vliw_deposit(sms[s], vv)
         if not fn:
-            out = list(w.to_bytes((bits + 7) // 8, order))
+            out = _i2w(w, _vw(bits, u), u, little)
             if trk and not self._sub_relocs(level, perm, w, out, base0):
                 return 0, [], False, idx
             return 0, out, True, idx
@@ -12509,7 +12624,10 @@ class Assembler:
             groups.append((refs[gi][0], refs[gi][1], refs[gi][2], gj - gi))
             gi = gj
 
-        nb = (bits + 7) // 8
+        # 大きさは u ビット（.bits）のワードで数える。
+        u = st.bts
+        wm = (1 << u) - 1
+        nb = _vw(bits, u)
         wo = len(out) - nb
         if wo < 0:
             return _err(f"the function '{fn}' of {dname} must leave the bundle word in its "
@@ -12522,19 +12640,19 @@ class Assembler:
         slot_of = {j: s for s, j in enumerate(perm)}
 
         def _vsh(d, ib):
-            # ib バイトの命令のワード d の、命令の値の中のシフト量。
-            return 8 * d if little else 8 * (ib - 1 - d)
+            # ib ワードの命令のワード d の、命令の値の中のシフト量。
+            return u * d if little else u * (ib - 1 - d)
 
         def _wsh(k, nw):
             # nw ワードの欄の k 番目のワードの、欄の値の中のシフト量。
-            return 8 * k if little else 8 * (nw - 1 - k)
+            return u * k if little else u * (nw - 1 - k)
 
         def _field_vm(fmask, iw, d0, s):
             # スロット s の命令のワード d0 から iw ワードの欄のマスクを、命令の値のビットに直す（はみ出せば None）。
-            ib = (swidth[s] + 7) // 8
+            ib = _vw(swidth[s], u)
             vm = 0
             for k in range(iw):
-                b = (fmask >> _wsh(k, iw)) & 0xff
+                b = (fmask >> _wsh(k, iw)) & wm
                 if b:
                     sd = d0 + k
                     if not 0 <= sd < ib:
@@ -12551,7 +12669,7 @@ class Assembler:
             j, d0 = (wi - sw0) >> 12, (wi - sw0) & 0xfff
             sm = sms[slot_of[j]]
             sw = swidth[slot_of[j]]
-            ibyte = (sw + 7) // 8
+            ibyte = _vw(sw, u)
             hint = hints.get(wi)
             fdecl = None
             if hint is not None and ('d', wi) not in hints:
@@ -12565,7 +12683,7 @@ class Assembler:
                     fdecl = (hint[2],) + tuple(fdecl[1:])
             if fdecl is not None:
                 fmask, foff, fsh, fbias = fdecl
-                iw = max(1, mach['reloc_bytes'].get(rtype, 4))
+                iw = max(1, mach['reloc_bytes'].get(rtype, 4) // bpw)
                 vm = _field_vm(fmask, iw, d0, slot_of[j])
                 if vm is None:
                     return _beyond(lname)
@@ -12585,9 +12703,9 @@ class Assembler:
                 continue
             ks = []
             for d in range(d0, d0 + nw):
-                bm = 0xff << _vsh(d, ibyte) if d < ibyte else 0
+                bm = wm << _vsh(d, ibyte) if d < ibyte else 0
                 m = -1 if (d >= ibyte or bm >> sw) else _vliw_deposit(sm, bm)
-                k = next((k for k in range(nb) if m == 0xff << _wsh(k, nb)), None)
+                k = next((k for k in range(nb) if m == wm << _wsh(k, nb)), None)
                 if k is None or (ks and k != ks[-1] + 1):
                     return _err(f"the relocation to '{lname}' inside a nested bundle ({dname}) "
                                 f"must take whole bytes of the bundle word, or a field type "
@@ -12630,7 +12748,7 @@ class Assembler:
                 used |= pm
         if fn:
             order = 'little' if little else 'big'
-            wout = int.from_bytes(bytes(int(v) & 0xff for v in out[wo:]), order)
+            wout = _w2i(out[wo:], nb, u, little)
             if (wout ^ w) & used:
                 return _err(f"the function '{fn}' of {dname} must leave the bundle word in its "
                             f"last {nb} word(s) when the nested bundle has a relocation.")
@@ -13006,6 +13124,10 @@ class Assembler:
         st.vliw.pos = 0
         st.vliw.pos_used = False
         st.vliw.posmap = None
+        st.vliw.opv_cur = [] if (VLIW_SEP in line or VLIW_STOP in line) else None
+        st.vliw.opv_full = None
+        st.vliw.opv_fwd = False
+        st.vliw.opv_n = st.vliw.cnt
 
         if st.elf.objfile and st.relax.pas == 2:
             e = st.elf
@@ -14173,7 +14295,14 @@ class Assembler:
                             if _e is not None:
                                 return self._elf_call_func('.elfencode', _e, [iv, _a])
                             return (iv & ~_m) | _field_deposit(_m, _a >> _sh)
-                        _nest_apply(patched, off, _fmask, w.order, _wfn)
+                        _nb0 = _fmask.levels[0][2]
+                        if not (0 <= off and off + _nb0 * bpw <= len(patched)):
+                            continue
+                        _wds = [int.from_bytes(patched[off + _k * bpw: off + (_k + 1) * bpw], w.order)
+                                & _wmask_r for _k in range(_nb0)]
+                        if _nest_apply(_wds, 0, _fmask, st.bts, w.order == 'little', _wfn):
+                            for _k, _x in enumerate(_wds):
+                                patched[off + _k * bpw: off + (_k + 1) * bpw] = _x.to_bytes(bpw, w.order)
                         continue
                     if _fd is not None and _fmask:
                         _fd = (_fmask,) + tuple(_fd[1:])
@@ -14843,6 +14972,16 @@ class Assembler:
         st = self.state
         if not st.pat_vliwpre or st.vliw_pre_ok:
             return
+        if st.pat_vliwdyn:
+            # 定数でない宣言: シンボルを変える宣言と一緒に処理して VLIW の状態だけを残す（毎回処理する）。
+            snap = self._snap_dirstate()
+            for _r, _fn in zip(st.pat_vliwpre, st.pat_vliwpre_fn):
+                self._clear_vars()
+                _fn(st.pat[_r])
+            vs = st.vliw.save()
+            self._restore_dirstate(snap)
+            st.vliw.load(vs)
+            return
         d0 = st.diag_count
         for _r, _fn in zip(st.pat_vliwpre, st.pat_vliwpre_fn):
             self._clear_vars()
@@ -14997,10 +15136,20 @@ class Assembler:
             st.hoist_first_ai = 0
         st.pat_dirfn = self._build_dir_dispatch(st.pat, st.pat_isdir)
         # VLIW の宣言は、定数で書かれていれば位置によらずファイル全体に効く（_vliw_pre()）。
-        st.pat_vliwpre = [] if st.unordered else _vliw_pre_rows(st.pat, st.pat_isdir)
+        st.pat_vliwpre, st.pat_vliwdyn = (([], False) if st.unordered
+                                          else _vliw_pre_rows(st.pat, st.pat_isdir))
+        if st.pat_vliwdyn:
+            # 定数でない宣言がある: シンボルを変える宣言も一緒にファイルの順に処理する。
+            _vs = set(st.pat_vliwpre)
+            st.pat_vliwpre = [_r for _r, _i in enumerate(st.pat)
+                              if _r in _vs or (_i is not None and st.pat_isdir[_r]
+                                               and _i[0] in ('.setsym', '.clearsym', '.free'))]
+            _vrows = _vs
+        else:
+            _vrows = set(st.pat_vliwpre)
         st.pat_vliwpre_fn = [st.pat_dirfn[_r] for _r in st.pat_vliwpre]
         st.vliw_pre_ok = False
-        for _r in st.pat_vliwpre:
+        for _r in _vrows:
             st.pat_dirfn[_r] = _pat_dir_skip
         st.sub_defs = self.pattern_reader.subs
         st.func_defs = self.pattern_reader.funcs

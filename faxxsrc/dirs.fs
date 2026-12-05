@@ -55,16 +55,28 @@ VG-FN 128 + constant VG-LT         \ テンプレートのマスク (q)
 VG-LT QB + constant VG-LS          \ スロットのマスクの並び (q の並びの番地。vmask-intern の表)
 VG-LS 1 cells + constant VG-ST     \ 入れ子のテンプレートのマスク
 VG-ST QB + constant VG-SS          \ 入れ子のスロットのマスクの並び (q の並びの番地)
-VG-SS 1 cells + constant VG-SUBN   \ 2 段目〜 9 段目の入れ子の宣言 (SUBDSZ ずつ)
+VG-SS 1 cells + constant VG-SUBN   \ 2 段目〜の入れ子の宣言の表の番地 (SUBDSZ ずつ。2 段目が頭。vbytes-intern の表)
+VG-SUBN 1 cells + constant VG-NSUBD  \ その表の段の数
 VG-LT VG-HASS - constant SUBDA                 \ 1 つの段の宣言の前半 (VG-HASS 〜 VG-FN の終わり)
 VG-SUBN VG-ST - constant SUBDB                 \ 後半 (VG-ST 〜 VG-SS の終わり)
 SUBDA SUBDB + constant SUBDSZ
-VG-SUBN 8 SUBDSZ * + constant VGSZ
+VG-NSUBD 1 cells + constant VGSZ
 create vgeo VGSZ allot  vgeo VGSZ erase
 \ スロットのマスクの並びを、同じ中身のものは 1 つにまとめた表に置き、その番地を返す (宣言は照合のたびに
 \ 処理し直すので、写しには番地だけを持つ。caxx.c の vliw_mask_intern())
 4096 constant VMI-MAX
 create vmi-tab VMI-MAX 2* cells allot  variable vmi-n  0 vmi-n !
+\ n バイトの並び src を、同じ中身のものは 1 つにまとめた表に置き、その番地を返す (段の宣言の表)
+create vbi-tab VMI-MAX 2* cells allot  variable vbi-n  0 vbi-n !
+: vbytes-intern ( src n -- a ) { src n }
+  vbi-n @ 0 ?do
+    vbi-tab i 2* cells + @ { ea }
+    vbi-tab i 2* 1+ cells + @ n = if ea n src n compare 0= if ea unloop exit then then
+  loop
+  n 1 max allocate throw { na }
+  src na n move
+  vbi-n @ VMI-MAX < if na vbi-tab vbi-n @ 2* cells + !  n vbi-tab vbi-n @ 2* 1+ cells + !  1 vbi-n +! then
+  na ;
 : vmask-intern ( src n -- a ) { src n }
   vmi-n @ 0 ?do
     vmi-tab i 2* cells + @ { ea }
@@ -77,10 +89,11 @@ create vmi-tab VMI-MAX 2* cells allot  variable vmi-n  0 vmi-n !
 : vg ( off -- a ) vgeo + ;
 \ 段 lv (2〜9) の宣言の置き場。1 段目は VG-HASS などの欄そのもの。入れ子の段 lv を組む間は、その段の
 \ 宣言をこの欄へ写して使う (sub-load)
-: subd@ ( lv -- a ) 2 - SUBDSZ * VG-SUBN + vg ;
+create subd-none SUBDSZ allot  subd-none SUBDSZ erase     \ 宣言の無い段
+: subd@ ( lv -- a ) 2 - dup 0>= over VG-NSUBD vg @ < and if SUBDSZ * VG-SUBN vg @ + else drop subd-none then ;
 : sub-save ( dst -- ) { d } VG-HASS vg d SUBDA move  VG-ST vg d SUBDA + SUBDB move ;
 : sub-load ( src -- ) { s } s VG-HASS vg SUBDA move  s SUBDA + VG-ST vg SUBDB move ;
-: sub-has? ( lv -- f ) dup 1 = if drop VG-HASS vg @ exit then dup 2 < over 9 > or if drop false exit then subd@ @ ;
+: sub-has? ( lv -- f ) dup 1 = if drop VG-HASS vg @ exit then dup 2 < over 255 > or if drop false exit then subd@ @ ;
 variable vsub-on                    \ 入れ子のバンドルの中の命令を組んでいるか
 
 \ エラー文言
