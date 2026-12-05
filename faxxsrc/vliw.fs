@@ -757,7 +757,7 @@ defer nest-unit ( a u idx lv -- idxs flag idx' )
   q0 swap idx ;
 : subbundle ( a u idx lv -- idxs flag idx' ) { a u idx lv }
   lv sub-has? 0= if
-    mb-reset s"  error - '!!" mb+ lv 0 ?do s" &" mb+ loop
+    mb-reset s"  error - '" mb+ lv sub-sep-text mb+
     s" ' joins the instructions of a nested bundle of level " mb+ lv mb-n
     s" , but the pattern file has no .vliwsub" mb+ lv mb-n s" ." mb+ mb-get diag-e
     q0 false idx exit

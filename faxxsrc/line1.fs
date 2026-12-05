@@ -19,6 +19,7 @@ defer gl-hook ( n -- )
 254 constant VLIW-SEP-C
 255 constant VLIW-STOP-C
 249 constant VLIW-SUB-C            \ `!!&`: 入れ子のバンドル (.vliwsub) の中の命令の区切り
+248 constant VLIW-BADSUB-C         \ 書き方の誤った `!!&` (`!!&&`、`!!&(0)` など)。行を組む前にエラーにする
 
 \ 文字定数 'c' の終わり (skip_squote_literal)
 : skip-squote ( a u i -- j ) { a u i } 0 0 0 { j k dg }
@@ -78,6 +79,25 @@ lazy-sb nws-b
   nws-b sb$ ;
 
 lazy-sb cmt-b
+\ 行に書き方の誤った `!!&` の印があるか
+: has-badsub? ( a u -- f ) false -rot bounds ?do i c@ VLIW-BADSUB-C = or loop ;
+\ `!!&` の直後 p からの段の書き方を読む (axx.py の StringUtils.sub_level())。誤った書き方なら段は 0。
+\ `(` 数字の並び `)` が続けば n 段目 (10 進、先頭に 0 なし、1〜255)、ほかは 1 段目で `(` も命令の側。
+\ `&` が続く (古い `!!&&`) か段が範囲の外なら 0
+: sub-level ( a u p -- lv p' ) { a u p } 0 0 { j d }
+  p u < if a p + c@ 38 = else false then if
+    begin p u < if a p + c@ 38 = else false then while p 1+ to p repeat
+    0 p exit
+  then
+  p 1+ to j
+  p u < if a p + c@ 40 = else false then if
+    begin j u < if a j + c@ dup 48 >= swap 57 <= and else false then while j 1+ to j repeat
+  then
+  p u < if a p + c@ 40 = else false then  j p 1+ > and
+  j u < if a j + c@ 41 = else false then and 0= if 1 p exit then
+  a p 1+ + c@ 48 =  j p - 1- 3 > or if 0 j 1+ exit then
+  a p 1+ + j p - 1- bounds ?do d 10 * i c@ 48 - + to d loop
+  d 255 > if 0 else d then j 1+ ;
 : rstrip-ws ( a u -- a' u' ) begin dup 0> while 2dup + 1- c@ ws? while 1- repeat then ;
 \ コードと `;` コメントに割る (split_comment_asm)。文字列と文字定数の外では \c は
 \ 任意の 1 文字 c そのもの (\; \! \\ も)。\ と空白・\ とタブは ESC-SPACE-C / ESC-TAB-C、
@@ -112,9 +132,9 @@ variable split-cpos
               else
                 inq 0= if a u k 33 33 at2? else false then if
                   k 2 + u < if a k 2 + + c@ 38 = else false then if
-                    \ `!!&` が 1 段目、`!!&&` が 2 段目 …。段の数だけ印を並べる (axx.py と同じ)
-                    k 2 + to k
-                    begin k u < if a k + c@ 38 = else false then while VLIW-SUB-C cmt-b sb-c k 1+ to k repeat
+                    \ `!!&` が 1 段目、`!!&(n)` が n 段目。段の数だけ印を並べる (axx.py と同じ)
+                    a u k 3 + sub-level to k
+                    dup 0= if drop VLIW-BADSUB-C cmt-b sb-c else 0 ?do VLIW-SUB-C cmt-b sb-c loop then
                   else
                     VLIW-SEP-C cmt-b sb-c k 2 + to k
                   then

@@ -2773,6 +2773,8 @@ static AXX_UNUSED void bufmap_free(BufMap*m){
 #define VLIW_STOP_CHAR ((char)0xFF)
 /* `!!&`: 入れ子のバンドル（`.vliwsub`）の中の命令の区切り。axx.py の VLIW_SUB。 */
 #define VLIW_SUB_CHAR  ((char)0xF9)
+/* 書き方の誤った `!!&`（`!!&&`、`!!&(0)` など）。行を組む前にエラーにする。axx.py の VLIW_BADSUB。 */
+#define VLIW_BADSUB_CHAR ((char)0xF8)
 /* ソース行の `\ ` と `\<TAB>`。空白の読み飛ばしと潰しを受けない 1 文字の文字で、
    パターンの `\ ` に当たる。出すときは空白とタブに戻す。どちらも UTF-8 に現れない
    バイト。axx.py の ESC_SPACE / ESC_TAB と同じ。 */
@@ -2781,6 +2783,7 @@ static AXX_UNUSED void bufmap_free(BufMap*m){
 /* 空の VLIW スロットの診断。axx.py の _VLIW_EMPTY_SLOT_MSG と同じ文面。 */
 #define VLIW_EMPTY_SLOT_MSG " error - VLIW: empty slot in the packet (nothing before or after a '!!').\n"
 #define VLIW_NO_VLIW_MSG " error - '!!' separates VLIW slots, but the pattern file has no .vliw.\n"
+#define VLIW_BADSUB_MSG " error - a nested bundle separator is written '!!&' (level 1) or '!!&(n)' (level n, 1 to 255).\n"
 #define VLIW_NO_SUB_MSG " error - '!!&' joins the instructions of a nested bundle, but the pattern file has no .vliwsub.\n"
 #define EXP_PAT  0
 #define EXP_ASM  1
@@ -4730,6 +4733,32 @@ static void axx_remove_comment(char *l, int *in_comment) {
     l[w]=0;
 }
 
+/* `!!&` の直後 i からの段の書き方を読み、*next に次の位置を返す。誤った書き方なら 0。
+   `(` 数字の並び `)` が続けば n 段目（10 進、先頭に 0 なし、1〜255）、ほかは 1 段目で
+   `(` も命令の側（`!!& (5)` と空けると 1 段目の命令 `(5)`）。`&` が続く（古い `!!&&`）か
+   段が範囲の外なら 0。axx.py の StringUtils.sub_level() と同じ。 */
+static int axx_sub_level(const char *l, int i, int *next) {
+    if(l[i]=='&'){
+        while(l[i]=='&') i++;
+        *next = i;
+        return 0;
+    }
+    int j = i + 1;
+    if(l[i]=='(') while(l[j]>='0' && l[j]<='9') j++;
+    if(!(l[i]=='(' && j > i + 1 && l[j]==')')){ *next = i; return 1; }
+    *next = j + 1;
+    if(l[i+1]=='0' || j - i - 1 > 3) return 0;
+    int lv = atoi(l + i + 1);
+    return lv <= VLIW_MAXLEVEL ? lv : 0;
+}
+
+/* 段 level の入れ子の区切りの書き方（1 段目は `!!&`、ほかは `!!&(n)`）を buf に書き、
+   長さを返す（buf は 9 バイトあればよい）。axx.py の _sub_sep_text() と同じ。 */
+static int axx_sub_sep_text(int level, char *buf) {
+    if(level == 1){ memcpy(buf, "!!&", 4); return 3; }
+    return snprintf(buf, 9, "!!&(%d)", level);
+}
+
 /* アセンブリ行を (コード, `;` コメント) に割る。`"..."` と文字定数 `'c'` の
    外では `\` がエスケープで、`\c` は任意の 1 文字 c そのものになる（`\;` は
    コメントを始めず、`\!` は VLIW の区切りにならず、`\\` は文字の `\`）。
@@ -4738,40 +4767,48 @@ static void axx_remove_comment(char *l, int *in_comment) {
    モードが綴りを残すため。axx.py の StringUtils.split_comment_asm() と同じ。
    cut_out には `;` の位置（無ければ行の長さ）を返す。warn が 0 なら閉じていない
    文字列を警告しない（axx_vliw_continued() の下調べ）。 */
-static void axx_split_comment_asm2(char *l, char **cmt_out, int *cut_out, int warn) {
+static void axx_split_comment_asm2(char **lp, char **cmt_out, int *cut_out, int warn) {
     if(cmt_out) *cmt_out = NULL;
-    if(cut_out) *cut_out = (int)strlen(l);
-    char *orig = strdup(l);
+    if(cut_out) *cut_out = (int)strlen(*lp);
+    /* 読むのは写し s、書くのは *lp。`!!&(n)` は n 個の印になって元より長くなりうるので、
+       その分だけ *lp を広げる。 */
+    char *s = strdup(*lp);
+    if(!s){ perror("strdup"); exit(1); }
+    size_t cap = strlen(s) + 1;
+    for(const char *p = s; (p = strstr(p, "!!&(")) != NULL; p += 4) cap += VLIW_MAXLEVEL;
+    char *l = realloc(*lp, cap);
+    if(!l){ perror("realloc"); exit(1); }
+    *lp = l;
     int in_str=0;
     int i=0, w=0;
-    while(l[i]){
-        if(in_str && l[i]=='\\'){
-            l[w++]=l[i++];
-            if(l[i]) l[w++]=l[i++];
+    while(s[i]){
+        if(in_str && s[i]=='\\'){
+            l[w++]=s[i++];
+            if(s[i]) l[w++]=s[i++];
             continue;
         }
-        if(!in_str && l[i]=='\\' && l[i+1]){
-            char c=l[i+1];
+        if(!in_str && s[i]=='\\' && s[i+1]){
+            char c=s[i+1];
             l[w++] = c==' ' ? ESC_SPACE_CHAR : c=='\t' ? ESC_TAB_CHAR : c;
             i+=2;
             continue;
         }
-        if(l[i]=='"'){ in_str=!in_str; l[w++]=l[i++]; continue; }
-        if(l[i]=='\'' && !in_str){
+        if(s[i]=='"'){ in_str=!in_str; l[w++]=s[i++]; continue; }
+        if(s[i]=='\'' && !in_str){
             int j=i+1;
-            if(l[j]=='\\' && l[j+1] && l[j+2]=='\''){
-                while(i<j+3) l[w++]=l[i++];
+            if(s[j]=='\\' && s[j+1] && s[j+2]=='\''){
+                while(i<j+3) l[w++]=s[i++];
                 continue;
-            } else if(l[j] && l[j+1]=='\''){
-                while(i<j+2) l[w++]=l[i++];
+            } else if(s[j] && s[j+1]=='\''){
+                while(i<j+2) l[w++]=s[i++];
                 continue;
             }
-            l[w++]=l[i++]; continue;
+            l[w++]=s[i++]; continue;
         }
-        if(l[i]==';'&&!in_str){
+        if(s[i]==';'&&!in_str){
             if(cut_out) *cut_out = i;
             if(cmt_out){
-                char *c = strdup(l+i);
+                char *c = strdup(s+i);
                 if(!c){ perror("strdup"); exit(1); }
                 size_t cn = strlen(c);
                 while(cn>0 && (c[cn-1]==' '||c[cn-1]=='\t'
@@ -4780,38 +4817,39 @@ static void axx_split_comment_asm2(char *l, char **cmt_out, int *cut_out, int wa
             }
             int j=w-1;
             while(j>=0&&(l[j]==' '||l[j]=='\t')) j--;
-            l[j+1]=0; free(orig); return;
+            l[j+1]=0; free(s); return;
         }
-        if(!in_str && l[i]=='!'&&l[i+1]=='!'&&l[i+2]=='!'&&l[i+3]=='!'){
+        if(!in_str && s[i]=='!'&&s[i+1]=='!'&&s[i+2]=='!'&&s[i+3]=='!'){
             l[w++]=VLIW_STOP_CHAR;
             i+=4;
             continue;
         }
-        if(!in_str && l[i]=='!'&&l[i+1]=='!'&&l[i+2]=='&'){
-            /* `!!&` が 1 段目、`!!&&` が 2 段目 …。段の数だけ印を並べる（axx.py と同じ）。 */
-            i += 2;
-            while(l[i]=='&'){ l[w++]=VLIW_SUB_CHAR; i++; }
+        if(!in_str && s[i]=='!'&&s[i+1]=='!'&&s[i+2]=='&'){
+            /* `!!&` が 1 段目、`!!&(n)` が n 段目。段の数だけ印を並べる（axx.py と同じ）。 */
+            int lv = axx_sub_level(s, i+3, &i);
+            if(lv) for(int k=0; k<lv; k++) l[w++]=VLIW_SUB_CHAR;
+            else l[w++]=VLIW_BADSUB_CHAR;
             continue;
         }
-        if(!in_str && l[i]=='!'&&l[i+1]=='!'){
+        if(!in_str && s[i]=='!'&&s[i+1]=='!'){
             l[w++]=VLIW_SEP_CHAR;
             i+=2;
             continue;
         }
-        l[w++]=l[i++];
+        l[w++]=s[i++];
     }
     l[w]=0;
     int j=w-1;
     while(j>=0&&(l[j]==' '||l[j]=='\t'||l[j]=='\n'||l[j]=='\r')) l[j--]=0;
     if(in_str && warn){
-        char r[1024]; m_pyrepr(orig?orig:"", r, sizeof(r));
+        char r[1024]; m_pyrepr(s, r, sizeof(r));
         axx_diagf(0, 0, " warning - unterminated string literal in line: %s\n", r);
     }
-    free(orig);
+    free(s);
 }
 
-static void axx_split_comment_asm(char *l, char **cmt_out) {
-    axx_split_comment_asm2(l, cmt_out, NULL, 1);
+static void axx_split_comment_asm(char **lp, char **cmt_out) {
+    axx_split_comment_asm2(lp, cmt_out, NULL, 1);
 }
 
 /* 行が VLIW のパケットの途中で次の行へ続くか。コードが `!!` で終わる行は続く。
@@ -4823,7 +4861,7 @@ static int axx_vliw_continued(const char *l, int next_lead) {
     char *b = strdup(l);
     if(!b){ perror("strdup"); exit(1); }
     int cut = 0;
-    axx_split_comment_asm2(b, NULL, &cut, 0);
+    axx_split_comment_asm2(&b, NULL, &cut, 0);
     size_t n = strlen(b);
     while(n>0 && (b[n-1]==' '||b[n-1]=='\t'||b[n-1]=='\n'||b[n-1]=='\r')) n--;
     int r = -1;
@@ -17151,12 +17189,10 @@ static int subbundle(Assembler *asmb, const char *line, int idx_in, int level,
     AsmState *st = &asmb->st;
     if(level > VLIW_MAXLEVEL || !vgeo_sub(&st->vgeo, level)->has){
         if(should_report_errors(st)){
-            char *amps = malloc((size_t)level + 1);
-            if(!amps){ perror("malloc"); exit(1); }
-            memset(amps, '&', (size_t)level); amps[level] = '\0';
-            axx_diagf(1, 0, " error - '!!%s' joins the instructions of a nested bundle of level %d, "
-                            "but the pattern file has no .vliwsub%d.\n", amps, level, level);
-            free(amps);
+            char sep[16];
+            axx_sub_sep_text(level, sep);
+            axx_diagf(1, 0, " error - '%s' joins the instructions of a nested bundle of level %d, "
+                            "but the pattern file has no .vliwsub%d.\n", sep, level, level);
         }
         *idx_out = idx_in;
         return 0;
@@ -18269,7 +18305,11 @@ static int dir_trailing(AsmState *st, const char *name, const char *text, int id
             char c = text[idx+i];
             if(c==VLIW_SEP_CHAR){ memcpy(t+tn, "!!", 2); tn += 2; }
             else if(c==VLIW_STOP_CHAR){ memcpy(t+tn, "!!!!", 4); tn += 4; }
-            else if(c==VLIW_SUB_CHAR){ memcpy(t+tn, "!!&", 3); tn += 3; }
+            else if(c==VLIW_SUB_CHAR){
+                int lv = 1;
+                while(i+1<n && text[idx+i+1]==VLIW_SUB_CHAR){ lv++; i++; }
+                tn += (size_t)axx_sub_sep_text(lv, t+tn);
+            }
             else t[tn++] = c;
         }
         size_t rsz = tn*4 + 8;
@@ -20942,10 +20982,14 @@ static int lineassemble(Assembler *asmb, const char *line_in){
 
     axx_normalize_ws(line);
     char *cmt = NULL;
-    axx_split_comment_asm(line, &cmt);
+    axx_split_comment_asm(&line, &cmt);
     free(st->comment_text); st->comment_text = NULL;
     if(st->textmode) st->comment_text = cmt; else free(cmt);
     if(!line[0] && !(st->comment_text && st->comment_text[0])){
+        free(line); return 0;
+    }
+    if(strchr(line, VLIW_BADSUB_CHAR)){
+        if(should_report_errors(st)) axx_diagf(1, 0, VLIW_BADSUB_MSG);
         free(line); return 0;
     }
 
@@ -20970,6 +21014,8 @@ static int lineassemble(Assembler *asmb, const char *line_in){
                 smap_set(&asmb->st.symbols, se->key, se->val);
     }
 
+    /* `!!&(n)` は n 個の印になるので、分けた後の行は元より長くなりうる。 */
+    lin_len = strlen(line);
     char *processed = malloc(lin_len + 2);
     if(!processed){ perror("malloc"); free(line); return 0; }
     st->captext_len = 0;

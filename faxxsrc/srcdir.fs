@@ -76,16 +76,31 @@ create range-s 4096 cells allot   create range-l 4096 cells allot
 : cur-section! ( a u -- ) hdup cur-sec-u ! cur-sec-a ! ;
 
 \ ---- ディレクティブの補助 ----
-\ VLIW の区切り (内部の文字) を書いたとおりの !! / !!!! / !!& に戻す (解放は呼び手)。
+create sub-sep-buf 16 allot
+\ 段 lv の入れ子の区切りの書き方 (1 段目は !!&、ほかは !!&(n)。axx.py の _sub_sep_text())
+: sub-sep-text ( lv -- a u ) { lv }
+  s" !!&" sub-sep-buf swap move
+  lv 1 = if sub-sep-buf 3 exit then
+  40 sub-sep-buf 3 + c!
+  lv n>s { na nu }  na sub-sep-buf 4 + nu move
+  41 sub-sep-buf 4 + nu + c!
+  sub-sep-buf nu 5 + ;
+\ VLIW の区切り (内部の文字) を書いたとおりの !! / !!!! / !!& / !!&(n) に戻す (解放は呼び手)。
 \ 254 / 255 / 249 は line1.fs の VLIW-SEP-C / VLIW-STOP-C / VLIW-SUB-C (ここより後で読み込む)
 : vliw-unsep ( a u -- a' u' ) { a u }
-  u 4 * 1+ allocate throw 0 { b n }
-  u 0 ?do
-    a i + c@ 254 = if b n + 2 33 fill  n 2 + to n then
-    a i + c@ 255 = if b n + 4 33 fill  n 4 + to n then
-    a i + c@ 249 = if b n + 2 33 fill  38 b n + 2 + c!  n 3 + to n then
-    a i + c@ 254 < a i + c@ 249 <> and if a i + c@ b n + c!  n 1+ to n then
-  loop
+  u 4 * 1+ allocate throw 0 0 0 { b n k lv }
+  begin k u < while
+    a k + c@ 249 = if
+      0 to lv
+      begin k u < if a k + c@ 249 = else false then while lv 1+ to lv k 1+ to k repeat
+      lv sub-sep-text b n + swap dup n + to n move
+    else
+      a k + c@ 254 = if b n + 2 33 fill  n 2 + to n then
+      a k + c@ 255 = if b n + 4 33 fill  n 4 + to n then
+      a k + c@ 254 < if a k + c@ b n + c!  n 1+ to n then
+      k 1+ to k
+    then
+  repeat
   b n ;
 \ 区切りは !! / !!!! に戻して見せる (axx.py の _dir_trailing())
 : dir-rest-error ( a u idx name-a name-u -- stop? ) { a u idx na nu }

@@ -90,9 +90,13 @@ SUB_CLOSE = chr(0x1f)
 VLIW_SEP = chr(0x92)
 VLIW_STOP = chr(0x93)
 # `!!&`: 入れ子のバンドル（`.vliwsub`）の中の命令の区切り（caxx.c の VLIW_SUB_CHAR）。
-VLIW_SUB = chr(0x94)
+VLIW_SUB = chr(0x96)
+# 書き方の誤った `!!&`（`!!&&`、`!!&(0)` など）。行を組む前にエラーにする（caxx.c の VLIW_BADSUB_CHAR）。
+VLIW_BADSUB = chr(0x97)
 # `.vliwlayout`・`.vliwsub` のスロットのマスクの数の上限（caxx.c の VLIW_MAXMASK。マスクは 256 ビットまで）。
 VLIW_MAXMASK = 256
+# 入れ子のバンドルの段の上限（caxx.c の VLIW_MAXLEVEL）。
+VLIW_MAXLEVEL = 255
 # ソース行の `\ ` と `\<TAB>`（caxx.c の ESC_SPACE_CHAR / ESC_TAB_CHAR）。空白の読み飛ばしと
 # 潰しを受けない 1 文字の文字で、パターンの `\ ` に当たる。出すときは空白とタブに戻す。
 ESC_SPACE = chr(0x94)
@@ -104,8 +108,16 @@ _VLIW_EMPTY_SLOT_MSG = (" error - VLIW: empty slot in the packet "
                         "(nothing before or after a '!!').")
 _VLIW_NO_VLIW_MSG = (" error - '!!' separates VLIW slots, but the pattern file "
                      "has no .vliw.")
+_VLIW_BADSUB_MSG = (" error - a nested bundle separator is written '!!&' (level 1) or "
+                    "'!!&(n)' (level n, 1 to 255).")
 _VLIW_NO_SUB_MSG = (" error - '!!&' joins the instructions of a nested bundle, but the "
                     "pattern file has no .vliwsub.")
+
+
+def _sub_sep_text(level):
+    """段 level の入れ子の区切りの書き方（1 段目は `!!&`、ほかは `!!&(n)`）。"""
+    return '!!&' if level == 1 else f'!!&({level})'
+
 
 # 未定義ラベルの値。整数なので算術を通って「未定義性」が伝わる。
 UNDEF = (1 << 1024) - 1
@@ -2291,6 +2303,29 @@ class StringUtils:
         return 1 if t.startswith('!!') and not t.startswith('!!!!') else 0
 
     @staticmethod
+    def sub_level(l, i):
+        """`!!&` の直後 i からの段の書き方を読む。(段, 次の位置)。誤った書き方なら段は 0。
+
+        `(` 数字の並び `)` が続けば n 段目（10 進、先頭に 0 なし、1〜255）、ほかは 1 段目で
+        `(` も命令の側（`!!& (5)` と空けると 1 段目の命令 `(5)`）。`&` が続く（古い `!!&&`）か
+        段が範囲の外なら 0（caxx.c の axx_sub_level() と同じ）。
+        """
+        n = len(l)
+        if i < n and l[i] == '&':
+            while i < n and l[i] == '&':
+                i += 1
+            return 0, i
+        j = i + 1
+        while j < n and '0' <= l[j] <= '9':
+            j += 1
+        if not (i < n and l[i] == '(' and j > i + 1 and j < n and l[j] == ')'):
+            return 1, i
+        d = l[i + 1:j]
+        if d[0] != '0' and len(d) <= 3 and int(d) <= VLIW_MAXLEVEL:
+            return int(d), j + 1
+        return 0, j + 1
+
+    @staticmethod
     def _scan_comment_asm(l):
         """split_comment_asm() の走査。(置き換えたコード, `;` の位置か len(l), 文字列が開いたままか)。"""
         in_dquote = False
@@ -2322,11 +2357,9 @@ class StringUtils:
                 i += 4
                 continue
             elif l.startswith('!!&', i):
-                # `!!&` が 1 段目、`!!&&` が 2 段目 …。段の数だけ印を並べる（caxx.c と同じ）。
-                j = i + 2
-                while j < n and l[j] == '&':
-                    j += 1
-                out.append(VLIW_SUB * (j - i - 2))
+                # `!!&` が 1 段目、`!!&(n)` が n 段目。段の数だけ印を並べる（caxx.c と同じ）。
+                lv, j = StringUtils.sub_level(l, i + 3)
+                out.append(VLIW_SUB * lv if lv else VLIW_BADSUB)
                 i = j
                 continue
             elif l.startswith('!!', i):
@@ -9640,7 +9673,8 @@ class AssemblyDirectiveProcessor:
         rest = text[idx:].strip(' \t')
         if not rest:
             return False
-        rest = rest.replace(VLIW_STOP, '!!!!').replace(VLIW_SUB, '!!&').replace(VLIW_SEP, '!!')
+        rest = re.sub(VLIW_SUB + '+', lambda m: _sub_sep_text(len(m.group(0))), rest)
+        rest = rest.replace(VLIW_STOP, '!!!!').replace(VLIW_SEP, '!!')
         self.state.diag(f" error - {name}: unexpected text after the argument: {rest!r}.",
                         set_error=True)
         return True
@@ -12458,7 +12492,7 @@ class Assembler:
         vl = st.vliw
         decl = vl.sub_decl(level)
         if decl is None:
-            st.diag(f" error - '!!{'&' * level}' joins the instructions of a nested bundle of "
+            st.diag(f" error - '{_sub_sep_text(level)}' joins the instructions of a nested bundle of "
                     f"level {level}, but the pattern file has no .vliwsub{level}.", set_error=True)
             return 0, [], False, idx
         dname = '.vliwsub' if level == 1 else f'.vliwsub{level}'
@@ -13101,6 +13135,10 @@ class Assembler:
         line, _cmt = StringUtils.split_comment_asm(line)
         st.comment_text = _cmt if st.textmode else ''
         if line == '' and not st.comment_text:
+            return False
+        if VLIW_BADSUB in line:
+            if st.should_report_errors():
+                st.diag(_VLIW_BADSUB_MSG, set_error=True)
             return False
 
         if st.hoist_rows and st.hdrsnap is not None:

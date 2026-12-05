@@ -401,7 +401,7 @@ vliwpos.axx                         !!@, the position after an EPIC:: order
                                     reorders the bundle: a bundle assembled
                                     again when its sequence changes, a list
                                     of numbers and a line with no order
-vliwsub2.axx                        two-level nested bundles (!!&& and
+vliwsub2.axx                        two-level nested bundles (!!&(2) and
                                     .vliwsub2), !!@ inside a nested bundle,
                                     and a field-type -o relocation through
                                     two levels
@@ -1078,7 +1078,10 @@ vliwsub2.s                          for vliwsub2.axx: a second-level nested
                                     that holds a second-level one directly,
                                     and a relocation through two levels
 vliwsub2_err.s                      for vliwsub2.axx: a level with no
-                                    .vliwsub3 and an empty instruction
+                                    .vliwsub3 or .vliwsub255, an empty
+                                    instruction, the old !!&& and wrong
+                                    levels (!!&(0), !!&(256), !!&(02)),
+                                    !!&(1) as !!&, and !!&& in a string
 vliwbig.s                           for vliwbig.axx: a full bundle and one
                                     filled with NOPs
 vliwdeep.s                          for vliwdeep.axx: twelve levels of nesting

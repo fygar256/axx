@@ -4272,19 +4272,23 @@ r5 = add(r6,r7) !! r0 = add(r0,#1) !!& r1 = memw(r2+#4)
 - VLIW の宣言（`.vliw`・`.vliwlayout`・`.vliwsub` 〜 `.vliwsub255`・`EPIC::`）は、パターンファイルの
   どこに書いてもファイル全体に効きます（4.1 節）。
 
-**2 段以上の入れ子。** `!!&&` は 2 段目、`!!&&&` は 3 段目 … の区切りで、深い段ほど強く結びます。
+**2 段以上の入れ子。** `!!&(2)` は 2 段目、`!!&(3)` は 3 段目 … の区切りで、深い段ほど強く結びます。
+`!!&(1)` は `!!&` と同じです。段の数は 10 進で先頭に 0 を付けずに書き、1 〜 255 です。`!!&` の直後の
+`(数字)` は段の数と読むので、`(` で始まる命令を 1 段目に置くときは `!!& (5)` のように空けます。古い書き方の
+`!!&&` と、段の数の誤った `!!&(0)`・`!!&(256)`・`!!&(02)` はエラーです（*a nested bundle separator is written
+'!!&' (level 1) or '!!&(n)' (level n, 1 to 255).*）。
 2 段目〜 255 段目の入れ子の形は `.vliwsub2` 〜 `.vliwsub255` で宣言します（書き方は `.vliwsub` と同じ）。
 
 ```
 .vliwsub::32::14::0xf0000000::0x0fffc000,0x00003fff
 .vliwsub2::14::6::0x3000::0x0fc0,0x003f
-w 1 !! p 5 !!& q 3 !!&& r 9        /* [w] [ 1 段目 {p, 2 段目 {q, r}} ]
+w 1 !! p 5 !!& q 3 !!&(2) r 9      /* [w] [ 1 段目 {p, 2 段目 {q, r}} ]
 ```
 
 - 段 n の入れ子の命令は、段 n + 1 の区切りで結んだ深い段の入れ子でもかまいません。深い段の入れ子は、
   浅い段から見ると索引 0 の 1 つの命令で、その語（関数があればその出力）が命令のバイトです。
   バイト数は浅い段のそのスロットのバイト数と同じでなければなりません。
-- 浅い段の区切りの無いスロット（`q 1 !!&& r 2`）は、深い段の入れ子をそのままスロットに置きます。
+- 浅い段の区切りの無いスロット（`q 1 !!&(2) r 2`）は、深い段の入れ子をそのままスロットに置きます。
 - 宣言の無い段の区切りはエラーです（*... a nested bundle of level N, but the pattern file has no
   .vliwsubN*）。入れ子を使うには `.vliwsub`（1 段目）の宣言が要ります。
 - `-o` のリロケーションの型の欄は、いちばん外の語の頭に付き、段ごとのスロットを通して命令の欄を
@@ -5589,7 +5593,7 @@ label3	2
 | NOP の命令が組めないか、1 スロットの長さと違う | *the NOP instruction '...' does not assemble* / *takes N byte(s) but a slot holds M* |
 | `.vliwlayout`・`.vliwsub` のスロットのマスクの立っているビットが命令のビット数を超える・マスクが 256 個を超える（4.1・4.4 節） | *a slot mask must have 1 to N bits set (the instruction bits).* / *at most 256 slot masks.* |
 | `.vliwlayout` の束の命令がスロットの境目で終わらない・入れ子の命令のバイト数がそのスロットと違う（4.1・4.4 節） | *an instruction of N byte(s) does not end on a slot boundary of the .vliwlayout bundle.* / *a nested bundle holds at most N instruction(s), each of the bytes of its slot (...).* |
-| 宣言の無い段の入れ子の区切り（`!!&&` に `.vliwsub2` が無いなど。4.4 節） | *'!!&&' joins the instructions of a nested bundle of level 2, but the pattern file has no .vliwsub2.* |
+| 宣言の無い段の入れ子の区切り（`!!&(2)` に `.vliwsub2` が無いなど。4.4 節） | *'!!&(2)' joins the instructions of a nested bundle of level 2, but the pattern file has no .vliwsub2.* |
 | テンプレートの式・束の中の命令の式の `変数[k]` の k が束の命令の数の外か、`]` が無い（4.2 節） | *'...[k]' in the template is out of range ...* / *'...[k]' is out of range ...* / *'...[': missing ']'.* |
 | 入れ子のバンドルの中の型の無い参照が、語の 1 バイトにそのまま移らない（4.7 節） | *the relocation to '...' inside a nested bundle (.vliwsub) must take whole bytes of the bundle word, or a field type ...* |
 | 入れ子のバンドルの中の型の欄が副命令の外にはみ出す・`.reloc` の追加の再配置が関数の出力の外・2 段目より深い入れ子の追加の再配置が `.elfanchor` の型（4.7 節） | *the field of the relocation to '...' goes beyond the instruction ...* / *the extra relocation of .reloc to '...' ... must fall on the words that the function '...' puts before the bundle word* / *an extra relocation of .reloc with an .elfanchor type cannot be used inside a nested bundle of the second or deeper level ...* |
@@ -5978,7 +5982,7 @@ x86_64 パターンファイルは
 | **vliwpack.axx** | 829 B | 8 | **vliwmode.s** | `.vliw` の pack の組み方と NOP の命令（4.6 節）。256 ビットのフェッチパケットに詰める C62x の形。テスト専用 |
 | **vliwpackt.axx** | 938 B | 15 | **vliwmode.s** | `vliwpack.axx` に、命令の後ろの 32 ビットのテンプレートと `EPIC::` の番号の並びを足したもの（4.6 節）。テスト専用 |
 | **vliwpos.axx** | 736 B | 11 | **vliwpos.s** | 並べ替えた後の位置 `!!@`（4.5 節）。順が変わる束の組み直し、番号の並び、並べ方の無い行。テスト専用 |
-| **vliwsub2.axx** | 1.3 KB | 26 | **vliwsub2.s**、**vliwsub2_err.s** | 2 段の入れ子（`!!&&` と `.vliwsub2`。4.4 節）、入れ子の中の `!!@`、2 段を通る型の欄のリロケーション（4.7 節）と、その誤り。テスト専用 |
+| **vliwsub2.axx** | 1.3 KB | 26 | **vliwsub2.s**、**vliwsub2_err.s** | 2 段の入れ子（`!!&(2)` と `.vliwsub2`。4.4 節）、入れ子の中の `!!@`、2 段を通る型の欄のリロケーション（4.7 節）と、その誤り。テスト専用 |
 | **vliwsubx.axx** | 1.5 KB | 48 | **vliwsubx.s**、**vliwsubx_err.s** | 入れ子のバンドルの中の `.reloc` の追加の再配置（`型@k`。関数が語の前に出したワードに付く。4.7 節）と、その誤り。テスト専用 |
 | **vliwsubw.axx** | 1.9 KB | 43 | **vliwsubw.s** | 入れ子のバンドルの中の `-o` の欄: 128 ビットの語、`.elfencode`・`.elfresolve` の型、2 段目の入れ子の追加の再配置（4.7 節）。テスト専用 |
 | **vliwsubwr.axx** | 1.9 KB | 43 | **vliwsubw.s** | `vliwsubw.axx` の REL 版（加数を欄へ書き戻す）。テスト専用 |

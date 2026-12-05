@@ -95,6 +95,10 @@ defer macro-reset-pass ( -- )
   comment-text sb-clear
   textmode @ if ma mu comment-text sb+ then
   cu 0= comment-text sb-len 0= and if false exit then
+  ca cu has-badsub? if
+    report? if s"  error - a nested bundle separator is written '!!&' (level 1) or '!!&(n)' (level n, 1 to 255)." diag-e then
+    false exit
+  then
   ca cu { la lu }
   \ 行ごとの表の初期化
   chk-clear-all  enumdefs om-clear  freed-subs om-clear

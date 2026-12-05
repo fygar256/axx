@@ -4653,15 +4653,20 @@ r5 = add(r6,r7) !! r0 = add(r0,#1) !!& r1 = memw(r2+#4)
   and `EPIC::`) apply to the whole pattern file wherever they are written
   (section 4.1).
 
-**Nested bundles of two levels or more.** `!!&&` separates the instructions of
-the second level, `!!&&&` of the third, and so on; a deeper level binds
-tighter. The shapes of the second to the 255th level are declared with
+**Nested bundles of two levels or more.** `!!&(2)` separates the instructions
+of the second level, `!!&(3)` of the third, and so on; a deeper level binds
+tighter. `!!&(1)` is the same as `!!&`. The level is written in decimal with
+no leading zero, from 1 to 255. A `(digits)` right after `!!&` is read as the
+level, so a first-level instruction that starts with `(` is written with a
+space, as in `!!& (5)`. The old `!!&&` and a wrong level such as `!!&(0)`,
+`!!&(256)` or `!!&(02)` are errors (*a nested bundle separator is written
+'!!&' (level 1) or '!!&(n)' (level n, 1 to 255).*). The shapes of the second to the 255th level are declared with
 `.vliwsub2` to `.vliwsub255` (written like `.vliwsub`).
 
 ```
 .vliwsub::32::14::0xf0000000::0x0fffc000,0x00003fff
 .vliwsub2::14::6::0x3000::0x0fc0,0x003f
-w 1 !! p 5 !!& q 3 !!&& r 9        /* [w] [ level 1 {p, level 2 {q, r}} ]
+w 1 !! p 5 !!& q 3 !!&(2) r 9      /* [w] [ level 1 {p, level 2 {q, r}} ]
 ```
 
 - An instruction of a level-n nested bundle can itself be a deeper nested
@@ -4669,7 +4674,7 @@ w 1 !! p 5 !!& q 3 !!&& r 9        /* [w] [ level 1 {p, level 2 {q, r}} ]
   level, it is one instruction with index 0, and its word (or its function's
   output) is the instruction's bytes, which must number the bytes of its slot
   in the shallower level.
-- A slot with no separator of a shallower level (`q 1 !!&& r 2`) holds the
+- A slot with no separator of a shallower level (`q 1 !!&(2) r 2`) holds the
   deeper nested bundle directly.
 - A separator of a level with no declaration is an error (*... a nested bundle
   of level N, but the pattern file has no .vliwsubN*). Nesting needs the
@@ -6196,7 +6201,7 @@ Diagnostics raised by the assembler itself:
 | The NOP instruction does not assemble or is not one slot long | *the NOP instruction '...' does not assemble* / *takes N byte(s) but a slot holds M* |
 | A slot mask of `.vliwlayout` or `.vliwsub` with more set bits than the instruction bits, or more than 256 slot masks (sections 4.1 and 4.4) | *a slot mask must have 1 to N bits set (the instruction bits).* / *at most 256 slot masks.* |
 | An instruction of a `.vliwlayout` bundle that does not end on a slot boundary, or a nested instruction whose bytes differ from its slot (sections 4.1 and 4.4) | *an instruction of N byte(s) does not end on a slot boundary of the .vliwlayout bundle.* / *a nested bundle holds at most N instruction(s), each of the bytes of its slot (...).* |
-| A nested-bundle separator of a level with no declaration (`!!&&` without `.vliwsub2`, for one; section 4.4) | *'!!&&' joins the instructions of a nested bundle of level 2, but the pattern file has no .vliwsub2.* |
+| A nested-bundle separator of a level with no declaration (`!!&(2)` without `.vliwsub2`, for one; section 4.4) | *'!!&(2)' joins the instructions of a nested bundle of level 2, but the pattern file has no .vliwsub2.* |
 | The k of `variable[k]` in a template expression or an instruction inside a bundle is outside the bundle's instructions, or `]` is missing (section 4.2) | *'...[k]' in the template is out of range ...* / *'...[k]' is out of range ...* / *'...[': missing ']'.* |
 | A reference without a field type inside a nested bundle does not move to a whole byte of the word (section 4.7) | *the relocation to '...' inside a nested bundle (.vliwsub) must take whole bytes of the bundle word, or a field type ...* |
 | A field type inside a nested bundle goes beyond the instruction, an extra relocation of `.reloc` outside the function's output, or an `.elfanchor` type for an extra relocation of a second or deeper level (section 4.7) | *the field of the relocation to '...' goes beyond the instruction ...* / *the extra relocation of .reloc to '...' ... must fall on the words that the function '...' puts before the bundle word* / *an extra relocation of .reloc with an .elfanchor type cannot be used inside a nested bundle of the second or deeper level ...* |
@@ -6600,7 +6605,7 @@ The x86_64 pattern file is also maintained separately at
 | **vliwpack.axx** | 829 B | 8 | **vliwmode.s** | The pack mode of `.vliw` and a NOP instruction (section 4.6): C62x-style packing into 256-bit fetch packets; test only |
 | **vliwpackt.axx** | 938 B | 15 | **vliwmode.s** | `vliwpack.axx` with a 32-bit template after the instructions and an `EPIC::` list of numbers (section 4.6); test only |
 | **vliwpos.axx** | 736 B | 11 | **vliwpos.s** | The position after reordering, `!!@` (section 4.5): a bundle assembled again when its sequence changes, a list of numbers, a line with no order; test only |
-| **vliwsub2.axx** | 1.3 KB | 26 | **vliwsub2.s**, **vliwsub2_err.s** | Two-level nested bundles (`!!&&` and `.vliwsub2`, section 4.4), `!!@` inside a nested bundle, a field-type relocation through two levels (section 4.7), and their errors; test only |
+| **vliwsub2.axx** | 1.3 KB | 26 | **vliwsub2.s**, **vliwsub2_err.s** | Two-level nested bundles (`!!&(2)` and `.vliwsub2`, section 4.4), `!!@` inside a nested bundle, a field-type relocation through two levels (section 4.7), and their errors; test only |
 | **vliwsubx.axx** | 1.5 KB | 48 | **vliwsubx.s**, **vliwsubx_err.s** | Extra relocations of `.reloc` (`type@k`) inside a nested bundle, on the words a function puts before the word (section 4.7), and their errors; test only |
 | **vliwsubw.axx** | 1.9 KB | 43 | **vliwsubw.s** | `-o` fields inside nested bundles: a 128-bit word, `.elfencode` and `.elfresolve` types, an extra relocation of a second-level nested bundle (section 4.7); test only |
 | **vliwsubwr.axx** | 1.9 KB | 43 | **vliwsubw.s** | The REL version of `vliwsubw.axx` (addends written back into the fields); test only |
