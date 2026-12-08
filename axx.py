@@ -507,6 +507,17 @@ def _as_names(i):
     return [t.strip() for t in dst.split(',') if t.strip()], src.strip()
 
 
+def _layout_num_text(f):
+    """`.vliwlayout` の番号の欄の、比べるための綴り（10 進 18 桁・16 進 15 桁までの数なら 10 進の値、ほかはそのまま）。
+    caxx.c の unord_key() と同じ。"""
+    t = f.strip(' \t')
+    if re.fullmatch(r'0[xX][0-9a-fA-F]{1,15}', t):
+        return str(int(t, 16))
+    if re.fullmatch(r'[0-9]{1,18}', t):
+        return str(int(t))
+    return t
+
+
 def _unordered_key(i):
     """`.unordered` での重複検査の鍵と、エラーで名指す言い方（鍵が無ければ None）。"""
     name = i[0]
@@ -520,9 +531,9 @@ def _unordered_key(i):
     if name == '.error':
         code = i[1].strip()
         return '.error ' + code, f"error code {code}"
-    if name == '.vliwlayout' and len(i) > 3 and i[3].strip() not in ('', '0'):
-        # 番号つきの `.vliwlayout` は番号ごとに別の定義。
-        t = i[3].strip()
+    if name == '.vliwlayout' and len(i) > 3 and _layout_num_text(i[3]) not in ('', '0'):
+        # 番号つきの `.vliwlayout` は番号ごとに別の定義（数で書いた番号は値で比べる）。
+        t = _layout_num_text(i[3])
         return f'.vliwlayout {t}', f"'.vliwlayout' number {t}"
     if name in _UNORDERED_FIRST and name != '.unordered':
         return name, f"'{name}'"
@@ -1757,9 +1768,9 @@ class VLIWState:
         """段 level の入れ子のバンドルの宣言（無ければ None）。"""
         return self.sub if level == 1 else self.subn.get(level)
 
-    def nopw(self, n, u):
-        """埋める NOP のコードの u ビットのワード n 個（コードの下位から）。"""
-        return [(self.nopv >> (u * k)) & ((1 << u) - 1) for k in range(n)]
+    def nopw(self, n, u, little):
+        """埋める NOP のコードの下位 n 個の u ビットのワードを、.bits のバイト順に並べたもの（caxx.c の vliw_nop_push()）。"""
+        return _i2w(self.nopv & ((1 << (u * n)) - 1), n, u, little)
 
     def has_template(self):
         """テンプレートがあるか（`.epic` の表を引くか）。"""
@@ -4825,6 +4836,19 @@ class DirectiveProcessor:
             self.state.swordchars = ALPHABET + DIGIT + i[2]
         return True
 
+    def _vexpr(self, what, after, text, k=0, allowed=''):
+        """VLIW の宣言の欄の式を text の k から読む。返り値は (値, 次の位置, 誤りか)。式の後ろに文字が残るか
+        （allowed のどれかで始まるなら構わない）、因子が欠けていれば誤り（黙って捨てない。caxx.c の vliw_expr()）。
+        空の欄は検査しない。
+        """
+        st = self.state
+        st.expr_missing = False
+        v, idx = self.expr_eval.expression_pat(text, k)
+        if not text[k:].strip(' \t'):
+            return v, idx, False
+        bad = _pat_missing(st, what, text[k:idx]) or _pat_trailing(st, what, after, text, idx, allowed)
+        return v, idx, bad
+
     def vliwp(self, i):
         """`.vliw` — バンドル幅・命令幅・テンプレート幅・NOP・組み方。caxx.c の dir_vliwp() と同じ順と範囲で検査する。
 
@@ -4854,10 +4878,23 @@ class DirectiveProcessor:
             st.diag(f" error - .vliw: the mode must be fixed, var or pack, got '{i[5].strip(' ' + chr(9))}'.", set_error=True)
             return True
         mode = mode.lower() or 'fixed'
-        v1, v2, v3 = (self.expr_eval.expression_pat(i[k], 0)[0] for k in range(1, 4))
+        vs = []
+        for k, after in ((1, 'the bundle bits'), (2, 'the instruction bits'), (3, 'the template bits')):
+            v, _ix, bad = self._vexpr('.vliw', after, i[k])
+            if bad:
+                return True
+            vs.append(v)
+        v1, v2, v3 = vs
         # NOP は数をそのまま書けば長さを問わず読む（式なら 256 ビット）。
         lit = None if noptext else _vliw_long(i[4])
-        v4 = 0 if noptext else lit[0] if lit is not None else self.expr_eval.expression_pat(i[4], 0)[0]
+        if noptext:
+            v4 = 0
+        elif lit is not None:
+            v4 = lit[0]
+        else:
+            v4, _ix, bad = self._vexpr('.vliw', 'the nop value', i[4])
+            if bad:
+                return True
         try:
             b, n, t = int(v1), int(v2), int(v3)
         except (OverflowError, ValueError):
@@ -4914,13 +4951,24 @@ class DirectiveProcessor:
         try:
             # 数をそのまま書いたマスクは長さを問わず読む（式なら 256 ビット）。
             lit = _vliw_long(tf)
-            tm = (lit[0] if lit is not None else int(self.expr_eval.expression_pat(tf, 0)[0])
-                  if tf.strip(' \t') else 0)
+            tm = 0
+            if lit is not None:
+                tm = lit[0]
+            elif tf.strip(' \t'):
+                v, _ix, bad = self._vexpr(what, 'the template mask', tf)
+                if bad:
+                    return None
+                tm = int(v)
             sms = []
             k = 0
             while sf.strip(' \t'):
                 lit = _vliw_long(sf, k)
-                v, k = lit if lit is not None else self.expr_eval.expression_pat(sf, k)
+                if lit is not None:
+                    v, k = lit
+                else:
+                    v, k, bad = self._vexpr(what, 'a slot mask', sf, k, ',')
+                    if bad:
+                        return None
                 sms.append(int(v))
                 k = StringUtils.skipspc(sf, k)
                 if k < len(sf) and sf[k] == ',':
@@ -4966,9 +5014,15 @@ class DirectiveProcessor:
         num = bits = 0
         try:
             if len(i) > 3 and i[3].strip(' \t'):
-                num = int(self.expr_eval.expression_pat(i[3], 0)[0])
+                v, _ix, bad = self._vexpr('.vliwlayout', 'the number', i[3])
+                if bad:
+                    return True
+                num = int(v)
             if len(i) > 4 and i[4].strip(' \t'):
-                bits = int(self.expr_eval.expression_pat(i[4], 0)[0])
+                v, _ix, bad = self._vexpr('.vliwlayout', 'the bundle bits', i[4])
+                if bad:
+                    return True
+                bits = int(v)
                 if not 1 <= bits <= VLIW_MAXBITS:
                     st.diag(f" error - .vliwlayout: the bundle bits must be 1 to {VLIW_MAXBITS}.", set_error=True)
                     return True
@@ -5031,8 +5085,13 @@ class DirectiveProcessor:
                     set_error=True)
             return True
         try:
-            b = int(self.expr_eval.expression_pat(i[1], 0)[0])
-            n = int(self.expr_eval.expression_pat(i[2], 0)[0])
+            bv, _ix, bad = self._vexpr(name, 'the bits', i[1])
+            if bad:
+                return True
+            nv, _ix, bad = self._vexpr(name, 'the instruction bits', i[2])
+            if bad:
+                return True
+            b, n = int(bv), int(nv)
         except (OverflowError, ValueError):
             st.diag(f" error - {name}: non-finite parameter value.", set_error=True)
             return True
@@ -5069,6 +5128,7 @@ class DirectiveProcessor:
         # `{a,b,...}` は索引の集合（命令の索引がその中にあれば当たる）。
         stops = 0
         idx = 0
+        self.state.expr_missing = False
         while True:
             j = StringUtils.skipspc(s, idx)
             if j < len(s) and s[j] == '{':
@@ -5094,10 +5154,14 @@ class DirectiveProcessor:
             if s.startswith('!!!!', j):
                 stops |= 1 << (len(idxs) - 1)
                 idx = StringUtils.skipspc(s, j + 4)
+            else:
+                idx = j         # `{0} , {1}` の `}` の後ろの空白
             if idx < len(s) and s[idx] == ',':
                 idx += 1
             else:
                 break
+        if _pat_missing(self.state, '.epic', s) or _pat_trailing(self.state, '.epic', 'an index', s, idx):
+            return False
         if stops >> (len(idxs) - 1):
             self.state.diag(" error - .epic: '!!!!' after the last index code (the stop at the end "
                             "of the bundle is the value of !!!! in the template).", set_error=True)
@@ -5112,6 +5176,7 @@ class DirectiveProcessor:
             else:
                 order = []
                 k = 0
+                self.state.expr_missing = False
                 while True:
                     v, k = self.expr_eval.expression_pat(f3, k)
                     order.append(int(v))
@@ -5120,6 +5185,9 @@ class DirectiveProcessor:
                         k += 1
                         continue
                     break
+                if (_pat_missing(self.state, '.epic', f3)
+                        or _pat_trailing(self.state, '.epic', 'the order', f3, k)):
+                    return False
                 if sorted(order) != list(range(len(idxs))):
                     self.state.diag(" error - .epic: the order must place each instruction in a "
                                     "different slot (0 to the number of instructions - 1).",
@@ -5130,7 +5198,10 @@ class DirectiveProcessor:
         f4 = i[4].strip(' \t') if len(i) > 4 else ''
         if f4:
             try:
-                num = int(self.expr_eval.expression_pat(f4, 0)[0])
+                v, _ix, bad = self._vexpr('.epic', 'the layout number', f4)
+                if bad:
+                    return False
+                num = int(v)
             except (OverflowError, ValueError):
                 num = -1
             if not 0 <= num <= 255:
@@ -9558,6 +9629,10 @@ class VLIWProcessor:
         if k[4] and lay is None:
             st.diag(f" error - VLIW: no .vliwlayout numbered {k[4]}.", set_error=True)
             return False
+        # 形式のマスクは束のビット数の中（外のビットを黙って捨てない。caxx.c の vliwprocess()）。
+        if lay is not None and max((lay[0],) + tuple(lay[1])).bit_length() > (lay[2] or vbits):
+            st.diag(" error - .vliwlayout: a mask has bits beyond the bundle bits.", set_error=True)
+            return False
         x = self._epic_template(k, opv)
         layout = lay is not None
         if layout:
@@ -9618,7 +9693,7 @@ class VLIWProcessor:
             pad = self._vliw_nops(full, len(objs), len(objs) + full, lineassemble2_func)
             if pad is None:
                 return False
-            values += pad + vl.nopw(rem, u)
+            values += pad + vl.nopw(rem, u, little)
         if (st.elf.objfile and st.relax.pas == 2
                 and (any(r[2] >= 0 for r in st.elf.label_refs_seen) or st.elf.sub_fields)):
             # リロケーションの位置は `.vliwreloc` の決め方（_vbundle()）。宣言が無ければ、スロットがソースの順に
@@ -9693,10 +9768,16 @@ class VLIWProcessor:
             saved = (vl.pos, vl.pos_used, vl.slot)
             prior = st.error_undefined_label
             st.error_undefined_label = False
+            bad = False
             try:
                 for k in range(len(offs)):
                     vl.pos = vl.slot = k
-                    x, _ = self.expr_eval.expression_pat(pos, 0)
+                    st.expr_missing = False
+                    x, idx = self.expr_eval.expression_pat(pos, 0)
+                    if k == 0 and (_pat_missing(st, '.vliwreloc', pos)
+                                   or _pat_trailing(st, '.vliwreloc', 'the position', pos, idx)):
+                        bad = True
+                        break
                     deltas.append(int(x))
             except (OverflowError, ValueError):
                 st.diag(" error - .vliwreloc: non-finite position.", set_error=True)
@@ -9706,6 +9787,8 @@ class VLIWProcessor:
             if st.error_undefined_label and st.should_report_errors():
                 st.had_error = True
             st.error_undefined_label = prior or st.error_undefined_label
+            if bad:
+                return None
         return _VBundle(offs, sizes, masks, widths, nb, pos == 'word', deltas, base == 'offset', fn)
 
     def _opsnap(self):
@@ -9726,11 +9809,14 @@ class VLIWProcessor:
         prior = st.error_undefined_label
         st.error_undefined_label = False
         st.tpl_opvars = opv
+        st.expr_missing = False
         try:
-            x, _ = self.expr_eval.expression_pat(k[1], 0)
+            x, idx = self.expr_eval.expression_pat(k[1], 0)
         finally:
             st.tpl_opvars = None
             vl.pos, vl.pos_used = pos0, used0
+        if k[1].strip(' \t'):
+            _ = _pat_missing(st, '.epic', k[1]) or _pat_trailing(st, '.epic', 'the template', k[1], idx)
         if st.error_undefined_label and st.should_report_errors():
             st.had_error = True
         st.error_undefined_label = prior or st.error_undefined_label
@@ -9777,7 +9863,7 @@ class VLIWProcessor:
         if sizes is None:
             sizes = [ibyte] * n
         if not vl.noptext:
-            return [b for z in sizes for b in vl.nopw(z, u)]
+            return [b for z in sizes for b in vl.nopw(z, u, st.endian == 'little')]
         out = []
         saved = (vl.cnt, vl.slot, vl.pos)
         try:
@@ -9832,7 +9918,7 @@ class VLIWProcessor:
             pad = self._vliw_nops(full, 0, full, lineassemble2_func)
             if pad is None:
                 return False
-            pad = vl.nopw(rem, u) + pad
+            pad = vl.nopw(rem, u, st.endian == 'little') + pad
             old = st.pc
             for cnt, b in enumerate(pad):
                 self.binary_writer.outbin(old + cnt, b)
@@ -13085,11 +13171,14 @@ class Assembler:
         st.tpl_opvars = opv
         vl.pos = 0
         vl.nest[level][1:] = [0, 0]
+        st.expr_missing = False
         try:
-            x, _ = self.expr_eval.expression_pat(k[1], 0)
+            x, tix = self.expr_eval.expression_pat(k[1], 0)
         finally:
             st.tpl_opvars = None
             vl.pos, vl.pos_used = pos0, used0
+        if k[1].strip(' \t'):
+            _ = _pat_missing(st, '.epic', k[1]) or _pat_trailing(st, '.epic', 'the template', k[1], tix)
         if st.error_undefined_label and st.should_report_errors():
             st.had_error = True
         st.error_undefined_label = prior or st.error_undefined_label

@@ -4050,8 +4050,8 @@ ret c           -> d8
 
 大きさはワード（`.bits` のビット数。既定は 8）で数えます。1 スロットの命令は
 `(命令ビット数 + ワードのビット数 − 1) ÷ ワードのビット数` ワードで、束は同じく切り上げたワードの数で
-出ます（`.bits::16` なら 16 ビットのワード）。空きを埋める NOP のコードも、スロットのワードの数だけ下位から
-分けて置きます。束は式ではなく命令のワードから組むので、バンドルビット数は 256 ビット（式の整数の幅）を
+出ます（`.bits::16` なら 16 ビットのワード）。空きを埋める NOP のコードは、スロットの値として、命令と同じく
+`.bits` のバイト順のワードで置きます（`.bits::big` で 16 ビットのスロットの NOP `0x1234` は `12 34`）。束は式ではなく命令のワードから組むので、バンドルビット数は 256 ビット（式の整数の幅）を
 超えてもかまいません（8192 まで）。`.vliw` の NOP コードと `.vliwlayout` のマスクは、数（16 進 `0x…` か
 10 進）をそのまま書けば 8192 ビットまで書けます（式で書けば式の整数の幅 256 ビットまで）。テンプレートの値は
 式なので 256 ビットまでです（6.4 節）。
@@ -4086,7 +4086,7 @@ ret c           -> d8
   `(幅 + 7) ÷ 8` バイトの命令を取ります（命令ビット数はいちばん広いスロットの幅以上の上限）。
   命令はスロットの境目で始まり境目で終わらなければなりません（*an instruction of N byte(s) does
   not end on a slot boundary of the .vliwlayout bundle*）。2 スロット以上の命令は続くスロットの
-  バイト数の和を出します。空きのスロットは、NOP コードの下位からそのスロットのバイト数だけ
+  バイト数の和を出します。空きのスロットは、NOP コードの下位のそのスロットのバイト数だけ（`.bits` のバイト順）
   （NOP の命令ならそのバイト数を出すもの）で埋めます。
 
 ```
@@ -4120,6 +4120,14 @@ ret c           -> d8
 リロケーション）を `vliwfmto.s` で、`vliwlongn.axx`・`vliwlonge.axx`（128 ビットの NOP）を `vliwlongn.s`
 で、`vliwlongl.axx`（256 ビットを超えるマスク）を `vliwlongl.s` で、誤りの `vliwfmterr.axx`〜
 `vliwfmterr3.axx` を `vliwfmt_err.s`・`vliwfmt_err2.s` で組む例が同梱されています。
+
+**宣言の欄の式。** `.vliw`・`.vliwlayout`・`.vliwsub`・`.epic`・`.vliwreloc` の欄の式は、binary_list の
+要素（3.5 節）と同じく、式の後ろに文字が残るとき（`.vliwlayout::0xf::0xff0 x,0xff000`、`.epic::{0},{0}::5 7`）
+と因子が欠けているとき（`.vliw::32::8::8+::0`）はエラーです（以前は残りを黙って捨てていて、上の
+`.vliwlayout` は 2 つ目のマスクがまるごと消えていました）。式の中と前後の空白、空の欄（0）、索引の集合の
+`}` と `,` の間の空白（`{0,1} , {0}`）は構いません。テンプレートの式と `.vliwreloc` の位置の式は、束を
+組むときに読むので、そのとき報告します。`vliwjunk.axx`・`vliwjunk2.axx` を `vliwjunk.s` で、
+`vliwjunk3.axx` を `vliwjunk3.s` で、空白の例の `vliwjunkok.axx` を `vliwjunkok.s` で組む例が同梱されています。
 
 ### 4.2 EPIC
 
@@ -5749,6 +5757,7 @@ label3	2
 | `.vliwreloc` の PC の基点が `bundle`・`offset` でない・関数が名前でない・定義の無い関数（4.7 節） | *the PC base must be bundle or offset, got 'X'.* / *the function must be a name, got 'X'.* / *no function named 'X'.* |
 | `.vliwreloc::word` でスロットがバンドルのワードにそろわない・位置が式の束の REL で欄がスロットをまたぐ（4.7 節） | *slot k of the bundle does not lie on whole words, so 'word' cannot place a relocation in it.* / *a relocated field crosses slot k of the bundle, so REL cannot write its addend back.* |
 | `.vliwlayout` の番号が 0〜255 の外・束のビット数が 1〜8192 の外・マスクが束のビット数か 8192 ビットを超える、`.vliw` の NOP が 8192 ビットを超える、`.epic` の番号が 0〜255 の外（4.1・4.2 節） | *the number must be 0 to 255.* / *the bundle bits must be 1 to 8192.* / *a mask has bits beyond the bundle bits.* / *a mask has bits beyond 8192.* / *the nop value has more than 8192 bits.* / *the layout number must be 0 to 255.* |
+| VLIW の宣言（`.vliw`・`.vliwlayout`・`.vliwsub`・`.epic`・`.vliwreloc`）の欄の式の後ろに文字が残る・因子が欠けている（4.1 節。テンプレートと `.vliwreloc` の位置の式は束を組むときに読む） | *.vliwlayout: unexpected text after a slot mask: 'x,0xff000'.* / *.vliw: an operand is missing in the expression '8+'.* |
 | 当たった `.epic` の番号の `.vliwlayout` が無い・入れ子の束に合わない・`var`・`pack` の束に番号つきの行が当たる（4.1・4.4 節） | *no .vliwlayout numbered N.* / *the .vliwlayout numbered N does not fit a nested bundle of .vliwsub ...* / *a slot mask of the .vliwlayout numbered N must have 1 to M bits set ...* / *the .vliwlayout number of .epic works only in the fixed mode and in nested bundles.* |
 | `!!!(n)`・`!!#(n)`・`!!@(n)` の段が 0〜255 の外か、`)` が無い（4.5 節） | *the level of '!!!(n)' must be 0 to 255.* / *'!!!(': missing ')'.* |
 | `#>名前` の名前に `.let` が無い・k が 1 より小さい・`)` が無い・添字の無い配列・文字列（3.15 節） | *'#>name': no .let global named 'name'.* / *'#>(k)name': the number of lines ahead must be 1 or more.* / *'#>(': missing ')'.* / *'#>name' is an array global ...* / *'#>name' is a string ...* |
@@ -6185,6 +6194,10 @@ x86_64 パターンファイルは
 | **vliwprobe.axx**・**vliwprober.axx**・**vliwprobeerr.axx**・**vliwprobeerr2.axx** | 1.0 KB・899 B・849 B・826 B | 23・23・22・23 | **vliwprobe.s** | `.vliwsub` の関数が欄のビットを動かすときのリロケーション（語の半分の入れ替え・後置のバイト、REL）と、その誤り（4.7 節）。テスト専用 |
 | **vliwahead.axx**・**vliwaheadr.axx**・**vliwaheaderr.axx** | 661 B・542 B・351 B | 15・17・12 | **vliwahead.s**・**vliwaheadr.s**・**vliwahead_err.s** | 先読み `#>名前`・`#>(k)名前`（次の束の形式をテンプレートに書く、命令の長さが変わる、誤り。3.15 節）。テスト専用 |
 | **vliwunord.axx** | 529 B | 11 | **vliwunord.s** | `.unordered` のパターンファイルの複数の `.epic` と番号つきの `.vliwlayout`（3.19 節）。テスト専用 |
+| **vliwunorderr.axx** | 370 B | 9 | **vliwunord.s** | `.unordered` の番号つきの `.vliwlayout` の番号は値で比べる（`1` と `0x1` の二重の定義。3.19 節）。テスト専用 |
+| **vliwjunk.axx**・**vliwjunk2.axx**・**vliwjunk3.axx** | 509 B・282 B・453 B | 11・6・13 | **vliwjunk.s**・**vliwjunk3.s** | VLIW の宣言の欄の式の後ろの文字と欠けた因子（`.vliwlayout`・`.epic`、`.vliw`、`.vliwsub`・`.vliwreloc`。4.1 節）。テスト専用 |
+| **vliwjunkok.axx** | 548 B | 12 | **vliwjunkok.s** | VLIW の宣言の欄の空白（式の中と前後、空の欄、索引の集合の `}` と `,` の間。4.1 節）。テスト専用 |
+| **vliwmaskerr.axx** | 507 B | 10 | **vliwmaskerr.s** | `.vliw` の束のビット数を超える `.vliwlayout` のマスク（4.1 節）。テスト専用 |
 | **vliwlow.axx** | 804 B | 13 | **vliwlow.s** | `.vliw` の負の命令ビット数（スロット 0 を下位に）と束の途中の停止、`.epic` の索引の後ろの `!!!!`（4.1・4.2・4.4 節）。テスト専用 |
 | **vliwgen.axx** | 685 B | 14 | **vliwgen.s**、**vliwgen_err.s** | `.epic` の索引の集合と並べ方（`sort` と番号の並び）、束の途中の停止、`.vliwlayout` の飛び飛びの欄（4.1・4.2 節）。テスト専用 |
 | **vliwdir_err.axx** | 509 B | 15 | **vliwgen_err.s** | `.epic`・`.vliwlayout`・`.vliwsub` の宣言の誤り。テスト専用 |

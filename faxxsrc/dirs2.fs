@@ -81,6 +81,17 @@ bind tok-excerpt-impl tok-excerpt
   mb-reset s"  error - " mb+ wa wu mb+ s" : an operand is missing in the expression " mb+
   a u trim repr1 mb+ s" ." mb+ mb-get diag-e
   true ;
+\ VLIW の宣言の欄の式を a u の k から読む (axx.py の _vexpr()、caxx.c の vliw_expr())。式の後ろに文字が残るか
+\ (pa pu のどれかで始まるなら構わない)、因子が欠けていれば誤り (黙って捨てない)。空の欄は検査しない
+variable vx-i  variable vx-k
+: vexpr ( wa wu fa fu a u k pa pu -- q idx bad ) { wa wu fa fu a u k pa pu }
+  false expr-missing !
+  a u k expr-pat vx-i !
+  k vx-k !
+  begin vx-k @ u < if a vx-k @ + c@ dup 32 = swap 9 = or else false then while 1 vx-k +! repeat
+  vx-k @ u >= if vx-i @ false exit then
+  wa wu a k + vx-i @ k - pat-missing if vx-i @ true exit then
+  wa wu fa fu a u vx-i @ pa pu pat-trailing vx-i @ swap ;
 
 lazy-sb gs-b
 : hex-run ( a u k maxn -- val k' n ) { a u k mx } 0 0 { v n }
@@ -276,12 +287,15 @@ variable vl-d  variable vl-b  variable vl-over
   mode 0< if
     mb-reset s"  error - .vliw: the mode must be fixed, var or pack, got '" mb+ ma mu mb+ s" '." mb+ mb-get diag-e exit
   then
-  r 1 rf 0 expr-pat drop { v1 }  r 2 rf 0 expr-pat drop { v2 }
-  r 3 rf 0 expr-pat drop { v3 }
+  s" .vliw" s" the bundle bits" r 1 rf 0 s" " vexpr if 2drop exit then drop { v1 }
+  s" .vliw" s" the instruction bits" r 2 rf 0 s" " vexpr if 2drop exit then drop { v2 }
+  s" .vliw" s" the template bits" r 3 rf 0 s" " vexpr if 2drop exit then drop { v3 }
   \ NOP は数をそのまま書けば長さを問わず読む (式なら 256 ビット)
   false { nlit }  false { nover }
   tu 0= if r 4 rf 0 vnop-big vliw-long-lit if to nover drop true to nlit then then
-  tu nlit or if q0 else r 4 rf 0 expr-pat drop then { nopq }
+  tu nlit or if q0 else
+    s" .vliw" s" the nop value" r 4 rf 0 s" " vexpr if 2drop exit then drop
+  then { nopq }
   nlit nover and if
     mb-reset s"  error - .vliw: the nop value has more than " mb+ VLIW-MAXBITS mb-n s"  bits." mb+ mb-get diag-e exit
   then
@@ -323,6 +337,7 @@ variable vl-d  variable vl-b  variable vl-over
 \ 解析の途中の状態 (1 語の局所変数を抑えるため。gforth の局所の領域があふれる)
 variable epc-ia  variable epc-cnts  variable epc-vals  variable epc-ncap
 variable epc-cnt  variable epc-nv  variable epc-stops  variable epc-ok  variable epc-p  variable epc-num
+variable epc-ix
 : ep-val+ ( q -- ) q>n epc-nv @ epc-ncap @ < if epc-vals @ epc-nv @ cells + !  1 epc-nv +! else drop then ;
 : epc-cnt+ ( c -- ) epc-cnt @ epc-ncap @ < if epc-cnts @ epc-cnt @ cells + !  1 epc-cnt +! else drop then ;
 \ 集合 `{a,b,...}` を読む (j は `{` の位置)
@@ -342,7 +357,7 @@ variable epc-cnt  variable epc-nv  variable epc-stops  variable epc-ok  variable
   epc-ok @ if epc-nv @ c0 - epc-cnt+ then
   idx ;
 \ 索引の欄を読む
-: epc-indices ( sa su -- ) { sa su }
+: epc-indices ( sa su -- idx ) { sa su }
   0 { idx }
   begin
     sa su idx epic-skipsp { j }
@@ -358,14 +373,15 @@ variable epc-cnt  variable epc-nv  variable epc-stops  variable epc-ok  variable
       sa su j bang4? if
         epc-cnt @ 0> if 1 epc-stops @ epc-cnt @ 1- + c! then
         sa su j 4 + epic-skipsp to idx
-      then
+      else j to idx then                 \ `{0} , {1}` の `}` の後ろの空白
       idx su < if sa idx + c@ 44 = else false then if idx 1+ to idx false else true then
     else true then
-  until ;
+  until idx ;
 : epc-put ( n -- ) epc-ia @ epc-p @ ia-num!  1 epc-p +! ;
 \ 並べ方の番号の並びを読んで検査する
 : epc-order-list ( oa ou -- ) { oa ou }
   epc-cnt @ { cnt }  0 { no } 0 { k }
+  false expr-missing !
   begin
     oa ou k expr-pat { v ki }
     no cnt < if v q>n epc-ia @ epc-p @ no + ia-num! then
@@ -373,6 +389,8 @@ variable epc-cnt  variable epc-nv  variable epc-stops  variable epc-ok  variable
     oa ou ki epic-skipsp to k
     k ou < if oa k + c@ 44 = else false then if k 1+ to k false else true then
   until
+  s" .epic" oa ou pat-missing if false epc-ok ! exit then
+  s" .epic" s" the order" oa ou k s" " pat-trailing if false epc-ok ! exit then
   no cnt <> { bad }
   bad 0= if
     cnt 0 ?do
@@ -426,6 +444,11 @@ variable epc-cnt  variable epc-nv  variable epc-stops  variable epc-ok  variable
     r 2 rf hdup vliw-pat-u vliw-set @ cells + !  vliw-pat-a vliw-set @ cells + !
     1 vliw-set +!
   else ia arr-free then ;
+\ 第 4 欄の束の形式の番号の値 v を検査して置く
+: epc-lnum ( v -- ) { v }
+  v q-neg? v 255 q-nonneg-gt? or if
+    s"  error - .epic: the layout number must be 0 to 255." diag-e  false epc-ok !
+  else v q>n epc-num ! then ;
 : epic-row ( row -- ) { r }
   r 1 rf nip 0= if exit then
   r 1 rf { sa su }
@@ -436,7 +459,13 @@ variable epc-cnt  variable epc-nv  variable epc-stops  variable epc-ok  variable
   epc-ncap @ cells allocate throw epc-vals !
   epc-ncap @ 1 max allocate throw epc-stops !  epc-stops @ epc-ncap @ 1 max erase
   0 epc-cnt !  0 epc-nv !  true epc-ok !
-  sa su epc-indices
+  false expr-missing !
+  sa su epc-indices epc-ix !
+  epc-ok @ if
+    s" .epic" sa su pat-missing if false epc-ok ! else
+      s" .epic" s" an index" sa su epc-ix @ s" " pat-trailing if false epc-ok ! then
+    then
+  then
   epc-ok @ if
     epc-cnt @ 0> if epc-stops @ epc-cnt @ 1- + c@ else 0 then if
       s"  error - .epic: '!!!!' after the last index code (the stop at the end of the bundle is the value of !!!! in the template)." diag-e
@@ -447,10 +476,7 @@ variable epc-cnt  variable epc-nv  variable epc-stops  variable epc-ok  variable
   \ 第 4 欄: 束の形式の番号 (番号つきの .vliwlayout。0 か省けば既定の形式)
   0 epc-num !
   epc-ok @ if r 4 rf vliw-trim nip if
-    r 4 rf 0 expr-pat drop { v }
-    v q-neg? v 255 q-nonneg-gt? or if
-      s"  error - .epic: the layout number must be 0 to 255." diag-e  false epc-ok !
-    else v q>n epc-num ! then
+    s" .epic" s" the layout number" r 4 rf 0 s" " vexpr if 2drop false epc-ok ! else drop epc-lnum then
   then then
   epc-cnts @ free throw  epc-vals @ free throw
   epc-ok @ 0= if epc-ia @ arr-free  epc-stops @ free throw exit then
@@ -472,7 +498,7 @@ create vm-tmp MBQ allot  create vm-seen MBQ allot
     ta tu 0 dt vliw-long-lit if
       vm-over @ or vm-over !  drop
     else
-      ta tu 0 expr-pat drop { v }
+      wa wu s" the template mask" ta tu 0 s" " vexpr if 2drop -1 exit then drop { v }
       v q-neg? if true vm-badval ! then
       v dt q>bq
     then
@@ -485,7 +511,7 @@ create vm-tmp MBQ allot  create vm-seen MBQ allot
         vm-ov @ if true vm-over ! then
         n VLIW-MAXMASK < vm-tmp bq-zero? and vm-ov @ 0= and if true vm-badval ! then
       else
-        sa su k expr-pat vm-k ! { v }
+        wa wu s" a slot mask" sa su k s" ," vexpr if 2drop -1 exit then vm-k ! { v }
         n VLIW-MAXMASK < v q-zero? v q-neg? or and if true vm-badval ! then
         v vm-tmp q>bq
       then
@@ -530,11 +556,11 @@ create lay-new LAYSZ allot  variable lay-nt  variable lay-put  variable lay-t
 : exec-vliwlayout ( row -- ) { r }
   0 { num }  0 { bits }
   r 3 rf vliw-trim nip if
-    r 3 rf 0 expr-pat drop { v }
+    s" .vliwlayout" s" the number" r 3 rf 0 s" " vexpr if 2drop exit then drop { v }
     v q-neg? if -1 else v 255 q-nonneg-gt? if 256 else v q>n then then to num
   then
   r 4 rf vliw-trim nip if
-    r 4 rf 0 expr-pat drop { v2 }
+    s" .vliwlayout" s" the bundle bits" r 4 rf 0 s" " vexpr if 2drop exit then drop { v2 }
     v2 q-neg? if -1 else v2 VLIW-MAXBITS q-nonneg-gt? if VLIW-MAXBITS 1+ else v2 q>n then then to bits
     bits 1 < bits VLIW-MAXBITS > or if
       mb-reset s"  error - .vliwlayout: the bundle bits must be 1 to " mb+ VLIW-MAXBITS mb-n s" ." mb+ mb-get diag-e exit
@@ -576,7 +602,8 @@ create lay-new LAYSZ allot  variable lay-nt  variable lay-put  variable lay-t
   r 4 rf vliw-trim nip 0= if
     mb-reset s"  error - " mb+ da du mb+ s"  needs bits, instruction bits, a template mask and slot masks." mb+ mb-get diag-e exit
   then
-  r 1 rf 0 expr-pat drop { bq }  r 2 rf 0 expr-pat drop { nq }
+  da du s" the bits" r 1 rf 0 s" " vexpr if 2drop exit then drop { bq }
+  da du s" the instruction bits" r 2 rf 0 s" " vexpr if 2drop exit then drop { nq }
   bq q-neg? bq 256 q-nonneg-gt? or if -1 else bq q>n then { b }
   nq q-neg? nq 256 q-nonneg-gt? or if -1 else nq q>n then { n }
   b 1 < b 256 > or n 1 < or n b > or if

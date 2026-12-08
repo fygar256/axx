@@ -1,0 +1,9 @@
+/* vliwunorderr.axx -- .unordered の番号つきの .vliwlayout の番号は値で比べる。`1` と `0x1` は同じ番号なので、
+/* 中身の違う 2 行は二重の定義のエラー。vliwunord.s で組む。
+.unordered
+.bits::little::8
+A !a :: a
+.epic::0,0::0x11::::1
+.vliwlayout::0xf::0xff0::1::16
+.vliwlayout::0xf::0xff0,0xff000::0x1::24
+.vliw::32::8::0::0

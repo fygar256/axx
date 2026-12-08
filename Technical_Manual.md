@@ -4390,8 +4390,9 @@ The number of bytes a pattern emits must match
 Sizes are counted in words (the bits of `.bits`, 8 by default). A one-slot
 instruction takes the instruction bits rounded up to words, and the bundle is
 emitted as its bits rounded up to words (16-bit words with `.bits::16`). The
-NOP code that fills an empty slot is split into that slot's words from the
-lowest up. The bundle is built from the instructions' words, not as an
+NOP code that fills an empty slot is the slot's value, placed in words in the
+byte order of `.bits` like an instruction (with `.bits::big`, the NOP `0x1234`
+of a 16-bit slot is `12 34`). The bundle is built from the instructions' words, not as an
 expression, so the bundle bits may exceed 256 (the width of an expression's
 integer), up to 8192. The NOP code of `.vliw` and the masks of `.vliwlayout`
 may be written up to 8192 bits when written as a plain number (hex `0x...` or
@@ -4437,7 +4438,7 @@ not contiguous fields, masks give where the fields go.
   An instruction must start and end on slot boundaries (*an instruction of N
   byte(s) does not end on a slot boundary of the .vliwlayout bundle*); one of
   two slots or more emits the sum of their bytes. An empty slot is filled with
-  that many low bytes of the NOP code (or a NOP instruction that emits that
+  that many low bytes of the NOP code, in the byte order of `.bits` (or a NOP instruction that emits that
   many bytes).
 
 ```
@@ -4479,6 +4480,19 @@ written many times.
 256 bits) with `vliwlongl.s`, and the errors `vliwfmterr.axx` to
 `vliwfmterr3.axx` with `vliwfmt_err.s` and `vliwfmt_err2.s` are bundled as
 examples.
+
+**Expressions in the declaration fields.** As with binary_list elements
+(section 3.5), an expression in a field of `.vliw`, `.vliwlayout`, `.vliwsub`,
+`.epic` or `.vliwreloc` is an error when text is left after it
+(`.vliwlayout::0xf::0xff0 x,0xff000`, `.epic::{0},{0}::5 7`) or an operand is
+missing (`.vliw::32::8::8+::0`). (Before, the rest was silently dropped, and
+the `.vliwlayout` above lost its whole second mask.) Blanks inside and around
+an expression, an empty field (0), and blanks between `}` and `,` in index
+sets (`{0,1} , {0}`) are fine. The template expression and the `.vliwreloc`
+position are read when a bundle is built, so they are reported then.
+`vliwjunk.axx` and `vliwjunk2.axx` with `vliwjunk.s`, `vliwjunk3.axx` with
+`vliwjunk3.s`, and the blank example `vliwjunkok.axx` with `vliwjunkok.s` are
+bundled as examples.
 
 ### 4.2 EPIC
 
@@ -6419,6 +6433,7 @@ Diagnostics raised by the assembler itself:
 | A slot mask of `.vliwlayout` or `.vliwsub` with more set bits than the instruction bits, or more than 256 slot masks (sections 4.1 and 4.4) | *a slot mask must have 1 to N bits set (the instruction bits).* / *at most 256 slot masks.* |
 | A `.vliwreloc` PC base other than `bundle` or `offset`, a function that is not a name, or an undefined function (section 4.7) | *the PC base must be bundle or offset, got 'X'.* / *the function must be a name, got 'X'.* / *no function named 'X'.* |
 | Under `.vliwreloc::word` a slot not on whole words of the bundle; in a REL bundle whose position is an expression, a field crossing slots (section 4.7) | *slot k of the bundle does not lie on whole words, so 'word' cannot place a relocation in it.* / *a relocated field crosses slot k of the bundle, so REL cannot write its addend back.* |
+| Text left after an expression, or a missing operand, in a field of a VLIW declaration (`.vliw`, `.vliwlayout`, `.vliwsub`, `.epic`, `.vliwreloc`) (section 4.1; the template expression and the `.vliwreloc` position are read when a bundle is built) | *.vliwlayout: unexpected text after a slot mask: 'x,0xff000'.* / *.vliw: an operand is missing in the expression '8+'.* |
 | A `.vliwlayout` number outside 0 to 255, bundle bits outside 1 to 8192, a mask beyond the bundle bits or beyond 8192 bits; a `.vliw` NOP over 8192 bits; an `.epic` number outside 0 to 255 (sections 4.1 and 4.2) | *the number must be 0 to 255.* / *the bundle bits must be 1 to 8192.* / *a mask has bits beyond the bundle bits.* / *a mask has bits beyond 8192.* / *the nop value has more than 8192 bits.* / *the layout number must be 0 to 255.* |
 | No `.vliwlayout` for the number of the matched `.epic` line, a format that does not fit a nested bundle, a numbered line matching a `var` or `pack` bundle (sections 4.1 and 4.4) | *no .vliwlayout numbered N.* / *the .vliwlayout numbered N does not fit a nested bundle of .vliwsub ...* / *a slot mask of the .vliwlayout numbered N must have 1 to M bits set ...* / *the .vliwlayout number of .epic works only in the fixed mode and in nested bundles.* |
 | The level of `!!!(n)`, `!!#(n)` or `!!@(n)` outside 0 to 255, or a missing `)` (section 4.5) | *the level of '!!!(n)' must be 0 to 255.* / *'!!!(': missing ')'.* |
@@ -6871,6 +6886,10 @@ The x86_64 pattern file is also maintained separately at
 | **vliwprobe.axx**, **vliwprober.axx**, **vliwprobeerr.axx**, **vliwprobeerr2.axx** | 1.0 KB, 899 B, 849 B, 826 B | 23, 23, 22, 23 | **vliwprobe.s** | Relocations when the `.vliwsub` function moves the bits of fields (swapped halves, trailing bytes, REL), and the errors (section 4.7); test only |
 | **vliwahead.axx**, **vliwaheadr.axx**, **vliwaheaderr.axx** | 661 B, 542 B, 351 B | 15, 17, 12 | **vliwahead.s**, **vliwaheadr.s**, **vliwahead_err.s** | Look-ahead `#>name` and `#>(k)name` (the next bundle's format in the template, instructions whose length changes, errors; section 3.15); test only |
 | **vliwunord.axx** | 529 B | 11 | **vliwunord.s** | Several `.epic` lines and numbered `.vliwlayout`s in an `.unordered` pattern file (section 3.19); test only |
+| **vliwunorderr.axx** | 370 B | 9 | **vliwunord.s** | Numbered `.vliwlayout`s under `.unordered` are compared by value (`1` and `0x1` clash; section 3.19); test only |
+| **vliwjunk.axx**, **vliwjunk2.axx**, **vliwjunk3.axx** | 509 B, 282 B, 453 B | 11, 6, 13 | **vliwjunk.s**, **vliwjunk3.s** | Text left after an expression and missing operands in the fields of VLIW declarations (`.vliwlayout` and `.epic`, `.vliw`, `.vliwsub` and `.vliwreloc`; section 4.1); test only |
+| **vliwjunkok.axx** | 548 B | 12 | **vliwjunkok.s** | Blanks in the fields of VLIW declarations (inside and around expressions, empty fields, between `}` and `,` of index sets; section 4.1); test only |
+| **vliwmaskerr.axx** | 507 B | 10 | **vliwmaskerr.s** | A `.vliwlayout` mask beyond the bundle bits of `.vliw` (section 4.1); test only |
 | **vliwlow.axx** | 804 B | 13 | **vliwlow.s** | A negative instruction-bit count in `.vliw` (slot 0 at the bottom), stops inside a bundle and `!!!!` after a `.epic` index (sections 4.1, 4.2 and 4.4); test only |
 | **vliwgen.axx** | 685 B | 14 | **vliwgen.s**, **vliwgen_err.s** | `.epic` index sets and orders (`sort` and slot numbers), stops inside a bundle, and `.vliwlayout` scattered fields (sections 4.1 and 4.2); test only |
 | **vliwdir_err.axx** | 509 B | 15 | **vliwgen_err.s** | Errors in `.epic`, `.vliwlayout` and `.vliwsub` declarations; test only |

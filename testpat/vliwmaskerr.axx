@@ -1,0 +1,10 @@
+/* vliwmaskerr.axx -- 束のビット数（.vliwlayout の第 4 欄が無ければ .vliw の束のビット数）を超えるマスクのビット。
+/* 黙って落とさずにエラーにする（2 行目の束）。番号 0 の形式は 24 ビットの束にマスクが収まる。vliwmaskerr.s で組む。
+.bits::big::8
+.vliw::24::8::8::0
+.vliwlayout::0xff::0xff00,0xff0000
+.vliwlayout::0xff::0xff00,0xff000000::1
+.epic::{0},{0}::5
+.epic::{1},{1}::6::::1
+A !a :: :: 0x10+a :: 0
+B !a :: :: 0x20+a :: 1

@@ -464,6 +464,18 @@ vliwaheadr.axx                      look-ahead that changes instruction lengths
 vliwaheaderr.axx                    errors of #>name
 vliwunord.axx                       several .epic lines and numbered
                                     .vliwlayouts under .unordered
+vliwunorderr.axx                    numbered .vliwlayouts under .unordered
+                                    compared by value (1 and 0x1 clash)
+vliwjunk.axx                        text left after an expression in the
+                                    fields of .vliwlayout and .epic
+vliwjunk2.axx                       a missing operand in a field of .vliw
+vliwjunk3.axx                       text left after a .vliwsub mask and a
+                                    .vliwreloc position (-o)
+vliwjunkok.axx                      blanks in the declaration fields: inside
+                                    and around expressions, empty fields,
+                                    between } and , of index sets
+vliwmaskerr.axx                     a .vliwlayout mask beyond the bundle bits
+                                    of .vliw
 vliwpos.axx                         !!@, the position after a .epic order
                                     reorders the bundle: a bundle assembled
                                     again when its sequence changes, a list
@@ -1167,7 +1179,11 @@ vliwprobe.s                         for vliwprobe.axx, vliwprober.axx,
 vliwahead.s                         for vliwahead.axx
 vliwaheadr.s                        for vliwaheadr.axx
 vliwahead_err.s                     for vliwaheaderr.axx
-vliwunord.s                         for vliwunord.axx
+vliwunord.s                         for vliwunord.axx and vliwunorderr.axx
+vliwjunk.s                          for vliwjunk.axx and vliwjunk2.axx
+vliwjunk3.s                         for vliwjunk3.axx
+vliwjunkok.s                        for vliwjunkok.axx
+vliwmaskerr.s                       for vliwmaskerr.axx
 vliwpos.s                           for vliwpos.axx: bundles of two and three
                                     instructions, reordered and not
 vliwsub2.s                          for vliwsub2.axx: a second-level nested

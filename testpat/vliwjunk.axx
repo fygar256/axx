@@ -1,0 +1,11 @@
+/* vliwjunk.axx -- VLIW の宣言の欄の式の後ろの余計な文字（.vliwlayout の 2 つ目のマスクの前の `x`、番号の後ろの `2`、
+/* .epic の索引・並べ方・番号・テンプレートの後ろ）。どれも黙って捨てずにエラーにする。vliwjunk.s で組む。
+.bits::big::8
+.vliw::24::8::8::0
+.vliwlayout::0::0xff0 x,0xff000::1
+.vliwlayout::0::0xff,0xff00::2 2
+.epic::{0} q,{0}::5
+.epic::{0},{0}::5::1,0 z
+.epic::{0},{0}::5::::3 3
+.epic::{0},{0}::5 7
+A !a :: 0x10+a

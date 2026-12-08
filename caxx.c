@@ -2092,8 +2092,24 @@ static int unord_key(const PatEntry *e, char *key, size_t ksz, char *label, size
         return 1;
     }
     case PD_VLIWLAYOUT: {
-        /* 番号つきの `.vliwlayout` は番号ごとに別の定義。 */
+        /* 番号つきの `.vliwlayout` は番号ごとに別の定義（数で書いた番号は値で比べる。axx.py の _layout_num_text()）。 */
         char *t3 = unord_trim_dup(e->f[3]);
+        {
+            /* 10 進 18 桁・16 進 15 桁までの数なら 10 進の値、ほかはそのまま */
+            const char *q = t3;
+            int hex = q[0] == '0' && (q[1] == 'x' || q[1] == 'X') && q[2];
+            int ok = q[0] != 0, nd = 0;
+            for(const char *r = hex ? q + 2 : q; *r && ok; r++, nd++) if(!(hex ? isxdigit((unsigned char)*r) : isdigit((unsigned char)*r))) ok = 0;
+            if(ok && nd <= (hex ? 15 : 18)){
+                unsigned long long v = strtoull(hex ? q + 2 : q, NULL, hex ? 16 : 10);
+                {
+                    char *nt = malloc(32);
+                    if(!nt){ perror("malloc"); exit(1); }
+                    snprintf(nt, 32, "%llu", v);
+                    free(t3); t3 = nt;
+                }
+            }
+        }
         if(t3[0] && strcmp(t3, "0") != 0){
             snprintf(key, ksz, ".vliwlayout %s", t3);
             snprintf(label, lsz, "'.vliwlayout' number %s", t3);
@@ -7096,21 +7112,15 @@ static uint256_t expr_factor_impl(Assembler *asmb, const char *s, int idx, int *
                         x = expr_bitwise_result(asmb, op_byte(_bv, _bi, &neg));
                     }
                 } else {
-                    if(should_report_errors(st)){
-                        axx_diagf(1, 0, " error - missing ')' in *(expr, expr) expression.\n");
-                    }
+                    axx_diagf(1, 0, " error - missing ')' in *(expr, expr) expression.\n");
                     x=u256_zero();
                 }
             } else {
-                if(should_report_errors(st)){
-                    axx_diagf(1, 0, " error - missing ',' in *(expr, expr) expression.\n");
-                }
+                axx_diagf(1, 0, " error - missing ',' in *(expr, expr) expression.\n");
                 x=u256_zero();
             }
         } else {
-            if(should_report_errors(st)){
-                axx_diagf(1, 0, " error - expected '(' after '*' in *(expr,expr) expression.\n");
-            }
+            axx_diagf(1, 0, " error - expected '(' after '*' in *(expr,expr) expression.\n");
             idx++;
             x=u256_zero();
         }
@@ -7292,9 +7302,7 @@ static uint256_t expr_factor1(Assembler *asmb, const char *s, int idx, int *idx_
         x=expr_expression(asmb,s,idx+1,&idx);
         if(s[idx]==')') idx++;
         else {
-            if(should_report_errors(st)){
-                axx_diagf(1, 0, " error - missing closing ')' in expression.\n");
-            }
+            axx_diagf(1, 0, " error - missing closing ')' in expression.\n");
         }
     }
     else if(idx+4<=slen && strncmp(s+idx,"'\\t'",4)==0){ x=u256_from_i64(0x09); idx+=4;
@@ -7382,9 +7390,7 @@ static uint256_t expr_factor1(Assembler *asmb, const char *s, int idx, int *idx_
         }
         else if(symbol_get(st,t,&sv)) x=sv;
         else {
-            if(should_report_errors(st)){
-                axx_diagf(1, 0, " error - undefined symbol: '#%s'\n", t);
-            }
+            axx_diagf(1, 0, " error - undefined symbol: '#%s'\n", t);
             x=u256_zero();
         }
         if(t!=tbuf) free(t);
@@ -7596,9 +7602,7 @@ static uint256_t expr_factor1(Assembler *asmb, const char *s, int idx, int *idx_
         idx=axx_skipspc(s,idx);
         if(idx<slen && s[idx]==')') idx++;
         else {
-            if(should_report_errors(st)){
-                axx_diagf(1, 0, " error - missing closing ')' in not(...) expression.\n");
-            }
+            axx_diagf(1, 0, " error - missing closing ')' in not(...) expression.\n");
         }
         x=u256_from_i64(u256_is_zero(x)?1:0);
     }
@@ -8346,14 +8350,15 @@ static int pat_trailing(AsmState *st, const char *what, const char *after,
     while(n > 0 && (text[idx+n-1]==' '||text[idx+n-1]=='\t')) n--;
     if(n == 0) return 0;
     if(allowed && strchr(allowed, text[idx])) return 0;
-    if(should_report_errors(st)){
-        size_t rsz = (size_t)n*4 + 8;
-        char *r = malloc(rsz);
-        if(!r){ perror("malloc"); exit(1); }
-        m_pyrepr_n(text+idx, (size_t)n, r, rsz);
-        axx_diagf(1, 0, " error - %s: unexpected text after %s: %s.\n", what, after, r);
-        free(r);
-    }
+    /* 報告しないパスでも axx_diagf() を呼んで診断を数える（数が増えなければ、先頭のディレクティブ行や
+       VLIW の宣言は一度だけ実行した結果に固まり、報告するパスで誤りが出ない。axx.py の diag() と同じ）。 */
+    (void)st;
+    size_t rsz = (size_t)n*4 + 8;
+    char *r = malloc(rsz);
+    if(!r){ perror("malloc"); exit(1); }
+    m_pyrepr_n(text+idx, (size_t)n, r, rsz);
+    axx_diagf(1, 0, " error - %s: unexpected text after %s: %s.\n", what, after, r);
+    free(r);
     return 1;
 }
 
@@ -8366,14 +8371,12 @@ static int pat_missing(AsmState *st, const char *what, const char *text, int n){
     st->expr_missing = 0;
     while(n > 0 && (*text==' '||*text=='\t')){ text++; n--; }
     while(n > 0 && (text[n-1]==' '||text[n-1]=='\t')) n--;
-    if(should_report_errors(st)){
-        size_t rsz = (size_t)n*4 + 8;
-        char *r = malloc(rsz);
-        if(!r){ perror("malloc"); exit(1); }
-        m_pyrepr_n(text, (size_t)n, r, rsz);
-        axx_diagf(1, 0, " error - %s: an operand is missing in the expression %s.\n", what, r);
-        free(r);
-    }
+    size_t rsz = (size_t)n*4 + 8;
+    char *r = malloc(rsz);
+    if(!r){ perror("malloc"); exit(1); }
+    m_pyrepr_n(text, (size_t)n, r, rsz);
+    axx_diagf(1, 0, " error - %s: an operand is missing in the expression %s.\n", what, r);
+    free(r);
     return 1;
 }
 
@@ -8514,6 +8517,20 @@ static int dir_symbolc(Assembler *asmb, PatEntry *e){
 }
 
 /* `.vliw` — バンドル幅・命令幅・テンプレート幅・NOP を宣言する。 */
+/* VLIW の宣言の欄の式を text の k から読む。*io は次の位置、*bad は誤りか。式の後ろに文字が残るか（allowed の
+   どれかで始まるなら構わない）、因子が欠けていれば誤り（黙って捨てない）。空の欄は検査しない。
+   axx.py の _vexpr() と同じ。 */
+static uint256_t vliw_expr(Assembler *asmb, const char *what, const char *after, const char *text, int k,
+                           const char *allowed, int *io, int *bad){
+    AsmState *st = &asmb->st;
+    st->expr_missing = 0;
+    uint256_t v = expr_expression_pat(asmb, text, k, io);
+    *bad = 0;
+    if(!text[axx_skipspc(text, k)]) return v;
+    *bad = pat_missing(st, what, text + k, *io - k) || pat_trailing(st, what, after, text, *io, allowed);
+    return v;
+}
+
 static int dir_vliwp(Assembler *asmb, PatEntry *e){
     if(!e||strcmp(e->f[0],".vliw")!=0) return 0;
     int io;
@@ -8574,9 +8591,13 @@ static int dir_vliwp(Assembler *asmb, PatEntry *e){
             return 1;
         }
     }
-    uint256_t v1=expr_expression_pat(asmb,e->f[1],0,&io);
-    uint256_t v2=expr_expression_pat(asmb,e->f[2],0,&io);
-    uint256_t v3=expr_expression_pat(asmb,e->f[3],0,&io);
+    int bad;
+    uint256_t v1=vliw_expr(asmb,".vliw","the bundle bits",e->f[1],0,"",&io,&bad);
+    if(bad) return 1;
+    uint256_t v2=vliw_expr(asmb,".vliw","the instruction bits",e->f[2],0,"",&io,&bad);
+    if(bad) return 1;
+    uint256_t v3=vliw_expr(asmb,".vliw","the template bits",e->f[3],0,"",&io,&bad);
+    if(bad) return 1;
     /* NOP は数をそのまま書けば長さを問わず読む（式なら 256 ビット）。 */
     static vbig_t nopbig;
     int nlit = 0, nover = 0;
@@ -8584,7 +8605,11 @@ static int dir_vliwp(Assembler *asmb, PatEntry *e){
         int k4 = 0;
         nlit = vliw_long_lit(e->f[4], &k4, &nopbig, &nover);
     }
-    uint256_t v4=noptext[0] || nlit ? u256_zero() : expr_expression_pat(asmb,e->f[4],0,&io);
+    uint256_t v4=u256_zero();
+    if(!noptext[0] && !nlit){
+        v4=vliw_expr(asmb,".vliw","the nop value",e->f[4],0,"",&io,&bad);
+        if(bad) return 1;
+    }
     if(nlit && nover){
         axx_diagf(1, 0, " error - .vliw: the nop value has more than %d bits.\n", VLIW_MAXBITS);
         return 1;
@@ -8656,7 +8681,9 @@ static int dir_vliw_masks(Assembler *asmb, const char *what, const char *tf, con
         int k0 = 0;
         if(vliw_long_lit(tf, &k0, tm, &o)) over |= o;
         else {
-            uint256_t v = expr_expression_pat(asmb,tf,0,&io);
+            int eb;
+            uint256_t v = vliw_expr(asmb,what,"the template mask",tf,0,"",&io,&eb);
+            if(eb) return 0;
             if(u256_is_neg256(v)) badval = 1;
             *tm = vbig_from_u256(v);
         }
@@ -8670,7 +8697,9 @@ static int dir_vliw_masks(Assembler *asmb, const char *what, const char *tf, con
             io = kk;
             if(*nsm < VLIW_MAXMASK && vbig_is_zero(&v) && !o) badval = 1;
         } else {
-            uint256_t x = expr_expression_pat(asmb,sf,k,&io);
+            int eb;
+            uint256_t x = vliw_expr(asmb,what,"a slot mask",sf,k,",",&io,&eb);
+            if(eb) return 0;
             if(*nsm < VLIW_MAXMASK && (u256_is_zero(x) || u256_is_neg256(x))) badval = 1;
             v = vbig_from_u256(x);
         }
@@ -8743,12 +8772,15 @@ static const VLayout *vgeo_layout(const VliwGeo *g, int num){
 static int dir_vliwlayout(Assembler *asmb, PatEntry *e){
     int io;
     long long num = 0, bits = 0;
+    int bad;
     if(e->f[3][axx_skipspc(e->f[3],0)]){
-        uint256_t v = expr_expression_pat(asmb, e->f[3], 0, &io);
+        uint256_t v = vliw_expr(asmb, ".vliwlayout", "the number", e->f[3], 0, "", &io, &bad);
+        if(bad) return 1;
         num = u256_is_neg256(v) ? -1 : u256_nonneg_gt_i64(v, 255) ? 256 : u256_to_i64(v);
     }
     if(e->f[4][axx_skipspc(e->f[4],0)]){
-        uint256_t v = expr_expression_pat(asmb, e->f[4], 0, &io);
+        uint256_t v = vliw_expr(asmb, ".vliwlayout", "the bundle bits", e->f[4], 0, "", &io, &bad);
+        if(bad) return 1;
         bits = u256_is_neg256(v) ? -1 : u256_nonneg_gt_i64(v, VLIW_MAXBITS) ? VLIW_MAXBITS + 1 : u256_to_i64(v);
         if(bits < 1 || bits > VLIW_MAXBITS){
             axx_diagf(1, 0, " error - .vliwlayout: the bundle bits must be 1 to %d.\n", VLIW_MAXBITS);
@@ -8848,8 +8880,11 @@ static int dir_vliwsub(Assembler *asmb, PatEntry *e){
         return 1;
     }
     int io;
-    uint256_t bv = expr_expression_pat(asmb,e->f[1],0,&io);
-    uint256_t nv = expr_expression_pat(asmb,e->f[2],0,&io);
+    int bad;
+    uint256_t bv = vliw_expr(asmb,dname,"the bits",e->f[1],0,"",&io,&bad);
+    if(bad) return 1;
+    uint256_t nv = vliw_expr(asmb,dname,"the instruction bits",e->f[2],0,"",&io,&bad);
+    if(bad) return 1;
     /* 範囲の外（負や 256 を超える値）は -1 にして下の検査で落とす。 */
     long long b = u256_is_neg256(bv) || u256_nonneg_gt_i64(bv, 256) ? -1 : u256_to_i64(bv);
     long long n = u256_is_neg256(nv) || u256_nonneg_gt_i64(nv, 256) ? -1 : u256_to_i64(nv);
@@ -8924,6 +8959,7 @@ static int dir_epic(Assembler *asmb, PatEntry *e){
     char *stopv=calloc((size_t)cap,1);
     if(!stopv){ perror("calloc"); exit(1); }
     int ok=1;
+    asmb->st.expr_missing=0;
     while(1){
         int io;
         int j=axx_skipspc(s,idx);
@@ -8951,10 +8987,12 @@ static int dir_epic(Assembler *asmb, PatEntry *e){
         if(strncmp(s+j,"!!!!",4)==0){
             if(ni > 0) stopv[ni-1] = 1;
             idx=axx_skipspc(s,j+4);
-        }
+        } else idx=j;           /* `{0} , {1}` の `}` の後ろの空白 */
         if(s[idx]==','){idx++;continue;}
         break;
     }
+    if(ok && (pat_missing(&asmb->st, ".epic", s, (int)strlen(s))
+              || pat_trailing(&asmb->st, ".epic", "an index", s, idx, ""))) ok=0;
     if(ok && ni > 0 && stopv[ni-1]){
         axx_diagf(1, 0, " error - .epic: '!!!!' after the last index code (the stop at the end "
                         "of the bundle is the value of !!!! in the template).\n");
@@ -8977,6 +9015,7 @@ static int dir_epic(Assembler *asmb, PatEntry *e){
                 int no=0, k=0, bad=0;
                 int *ocap=malloc((size_t)(l+1)*sizeof(int));
                 if(!ocap){ perror("malloc"); exit(1); }
+                asmb->st.expr_missing=0;
                 while(1){
                     int ko;
                     uint256_t v=expr_expression_pat(asmb,f3,k,&ko);
@@ -8984,6 +9023,12 @@ static int dir_epic(Assembler *asmb, PatEntry *e){
                     k=axx_skipspc(f3,ko);
                     if(f3[k]==','){ k++; continue; }
                     break;
+                }
+                if(pat_missing(&asmb->st, ".epic", f3, (int)l)
+                   || pat_trailing(&asmb->st, ".epic", "the order", f3, k, "")){
+                    free(ocap);
+                    ok=0;
+                    goto order_done;
                 }
                 if(no!=ni) bad=1;
                 for(int a=0;a<no&&!bad;a++){
@@ -9002,12 +9047,14 @@ static int dir_epic(Assembler *asmb, PatEntry *e){
             }
         }
     }
+order_done:
     /* 第 4 欄: 束の形式の番号（番号つきの `.vliwlayout`。0 か省けば既定の形式）。 */
     int num = 0;
     if(ok && e->f[4][axx_skipspc(e->f[4],0)]){
-        int ko;
-        uint256_t v = expr_expression_pat(asmb, e->f[4], 0, &ko);
-        if(u256_is_neg256(v) || u256_nonneg_gt_i64(v, 255)){
+        int ko, bad;
+        uint256_t v = vliw_expr(asmb, ".epic", "the layout number", e->f[4], 0, "", &ko, &bad);
+        if(bad) ok = 0;
+        else if(u256_is_neg256(v) || u256_nonneg_gt_i64(v, 255)){
             axx_diagf(1, 0, " error - .epic: the layout number must be 0 to 255.\n");
             ok = 0;
         } else num = (int)u256_to_i64(v);
@@ -17245,6 +17292,10 @@ static uint256_t vliw_nopw(const AsmState *st, int k){
     }
     return u256_from_u64(r);
 }
+/* 埋める NOP のコードの下位 n 個のワードを、.bits のバイト順に out へ足す（axx.py の VLIWState.nopw()）。 */
+static void vliw_nop_push(const AsmState *st, IntVec *out, int n){
+    for(int i = 0; i < n; i++) iv_push(out, vliw_nopw(st, st->endian_big ? n - 1 - i : i));
+}
 /* ワードの並び ws（nws 個。n 個に 0 で足す）を、.bits のバイト順でビットの並び bits（0/1、nbits 個まで）にする。 */
 static void vliw_w2b(const uint256_t *ws, int nws, int n, int u, int big, uint8_t *bits, int nbits){
     uint64_t wm = vliw_wm(u);
@@ -17289,6 +17340,8 @@ static void vliw_i2w(uint256_t v, int n, int u, int big, IntVec *out){
    無ければ auto_word なら欄のワード位置、0 ならバンドルの番地＋スロットの番号（PC 相対はバンドルの頭から）。
    宣言の位置が式なら、スロットごとに `!!@`（と `!!#`）をスロットの番号にして評価する。作れなければ診断を
    出して NULL。配列は写して持つ（vb_free() で放す）。 */
+static void vb_free(VBundle *vb);
+
 static VBundle *vliw_bundle_new(Assembler *asmb, int n, const int *offs, const int *sizes, const int *widths,
                                 const int *lo, const int *contig, const vbig_t *lmasks, int nb, int auto_word){
     AsmState *st = &asmb->st;
@@ -17325,14 +17378,22 @@ static VBundle *vliw_bundle_new(Assembler *asmb, int n, const int *offs, const i
         int pos0 = st->vpos, used0 = st->vpos_used, slot0 = st->vslot;
         int prior = st->error_undefined_label;
         st->error_undefined_label = 0;
+        int bad = 0;
         for(int k = 0; k < n; k++){
             int io;
             st->vpos = st->vslot = k;
+            st->expr_missing = 0;
             vb->deltas[k] = (int64_t)u256_to_u64(expr_expression_pat(asmb, g->rpos, 0, &io));
+            if(k == 0 && (pat_missing(st, ".vliwreloc", g->rpos, (int)strlen(g->rpos))
+                          || pat_trailing(st, ".vliwreloc", "the position", g->rpos, io, ""))){
+                bad = 1;
+                break;
+            }
         }
         st->vpos = pos0; st->vpos_used = used0; st->vslot = slot0;
         if(st->error_undefined_label && should_report_errors(st)) st->had_error = 1;
         st->error_undefined_label = prior || st->error_undefined_label;
+        if(bad){ vb_free(vb); return NULL; }
     }
     return vb;
 }
@@ -17451,7 +17512,7 @@ static int vliw_nops(Assembler *asmb, int n, int first, int total, IntVec *out, 
     if(!st->vliwnoptext[0]){
         for(int k=0;k<n;k++){
             int z = sizes ? sizes[k] : ibyte;
-            for(int i=0;i<z;i++) iv_push(out, vliw_nopw(st, i));
+            vliw_nop_push(st, out, z);
         }
         return 1;
     }
@@ -18272,10 +18333,13 @@ static int subbundle_body(Assembler *asmb, const char *line, int idx_in, int lev
     st->tpl_n = st->nsnaps - sbase;
     st->vpos = 0;
     st->vlv_slot[level] = 0; st->vlv_pos[level] = 0;
+    st->expr_missing = 0;
     uint256_t x = expr_expression_pat(asmb, k->templ, 0, &io);
     st->tpl_n = -1;
     st->nsnaps = sbase0;
     st->vpos = pos0; st->vpos_used = used0;
+    if(k->templ[axx_skipspc(k->templ,0)] && !pat_missing(st, ".epic", k->templ, (int)strlen(k->templ)))
+        pat_trailing(st, ".epic", "the template", k->templ, io, "");
     if(st->error_undefined_label && should_report_errors(st)) st->had_error = 1;
     st->error_undefined_label = prior || st->error_undefined_label;
     int tb = u256_popcount(d->tmask);
@@ -18412,9 +18476,13 @@ static uint256_t epic_template(Assembler *asmb, const VliwSetEntry *k, int sbase
     st->error_undefined_label = 0;
     st->tpl_snaps = st->snaps + sbase;
     st->tpl_n = st->nsnaps - sbase;
-    uint256_t xv=expr_expression_pat(asmb,k ? k->templ : "0",0,&io);
+    const char *tt = k ? k->templ : "0";
+    st->expr_missing = 0;
+    uint256_t xv=expr_expression_pat(asmb,tt,0,&io);
     st->tpl_n = -1;
     st->vpos = pos0; st->vpos_used = used0;
+    if(tt[axx_skipspc(tt,0)] && !pat_missing(st, ".epic", tt, (int)strlen(tt)))
+        pat_trailing(st, ".epic", "the template", tt, io, "");
     if(st->error_undefined_label && should_report_errors(st)) st->had_error = 1;
     st->error_undefined_label = prior || st->error_undefined_label;
     return xv;
@@ -18493,7 +18561,7 @@ static int vliw_emit_var(Assembler *asmb, const char *line, IVVec *objs, const I
         int ibyte=st->vliwinstbits/u;
         int full=(fp-off)/ibyte, rem=(fp-off)%ibyte;
         IntVec pad; iv_init(&pad);
-        for(int i=0;i<rem;i++) iv_push(&pad, vliw_nopw(st, i));
+        vliw_nop_push(st, &pad, rem);
         /* 組み直すバンドルと埋める NOP は、バンドルの前のグローバルから（axx.py と同じ）。 */
         if(g_mini_line_snap_set) mini_globals_copy(&g_mini_globals, &g_mini_line_snap);
         if(!vliw_nops(asmb,full,0,full,&pad,NULL)){
@@ -18760,6 +18828,17 @@ static int vliwprocess(Assembler *asmb, const char *line, IntVec *idxs_in, IntVe
         has_lay = 1; ltm = L->tm; lsm = L->sms; lnsm = L->nsm;
         if(L->bits) vbits = L->bits;
     } else if(has_lay && g->lbits) vbits = g->lbits;
+    /* 形式のマスクは束のビット数の中（外のビットを黙って捨てない。axx.py の vliwprocess()）。 */
+    if(has_lay){
+        int hi = vbig_bitlen(ltm);
+        for(int m = 0; m < lnsm; m++) if(vbig_bitlen(&lsm[m]) > hi) hi = vbig_bitlen(&lsm[m]);
+        if(hi > vbits){
+            if(should_report_errors(st)) axx_diagf(1, 0, " error - .vliwlayout: a mask has bits beyond the bundle bits.\n");
+            ivv_free(&objs); free(idxlst);
+            if(idx_out) *idx_out=idx;
+            return 0;
+        }
+    }
     {
         uint256_t xv=epic_template(asmb,k,sbase);
         int at=st->vliwtemplatebits<0?-st->vliwtemplatebits:st->vliwtemplatebits;
@@ -18856,7 +18935,7 @@ static int vliwprocess(Assembler *asmb, const char *line, IntVec *idxs_in, IntVe
                 if(idx_out) *idx_out=idx;
                 return 0;
             }
-            for(int pi=0;pi<rem;pi++) iv_push(&values, vliw_nopw(st, pi));
+            vliw_nop_push(st, &values, rem);
         }
         if(st->elf_objfile[0] && st->pas==2 && vliw_has_refs(st)){
             /* リロケーションの位置は `.vliwreloc` の決め方（vliw_bundle_new()）。宣言が無ければ、スロットが

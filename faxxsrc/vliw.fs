@@ -49,6 +49,9 @@ variable vnw-p
     k bts @ * i + vnw-p !
     vnw-p @ 3 rshift vliw-nopn @ < if vliw-nop vnw-p @ bq-bit if 1 i lshift or then then
   loop ;
+\ 埋める NOP のコードの下位 n 個のワードを .bits のバイト順に並べたときの i 番目 (axx.py の VLIWState.nopw())
+: vnopw-at ( i n -- w ) endian-big @ if 1- swap - else drop then vnopw ;
+variable vnz
 \ q の並び a の n 語 (ワード) を .bits のバイト順で 1 つの値 (q) にする
 : qw>q ( a n -- q ) { a n }
   q0 { v }
@@ -138,7 +141,8 @@ variable vnop-sizes  0 vnop-sizes !
 : vliw-nops ( n first total -- ok ) { n first total }
   vliw-noptext-n @ 0= if
     n 0 ?do
-      i vnop-size 0 ?do i vnopw qun  vbuf vbuf-n @ QB * + q!  1 vbuf-n +! loop
+      i vnop-size vnz !
+      vnz @ 0 ?do i vnz @ vnopw-at qun  vbuf vbuf-n @ QB * + q!  1 vbuf-n +! loop
     loop
     true exit
   then
@@ -201,9 +205,14 @@ variable vb-lt  variable vb-ls  variable vb-nls
   undef-flag @ { prior }  false undef-flag !
   \ 写しの積み場の sb 番から後ろが書いた順の命令ごとの変数の写しで、式の 変数[k] が読む
   sb tpl-base !  nsnap @ sb - tpl-n !
-  k 0< if s" 0" else vliw-pat-a k cells + @ vliw-pat-u k cells + @ then 0 expr-pat drop
+  k 0< if s" 0" else vliw-pat-a k cells + @ vliw-pat-u k cells + @ then { ta tu }
+  false expr-missing !
+  ta tu 0 expr-pat { ti }
   -1 tpl-n !
   pos0 vliw-pos !  used0 vliw-pos-used !
+  ta tu vliw-trim nip if
+    s" .epic" ta tu pat-missing 0= if s" .epic" s" the template" ta tu ti s" " pat-trailing drop then
+  then
   undef-flag @ report? and if true had-error ! then
   prior undef-flag @ or undef-flag ! ;
 \ .vliwlayout のスロット k の幅 (マスクの立っているビットの数)・バイト数 ((幅 + 7) ÷ 8)・頭の位置 (vb-loffs の
@@ -296,8 +305,9 @@ variable vb-moved                    \ 並べ替えたか (並べ替えたら i 
   deficit vb-ibyte @ / { fulls }
   fulls vliw-ninst @ vliw-ninst @ fulls + vliw-nops 0= if false exit then
   vbuf-n @ vb-nv !
-  deficit vb-ibyte @ mod 0 ?do
-    i vnopw qun  vbuf vb-nv @ QB * + q!  1 vb-nv +!
+  deficit vb-ibyte @ mod vnz !
+  vnz @ 0 ?do
+    i vnz @ vnopw-at qun  vbuf vb-nv @ QB * + q!  1 vb-nv +!
   loop
   true ;
 \ 束のリロケーションの位置の決め方を作る (axx.py の VLIWProcessor._vbundle()、caxx.c の vliw_bundle_new())。
@@ -316,13 +326,21 @@ variable vb-moved                    \ 並べ替えたか (並べ替えたら i 
   vbr-word @ 0= if
     vliw-pos @ { p0 }  vliw-pos-used @ { u0 }  vliw-slot @ { s0 }
     undef-flag @ { prior }  false undef-flag !
+    false { bad }
     vbr-n @ 0 ?do
       i vliw-pos !  i vliw-slot !
-      VG-RPOS vg @ VG-RPOS vg cell+ @ 0 expr-pat drop q>n i 5 vbr@ !
+      false expr-missing !
+      VG-RPOS vg @ VG-RPOS vg cell+ @ 0 expr-pat { ri } q>n i 5 vbr@ !
+      i 0= if
+        s" .vliwreloc" VG-RPOS vg @ VG-RPOS vg cell+ @ pat-missing
+        dup 0= if drop s" .vliwreloc" s" the position" VG-RPOS vg @ VG-RPOS vg cell+ @ ri s" " pat-trailing then
+        if true to bad leave then
+      then
     loop
     p0 vliw-pos !  u0 vliw-pos-used !  s0 vliw-slot !
     undef-flag @ report? and if true had-error ! then
     prior undef-flag @ or undef-flag !
+    bad if false exit then
   then
   true ;
 \ 決め方 vbr を効かせて vbuf の vbuf-n 語にリロケーションを付ける
@@ -423,6 +441,10 @@ create vb-sbits 8200 allot          \ スロットの値のビット (幅は 819
     true vb-lay !  lt 3 cells + @ vb-lt !  lt 4 cells + @ vb-ls !  lt 2 cells + @ vb-nls !
     vliw-bits @ abs vb-vbits !  lt cell+ @ if lt cell+ @ vb-vbits ! then
   then
+  \ 形式のマスクは束のビット数の中 (外のビットを黙って捨てない。axx.py の vliwprocess())
+  vb-lay @ if vb-lt @ vb-ls @ vb-nls @ vm-bitlen vb-vbits @ > else false then if
+    s"  error - .vliwlayout: a mask has bits beyond the bundle bits." diag-e false exit
+  then
   vb-lay @ if vb-lt @ bq-popcnt else vliw-tmplbits @ abs then vb-at !
   k vp-sbase @ vb-template vb-at @ q-ones qand { templ }
   vliw-instbits @ vwn vb-ibyte !
@@ -469,7 +491,7 @@ create vb-sbits 8200 allot          \ スロットの値のビット (幅は 819
     fp off - vliw-instbits @ bts @ / /mod { rem full }
     0 vbuf-n !
     rem 0 ?do
-      i vnopw qun  vbuf vbuf-n @ QB * + q!  1 vbuf-n +!
+      i rem vnopw-at qun  vbuf vbuf-n @ QB * + q!  1 vbuf-n +!
     loop
     gl-line-back                     \ 組み直すバンドルと埋める NOP はバンドルの前のグローバルから
     full 0 full vliw-nops 0= if false exit then

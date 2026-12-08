@@ -21,6 +21,22 @@ decimal
   endcase ;
 
 lazy-sb uk-b
+\ .vliwlayout の番号の欄の、比べるための綴り (10 進 18 桁・16 進 15 桁までの数なら 10 進の値、ほかはそのまま。
+\ axx.py の _layout_num_text())
+variable lnt-v  variable lnt-ok  variable lnt-c
+: lay-num-text ( a u -- a' u' ) { a u }
+  u 2 > if a c@ 48 = a 1+ c@ 32 or 120 = and else false then { hex }
+  hex if a 2 + u 2 - else a u then { da du }
+  du 0= du hex if 15 else 18 then > or if a u exit then
+  0 lnt-v !  true lnt-ok !
+  du 0 ?do
+    da i + c@ 32 or lnt-c !
+    lnt-c @ 48 58 within if lnt-c @ 48 - else hex lnt-c @ 97 103 within and if lnt-c @ 87 - else -1 then then
+    dup 0< if drop false lnt-ok ! leave then
+    lnt-v @ hex if 16 else 10 then * + lnt-v !
+  loop
+  lnt-ok @ 0= if a u exit then
+  lnt-v @ n>s sdup ;
 : row-text ( r -- a u ) { r }                         \ 欄を strip して '::' でつなぐ
   uk-b sb-clear
   6 0 ?do
@@ -53,8 +69,8 @@ lazy-sb ul-b
     ul-b sb-clear s" error code " ul-b sb+ ca cu ul-b sb+  ul-b sb$ sdup true exit
   then
   k 23 = if
-    \ 番号つきの .vliwlayout は番号ごとに別の定義
-    r 3 rf trim { ta tu }
+    \ 番号つきの .vliwlayout は番号ごとに別の定義 (数で書いた番号は値で比べる)
+    r 3 rf trim lay-num-text { ta tu }
     tu 0> if ta tu s" 0" str=cs 0= else false then if
       s" .vliwlayout " ta tu sconcat
       ul-b sb-clear s" '.vliwlayout' number " ul-b sb+ ta tu ul-b sb+  ul-b sb$ sdup true exit
@@ -205,7 +221,7 @@ variable u-depmiss
       i row-blank? 0= if
         i rkind @ { k }
         k is-banned-kind? if
-          mb-reset k kind-name mb+ s" : cannot be used in an .unordered pattern file (pattern line " mb+ i 1+ mb-n
+          mb-reset s"  error - " mb+ k kind-name mb+ s" : cannot be used in an .unordered pattern file (pattern line " mb+ i 1+ mb-n
           s" ); there every definition holds for the whole file." mb+ mb-get diag-e
         then
         k 22 = if i u-as-row else
@@ -214,7 +230,7 @@ variable u-depmiss
           i row-text sdup { ta tu }
           ka ku useen om-find ?dup if
             dup 1 cells + s@ ta tu str=cs 0= if
-              mb-reset s" .unordered: pattern lines " mb+ dup @ 1+ mb-n s"  and " mb+ i 1+ mb-n
+              mb-reset s"  error - .unordered: pattern lines " mb+ dup @ 1+ mb-n s"  and " mb+ i 1+ mb-n
               s"  give " mb+ la lu mb+ s"  two different definitions." mb+ mb-get diag-e
             then
             drop
@@ -259,7 +275,7 @@ variable u-depmiss
         i if s" , " uk-b sb+ then
         s" '" uk-b sb+ i cells u-symv + @ setsym-name supper uk-b sb+ s" '" uk-b sb+
       loop
-      mb-reset s" .unordered: the .setsym definitions of " mb+ uk-b sb$ mb+
+      mb-reset s"  error - .unordered: the .setsym definitions of " mb+ uk-b sb$ mb+
       s"  refer to each other in a cycle." mb+ mb-get diag-e
       npend 0 ?do i cells u-symv + @ nu-ord @ cells u-ordv + ! 1 nu-ord +! loop
       0 to npend

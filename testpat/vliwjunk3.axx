@@ -1,0 +1,13 @@
+/* vliwjunk3.axx -- .vliwsub のスロットのマスクの後ろの `7` と、.vliwreloc の位置の式の後ろの `3`（束の中の
+/* リロケーションを作るときに読む）。vliwjunk3.s を -o で組む。
+.bits::little::8
+.elfmachine::164::HEXAGON
+.elfclass::32
+.elfrela::1
+.elftype::abs32::6::4
+.elfwidth::4::abs32
+.elfextern::abs32
+.vliw::64::32::0::0
+.vliwsub::16::8::0::0xff,0xff00 7
+.vliwreloc::!!@*4 3
+L !a :: a,a>>8,a>>16,a>>24
