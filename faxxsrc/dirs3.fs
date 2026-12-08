@@ -251,11 +251,12 @@ lazy-sb ms-b
     23 of mode 0= if r exec-vliwlayout then endof
     24 of mode 0= if r exec-vliwsub then endof
     31 of mode 0= if r r 0 rf vsub-level exec-vliwsubn then endof
+    32 of mode 0= if r exec-vliwreloc then endof
     30 of r mode dir-elf endof
   endcase ;
 
 \ ---- 位置によらず効かせる VLIW の宣言 (axx.py の _vliw_pre_rows()・Assembler._vliw_pre()) ----
-\ VLIW の宣言 (.vliw・.vliwlayout・.vliwsub〜.vliwsub9・EPIC::) がどれも定数で書かれていれば、各行を組む前に
+\ VLIW の宣言 (.vliw・.vliwlayout・.vliwreloc・.vliwsub〜.vliwsub255・EPIC::) がどれも定数で書かれていれば、各行を組む前に
 \ ファイルの順に処理し、照合の走査では飛ばす。1 つでもそうでなければ、これまでどおり書いた位置で効く。
 MAXROWS lazy rvpre
 variable vliw-pre-any  variable vliw-pre-done
@@ -312,6 +313,12 @@ defer vliw-pre-dyn-run ( -- )
     true exit
   then
   k 23 = if r 1 rf vpre-num? r 2 rf vpre-num? and exit then
+  k 32 = if
+    \ 位置の式は綴りのまま覚えて束ごとに評価するので何でもよい。PC の基点は英字だけ、関数は名前だけ
+    r vliwreloc-fields vpre-trim { fa fu } vpre-trim { ba bu } 2drop
+    bu 0 ?do ba i + c@ 32 or 97 123 within 0= if false unloop exit then loop
+    fa fu vpre-fname? exit
+  then
   k 24 = k 31 = or if
     r 1 rf vpre-num? r 2 rf vpre-num? and r 3 rf vpre-num? and r 4 rf vpre-num? and 0= if false exit then
     r 5 rf vpre-trim vpre-fname? exit
@@ -323,7 +330,7 @@ defer vliw-pre-dyn-run ( -- )
 : vliw-pre-kind? ( r -- f ) { r }
   r risdir @ 0= if false exit then
   r rkind @ { k }
-  k 6 = k 23 = or k 24 = or k 31 = or if true exit then
+  k 6 = k 23 = or k 24 = or k 31 = or k 32 = or if true exit then
   k 21 = if r 1 rf nip 0<> else false then ;
 : vliw-pre-scan ( -- )
   false vliw-pre-any !  false vliw-pre-done !  false vliw-pre-dyn !

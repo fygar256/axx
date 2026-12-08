@@ -28,6 +28,23 @@ decimal
     iv endian-big @ 0= if i e-bts @ * else nw 1- i - e-bts @ * then qsar e-mask qand q>n a i e-bpw @ * + rp-word!
   loop ;
 
+\ 入れ子のバンドルの中の欄 (と .vliwreloc の式の位置の束の欄) の加数を、語から命令の窓を取り出して書く
+\ (gforth 0.7.3 の局所の数のため rel-patch-one から分ける)
+: rel-patch-nest ( sidx off aq rt ns -- ) { sidx off aq rt ns }
+  \ 欄の宣言の無い型 (幅で決めた型) はシフト 0
+  rt field-load 0= if 0 g-fsh ! then
+  rt rtk mt-encode om-find ?dup if dstr@ na-eu ! na-ea ! 2 else 1 then na-op !
+  aq g-fsh @ qsar na-sv q!  aq na-val q!
+  \ 語のワード (bpw バイトずつ) を読み、書き替えて戻す。語の頭は、いちばん外の段の位置 (リロケーションの
+  \ 位置から語の頭までのバイト) だけ前
+  ns 0 nest-lv 5 cells + @ { nnb }
+  off ns 0 nest-lv 6 cells + @ - { o0 }
+  o0 0< o0 nnb e-bpw @ * + sidx sec-len > or nnb 256 > or if exit then
+  sidx sec-base o0 + { na0 }
+  nnb 0 ?do na0 i e-bpw @ * + rp-word@ e-mask @ and na-buf i cells + ! loop
+  na-buf nnb 0 ns nest-apply if
+    nnb 0 ?do na-buf i cells + @ na0 i e-bpw @ * + rp-word! loop
+  then ;
 : rel-patch-one ( e -- ) { e }
   e @ { sidx }
   e 2 cells + @ { off }
@@ -40,20 +57,7 @@ decimal
   \ 入れ子のバンドルの中の欄は語の頭に別々の欄を持つので、どれも書き戻す (語から命令の窓を取り出して書く)
   ns 0= if ka ku rp-written om-find if exit then then
   ka ku rp-written om-put drop
-  ns if
-    rt field-load drop
-    rt rtk mt-encode om-find ?dup if dstr@ na-eu ! na-ea ! 2 else 1 then na-op !
-    aq g-fsh @ qsar na-sv q!  aq na-val q!
-    \ 語のワード (bpw バイトずつ) を読み、書き替えて戻す
-    ns 0 nest-lv 5 cells + @ { nnb }
-    off 0< off nnb e-bpw @ * + sidx sec-len > or nnb 256 > or if exit then
-    sidx sec-base off + { na0 }
-    nnb 0 ?do na0 i e-bpw @ * + rp-word@ e-mask @ and na-buf i cells + ! loop
-    na-buf nnb 0 ns nest-apply if
-      nnb 0 ?do na-buf i cells + @ na0 i e-bpw @ * + rp-word! loop
-    then
-    exit
-  then
+  ns if sidx off aq rt ns rel-patch-nest exit then
   rt field-load { fd? }
   fd? fm 0<> and if fm g-fm ! then
   rt rtk mt-encode om-find ?dup if

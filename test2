@@ -288,6 +288,17 @@ caxx $TP/vliwopr.axx $TS/vliwopr_err.s -b b311 2>&1 | grep -v '^raw: wrote ' > b
 caxx $TP/vliwlated.axx $TS/vliwsub.s -b b312
 caxx $TP/vliwdeep.axx $TS/vliwdeep.s -b b313
 caxx $TP/vliwstop.axx $TS/vliwstop.s -b b314
+caxx $TP/vliwrelocw.axx $TS/vliwrelpos.s -o b315
+caxx $TP/vliwrelocs.axx $TS/vliwrelpos.s -o b316
+caxx $TP/vliwrelocl.axx $TS/vliwrelpos.s -o b317
+caxx $TP/vliwrelocv.axx $TS/vliwrelpos.s -o b318
+caxx $TP/vliwsubwq.axx $TS/vliwsubw.s -o b319
+caxx $TP/vliwrelocerr.axx $TS/vliwrelpos_err.s -o b320 2>&1 | grep -v '^elf: wrote ' > b320e
+caxx $TP/vliwrelocerr2.axx $TS/vliwrelpos_err.s -o b321 2>&1 | grep -v '^elf: wrote ' > b321e
+caxx $TP/vliwrelocerr3.axx $TS/vliwrelpos_err.s -o b322 2>&1 | grep -v '^elf: wrote ' > b322e
+caxx $TP/vliwrelocerr4.axx $TS/vliwrelpos_err.s -o b323 2>&1 | grep -v '^elf: wrote ' > b323e
+caxx $TP/vliwslotdir.axx $TS/vliwslotdir.s -b b324
+caxx $TP/vliwslotdir.axx $TS/vliwslotdir.s -o b325
 
 # 中核 16 組を他のオプションでも突き合わせる。-b だけでは ELF 出力・DWARF・
 # リスティング・テキスト出力の経路が一度も比較されない。
@@ -619,6 +630,17 @@ faxx $TP/vliwopr.axx $TS/vliwopr_err.s -b a311 2>&1 | grep -v '^raw: wrote ' > a
 faxx $TP/vliwlated.axx $TS/vliwsub.s -b a312
 faxx $TP/vliwdeep.axx $TS/vliwdeep.s -b a313
 faxx $TP/vliwstop.axx $TS/vliwstop.s -b a314
+faxx $TP/vliwrelocw.axx $TS/vliwrelpos.s -o a315
+faxx $TP/vliwrelocs.axx $TS/vliwrelpos.s -o a316
+faxx $TP/vliwrelocl.axx $TS/vliwrelpos.s -o a317
+faxx $TP/vliwrelocv.axx $TS/vliwrelpos.s -o a318
+faxx $TP/vliwsubwq.axx $TS/vliwsubw.s -o a319
+faxx $TP/vliwrelocerr.axx $TS/vliwrelpos_err.s -o a320 2>&1 | grep -v '^elf: wrote ' > a320e
+faxx $TP/vliwrelocerr2.axx $TS/vliwrelpos_err.s -o a321 2>&1 | grep -v '^elf: wrote ' > a321e
+faxx $TP/vliwrelocerr3.axx $TS/vliwrelpos_err.s -o a322 2>&1 | grep -v '^elf: wrote ' > a322e
+faxx $TP/vliwrelocerr4.axx $TS/vliwrelpos_err.s -o a323 2>&1 | grep -v '^elf: wrote ' > a323e
+faxx $TP/vliwslotdir.axx $TS/vliwslotdir.s -b a324
+faxx $TP/vliwslotdir.axx $TS/vliwslotdir.s -o a325
 
 faxx $P/4004.axx $S/4004.s -o a31
 faxx $P/z80.axx $S/z80.s -o a32
@@ -905,6 +927,17 @@ check a311e b311e
 check a312 b312
 check a313 b313
 check a314 b314
+check a315 b315
+check a316 b316
+check a317 b317
+check a318 b318
+check a319 b319
+check a320e b320e
+check a321e b321e
+check a322e b322e
+check a323e b323e
+check a324 b324
+check a325 b325
 
 if [ $FAIL -eq 0 ]; then
     echo "test all passed"

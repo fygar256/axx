@@ -35,11 +35,20 @@ create vliw-pat-a VLIW-SET-MAX cells allot
 create vliw-pat-u VLIW-SET-MAX cells allot
 create vliw-stops-a VLIW-SET-MAX cells allot    \ 各組の束の途中の停止 (ビット k がスロット k の後ろ)
 variable vliw-lowfirst                 \ スロット 0 を下位に置くか (命令のビット数を負に書いたとき)
-\ バイト単位で並ばない fixed のバンドルのスロットのバイト数 (0 でない間は、リロケーションの位置を
-\ バンドルの番地 + スロットの番号にし、PC 相対の欄はバンドルの頭から数える)
-variable vliw-slotb
-\ .vliwlayout の束のスロットの頭の位置 (ワードの並びの番地、vliw-nslotoffs 個)。スロットの番号はこれで引く
-variable vliw-slotoffs  0 vliw-slotoffs !  variable vliw-nslotoffs  0 vliw-nslotoffs !
+\ いま -o のリロケーションを付けている束の、位置の決め方 (axx.py の _VBundle、caxx.c の VBundle)。vbr-on が 0 なら
+\ 束の外か、決め方がふつうの行と同じ束 (var・pack の既定)。vbr-n 個のスロットの、命令のワード (参照のワード位置の
+\ 並びの中) の頭・数、バンドルの値の中の幅・いちばん下のビット・続いているか、束の番地からのバイト (位置が式の
+\ とき) は vbr@ の 0〜5。vbr-nb はバンドルのワード数、vbr-word は位置が欄の本当のワード位置か、vbr-pcoff は
+\ PC 相対の基点が r_offset か、vbr-lm は .vliwlayout のマスクの並び (q の並び) か 0、vbr-fa vbr-fu は型を選ぶ関数
+variable vbr-on  0 vbr-on !  variable vbr-n  variable vbr-nb  variable vbr-word  variable vbr-pcoff
+variable vbr-lm  variable vbr-fa  variable vbr-fu  0 vbr-fu !
+variable vbr-a  0 vbr-a !  variable vbr-cap  0 vbr-cap !
+: vbr@ ( k i -- a ) swap 6 * + cells vbr-a @ + ;
+: vbr-alloc ( n -- ) { n }
+  n vbr-cap @ > if
+    vbr-a @ ?dup if free throw then
+    n 6 * cells allocate throw vbr-a !  n vbr-cap !
+  then ;
 \ `.vliwlayout` (fixed のバンドルの欄の置き場所) と `.vliwsub` (入れ子のバンドル) の宣言。
 \ 写しを 1 回の move で取れるように 1 つの領域に並べる (caxx.c の VliwGeo)。
 256 constant VLIW-MAXMASK          \ スロットのマスクの数の上限 (マスクは 256 ビットまで)
@@ -57,10 +66,15 @@ VG-LS 1 cells + constant VG-ST     \ 入れ子のテンプレートのマスク
 VG-ST QB + constant VG-SS          \ 入れ子のスロットのマスクの並び (q の並びの番地)
 VG-SS 1 cells + constant VG-SUBN   \ 2 段目〜の入れ子の宣言の表の番地 (SUBDSZ ずつ。2 段目が頭。vbytes-intern の表)
 VG-SUBN 1 cells + constant VG-NSUBD  \ その表の段の数
+VG-NSUBD 1 cells + constant VG-HASR  \ .vliwreloc があるか (axx.py の VLIWState の reloc)
+VG-HASR 1 cells + constant VG-RWORD  \ 位置が word か
+VG-RWORD 1 cells + constant VG-RPCOFF  \ PC の基点が offset か
+VG-RPCOFF 1 cells + constant VG-RPOS   \ 位置の式の綴り (a u。intern の表)
+VG-RPOS 2 cells + constant VG-RFN      \ 型を選ぶ関数の名前 (a u。intern の表)
 VG-LT VG-HASS - constant SUBDA                 \ 1 つの段の宣言の前半 (VG-HASS 〜 VG-FN の終わり)
 VG-SUBN VG-ST - constant SUBDB                 \ 後半 (VG-ST 〜 VG-SS の終わり)
 SUBDA SUBDB + constant SUBDSZ
-VG-NSUBD 1 cells + constant VGSZ
+VG-RFN 2 cells + constant VGSZ
 create vgeo VGSZ allot  vgeo VGSZ erase
 \ スロットのマスクの並びを、同じ中身のものは 1 つにまとめた表に置き、その番地を返す (宣言は照合のたびに
 \ 処理し直すので、写しには番地だけを持つ。caxx.c の vliw_mask_intern())

@@ -87,6 +87,13 @@ defer macro-reset-pass ( -- )
 
 : emit-words ( -- ) nobj @ 0 ?do pc @ i + i obj-q outbin loop nobj @ pc +! ;
 
+\ 行の頭 (束ならスロットと入れ子の命令の頭も) で、照合の走査が処理したディレクティブの状態 (.check・.reloc・
+\ .enum・.free とパターンファイルのシンボル) を戻す (axx.py の Assembler._line_dir_reset())。束の 2 つ目以降の
+\ スロットも 1 行と同じく、前のスロットを照合したときの宣言を持ち越さない
+: line-dir-reset ( -- )
+  chk-clear-all  enumdefs om-clear  freed-subs om-clear
+  lineclear-extra
+  nsym-reset ;
 : lineassemble ( a u -- flag ) { a u }
   a u lead-ws { ik }
   indent-text sb-clear
@@ -101,9 +108,7 @@ defer macro-reset-pass ( -- )
   then
   ca cu { la lu }
   \ 行ごとの表の初期化
-  chk-clear-all  enumdefs om-clear  freed-subs om-clear
-  lineclear-extra
-  nsym-reset
+  line-dir-reset
   label-text sb-clear
   la lu label-proc to lu to la
   la lu vliw-parts vliw-cnt !  0 vliw-slot !

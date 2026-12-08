@@ -1,0 +1,30 @@
+/* vliwrelocs.axx -- .vliwreloc の位置を束の番地（0）にし、型を関数 slotty でスロットの番号から選ぶ（Xtensa FLIX の
+/* R_XTENSA_SLOTn_OP の形）。PC 相対の欄は束の頭から数える（bundle）。型の番号はテスト用。vliwrelpos.s で組む。
+.bits::8
+.elfmachine::164::HEXAGON
+.elfclass::32
+.elfrela::1
+.elftype::abs32::6::4
+.elftype::abs16::5::2
+.elftype::pcrel16::99::2::1
+.elftype::f12::40::4
+.elffield::f12::0x0fff
+.elfwidth::4::abs32
+.elfwidth::2::abs16
+.elfextern::abs32
+.elfpcguess::1
+.setsym::R1::1
+.setsym::R2::2
+.setsym::R3::3
+.setsym::R4::4
+.vliw::128::32::0::0x7f000000
+.vliwreloc::0::bundle::slotty
+.func slotty(t, k)
+.return t + 16 * k
+.endfunc
+AD a,b,c::0x01,(!!#==!!!-1?0xC0:0x80)|!!#,a<<4|b,c
+LDI d,!a::0x02,(!!#==!!!-1?0xC0:0x80)|!!#,d,0x10,a,a>>8,a>>16,a>>24
+CALL !a::0x03,(!!#==!!!-1?0xC0:0x80)|!!#,(a-$$),(a-$$)>>8
+.reloc::t::f12
+JMP !t::t&0xff,((t>>8)&0x0f)|0x50,(!!#==!!!-1?0xC0:0x80)|!!#,0x04
+.clrreloc::t

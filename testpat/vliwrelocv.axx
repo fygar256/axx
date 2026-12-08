@@ -1,0 +1,30 @@
+/* vliwrelocv.axx -- var の組み方の束に .vliwreloc の式の位置（束の番地＋命令の番号 × 4）と PC の基点 offset、
+/* 型を選ぶ関数を付ける（REL）。加数は束の中の命令の欄へ書き戻す。型の番号はテスト用。vliwrelpos.s で組む。
+.bits::8
+.elfmachine::164::HEXAGON
+.elfclass::32
+.elfrela::0
+.elftype::abs32::6::4
+.elftype::abs16::5::2
+.elftype::pcrel16::99::2::1
+.elftype::f12::40::4
+.elffield::f12::0x0fff
+.elfwidth::4::abs32
+.elfwidth::2::abs16
+.elfextern::abs32
+.elfpcguess::1
+.setsym::R1::1
+.setsym::R2::2
+.setsym::R3::3
+.setsym::R4::4
+.vliw::128::32::0::0::var
+.vliwreloc::!!@*4::offset::slotty
+.func slotty(t, k)
+.return t + 16 * k
+.endfunc
+AD a,b,c::0x01,(!!#==!!!-1?0xC0:0x80)|!!#,a<<4|b,c
+LDI d,!a::0x02,(!!#==!!!-1?0xC0:0x80)|!!#,d,0x10,a,a>>8,a>>16,a>>24
+CALL !a::0x03,(!!#==!!!-1?0xC0:0x80)|!!#,(a-$$),(a-$$)>>8
+.reloc::t::f12
+JMP !t::t&0xff,((t>>8)&0x0f)|0x50,(!!#==!!!-1?0xC0:0x80)|!!#,0x04
+.clrreloc::t

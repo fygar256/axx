@@ -169,6 +169,7 @@ variable nrows
   2dup s" .vliw" str=cs if 2drop 6 exit then
   2dup s" .vliwlayout" str=cs if 2drop 23 exit then
   2dup s" .vliwsub" str=cs if 2drop 24 exit then
+  2dup s" .vliwreloc" str=cs if 2drop 32 exit then
   2dup vsub-level 2 >= if 2drop 31 exit then
   2dup s" .check" str=cs if 2drop 7 exit then
   2dup s" .clrcheck" str=cs if 2drop 8 exit then

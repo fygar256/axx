@@ -397,6 +397,32 @@ vliwrelocf.axx                      the same in a fixed bundle whose slots are
 vliwrelocx.axx                      the same in a little-endian fixed bundle:
                                     the position is the bundle's address plus
                                     the slot number (the IA-64 psABI form)
+vliwrelocw.axx                      .vliwreloc::word: relocations at the
+                                    fields' real byte positions in a fixed
+                                    bundle with a template and a slot order
+                                    opposite to the byte order
+vliwrelocs.axx                      .vliwreloc with the bundle's address as the
+                                    position and a function choosing the type
+                                    from the slot (the Xtensa FLIX form)
+vliwrelocl.axx                      REL in the default IA-64 form: addends
+                                    written back into the fields inside the
+                                    slots of the bundle
+vliwrelocv.axx                      REL in a var bundle with an expression
+                                    position (.vliwreloc::!!@*4::offset) and a
+                                    type function
+vliwrelocerr.axx                    .vliwreloc::word with slots not on whole
+                                    words (a 3-bit template)
+vliwrelocerr2.axx                   .vliwreloc declaration errors: a wrong PC
+                                    base, a function that is not a name, an
+                                    undefined function
+vliwrelocerr3.axx                   REL with an expression position: a field
+                                    crossing two slots
+vliwrelocerr4.axx                   REL with an expression position: a var
+                                    bundle over 256 bits
+vliwslotdir.axx                     later slots and nested instructions are
+                                    matched from the directive state at the
+                                    start of a line (.reloc and .setsym before
+                                    a row do not carry over)
 vliwpos.axx                         !!@, the position after an EPIC:: order
                                     reorders the bundle: a bundle assembled
                                     again when its sequence changes, a list
@@ -432,6 +458,9 @@ vliwsubw.axx                        -o fields inside nested bundles: a 128-bit
                                     extra relocation of a second-level nested
                                     bundle
 vliwsubwr.axx                       the REL version of vliwsubw.axx
+vliwsubwq.axx                       vliwsubwr.axx with .vliwreloc::!!@*16::offset:
+                                    REL fields of nested words written back
+                                    through the outer bundle's slot
 vliwwidth.axx                       .vliwlayout slots of different widths
                                     (12, 8 and 8 bits), order, NOPs, -o
 vliwwidthn.axx                      a nested bundle with slots of different
@@ -1070,6 +1099,18 @@ vliwreloc.s                         for vliwreloc.axx, vliwrelocp.axx,
                                     absolute and PC-relative references to an
                                     external, a local and a data label in the
                                     second and later slots of bundles
+vliwrelpos.s                        for vliwrelocw.axx, vliwrelocs.axx,
+                                    vliwrelocl.axx and vliwrelocv.axx: absolute,
+                                    PC-relative and .reloc field references in
+                                    every slot, a lone instruction, a data
+                                    section
+vliwrelpos_err.s                    for vliwrelocerr.axx to vliwrelocerr4.axx:
+                                    a bundle, a two-slot instruction whose
+                                    field crosses slots, and a 9-instruction
+                                    bundle
+vliwslotdir.s                       for vliwslotdir.axx: bundles whose earlier
+                                    slot hits a row after .setsym and .reloc,
+                                    and a nested bundle
 vliwpos.s                           for vliwpos.axx: bundles of two and three
                                     instructions, reordered and not
 vliwsub2.s                          for vliwsub2.axx: a second-level nested
@@ -1101,7 +1142,8 @@ vliwwordv.s                         for vliwwordv.axx: reordered bundles and a
                                     template word
 vliwmany.s                          for vliwmany.axx: bundles of four and of
                                     twenty instructions
-vliwsubw.s                          for vliwsubw.axx and vliwsubwr.axx: fields
+vliwsubw.s                          for vliwsubw.axx, vliwsubwr.axx and
+                                    vliwsubwq.axx: fields
                                     in a 128-bit nested word, .elfencode with
                                     an external symbol and a local label, an
                                     extra relocation of a second level

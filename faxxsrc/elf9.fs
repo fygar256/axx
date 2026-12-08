@@ -25,7 +25,8 @@ variable h-nest  0 h-nest !         \ 入れ子のバンドルの中の欄の在
 \ 書き替え方: na-op が 0 なら欄を 0 に、1 なら na-sv を欄へ詰め、2 なら .elfencode の関数 (na-ea na-eu) を
 \ (窓の値, na-val) で呼んだ値にする
 variable na-op  create na-sv QB allot  variable na-ea  variable na-eu  create na-val QB allot
-255 256 * cells lazy na-w  255 256 * cells lazy na-i  create na-ib 255 cells allot
+\ 段は入れ子の 255 段と、.vliwreloc の式の位置の束の REL で外に足す 1 段まで
+256 256 * cells lazy na-w  256 256 * cells lazy na-i  create na-ib 256 cells allot
 create na-win 256 cells allot
 \ a の pos から始まる入れ子のバンドルの語の、nest の欄の窓を書き替える。語から段ごとにスロットの命令のバイトを
 \ 取り出し (na-take1)、いちばん内の命令の窓を書いて (na-window)、段ごとに詰め戻す (na-put1)。窓のうち命令の外の
@@ -92,8 +93,8 @@ create na-buf 256 cells allot
 
 \ PC 相対の型 rt の欄が出力の w 番目のワードにあるとき、加数に足す「欄の位置 − 行・バンドルの
 \ 頭 ($$)」。パターンは $$ から数えるので (axx.py の _LineRelocs._field() の _pcd と同じ)。
-\ IA-64 の形のバンドルでは、リンカもバンドルの頭から数えるので差は無い。
-: pcd-q ( rt w -- q ) { rt w } q0 rt mt-pc? vliw-slotb @ 0= and if drop w qn scale* then ;
+\ 束の中では .vliwreloc の PC の基点から (bundle ならリンカもバンドルの頭から数えるので差は無い)。
+: pcd-q ( rt w -- q ) { rt w } q0 rt mt-pc? if drop w vbr-pcw qn scale* then ;
 
 \ .elfresolve: 同じセクションの局所ラベルならリロケーションを出さず値を詰める。処理したら true
 : hint-resolve ( na nu -- done? ) { na nu }
@@ -110,7 +111,7 @@ create na-buf 256 cells allot
   na nu export-labels om-find if false exit then
   na nu weak? if false exit then
   e-sa @ e-su @ rle q>n sec-rel-offset-impl 0= if rle q>n then { lw }
-  vliw-slotb @ if 0 else h-fw @ then field-pw { pw }
+  0 field-pw h-fw @ vbr-pcw + { pw }
   lw qn pw qn q- scale*  h-addq scale* q+  g-fbias @ qn q+  h-rt @ h-fw @ pcd-q q+ { val }
   val g-fsh @ qsar { sv }
   h-field-mask popcount { nb }
@@ -169,6 +170,7 @@ create na-buf 256 cells allot
         panc if q0 else h-addq scale* then pbias qn q+
         panc 0= if prt pw pcd-q q+ then
         pbytes 0 rel-add
+        pw true pmask vbr-fix
       then
     then
   loop ;
@@ -191,6 +193,7 @@ create na-buf 256 cells allot
   h-fw @ h-iw @ + nobj @ <= if h-fw @ h-iw @ g-fm @ words-clear-mask then
   h-fw @ sec-bytes { srh }
   e-sa @ e-su @ srh g-na @ g-nu @ h-rt @ h-addq scale* g-fbias @ qn q+ h-rt @ h-fw @ pcd-q q+ h-ib @ h-fm0 @ rel-add
+  h-fw @ true g-fm @ vbr-fix
   g-na @ g-nu @ srh hint-pairs
   true ;
 
@@ -263,8 +266,8 @@ variable d-raw-q 4 cells allot
   then
   q0 { addend }
   d-rtype @ mt-pc? if
-    \ IA-64 の形のバンドルでは PC はバンドルの頭 (axx.py の _LineRelocs._guess() と同じ)
-    vliw-slotb @ if 0 else g-first @ then { pwo }
+    \ 束の中では PC は .vliwreloc の PC の基点 (bundle ならバンドルの頭。axx.py の _LineRelocs._guess() と同じ)
+    g-first @ vbr-pcw { pwo }
     e-sa @ e-su @ pc @ pwo + sec-rel-offset-impl 0= if pc @ pwo + then { pw }
     v-hint-q { cst }
     raw abs q- pw qn q+ cst q- { pd }
@@ -277,7 +280,8 @@ variable d-raw-q 4 cells allot
     raw abs q- scale* to addend
   then
   mt-rela? if g-first @ g-nw @ words-zero then
-  e-sa @ e-su @ sec-rel g-na @ g-nu @ d-rtype @ addend nbytes 0 rel-add ;
+  e-sa @ e-su @ sec-rel g-na @ g-nu @ d-rtype @ addend nbytes 0 rel-add
+  g-first @ true g-nw @ vbr-full vbr-fix ;
 
 : emit-group ( -- )
   2 g-first @ hint-find dup 0>= if emit-diff-group exit then drop
@@ -340,6 +344,7 @@ variable nvr  variable nvr2
   nsz allocate throw { nc }  h-nest @ nc nsz move  nc rl-nest !
   0 h-nest !
   e-sa @ e-su @ srh g-na @ g-nu @ h-rt @ h-addq scale* g-fbias @ qn q+ h-rt @ h-fw @ pcd-q q+ h-ib @ 0 rel-add
+  h-fw @ true 0 vbr-fix
   g-na @ g-nu @ srh hint-pairs ;
 
 : elf-emit-relocs-impl ( -- )

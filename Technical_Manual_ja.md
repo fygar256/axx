@@ -70,13 +70,13 @@ gforth faxx.fs patfile/z80.axx asmsrc/z80.s -b out.bin
 
 3 つは同じ入力に対して**バイト単位で同一の出力**を生成することを意図しています。
 同梱のパターンファイル、テストソース、`test1` スクリプトは、Paxx と Caxx について
-まさにそれを検証するために存在します。`test1` は同梱の 192 組のパターン/ソースの対を
-両方でアセンブルし（片側 316 回の実行）、結果を `cmp` します。`-b` のイメージのほか、
+まさにそれを検証するために存在します。`test1` は同梱の 202 組のパターン/ソースの対を
+両方でアセンブルし（片側 327 回の実行）、結果を `cmp` します。`-b` のイメージのほか、
 `-V` の翻訳テキスト（`.textmode` の組、`exprmiss.axx`、`regress.axx`）、標準エラーへ
 出た `.echo` の行（`echo.axx`、`ministr.axx`）、`_err.s` と回帰テストの診断、
 リロケーションのテストの ELF オブジェクト、`--elfdesc` の出力も比べます。中核の 16 組は
 `-o`・`-m 3 -f 32 -o`・`-g -o`・`-v`・`-V` でも走らせるので、ELF32/ELF64 の
-オブジェクト、DWARF、リスティング、テキスト出力の経路も比較されます（全 344 組）。
+オブジェクト、DWARF、リスティング、テキスト出力の経路も比較されます（全 355 組）。
 一覧は付録 B にあります。
 
 Faxx は `test1` では走りません。この文書で「両方の実装」と書くときは、`test1` が
@@ -4029,10 +4029,10 @@ ret c           -> d8
 分けて置きます。束は式ではなく命令のワードから組むので、バンドルビット数は 256 ビット（式の整数の幅）を
 超えてもかまいません（8192 まで）。マスクとテンプレートの値は式なので 256 ビットまでです（6.4 節）。
 
-**宣言の置き場所。** VLIW の宣言（`.vliw`・`.vliwlayout`・`.vliwsub` 〜 `.vliwsub255`・`EPIC::`）は、
+**宣言の置き場所。** VLIW の宣言（`.vliw`・`.vliwlayout`・`.vliwreloc`・`.vliwsub` 〜 `.vliwsub255`・`EPIC::`）は、
 パターンファイルのどこに書いてもファイル全体に効きます。axx は行を組む前にファイルの順にそれらを処理し、
 照合の走査では飛ばします。欄がどれも定数（数・16 進・演算子・カンマ、`EPIC::` の `{}` と `!!!!`、
-組み方の語、引用符の NOP、関数名。`EPIC::` のテンプレートの式は何でも）なら 1 回だけ処理します。
+組み方の語、引用符の NOP、関数名。`EPIC::` のテンプレートの式と `.vliwreloc` の位置は何でも）なら 1 回だけ処理します。
 `.setsym` の名前（`#名前`）などの定数でない欄があれば、`.setsym`・`.clearsym`・`.free` と一緒にファイルの
 順に処理し、その位置のシンボルの値で評価します（行ごとに処理し直します）。`.unordered` のファイルは
 3.19 節の順です。
@@ -4193,6 +4193,11 @@ ad r1,r2,r3 !! lod r4,[0x1234]
 ストップビットを設定します。いま組んでいる命令がバンドルの何番目かは `!!#` で読めます
 （4.5 節）。
 
+バンドルのどのスロットの命令も（入れ子のバンドルの命令も）、1 行と同じく、行の頭のディレクティブの
+状態（`.check`・`.reloc`・`.enum`・`.free` の宣言とパターンファイルのシンボル）からパターンを照合します。
+前のスロットを照合したときに処理した宣言（たとえば当たった行の手前の `.reloc`）は、次のスロットへ
+持ち越しません（以前は持ち越していました）。
+
 **束の途中の停止。** `!!!!` の後ろに命令が続くとき、または `!!!!` の直後に `!!` が続くとき、
 `!!!!` はその命令の後ろの停止で、バンドルは続きます。どの命令の後ろに停止があるかは `EPIC::` の
 照合に使われ（4.2 節）、`!!!!` の値は束の最後の命令の後ろの停止だけを表します。
@@ -4269,7 +4274,7 @@ r5 = add(r6,r7) !! r0 = add(r0,#1) !!& r1 = memw(r2+#4)
   `.vliwsub` の無いパターンファイルの `!!&` はエラーです。`fixed`・`var`・`pack` のどの組み方でも
   使えます。
 - 中の命令にも `-o` のリロケーションが付きます。付き方は 4.7 節にあります。
-- VLIW の宣言（`.vliw`・`.vliwlayout`・`.vliwsub` 〜 `.vliwsub255`・`EPIC::`）は、パターンファイルの
+- VLIW の宣言（`.vliw`・`.vliwlayout`・`.vliwreloc`・`.vliwsub` 〜 `.vliwsub255`・`EPIC::`）は、パターンファイルの
   どこに書いてもファイル全体に効きます（4.1 節）。
 
 **2 段以上の入れ子。** `!!&(2)` は 2 段目、`!!&(3)` は 3 段目 … の区切りで、深い段ほど強く結びます。
@@ -4394,36 +4399,84 @@ NOP の命令）を `vliwmode.s` で組む例が同梱されています。
 ### 4.7 バンドルの中のリロケーション（`-o`）
 
 `-o` では、バンドルのどのスロットの欄にも、ふつうの行（8 章）と同じ規則でリロケーションが
-付きます。リロケーションの位置は、そのスロットのバンドルの中の位置から決まります。
+付きます。リロケーションの位置（`r_offset`）と PC 相対の欄の基点は、そのスロットのバンドルの中の
+位置から、`.vliwreloc`（下）で宣言した決め方で決まります。
 
 - `var`・`pack` のバンドルはいつでも付けられます。`pack` で埋めたバンドルは、組み直した
   後の位置に付きます。
-- `fixed` のバンドルで、スロットがソースの順にバイト単位で並ぶ形 — テンプレートビット数 0、
-  命令ビット数が 8 の倍数、バンドルビット数がスロットの数 × 命令ビット数で、命令ビット数が
-  正なら `.bits::big`、負ならリトルエンディアン — は、ほかの組み方と同じくバイト位置に付けます。
-- それ以外の形（テンプレートのある EPIC、ビット単位で詰めるスロット、スロットの並びとバイト順が
-  逆の束）は、Intel Itanium の psABI と同じく、リロケーションの位置（`r_offset`）を **バンドルの
-  番地＋スロットの番号**（0、1、2…）にします。欄の消し方（RELA）と書き戻し（REL）は、パターンが
-  そのスロットに出したバイト列（命令のビット数を切り上げたバイト数）の中で行うので、`.elffield` の
-  マスクとオフセットはスロットの中で数えます。PC 相対の欄はバンドルの頭から数えるものとし、加数は
-  「オペランド − ラベル」です（Itanium のリンカは `r_offset & ~3`、つまりバンドルの番地を P に
-  します）。2 スロットにまたがる命令（Itanium の `movl`）は、最初に参照の現れたスロットの番号です。
-  以前はこの形でラベルを読むバンドルはエラーでした。
+- `.vliwreloc` が無ければ、決め方は次のとおりです。
+  - `var`・`pack` のバンドルと、`fixed` のバンドルでスロットがソースの順にバイト単位で並ぶ形 —
+    テンプレートビット数 0、命令ビット数がワードのビット数の倍数、バンドルビット数がスロットの数 ×
+    命令ビット数で、命令ビット数が正なら `.bits::big`、負ならリトルエンディアン — は、ふつうの行と
+    同じく欄のバイト位置です（`.vliwreloc::word::offset` と同じ）。
+  - それ以外の `fixed` の形（テンプレートのある EPIC、ビット単位で詰めるスロット、スロットの並びと
+    バイト順が逆の束、`.vliwlayout` の束）は、Intel Itanium の psABI と同じく **バンドルの番地＋
+    スロットの番号**（0、1、2…）で、PC 相対の欄はバンドルの頭から数え、加数は「オペランド −
+    ラベル」です（`.vliwreloc::!!@::bundle` と同じ。Itanium のリンカは `r_offset & ~3`、つまり
+    バンドルの番地を P にします）。
+- 欄の消し方（RELA）は、パターンがそのスロットに出したバイト列（命令のビット数を切り上げた
+  バイト数）の中で行うので、`.elffield` のマスクとオフセットはスロットの中で数えます。位置が
+  式の束の REL の書き戻しは、バンドルの値からそのスロットの命令を取り出し、その中の欄へ加数を
+  書いて詰め戻します（入れ子のバンドルの語の欄と同じ扱い）。2 スロットにまたがる命令（Itanium の
+  `movl`）は、最初に参照の現れたスロットの番号です。
 - 同じラベルを読む欄でも、スロットが違えば別の欄として扱います。
 - パケットの頭からの距離（`label-$$`）を PC 相対の型にするには、ふつうの行と同じく
   `.elfpcguess::1` か `.reloc` の型を使います。加数はリンク後に欄がパターンの計算した値に
   なるように決まります。
 - `.elffield` を持つ PC 相対の型（命令の欄）も同じです。パターンは欄の値を `$$`（パケットの
   頭）から数えるので、欄がパケットの頭に無いとき（2 つ目以降のスロット、`.elffield` の
-  オフセットや `@4` の追加の再配置で後ろの語にある欄）は、その差を加数に足します。
+  オフセットや `@4` の追加の再配置で後ろの語にある欄）は、その差を加数に足します（束の中では
+  PC の基点が `offset` のとき。差はリロケーションの位置とバンドルの頭の差です）。
   `.elfresolve` で同じセクションの局所ラベルを axx が解決するときも同じ値を欄に入れます。
   欄が行の頭にあるふつうの機種では差は 0 です。
 - `.vliw` のあるパターンファイルでも、`.dd ext` などのデータの指令の行はふつうの行と同じく
   リロケーションが付きます（`-g` の行の対応と `-v` の一覧にも出ます）。
 
+**決め方の宣言（`.vliwreloc`）。** 束の中のリロケーションの位置・PC 相対の基点・型は、機種の
+psABI に合わせてパターンファイルで宣言します。
+
+```
+.vliwreloc::<位置>[::<PC の基点>[::<関数>]]
+.vliwreloc::!!@::bundle            /* IA-64（既定の Itanium の形と同じ）
+.vliwreloc::0::bundle::slotty      /* Xtensa FLIX の形（位置は束の番地、スロットは型で表す）
+.vliwreloc::word                   /* 欄の本当のバイト位置
+```
+
+- 位置が `word` なら、欄の本当のバイト（ワード）位置です。スロットの命令がバンドルのワードに
+  そろって置かれる（スロットのビットが続いていて、ワードの境目から始まり、幅がワードの倍数）
+  ことが要り、そうならテンプレートのある束やスロットの並びとバイト順が逆の束でも使えます。そろわない
+  スロットの欄はエラーです（*slot k of the bundle does not lie on whole words, so 'word' cannot
+  place a relocation in it.*）。
+- それ以外の位置は式で、リロケーションの位置は **バンドルの番地＋式の値**（バイト）です。式の
+  `!!@`（と `!!#`）は欄のあるスロットの番号です（`var`・`pack` では並べた後の命令の番号）。式は
+  束ごとに評価するので、シンボルや `#名前` のグローバルも読めます。
+- PC の基点は、PC 相対の欄をリンカがどこから数えるかです。`bundle` はバンドルの頭（加数は
+  パターンが `$$` から数えた値のまま）、`offset` はリロケーションの位置（加数に「位置 − バンドルの
+  頭」を足す。ワードが 8 ビットでない機種ではワードに切り捨て）です。省くと、位置が `word` なら
+  `offset`、式なら `bundle` です。
+- 関数を書くと、束の中のどのリロケーションの型も、ミニ言語の関数に（型の番号, スロットの番号）を
+  渡して返った番号にします。Xtensa の `R_XTENSA_SLOT0_OP` 〜 `SLOT14_OP` のように、スロットで型が
+  変わる機種のためです。REL で加数を書き戻すときは返った型の `.elffield`・`.elfencode` を使うので、
+  返す型にも元の型と同じ欄を宣言してください。定義の無い関数はエラーです（*no function named*）。
+- 位置を省いた `.vliwreloc` は既定の決め方に戻します。宣言は `.vliw` と同じく、位置によらず
+  ファイル全体に効きます（4.1 節）。
+- 位置が式の束の REL の書き戻しは、バンドルの値の中のスロットのビットで行うので、バンドルは
+  256 ビットまでです（超えればエラー *REL writes the addends back only into a bundle of at most 256
+  bits*）。欄がスロットをまたぐとき（2 スロットの命令で、1 つ目のスロットから始まる欄）も書き戻せ
+  ないのでエラーです（*a relocated field crosses slot k of the bundle*）。
+- 入れ子のバンドル（`.vliwsub`）の語の欄は、語の頭のワードの位置に外の束の決め方で付きます。
+
+```
+.vliw::128::32::0::0x7f000000
+.vliwreloc::0::bundle::slotty
+.func slotty(t, k)
+.return t + 16 * k                 /* スロット k の型は 元の型 + 16k
+.endfunc
+```
+
 **並べ替えた束。** `EPIC::` の並べ方で命令を並べ替えた束でも、リロケーションは命令が動いた先の
 スロットの位置に付きます（2 スロット以上の命令はまとまりで動きます）。テンプレートのある束なので、
-位置はバンドルの番地＋スロットの番号です。
+既定の位置はバンドルの番地＋スロットの番号です。
 
 **入れ子のバンドルの中（`.vliwsub`）。** 副命令の参照は、組んだ入れ子のバンドルの語の中へ移します。
 
@@ -4456,7 +4509,12 @@ NOP の命令）を `vliwmode.s` で組む例が同梱されています。
 
 `vliwreloc.axx`（var）・`vliwrelocp.axx`（pack）・`vliwrelocf.axx`（fixed のバイト単位の形）・
 `vliwrelocx.axx`（fixed のリトルエンディアンの形。バンドルの番地＋スロットの番号）を `vliwreloc.s`
-で組む例が同梱されています。実機種の例は `itanium.axx` です（4.11 節）。
+で組む例が同梱されています。`.vliwreloc` の例は、`vliwrelocw.axx`（`word`。テンプレートのある、
+スロットの並びとバイト順が逆の束）・`vliwrelocs.axx`（束の番地と型を選ぶ関数）・`vliwrelocl.axx`
+（REL の既定の形の書き戻し）・`vliwrelocv.axx`（var の REL、式の位置と `offset`）を `vliwrelpos.s`
+で、`vliwsubwq.axx`（入れ子の語の欄の REL）を `vliwsubw.s` で、誤りの `vliwrelocerr.axx` 〜
+`vliwrelocerr4.axx` を `vliwrelpos_err.s` で組みます。`vliwslotdir.axx` を `vliwslotdir.s` で組む例は、
+スロットごとにディレクティブの状態を戻すこと（4.4 節）を `-b` と `-o` で確かめます。実機種の例は `itanium.axx` です（4.11 節）。
 
 ### 4.8 エンディアン
 
@@ -5592,6 +5650,8 @@ label3	2
 | var・pack でテンプレートビット数が 8 の倍数でないか、バンドル・命令のビット数が 8 の正の倍数でないか、どれかがワード（`.bits`）のビット数の倍数でない | *the var and pack modes need ...* |
 | NOP の命令が組めないか、1 スロットの長さと違う | *the NOP instruction '...' does not assemble* / *takes N byte(s) but a slot holds M* |
 | `.vliwlayout`・`.vliwsub` のスロットのマスクの立っているビットが命令のビット数を超える・マスクが 256 個を超える（4.1・4.4 節） | *a slot mask must have 1 to N bits set (the instruction bits).* / *at most 256 slot masks.* |
+| `.vliwreloc` の PC の基点が `bundle`・`offset` でない・関数が名前でない・定義の無い関数（4.7 節） | *the PC base must be bundle or offset, got 'X'.* / *the function must be a name, got 'X'.* / *no function named 'X'.* |
+| `.vliwreloc::word` でスロットがバンドルのワードにそろわない・位置が式の束の REL で欄がスロットをまたぐ・バンドルが 256 ビットを超える（4.7 節） | *slot k of the bundle does not lie on whole words, so 'word' cannot place a relocation in it.* / *a relocated field crosses slot k of the bundle, so REL cannot write its addend back.* / *REL writes the addends back only into a bundle of at most 256 bits (this one has N).* |
 | `.vliwlayout` の束の命令がスロットの境目で終わらない・入れ子の命令のバイト数がそのスロットと違う（4.1・4.4 節） | *an instruction of N byte(s) does not end on a slot boundary of the .vliwlayout bundle.* / *a nested bundle holds at most N instruction(s), each of the bytes of its slot (...).* |
 | 宣言の無い段の入れ子の区切り（`!!&(2)` に `.vliwsub2` が無いなど。4.4 節） | *'!!&(2)' joins the instructions of a nested bundle of level 2, but the pattern file has no .vliwsub2.* |
 | テンプレートの式・束の中の命令の式の `変数[k]` の k が束の命令の数の外か、`]` が無い（4.2 節） | *'...[k]' in the template is out of range ...* / *'...[k]' is out of range ...* / *'...[': missing ']'.* |
@@ -5986,6 +6046,7 @@ x86_64 パターンファイルは
 | **vliwsubx.axx** | 1.5 KB | 48 | **vliwsubx.s**、**vliwsubx_err.s** | 入れ子のバンドルの中の `.reloc` の追加の再配置（`型@k`。関数が語の前に出したワードに付く。4.7 節）と、その誤り。テスト専用 |
 | **vliwsubw.axx** | 1.9 KB | 43 | **vliwsubw.s** | 入れ子のバンドルの中の `-o` の欄: 128 ビットの語、`.elfencode`・`.elfresolve` の型、2 段目の入れ子の追加の再配置（4.7 節）。テスト専用 |
 | **vliwsubwr.axx** | 1.9 KB | 43 | **vliwsubw.s** | `vliwsubw.axx` の REL 版（加数を欄へ書き戻す）。テスト専用 |
+| **vliwsubwq.axx** | 1.3 KB | 39 | **vliwsubw.s** | `vliwsubwr.axx` に `.vliwreloc::!!@*16::offset` を足したもの。入れ子の語の欄の加数を、束の値から命令と段ごとの語を取り出して書き戻す（4.7 節）。テスト専用 |
 | **vliwwidth.axx** | 1.0 KB | 25 | **vliwwidth.s**、**vliwwidth_err.s** | `.vliwlayout` の幅の違うスロット（12・8・8 ビット）、並べ方、NOP、`-o` の位置（4.1 節）と、その誤り。テスト専用 |
 | **vliwwidthn.axx** | 691 B | 11 | **vliwwidthn.s**、**vliwwidthn_err.s** | 幅の違うスロットの入れ子のバンドル（16・4 ビット。4.4 節）と、その誤り。テスト専用 |
 | **vliwmany.axx** | 566 B | 7 | **vliwmany.s** | 17 個以上（20 個）のスロットの `.vliwlayout`（4.1 節）。テスト専用 |
@@ -6008,6 +6069,12 @@ x86_64 パターンファイルは
 | **vliwrelocp.axx** | 900 B | 20 | **vliwreloc.s** | 同じく pack の組み方。埋めた後ろへ移ったバンドルのリロケーション。テスト専用 |
 | **vliwrelocf.axx** | 902 B | 19 | **vliwreloc.s** | 同じく、スロットがソースの順にバイト単位で並ぶ fixed のバンドル。テスト専用 |
 | **vliwrelocx.axx** | 1.1 KB | 23 | **vliwreloc.s** | 同じく、リトルエンディアンの fixed のバンドル。位置はバンドルの番地＋スロットの番号（4.7 節）。テスト専用 |
+| **vliwrelocw.axx** | 1.2 KB | 31 | **vliwrelpos.s** | `.vliwreloc::word`: テンプレートのある、スロットの並びとバイト順が逆の fixed の束で、欄の本当のバイト位置にリロケーションを付ける（4.7 節）。テスト専用 |
+| **vliwrelocs.axx** | 981 B | 30 | **vliwrelpos.s** | `.vliwreloc` の位置を束の番地にし、関数でスロットから型を選ぶ（Xtensa FLIX の形、4.7 節）。テスト専用 |
+| **vliwrelocl.axx** | 991 B | 27 | **vliwrelpos.s** | REL の束の既定の形（バンドルの番地＋スロットの番号）で、加数をスロットの中の欄へ書き戻す（4.7 節）。テスト専用 |
+| **vliwrelocv.axx** | 981 B | 30 | **vliwrelpos.s** | var の束の REL で、`.vliwreloc` の式の位置・PC の基点 `offset`・型を選ぶ関数（4.7 節）。テスト専用 |
+| **vliwrelocerr.axx**・**vliwrelocerr2.axx**・**vliwrelocerr3.axx**・**vliwrelocerr4.axx** | 771 B・715 B・629 B・550 B | 20・19・17・16 | **vliwrelpos_err.s** | `.vliwreloc` の誤り: `word` でワードにそろわないスロット、PC の基点と関数の名前の誤り・定義の無い関数、REL で欄がスロットをまたぐ、REL で 256 ビットを超える束（4.7 節）。テスト専用 |
+| **vliwslotdir.axx** | 1.0 KB | 29 | **vliwslotdir.s** | 束の 2 つ目以降のスロットと入れ子の命令も、行の頭のディレクティブの状態（`.reloc`・`.setsym` など）から照合する（4.4 節）。テスト専用 |
 | **vliwlow.axx** | 800 B | 13 | **vliwlow.s** | `.vliw` の負の命令ビット数（スロット 0 を下位に）と束の途中の停止、`EPIC::` の索引の後ろの `!!!!`（4.1・4.2・4.4 節）。テスト専用 |
 | **vliwgen.axx** | 679 B | 14 | **vliwgen.s**、**vliwgen_err.s** | `EPIC::` の索引の集合と並べ方（`sort` と番号の並び）、束の途中の停止、`.vliwlayout` の飛び飛びの欄（4.1・4.2 節）。テスト専用 |
 | **vliwdir_err.axx** | 505 B | 15 | **vliwgen_err.s** | `EPIC::`・`.vliwlayout`・`.vliwsub` の宣言の誤り。テスト専用 |
@@ -6167,7 +6234,7 @@ llvm-mc と同じく絶対のデータ型のリロケーションになります
 `-b` の像で比較します。`vliwmode.s`（`vliwvar.axx`・`vliwpack.axx`・`vliwnop.axx`）は `.vliw` の組み方と
 NOP の命令（4.6 節）を `-b` の像で、`vliwpack.axx` では埋めた後ろへ移るラベルと `$$` を `-v` の一覧でも比較し、
 `vliwmode_err.s`（`vliwmode_err.axx`）はその誤りの診断を比較します。`vliwpos.s`（`vliwpos.axx`）は並べ替えた後の位置 `!!@`（4.5 節）を `-b` で、`vliwsub2.s`（`vliwsub2.axx`）は 2 段の入れ子（4.4 節）を `-b` と `-o` の ELF で、`vliwsub2_err.s` はその誤りの診断を比較します。`vliwsubx.s`（`vliwsubx.axx`）は入れ子の中の `.reloc` の追加の再配置（4.7 節）を `-o` の ELF で、`vliwsubx_err.s` はその誤りの診断を比較します。`vliwsubw.s` は入れ子の中の `-o` の欄（4.7 節）を `vliwsubw.axx`（RELA）の `-o` と `-b`、`vliwsubwr.axx`（REL）の `-o` で、`vliwwidth.s`（`vliwwidth.axx`）は幅の違うスロット（4.1 節）を `-b` と `-o` で、`vliwwidth_err.s` はその誤りの診断を、`vliwwidthn.s`（`vliwwidthn.axx`）は幅の違うスロットの入れ子（4.4 節）を `-b` で、`vliwwidthn_err.s` はその誤りの診断を、`vliwmany.s`（`vliwmany.axx`）は 20 個のスロットを `-b` で、`vliwsub.s` は `vliwlate.axx`（宣言を後ろに書いたもの。4.1 節）と `vliwlated.axx`（定数でない宣言を後ろに書いたもの）でも `-b` で比較します。`vliwword.s`（`vliwword.axx`）は 16 ビットのワードの束と入れ子を `-b` と `-o` で、`vliwwordv.s`・`vliwwordp.s`・`vliwwordl.s` は 16 ビットのワードの var・pack と 12 ビットのワードの `.vliwlayout` を、`vliwbig.s` は 520 ビットの束を、`vliwstop.s` は 80 命令の束の途中の停止を、`vliwdeep.s` は 12 段の入れ子を、`vliwopr.s`（`vliwopr.axx`）は束の中の命令の式の `変数[k]` を `-b` で、`vliwopr_err.s` はその誤りの診断を比較します。`vliwtplop.s`（`vliwtplop.axx`）と `vliwtplopn.s`（`vliwtplopn.axx`）はオペランドを読むテンプレート（4.2 節）を `-b` で、`vliwtplop_err.s` はその誤りの診断を比較します。`vliwmode.s` は `vliwpackt.axx`（命令の後ろのテンプレート）でも `-b` で、`vliwvart.s`（`vliwvart.axx`）は命令の前のテンプレートを `-o` の ELF と `-b` で比較します（4.6 節）。`vliwreloc.s` は、バンドルの中のリロケーション（4.7 節）を
-`vliwreloc.axx`・`vliwrelocp.axx`・`vliwrelocf.axx`・`vliwrelocx.axx`（バンドルの番地＋スロットの番号の形）の `-o` の ELF で比較し、`vliwlow.s` は負の命令ビット数と束の途中の停止（4.1・4.2・4.4 節）を `-b` で比較します。`vliwgen.s`（`vliwgen.axx`）は `EPIC::` の索引の集合と並べ方、`.vliwlayout`（4.1・4.2 節）を `-b` で比較し、`vliwgen_err.s` は `vliwgen.axx` の診断と `vliwdir_err.axx` の宣言の誤りの診断を比較します。`vliwsub.s` は入れ子のバンドル `!!&`（4.4 節）を `vliwsub.axx`（関数あり）と `vliwsubn.axx`（関数なし）の `-b` で、`vliwsub_err.s` はその診断を比較します。`vliwrelocr.s`（`vliwrelocr.axx`）は並べ替える束の中のリロケーション（4.2・4.7 節）を `-o` の ELF と `-b` で、`vliwsubr.s` は入れ子のバンドルの中のリロケーション（4.7 節）を `vliwsubr.axx`（語をそのまま出す）と `vliwsubrf.axx`（関数が語を出す）の `-o` の ELF で、`vliwsubr_err.s`（`vliwsubrf.axx`）はその誤りの診断を比較します。`letglobal.s` はミニ言語のグローバル（3.15 節）を `-b` の
+`vliwreloc.axx`・`vliwrelocp.axx`・`vliwrelocf.axx`・`vliwrelocx.axx`（バンドルの番地＋スロットの番号の形）の `-o` の ELF で比較し、`vliwlow.s` は負の命令ビット数と束の途中の停止（4.1・4.2・4.4 節）を `-b` で比較します。`vliwgen.s`（`vliwgen.axx`）は `EPIC::` の索引の集合と並べ方、`.vliwlayout`（4.1・4.2 節）を `-b` で比較し、`vliwgen_err.s` は `vliwgen.axx` の診断と `vliwdir_err.axx` の宣言の誤りの診断を比較します。`vliwsub.s` は入れ子のバンドル `!!&`（4.4 節）を `vliwsub.axx`（関数あり）と `vliwsubn.axx`（関数なし）の `-b` で、`vliwsub_err.s` はその診断を比較します。`vliwrelocr.s`（`vliwrelocr.axx`）は並べ替える束の中のリロケーション（4.2・4.7 節）を `-o` の ELF と `-b` で、`vliwsubr.s` は入れ子のバンドルの中のリロケーション（4.7 節）を `vliwsubr.axx`（語をそのまま出す）と `vliwsubrf.axx`（関数が語を出す）の `-o` の ELF で、`vliwsubr_err.s`（`vliwsubrf.axx`）はその誤りの診断を比較します。`vliwrelpos.s` は束の中のリロケーションの決め方 `.vliwreloc`（4.7 節）を `vliwrelocw.axx`・`vliwrelocs.axx`・`vliwrelocl.axx`・`vliwrelocv.axx` の `-o` の ELF で、`vliwsubw.s` は `vliwsubwq.axx` の `-o` の ELF でも比較し、`vliwrelpos_err.s` は `vliwrelocerr.axx` 〜 `vliwrelocerr4.axx` の誤りの診断を比較します。`vliwslotdir.s`（`vliwslotdir.axx`）はスロットごとに戻すディレクティブの状態（4.4 節）を `-b` と `-o` の ELF で比較します。`letglobal.s` はミニ言語のグローバル（3.15 節）を `-b` の
 イメージと `-v` の一覧で、`letglobal_err.s` は `letglobal_err.axx` と `letdecl_err.axx` で組んだ
 誤りの診断を比較します。`arrcat.s` は配列どうしの `+` を `-b` で、`arrcat_err.s` はその誤りの
 診断を、`labelcolon.s` は行頭のラベルの判定を `-v` の一覧で比較します。`hexagon.s` は Hexagon の
@@ -6185,7 +6252,7 @@ NOP の命令（4.6 節）を `-b` の像で、`vliwpack.axx` では埋めた後
 `-b` だけでは一度も比較されない経路を通すために、`-o`（ELF64）、`-m 3 -f 32 -o`
 （ELF32）、`-g -o`（DWARF 付き）、`-v`（リスティング）、`-V`（テキスト出力）
 でも走らせて突き合わせます（`-o` の ELF はパターンの機種のもので、`.elfmachine` が無ければ x86-64 の ELF64）。`elfcfi` は ELF32（`-m 3 -f 32`、REL）でも比較します。
-比較は全部で 344 組です。
+比較は全部で 355 組です。
 
 `-g` を比較するときは、両実装を必ず同じディレクトリで走らせてください。DWARF は
 `DW_AT_comp_dir` にカレントディレクトリを埋めるので、別の場所で走らせると中身が
@@ -6220,8 +6287,8 @@ NOP の命令（4.6 節）を `-b` の像で、`vliwpack.axx` では埋めた後
 | `format_of_exp_imp_file` | エクスポート/インポートファイル形式 |
 | `axx.1.gz` | man ページ |
 
-`test1` は同梱の 192 組のパターン/ソースの対を Paxx と Caxx でアセンブルし、結果を比較します
-（比較は全部で 344 組。何を比べるかは付録 B にあります）。
+`test1` は同梱の 202 組のパターン/ソースの対を Paxx と Caxx でアセンブルし、結果を比較します
+（比較は全部で 355 組。何を比べるかは付録 B にあります）。
 
 ### C.2 外部
 

@@ -1,0 +1,39 @@
+/* vliwsubwq.axx -- vliwsubwr.axx（REL）に .vliwreloc::!!@*16::offset を足したもの。リロケーションの位置は束の番地＋
+/* 命令の番号 × 16 になり、入れ子の語の欄の加数は、束の値から命令（var では命令がスロット）を取り出し、さらに入れ子の
+/* 段ごとに取り出して書き戻す（.text は vliwsubwr.axx と同じになる）。vliwsubw.s で組む。
+.bits::8
+.elfmachine::164::HEXAGON
+.elfclass::32
+.elfrela::0
+.elftype::abs32::6::4
+.elftype::f8::8::1
+.elffield::f8::0xff
+.elftype::e8::15::1::1
+.elffield::e8::0xff
+.elfencode::e8::enc
+.elfresolve::e8
+.elftype::h8::30::1
+.elffield::h8::0xff::2
+.elftype::x8::28::1
+.elffield::x8::0xff
+.elfwidth::4::abs32
+.vliw::256::128::0::0::var
+.vliwreloc::!!@*16::offset
+.vliwsub::128::32::0xf0000000000000000000000000000000::0x0ffffffff0000000000000000000000,0xffff
+.vliwsub2::16::8::0::0xff00,0x00ff::g2
+EPIC::0,{1,2}::0x7
+EPIC::{1,2}::0x3
+EPIC::3,3::0::sort
+.reloc::f::f8
+.reloc::e::e8
+.reloc::h::h8::0xff::x8@0
+F !f :: :: f&0xff,0x11 :: 1
+E !e :: :: e&0xff,0x22 :: 2
+H !h :: :: h&0xff :: 3
+W !a :: :: a,a>>8,a>>16,a>>24
+.func enc(iv, v)
+.return (iv & 0xffffff00) | ((v & 15) << 4) | ((v >> 4) & 15)
+.endfunc
+.func g2(w, n, c)
+.return [0x5a, 0xa5, w & 0xff, (w >> 8) & 0xff]
+.endfunc

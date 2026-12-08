@@ -5,7 +5,7 @@ decimal
 \ ---- .unordered ----
 : is-first-kind? ( kind -- f )          \ .unordered .symbolc .bits .padding .vliw .passthru .eol .textmode
   dup 20 = over 5 = or over 4 = or over 3 = or over 6 = or over 13 = or over 14 = or
-  over 23 = or over 24 = or over 31 = or swap 15 = or ;
+  over 23 = or over 24 = or over 31 = or over 32 = or swap 15 = or ;
 : is-banned-kind? ( kind -- f ) dup 2 = over 8 = or over 17 = or over 10 = or swap 12 = or ;
 : kind-name ( kind -- a u )
   case
@@ -16,7 +16,7 @@ decimal
     17 of s" .clrenum" endof 18 of s" .error" endof    19 of s" .echo" endof    20 of s" .unordered" endof
     21 of s" EPIC" endof     22 of s" .as" endof
     23 of s" .vliwlayout" endof  24 of s" .vliwsub" endof
-    31 of s" .vliwsub2" endof
+    31 of s" .vliwsub2" endof  32 of s" .vliwreloc" endof
     drop s" " 0
   endcase ;
 

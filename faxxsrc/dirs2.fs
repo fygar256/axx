@@ -463,6 +463,33 @@ create vm-t QB allot  create vm-s VLIW-MAXMASK QB * allot
   fa VG-FN vg fu move  fu VG-FNU vg !
   vm-t VG-ST vg q!  vm-s ns vmask-intern VG-SS vg ! ;
 : exec-vliwsub ( row -- ) s" .vliwsub" vliwsub-impl ;
+
+\ `.vliwreloc` の行の (位置, PC の基点, 関数) の綴り。欄が 1 つ (`.vliwreloc::word`) なら第 2 欄に入っている
+\ (axx.py の _vliwreloc_fields())
+: vliwreloc-fields ( row -- pa pu ba bu fa fu ) { r }
+  r 1 rf nip 0= if r 2 rf s" " s" " exit then
+  r 1 rf r 2 rf r 3 rf ;
+\ `.vliwreloc::<位置>[::<PC の基点>[::<関数>]]` — 束の中のリロケーションの決め方。位置は word (欄の本当の
+\ ワード位置) か式 (束の番地からのバイト。式の !!@ はスロットの番号)、PC の基点は bundle か offset (省けば
+\ word なら offset、式なら bundle)、関数は (型, スロットの番号) → 型。位置を省けば既定に戻す
+\ (axx.py の vliwreloc() と同じ)
+: exec-vliwreloc ( row -- ) { r }
+  r vliwreloc-fields vliw-trim { fa fu } vliw-trim { ba bu } vliw-trim { pa pu }
+  pu 0= if false VG-HASR vg !  exit then
+  pa pu s" word" str=ci { word }
+  bu 0= if word else
+    ba bu s" bundle" str=ci if false else
+      ba bu s" offset" str=ci if true else
+        mb-reset s"  error - .vliwreloc: the PC base must be bundle or offset, got '" mb+ ba bu mb+ s" '." mb+ mb-get diag-e exit
+      then
+    then
+  then { pcoff }
+  fa fu lower-name? 0= if
+    mb-reset s"  error - .vliwreloc: the function must be a name, got '" mb+ fa fu mb+ s" '." mb+ mb-get diag-e exit
+  then
+  true VG-HASR vg !  word VG-RWORD vg !  pcoff VG-RPCOFF vg !
+  word if s" " else pa pu intern then VG-RPOS vg cell+ ! VG-RPOS vg !
+  fa fu intern VG-RFN vg cell+ ! VG-RFN vg ! ;
 \ `.vliwsub2` 〜 `.vliwsub255`: 段 lv の入れ子の宣言 (書き方は .vliwsub と同じ)。1 段目の欄で読んでから、段の
 \ 宣言の表を写して段 lv を替え (同じ中身の表にまとめる)、1 段目の欄を元へ戻す
 create vsub-tmp SUBDSZ allot

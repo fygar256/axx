@@ -1,0 +1,19 @@
+/* vliwrelocerr2.axx -- .vliwreloc の宣言の誤り: PC の基点が bundle・offset でない、関数が名前でない、
+/* 定義の無い関数（リロケーションのある束ごとにエラー）。vliwrelpos_err.s で組む（-o）。
+.bits::8
+.elfmachine::164::HEXAGON
+.elfclass::32
+.elfrela::1
+.elftype::abs32::6::4
+.elfwidth::4::abs32
+.elfextern::abs32
+.setsym::R1::1
+.setsym::R2::2
+.setsym::R3::3
+.vliw::128::32::0::0x7f000000
+.vliwreloc::0::up
+.vliwreloc::0::bundle::Slot-Type
+.vliwreloc::!!@::bundle::nofunc
+AD a,b,c::0x01,(!!#==!!!-1?0xC0:0x80)|!!#,a<<4|b,c
+LDI d,!a::0x02,(!!#==!!!-1?0xC0:0x80)|!!#,d,0x10,a,a>>8,a>>16,a>>24
+LDX d,!a::0x05,(!!#==!!!-1?0xC0:0x80)|!!#,a,a>>8,a>>16,a>>24,d,0x10

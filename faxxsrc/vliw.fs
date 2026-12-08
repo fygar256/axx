@@ -27,6 +27,10 @@ defer vliw-shift ( n -- )
 \ (段 lv の入れ子の命令 j のワード d は仮のワード位置 (lv << 20) + (j << 12) + d に積む)
 defer vliw-subdiscard ( base -- )
 : vliw-subdiscard-nnv8 drop ; bind vliw-subdiscard-nnv8 vliw-subdiscard
+\ vbr-check: `.vliwreloc` の関数があるかと、位置が式の束の REL の大きさを確かめる (elf8.fs が結ぶ。だめなら
+\ 診断して false)
+defer vbr-check ( -- ok )
+: vbr-check-nnv9 true ; bind vbr-check-nnv9 vbr-check
 
 : vb-append ( -- )
   nobj @ 0 ?do
@@ -289,21 +293,60 @@ variable vb-moved                    \ 並べ替えたか (並べ替えたら i 
     i vnopw qun  vbuf vb-nv @ QB * + q!  1 vb-nv +!
   loop
   true ;
-\ スロットがソースの順にバイト単位で並ぶ形 (テンプレートが無く、命令のビット数が 8 の倍数で、
-\ バンドルに余りが無く、スロット 0 が上位ならビッグエンディアン、下位ならリトルエンディアン) は、
-\ ワード位置のままリロケーションを付ける。ほかの形は IA-64 の psABI と同じく、位置をバンドルの
-\ 番地 + スロットの番号にし、PC 相対の欄はバンドルの頭から数える (axx.py の vliwprocess() と同じ)
+\ 束のリロケーションの位置の決め方を作る (axx.py の VLIWProcessor._vbundle()、caxx.c の vliw_bundle_new())。
+\ vbr-n・vbr-nb・vbr-lm とスロットごとの欄 (vbr@ の 0〜4) を入れてから呼ぶ。.vliwreloc が無ければ auto なら
+\ 欄のワード位置、偽ならバンドルの番地 + スロットの番号 (PC 相対はバンドルの頭から)。宣言の位置が式なら、
+\ スロットごとに !!@ (と !!#) をスロットの番号にして評価する。作れなければ診断を出して false
+: vbr-make ( auto -- ok ) { au }
+  VG-HASR vg @ 0= if
+    au vbr-word !  au vbr-pcoff !  0 vbr-fu !
+    vbr-n @ 0 ?do i i 5 vbr@ ! loop
+    true exit
+  then
+  vbr-check 0= if false exit then
+  VG-RWORD vg @ vbr-word !  VG-RPCOFF vg @ vbr-pcoff !
+  VG-RFN vg @ vbr-fa !  VG-RFN vg cell+ @ vbr-fu !
+  vbr-word @ 0= if
+    vliw-pos @ { p0 }  vliw-pos-used @ { u0 }  vliw-slot @ { s0 }
+    undef-flag @ { prior }  false undef-flag !
+    vbr-n @ 0 ?do
+      i vliw-pos !  i vliw-slot !
+      VG-RPOS vg @ VG-RPOS vg cell+ @ 0 expr-pat drop q>n i 5 vbr@ !
+    loop
+    p0 vliw-pos !  u0 vliw-pos-used !  s0 vliw-slot !
+    undef-flag @ report? and if true had-error ! then
+    prior undef-flag @ or undef-flag !
+  then
+  true ;
+\ 決め方 vbr を効かせて vbuf の vbuf-n 語にリロケーションを付ける
+: vbr-relocs ( auto -- )
+  vbr-make if true vbr-on !  vliw-bundle-relocs  false vbr-on ! then ;
+\ .vliwlayout のマスク m のいちばん下のビットと、立っているビットが続いているか
+: vb-mask-lo ( m -- lo contig ) { m }
+  0 { lb }  begin lb 256 < if m lb q-bit 0= else false then while lb 1+ to lb repeat
+  m q-popcnt { pc }  true { ct }
+  pc 0 ?do lb i + 256 >= if false to ct leave then m lb i + q-bit 0= if false to ct leave then loop
+  lb ct ;
+\ リロケーションの位置は `.vliwreloc` の決め方 (vbr-make)。宣言が無ければ、スロットがソースの順にバイト単位で
+\ 並ぶ形 (テンプレートが無く、命令のビット数がワードの倍数で、バンドルに余りが無く、スロット 0 が上位ならビッグ
+\ エンディアン、下位ならリトルエンディアン) は欄のワード位置、ほかの形 (.vliwlayout の束も) は IA-64 の psABI と
+\ 同じくバンドルの番地 + スロットの番号で、PC 相対の欄はバンドルの頭から数える (axx.py の vliwprocess() と同じ)
 : vb-relocs ( -- )
   pass @ 2 = o-obj-u @ 0<> and if elf-has-refs? else false then 0= if exit then
-  \ `.vliwlayout` の束は欄が飛び飛びなので、いつもバンドルの番地 + スロットの番号
+  vb-noi @ 1 max vbr-alloc  vb-noi @ vbr-n !  vb-vbits @ vwn vbr-nb !
+  vb-lay @ if VG-LS vg @ else 0 then vbr-lm !
+  vb-noi @ 0 ?do
+    vb-lay @ if
+      vb-loffs i cells + @ i 0 vbr@ !  vb-lsize i cells + @ i 1 vbr@ !  vb-lwidth i cells + @ i 2 vbr@ !
+      VG-LS vg @ i QB * + vb-mask-lo i 4 vbr@ ! i 3 vbr@ !
+    else
+      i vb-ibyte @ * i 0 vbr@ !  vb-ibyte @ i 1 vbr@ !  vliw-instbits @ i 2 vbr@ !  true i 4 vbr@ !
+      vliw-instbits @ vliw-lowfirst @ if i else vb-noi @ 1- i - then * vliw-tmplbits @ 0 max + i 3 vbr@ !
+    then
+  loop
+  vb-nv @ vbuf-n !
   vb-lay @ 0= vliw-tmplbits @ 0= and vliw-instbits @ bts @ mod 0= and vb-vbits @ vb-noi @ vliw-instbits @ * = and
-  endian-big @ 0= vliw-lowfirst @ 0<> = and if
-    vb-nv @ vbuf-n !  vliw-bundle-relocs
-  else
-    vb-ibyte @ vliw-slotb !  vb-nv @ vbuf-n !
-    vb-lay @ if vb-loffs vliw-slotoffs !  vb-noi @ 1+ vliw-nslotoffs ! then
-    vliw-bundle-relocs  0 vliw-slotb !  0 vliw-slotoffs !  0 vliw-nslotoffs !
-  then ;
+  endian-big @ 0= vliw-lowfirst @ 0<> = and vbr-relocs ;
 \ スロット j の命令の値 (ibyte 語から)
 : vb-slot-val ( j -- q ) { j }
   q0 { vv }
@@ -458,7 +501,24 @@ create vb-sbits 8200 allot          \ スロットの値のビット (幅は 819
   then
   \ 命令の前にテンプレートの語を置いたぶん、参照のワード位置をずらす (axx.py の _vliw_emit_var())
   vliw-tmplbits @ 0< pass @ 2 = and o-obj-u @ 0<> and if vliw-tmplbits @ negate bts @ / vliw-shift then
-  nv vbuf-n !  vliw-bundle-relocs
+  nv vbuf-n !
+  VG-HASR vg @ pass @ 2 = and o-obj-u @ 0<> and if elf-has-refs? else false then if
+    \ .vliwreloc の決め方: スロットは命令 (並べ替えた後の順)、バンドルは書き出すワードの並び
+    \ (axx.py の _vliw_emit_var())
+    vliw-ninst @ { n }
+    n 1 max vbr-alloc  n vbr-n !  nv vbr-nb !  0 vbr-lm !
+    vliw-tmplbits @ 0< if vliw-tmplbits @ negate bts @ / else 0 then { o0 }
+    n 0 ?do
+      vb-moved @ if vperm i cells + @ else i then { j }
+      vsl j 1+ cells + @ vsl j cells + @ - { z }
+      vb-moved @ if vnew j cells + @ else vsl j cells + @ then o0 + { o }
+      o i 0 vbr@ !  z i 1 vbr@ !  z bts @ * i 2 vbr@ !  true i 4 vbr@ !
+      endian-big @ if nv o - z - else o then bts @ * i 3 vbr@ !
+    loop
+    true vbr-relocs
+  else
+    vliw-bundle-relocs
+  then
   nv 0 ?do pc @ i + i vb-q outbin loop
   nv pc +!
   true ;
@@ -518,6 +578,7 @@ create vb-sbits 8200 allot          \ スロットの値のビット (幅は 819
     la lu ni2 nf2 nidx2 vliw-process exit
   then
   vliw-mode @ if
+    false vb-moved !
     \ テンプレートがあれば EPIC を引いて値と並べ方を決め、テンプレートの語を命令の前 (負) か後ろ (正)
     \ に置く (axx.py の vliwprocess() と同じ)
     vliw-tmplbits @ if
@@ -631,6 +692,8 @@ defer nest-unit ( a u idx lv -- idxs flag idx' )
     else
       lv 20 lshift sidx-n @ 12 lshift + false elf-slot-begin
       sb-pmn @ 0>= sidx-n @ sb-pmn @ < and if sb-posmap sidx-n @ cells + @ else sidx-n @ then vliw-pos !
+      \ 入れ子の命令の頭でもディレクティブの状態を行の頭と同じに戻す
+      line-dir-reset  vliw-pre
       a u j lv 1+ nest-unit { ni nf nidx }
       lv sb-lv !
       nidx to idx
@@ -786,6 +849,8 @@ defer nest-unit ( a u idx lv -- idxs flag idx' )
 bind nest-unit-impl nest-unit
 
 : lineassemble-slot-impl ( a u idx -- idxs flag idx' ) { a u idx }
+  \ スロットの頭でディレクティブの状態を行の頭と同じに戻す (line-dir-reset)
+  line-dir-reset
   vliw-pre
   VG-HASS vg @ if a u idx slot-has-sub? else false then if a u idx 1 nest-unit exit then
   a u idx lineassemble2 ;

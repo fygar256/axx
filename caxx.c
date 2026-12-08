@@ -1260,7 +1260,7 @@ enum {
     PD_ELFPCGUESS, PD_ELFBUILTIN, PD_ELFEXTRA, PD_ELFDIFF, PD_ELFENCODE,
     PD_ELFRINFO, PD_ELFUNIT, PD_ELFLINK, PD_ELFGROUP, PD_ELFCFI, PD_ELFCFIINIT,
     PD_ELFCFIREG, PD_UNORDERED, PD_ELFRELAX, PD_ELFANCHOR, PD_ELFRESOLVE,
-    PD_ELFUNALIGNED, PD_AS, PD_VLIWLAYOUT, PD_VLIWSUB
+    PD_ELFUNALIGNED, PD_AS, PD_VLIWLAYOUT, PD_VLIWSUB, PD_VLIWRELOC
 };
 
 /* パターン行がどのディレクティブか（種別の番号）。 */
@@ -1282,6 +1282,7 @@ static int pat_dir_kind(const PatEntry *e){
         { ".padding", PD_PADDING }, { ".bits", PD_BITS },
         { ".symbolc", PD_SYMBOLC }, { ".vliw", PD_VLIW },
         { ".vliwlayout", PD_VLIWLAYOUT }, { ".vliwsub", PD_VLIWSUB },
+        { ".vliwreloc", PD_VLIWRELOC },
         { ".check", PD_CHECK }, { ".clrcheck", PD_CLRCHECK },
         { ".reloc", PD_RELOC }, { ".clrreloc", PD_CLRRELOC },
         { ".map", PD_MAP }, { ".free", PD_FREE },
@@ -1333,7 +1334,7 @@ static int pat_is_directive(const PatEntry *e){
         ".elfpcguess", ".elfbuiltin", ".elfextra", ".elfdiff", ".elfencode",
         ".elfrelax", ".elfanchor", ".elfresolve", ".elfrinfo", ".elfunit", ".elflink", ".elfgroup", ".elfcfi", ".elfcfiinit",
         ".elfcfireg", ".elfunaligned", ".unordered", ".as", ".vliwlayout", ".vliwsub",
-        NULL };
+        ".vliwreloc", NULL };
     if(!e || !e->f[0] || !e->f[0][0]) return 0;
     const char *n = e->f[0];
     for(int k=0; tbl[k]; k++) if(strcmp(n, tbl[k]) == 0) return 1;
@@ -1828,6 +1829,7 @@ static int pat_bits_field_static(const char *f){
 
 /* このディレクティブ行を、ソースを読む前に 1 回だけ処理してよいか。
    判断に迷うものは必ず偽を返す（持ち上げないだけで結果は変わらない）。 */
+static int vliw_pre_ok(const PatEntry *e);
 static int pat_dir_line_invariant(const PatEntry *e){
     switch(e->dir_kind){
     case PD_SETSYM: {
@@ -1876,6 +1878,9 @@ static int pat_dir_line_invariant(const PatEntry *e){
         while(isspace((unsigned char)*q)) q++;
         return *q == '\0';
     }
+    case PD_VLIWRELOC:
+        /* 位置の式は綴りのまま覚え、束ごとに評価する。axx.py と同じ。 */
+        return vliw_pre_ok(e);
     case PD_ERRMSG: {
         if(!const_setsym_text(e->f[1])) return 0;
         const char *q = e->f[2];
@@ -1952,7 +1957,7 @@ static void pat_hoist_scan(PatVec *v){
         case PD_BITS:    f_bits = 1;    break;
         case PD_PADDING: f_padding = 1; break;
         case PD_SYMBOLC: f_symbolc = 1; break;
-        case PD_VLIW: case PD_VLIWLAYOUT: case PD_VLIWSUB: f_vliw = 1; break;
+        case PD_VLIW: case PD_VLIWLAYOUT: case PD_VLIWSUB: case PD_VLIWRELOC: f_vliw = 1; break;
         default: break;
         }
     }
@@ -2100,7 +2105,7 @@ static int unord_key(const PatEntry *e, char *key, size_t ksz, char *label, size
         return 1;
     }
     case PD_SYMBOLC: case PD_BITS: case PD_PADDING: case PD_VLIW:
-    case PD_VLIWLAYOUT: case PD_VLIWSUB:
+    case PD_VLIWLAYOUT: case PD_VLIWSUB: case PD_VLIWRELOC:
     case PD_PASSTHRU: case PD_EOL: case PD_TEXTMODE:
         snprintf(key, ksz, "%s", name);
         snprintf(label, lsz, "'%s'", name);
@@ -2189,10 +2194,34 @@ static void vliw_trim(const char *s, const char **b, const char **e){
     *b = s; *e = t;
 }
 
+/* `.vliwreloc` の行の (位置, PC の基点, 関数) の綴り。欄が 1 つ（`.vliwreloc::word`）なら第 2 欄に入っている
+   （axx.py の _vliwreloc_fields()）。 */
+static void vliwreloc_fields(const PatEntry *e, const char **pos, const char **base, const char **fn){
+    if(!e->f[1][0]){ *pos = e->f[2]; *base = ""; *fn = ""; }
+    else { *pos = e->f[1]; *base = e->f[2]; *fn = e->f[3]; }
+}
+
+/* [b, t) が関数の名前か（小文字で始まり、小文字・数字・`_` だけ）。 */
+static int vliw_fn_name(const char *b, const char *t){
+    if(!(*b >= 'a' && *b <= 'z')) return 0;
+    for(; b < t; b++)
+        if(!((*b >= 'a' && *b <= 'z') || (*b >= '0' && *b <= '9') || *b == '_')) return 0;
+    return 1;
+}
+
 /* VLIW の宣言の行を、位置によらずファイル全体に効かせてよいか（axx.py の _vliw_pre_ok()）。 */
 static int vliw_pre_ok(const PatEntry *e){
     const char *b, *t;
     switch(e->dir_kind){
+    case PD_VLIWRELOC: {
+        /* 位置の式は綴りのまま覚えて束ごとに評価するので何でもよい。PC の基点は英字だけ、関数は名前だけ。 */
+        const char *pos, *base, *fn;
+        vliwreloc_fields(e, &pos, &base, &fn);
+        vliw_trim(base, &b, &t);
+        for(; b < t; b++) if(!isalpha((unsigned char)*b)) return 0;
+        vliw_trim(fn, &b, &t);
+        return b == t || vliw_fn_name(b, t);
+    }
     case PD_VLIW:
         if(!vliw_num_text(e->f[1]) || !vliw_num_text(e->f[2]) || !vliw_num_text(e->f[3])) return 0;
         vliw_trim(e->f[4], &b, &t);
@@ -2232,7 +2261,7 @@ static int vliw_pre_ok(const PatEntry *e){
     }
 }
 
-/* VLIW の宣言（.vliw・.vliwlayout・.vliwsub〜.vliwsub9・EPIC::）がどれも vliw_pre_ok() なら、その行に
+/* VLIW の宣言（.vliw・.vliwlayout・.vliwreloc・.vliwsub〜.vliwsub255・EPIC::）がどれも vliw_pre_ok() なら、その行に
    vliw_pre を立てる（axx.py の _vliw_pre_rows()）。1 つでもそうでなければ、これまでどおり書いた位置で効く。 */
 static int g_vliw_pre_any = 0;
 static int g_vliw_pre_done = 0;
@@ -2248,7 +2277,8 @@ static void pat_vliw_pre_scan(PatVec *v){
         PatEntry *e = &v->data[r];
         if(!e->is_dir) continue;
         int k = e->dir_kind;
-        if(!(k == PD_VLIW || k == PD_VLIWLAYOUT || k == PD_VLIWSUB || (k == PD_EPIC && e->f[1][0]))) continue;
+        if(!(k == PD_VLIW || k == PD_VLIWLAYOUT || k == PD_VLIWSUB || k == PD_VLIWRELOC
+             || (k == PD_EPIC && e->f[1][0]))) continue;
         if(!vliw_pre_ok(e)) g_vliw_pre_dyn = 1;
         any = 1;
     }
@@ -2257,7 +2287,8 @@ static void pat_vliw_pre_scan(PatVec *v){
         PatEntry *e = &v->data[r];
         if(!e->is_dir) continue;
         int k = e->dir_kind;
-        if(k == PD_VLIW || k == PD_VLIWLAYOUT || k == PD_VLIWSUB || (k == PD_EPIC && e->f[1][0])) e->vliw_pre = 1;
+        if(k == PD_VLIW || k == PD_VLIWLAYOUT || k == PD_VLIWSUB || k == PD_VLIWRELOC
+           || (k == PD_EPIC && e->f[1][0])) e->vliw_pre = 1;
     }
     g_vliw_pre_any = 1;
 }
@@ -2328,7 +2359,7 @@ static void pat_unordered_plan(PatVec *v){
             free(text);
         }
         if(k == PD_UNORDERED || k == PD_SYMBOLC || k == PD_BITS || k == PD_PADDING
-           || k == PD_VLIW || k == PD_VLIWLAYOUT || k == PD_VLIWSUB
+           || k == PD_VLIW || k == PD_VLIWLAYOUT || k == PD_VLIWSUB || k == PD_VLIWRELOC
            || k == PD_PASSTHRU || k == PD_EOL || k == PD_TEXTMODE
            || k == PD_EPIC)
             prl_push(&first, pi);
@@ -2686,7 +2717,31 @@ typedef struct {
     const uint256_t *lsmasks;           /* スロット k のマスク（vliw_mask_intern() の表） */
     const VliwSub *subs;                /* 段 0〜nsubs-1 の入れ子のバンドルの宣言（0 番は使わない。vliw_sub_intern() の表） */
     int       nsubs;
+    /* `.vliwreloc` の束の中のリロケーションの決め方（axx.py の VLIWState の reloc。has_reloc が 0 なら既定）。
+       rword は位置が `word` か、rpcoff は PC の基点が offset か。rpos は位置の式・rfn は関数の名前
+       （vliw_str_intern() の表）。 */
+    int       has_reloc, rword, rpcoff;
+    const char *rpos, *rfn;
 } VliwGeo;
+
+/* 文字列 [s, s+n) を、同じ中身のものは 1 つにまとめた表に置き、その場所を返す（VliwGeo には場所だけを持つ）。 */
+static const char *vliw_str_intern(const char *s, size_t n){
+    static char **tab = NULL;
+    static int ntab = 0, cap = 0;
+    for(int i = 0; i < ntab; i++)
+        if(strlen(tab[i]) == n && memcmp(tab[i], s, n) == 0) return tab[i];
+    if(ntab >= cap){
+        cap = cap ? cap * 2 : 16;
+        tab = realloc(tab, (size_t)cap * sizeof(tab[0]));
+        if(!tab){ perror("realloc"); exit(1); }
+    }
+    char *t = malloc(n + 1);
+    if(!t){ perror("malloc"); exit(1); }
+    memcpy(t, s, n);
+    t[n] = '\0';
+    tab[ntab++] = t;
+    return t;
+}
 
 /* 段 level の入れ子のバンドルの宣言（無ければ has が 0 のもの）。 */
 static const VliwSub *vgeo_sub(const VliwGeo *g, int level){
@@ -2712,7 +2767,8 @@ static const VliwSub *vliw_sub_intern(const VliwSub *a, int n){
 }
 
 /* 入れ子のバンドルの中の型の欄の在りか（axx.py の _Nest）。lv は外の段から順に（スロットのマスク, スロットの
-   幅, 語のバイト数, 親の段の命令の中の語の位置）（いちばん外は位置 0）。d0・iw はいちばん内の命令の中の欄の
+   幅, 語のバイト数, 親の段の命令の中の語の位置）（いちばん外の位置は、リロケーションの位置から語の頭までの
+   バイト。束の番地＋スロットの番号のように位置が語の頭に無いとき、REL の書き戻しはそこから語を読む）。d0・iw はいちばん内の命令の中の欄の
    窓（バイト）、mask は窓の中の欄のマスク。欄の値は、語からその命令のバイトを取り出し、窓の上でふつうの
    命令と同じに読み書きする（nest_apply()）。 */
 typedef struct { uint256_t sm; int sw, nb, wo; } NestLv;
@@ -2733,6 +2789,19 @@ static ElfNest *nest_dup(const ElfNest *s){
    （関数が欄のビットを変えないかの検査と、深い段から移すときに使う）。 */
 typedef struct { int widx; char *name; int rtype; int64_t addend; uint256_t mask; int nb; int pair;
                  ElfNest *nest; } ElfSubF;
+
+/* -o で組んでいる束の中のリロケーションの位置の決め方（axx.py の _VBundle）。n 個のスロットの、命令のワード
+   （参照のワード位置の並びの中）の頭 offs[k] と数 sizes[k]、バンドルの値の中のビットの幅 widths[k]・いちばん
+   下のビット lo[k]・続いているか contig[k]（`.vliwlayout` の束は lmasks[k] がそのマスク）。nb はバンドルの
+   ワード数。word なら位置は欄の本当のワード位置、ほかは束の番地＋deltas[k]（バイト）。pcoff は PC 相対の
+   基点が r_offset か（0 なら束の頭）、fn は型を選ぶ関数の名前（空なら無し）。 */
+typedef struct {
+    int n, nb, word, pcoff;
+    int *offs, *sizes, *widths, *lo, *contig;
+    const uint256_t *lmasks;
+    int64_t *deltas;
+    const char *fn;
+} VBundle;
 
 typedef struct BufEntry { uint64_t pos; uint64_t val; struct BufEntry*next; } BufEntry;
 #define BUFMAP_NB 4096
@@ -2979,12 +3048,9 @@ typedef struct {
     /* VLIW のバンドルで、いま組んでいるスロットの頭のバンドルの中のワード位置
        （elf_current_word_idx に足す。バンドルでない行は 0）。axx.py の ElfState.widx_base。 */
     int        elf_widx_base;
-    /* バイト単位で並ばない fixed のバンドルのスロットのバイト数（0 でない間は、リロケーションの
-       位置をバンドルの番地＋スロットの番号にし、PC 相対の欄はバンドルの頭から数える）。 */
-    int        elf_vliw_slotb;
-    /* `.vliwlayout` の束のスロットの頭の位置（ワード、nslotoffs 個）。スロットの番号はこれで引く。 */
-    const int *elf_vliw_slotoffs;
-    int        elf_vliw_nslotoffs;
+    /* いま -o のリロケーションを付けている束の、位置の決め方（vliw_bundle_new()。束の外と、決め方が
+       ふつうの行と同じ束（var・pack の既定）では NULL）。axx.py の ElfState.vliw_bundle。 */
+    const VBundle *elf_vb;
     /* `.db` などの値が始まる出力ワードの位置。その欄の推測の型は同じ幅の絶対型
        にする（データの欄は式の値そのものなので、命令の変位を見込んだ PC 相対の
        推測をかけない）。行ごとに空にする。axx.py の _elf_data_fields と同じ。 */
@@ -4018,9 +4084,10 @@ static void nest_wr(uint256_t v, uint64_t *w, int n, int u, int big){
    詰め戻す。窓のうち命令の外のワード（欄のマスクが 0 のところ）は 0 として読み、書き戻さない。できなければ 0。 */
 static int nest_apply(AsmState *st, uint64_t *buf, int64_t len, int64_t pos, const ElfNest *n, int big, int u,
                       int op, int64_t sv, const char *enc, int64_t val){
-    if(n->nlv < 1 || pos < 0 || pos + n->lv[0].nb > len) return 0;
-    static uint64_t words[VLIW_MAXLEVEL][256], insts[VLIW_MAXLEVEL][256];
-    int ib[VLIW_MAXLEVEL];
+    /* 段は入れ子の 255 段と、`.vliwreloc` の式の位置の束の REL で外に足す 1 段まで。 */
+    if(n->nlv < 1 || n->nlv > VLIW_MAXLEVEL + 1 || pos < 0 || pos + n->lv[0].nb > len) return 0;
+    static uint64_t words[VLIW_MAXLEVEL + 1][256], insts[VLIW_MAXLEVEL + 1][256];
+    int ib[VLIW_MAXLEVEL + 1];
     for(int k = 0; k < n->nlv; k++){
         const NestLv *l = &n->lv[k];
         if(l->nb > 256 || l->sw > 256) return 0;
@@ -4481,9 +4548,7 @@ static void state_init(AsmState *st) {
     st->sec_frame = 0;
     st->elf_breaks = NULL; st->elf_breaks_len = 0; st->elf_breaks_cap = 0;
     st->elf_widx_base = 0;
-    st->elf_vliw_slotb = 0;
-    st->elf_vliw_slotoffs = NULL;
-    st->elf_vliw_nslotoffs = 0;
+    st->elf_vb = NULL;
     st->elf_dfields = NULL; st->elf_dfields_len = 0; st->elf_dfields_cap = 0;
     st->captext_len = 0;
     st->captext[0] = '\0';
@@ -8422,6 +8487,40 @@ static int dir_vliwlayout(Assembler *asmb, PatEntry *e){
         g->nls = n;
         g->lsmasks = vliw_mask_intern(sms, n);
     }
+    return 1;
+}
+
+/* `.vliwreloc::<位置>[::<PC の基点>[::<関数>]]` — 束の中のリロケーションの決め方。位置は `word`（欄の本当の
+   ワード位置）か式（束の番地からのバイト。式の `!!@` はスロットの番号）、PC の基点は bundle か offset（省けば
+   word なら offset、式なら bundle）、関数は (型, スロットの番号) → 型。位置を省けば既定に戻す。
+   axx.py の vliwreloc() と同じ。 */
+static int dir_vliwreloc(Assembler *asmb, PatEntry *e){
+    VliwGeo *g = &asmb->st.vgeo;
+    const char *p0, *b0, *f0, *pb, *pe, *bb, *be, *fb, *fe;
+    vliwreloc_fields(e, &p0, &b0, &f0);
+    vliw_trim(p0, &pb, &pe);
+    vliw_trim(b0, &bb, &be);
+    vliw_trim(f0, &fb, &fe);
+    if(pb == pe){ g->has_reloc = 0; return 1; }
+    int word = pe - pb == 4 && strncasecmp(pb, "word", 4) == 0;
+    int pcoff;
+    if(be == bb) pcoff = word;
+    else if(be - bb == 6 && strncasecmp(bb, "bundle", 6) == 0) pcoff = 0;
+    else if(be - bb == 6 && strncasecmp(bb, "offset", 6) == 0) pcoff = 1;
+    else {
+        axx_diagf(1, 0, " error - .vliwreloc: the PC base must be bundle or offset, got '%.*s'.\n",
+                  (int)(be - bb), bb);
+        return 1;
+    }
+    if(fe > fb && !vliw_fn_name(fb, fe)){
+        axx_diagf(1, 0, " error - .vliwreloc: the function must be a name, got '%.*s'.\n", (int)(fe - fb), fb);
+        return 1;
+    }
+    g->has_reloc = 1;
+    g->rword = word;
+    g->rpcoff = pcoff;
+    g->rpos = word ? "" : vliw_str_intern(pb, (size_t)(pe - pb));
+    g->rfn = vliw_str_intern(fb, (size_t)(fe - fb));
     return 1;
 }
 
@@ -16680,13 +16779,165 @@ static void vliw_i2w(uint256_t v, int n, int u, int big, IntVec *out){
     }
 }
 
-/* 出力ワード w のスロットの番号（`.vliwlayout` の束ならスロットの頭の位置で引き、ほかは w ÷ slotb）。
-   axx.py の _LineRelocs._sec_off() と同じ。 */
-static int vliw_slot_of(const AsmState *st, int w, int slotb){
-    if(!st->elf_vliw_slotoffs) return w / slotb;
+/* 束のリロケーションの位置の決め方を作る（axx.py の VLIWProcessor._vbundle()）。n 個のスロットの offs・sizes・
+   widths・lo・contig（lmasks は `.vliwlayout` のマスクか NULL）と、バンドルのワード数 nb。`.vliwreloc` が
+   無ければ auto_word なら欄のワード位置、0 ならバンドルの番地＋スロットの番号（PC 相対はバンドルの頭から）。
+   宣言の位置が式なら、スロットごとに `!!@`（と `!!#`）をスロットの番号にして評価する。作れなければ診断を
+   出して NULL。配列は写して持つ（vb_free() で放す）。 */
+static VBundle *vliw_bundle_new(Assembler *asmb, int n, const int *offs, const int *sizes, const int *widths,
+                                const int *lo, const int *contig, const uint256_t *lmasks, int nb, int auto_word){
+    AsmState *st = &asmb->st;
+    const VliwGeo *g = &st->vgeo;
+    if(g->has_reloc && g->rfn[0] && !mfv_find(&st->funcs, g->rfn)){
+        axx_diagf(1, 0, " error - .vliwreloc: no function named '%s'.\n", g->rfn);
+        return NULL;
+    }
+    if(g->has_reloc && !g->rword && !elf_machine_effective(st)->is_rela && (int64_t)nb * st->bts > 256){
+        /* REL の書き戻しはバンドルの値のスロットのマスクで行う（マスクは 256 ビットまで）。 */
+        axx_diagf(1, 0, " error - .vliwreloc: REL writes the addends back only into a bundle of at most "
+                        "256 bits (this one has %lld).\n", (long long)nb * st->bts);
+        return NULL;
+    }
+    VBundle *vb = calloc(1, sizeof(VBundle));
+    if(!vb){ perror("calloc"); exit(1); }
+    int m = n > 0 ? n : 1;
+    vb->n = n; vb->nb = nb;
+    vb->offs = malloc((size_t)m * sizeof(int)); vb->sizes = malloc((size_t)m * sizeof(int));
+    vb->widths = malloc((size_t)m * sizeof(int)); vb->lo = malloc((size_t)m * sizeof(int));
+    vb->contig = malloc((size_t)m * sizeof(int)); vb->deltas = calloc((size_t)m, sizeof(int64_t));
+    if(!vb->offs || !vb->sizes || !vb->widths || !vb->lo || !vb->contig || !vb->deltas){ perror("malloc"); exit(1); }
+    if(n > 0){
+        memcpy(vb->offs, offs, (size_t)n * sizeof(int)); memcpy(vb->sizes, sizes, (size_t)n * sizeof(int));
+        memcpy(vb->widths, widths, (size_t)n * sizeof(int)); memcpy(vb->lo, lo, (size_t)n * sizeof(int));
+        memcpy(vb->contig, contig, (size_t)n * sizeof(int));
+    }
+    vb->lmasks = lmasks;
+    vb->fn = "";
+    if(!g->has_reloc){
+        vb->word = auto_word;
+        vb->pcoff = auto_word;
+        for(int k = 0; k < n; k++) vb->deltas[k] = k;
+        return vb;
+    }
+    vb->word = g->rword;
+    vb->pcoff = g->rpcoff;
+    vb->fn = g->rfn;
+    if(!g->rword){
+        int pos0 = st->vpos, used0 = st->vpos_used, slot0 = st->vslot;
+        int prior = st->error_undefined_label;
+        st->error_undefined_label = 0;
+        for(int k = 0; k < n; k++){
+            int io;
+            st->vpos = st->vslot = k;
+            vb->deltas[k] = (int64_t)u256_to_u64(expr_expression_pat(asmb, g->rpos, 0, &io));
+        }
+        st->vpos = pos0; st->vpos_used = used0; st->vslot = slot0;
+        if(st->error_undefined_label && should_report_errors(st)) st->had_error = 1;
+        st->error_undefined_label = prior || st->error_undefined_label;
+    }
+    return vb;
+}
+
+static void vb_free(VBundle *vb){
+    if(!vb) return;
+    free(vb->offs); free(vb->sizes); free(vb->widths); free(vb->lo); free(vb->contig); free(vb->deltas);
+    free(vb);
+}
+
+/* ワード位置 w のスロットの番号（axx.py の _VBundle.slot_of()）。 */
+static int vb_slot_of(const VBundle *vb, int w){
     int k = 0;
-    for(int j = 0; j < st->elf_vliw_nslotoffs; j++) if(st->elf_vliw_slotoffs[j] <= w) k = j;
+    for(int j = 0; j < vb->n; j++) if(vb->offs[j] <= w) k = j;
     return k;
+}
+
+/* スロット k の命令のワード 0 が置かれるバンドルのワード位置（ワードにそろわなければ -1。axx.py の
+   _VBundle.wmap()）。 */
+static int vb_wmap(const VBundle *vb, int k, int u, int big){
+    if(!vb->contig[k] || vb->widths[k] <= 0 || vb->widths[k] != vb->sizes[k] * u || vb->lo[k] % u) return -1;
+    return big ? vb->nb - vb->lo[k] / u - vb->sizes[k] : vb->lo[k] / u;
+}
+
+/* バンドルの値の中のスロット k のマスク（バンドルが 256 ビットまでのときだけ使う）。 */
+static uint256_t vb_mask(const VBundle *vb, int k){
+    if(vb->lmasks) return vb->lmasks[k];
+    uint256_t one = u256_one();
+    return u256_shl(u256_sub(u256_shl(one, vb->widths[k]), one), vb->lo[k]);
+}
+
+/* 出力ワード w の欄のリロケーションの位置の、行（束）の頭からのバイト（axx.py の _LineRelocs._vdelta()）。
+   `word` でスロットがバンドルのワードにそろわなければ診断を出して（quiet なら出さずに）ワード位置のまま。 */
+static int64_t vb_delta(const AsmState *st, int w, int quiet){
+    const VBundle *vb = st->elf_vb;
+    int bpw = (st->bts + 7) / 8; if(bpw < 1) bpw = 1;
+    if(!vb) return (int64_t)w * bpw;
+    int k = vb_slot_of(vb, w);
+    if(!vb->word) return vb->deltas[k];
+    int b = vb_wmap(vb, k, st->bts, st->endian_big);
+    if(b < 0){
+        if(!quiet)
+            axx_diagf(1, 0, " error - .vliwreloc: slot %d of the bundle does not lie on whole words, "
+                            "so 'word' cannot place a relocation in it.\n", k);
+        return (int64_t)w * bpw;
+    }
+    return (int64_t)(b + w - vb->offs[k]) * bpw;
+}
+
+/* 出力ワード w の欄の PC 相対の基点の、行（束）の頭からのワード数（axx.py の _LineRelocs._pcw()）。ふつうの行と
+   PC の基点 offset はリロケーションの位置（バイトはワードに切り捨て）、bundle は束の頭で 0。 */
+static int64_t vb_pcw(const AsmState *st, int w){
+    const VBundle *vb = st->elf_vb;
+    if(vb && !vb->pcoff) return 0;
+    int bpw = (st->bts + 7) / 8; if(bpw < 1) bpw = 1;
+    int64_t d = vb_delta(st, w, 1);
+    return d >= 0 ? d / bpw : -((-d + bpw - 1) / bpw);
+}
+
+/* nw ワードの欄の全部のビット（64 ビットまで）。 */
+static uint64_t vb_full_mask(const AsmState *st, int nw){
+    int b = nw * st->bts;
+    return b >= 64 ? ~(uint64_t)0 : (((uint64_t)1 << b) - 1);
+}
+
+/* いま積んだリロケーション（relocations の最後）を束の中の決め方に合わせる（axx.py の _LineRelocs._put()）。
+   `.vliwreloc` の関数で型を (型, スロットの番号) から選び、位置が式の束の REL では、has_mask なら書き戻しの
+   在りか（ElfNest。欄の窓の中のマスク wmask）を持たせる（積んだものが入れ子の語の欄なら、その語をスロットの
+   中に置いたもの）。w は欄の（最初の）ワード位置。欄がスロットをはみ出せば診断を出してそのまま。 */
+static void vb_fix_last(AsmState *st, int w, int has_mask, uint64_t wmask){
+    const VBundle *vb = st->elf_vb;
+    if(!vb || st->reloc_count <= 0) return;
+    int ri = st->reloc_count - 1;
+    int k = vb_slot_of(vb, w);
+    if(vb->fn[0]){
+        uint256_t a[2] = { u256_from_i64(st->relocations[ri].rtype), u256_from_i64(k) };
+        uint256_t nv;
+        if(elf_call_func(st, ".vliwreloc", vb->fn, a, 2, &nv)) st->relocations[ri].rtype = (int)u256_to_u64(nv);
+    }
+    if(!has_mask || vb->word || elf_machine_effective(st)->is_rela) return;
+    int bpw = (st->bts + 7) / 8; if(bpw < 1) bpw = 1;
+    const ElfNest *sub = st->relocations[ri].nest;
+    int d = w - vb->offs[k];
+    int nw = sub ? sub->lv[0].nb : (st->relocations[ri].nbytes / bpw < 1 ? 1 : st->relocations[ri].nbytes / bpw);
+    if(d < 0 || d + nw > vb->sizes[k]){
+        axx_diagf(1, 0, " error - .vliwreloc: a relocated field crosses slot %d of the bundle, so REL "
+                        "cannot write its addend back.\n", k);
+        return;
+    }
+    NestLv lv0 = { vb_mask(vb, k), vb->widths[k], vb->nb, (int)vb->deltas[k] };
+    ElfNest *n;
+    if(sub){
+        n = nest_new(sub->nlv + 1);
+        n->lv[0] = lv0;
+        for(int q = 0; q < sub->nlv; q++) n->lv[q + 1] = sub->lv[q];
+        n->lv[1].wo = d;
+        n->d0 = sub->d0; n->iw = sub->iw; n->mask = sub->mask;
+        free((void *)sub);
+    } else {
+        n = nest_new(1);
+        n->lv[0] = lv0;
+        n->d0 = d; n->iw = nw; n->mask = wmask;
+    }
+    st->relocations[ri].nest = n;
 }
 
 /* 埋める NOP を n 個 out に足す（axx.py の VLIWProcessor._vliw_nops() と同じ）。sizes があれば k 番目の
@@ -17139,6 +17390,8 @@ static int nest_unit(Assembler *asmb, const char *line, int idx, int level,
    Assembler._sub_collect()）。-o のパス2では、書いた順 j 番目の命令の参照を仮のワード位置
    (level << 20) + (j << 12) から積む。`!!@` は posmap があればその位置、無ければ書いた順の番号。
    命令ごとの変数の写しを積み場に積む。成否を返す。 */
+static void line_dir_reset(Assembler *asmb);
+static void vliw_pre(Assembler *asmb);
 static int sub_collect(Assembler *asmb, const char *line, int idx, int level, const int *posmap, int nposmap,
                        IVVec *objs, int **il, int *nil, int *cil, int *idx_out){
     AsmState *st = &asmb->st;
@@ -17156,6 +17409,9 @@ static int sub_collect(Assembler *asmb, const char *line, int idx, int level, co
         if(trk) vliw_track_slot(st, (level << 20) + (objs->len << 12), 0);
         int kk = objs->len;
         st->vpos = (posmap && kk < nposmap) ? posmap[kk] : kk;
+        /* 入れ子の命令の頭でもディレクティブの状態を行の頭と同じに戻す。 */
+        line_dir_reset(asmb);
+        vliw_pre(asmb);
         IntVec ii, oo; iv_init(&ii); iv_init(&oo);
         int ni = j;
         int r = nest_unit(asmb, line, j, level + 1, &ii, &oo, &ni);
@@ -17408,8 +17664,10 @@ static void vliw_pre(Assembler *asmb){
     if(g_diag_count == d0) g_vliw_pre_done = 1;
 }
 
+/* 1 スロットを組む。スロットの頭でディレクティブの状態を行の頭と同じに戻す（line_dir_reset()）。 */
 static int lineassemble_slot(Assembler *asmb, const char *line, int idx,
                              IntVec *idxs_out, IntVec *objl_out, int *idx_out){
+    line_dir_reset(asmb);
     vliw_pre(asmb);
     if(vgeo_sub(&asmb->st.vgeo, 1)->has && slot_has_sub(line, idx))
         return nest_unit(asmb, line, idx, 1, idxs_out, objl_out, idx_out);
@@ -17585,7 +17843,32 @@ static int vliw_emit_var(Assembler *asmb, const char *line, IVVec *objs, const I
         vliw_remap_refs(st, n, old, len, nw);
         free(old);
     }
-    vliw_bundle_relocs(st,&values);
+    if(st->vgeo.has_reloc && st->elf_objfile[0] && st->pas==2 && vliw_has_refs(st)){
+        /* `.vliwreloc` の決め方: スロットは命令（並べ替えた後の順）、バンドルは書き出すワードの並び
+           （axx.py の _vliw_emit_var()）。 */
+        int n = objs->len, u = st->bts, nb = values.len;
+        int nn = n > 0 ? n : 1;
+        int *vo = malloc((size_t)nn * sizeof(int)), *vs = malloc((size_t)nn * sizeof(int));
+        int *vw = malloc((size_t)nn * sizeof(int)), *vl = malloc((size_t)nn * sizeof(int));
+        int *vc = malloc((size_t)nn * sizeof(int));
+        if(!vo || !vs || !vw || !vl || !vc){ perror("malloc"); exit(1); }
+        int o = (tpl && st->vliwtemplatebits < 0) ? tpl->len : 0;
+        for(int q = 0; q < n; q++){
+            int z = objs->data[q].len;
+            vo[q] = o; vs[q] = z; vw[q] = z * u; vc[q] = 1;
+            vl[q] = (st->endian_big ? nb - o - z : o) * u;
+            o += z;
+        }
+        VBundle *vb = vliw_bundle_new(asmb, n, vo, vs, vw, vl, vc, NULL, nb, 1);
+        free(vo); free(vs); free(vw); free(vl); free(vc);
+        if(vb){
+            st->elf_vb = vb;
+            vliw_bundle_relocs(st,&values);
+            st->elf_vb = NULL;
+            vb_free(vb);
+        }
+    } else
+        vliw_bundle_relocs(st,&values);
     for(int i=0;i<values.len;i++) outbin(st,u256_from_u64(pc64+(uint64_t)i),values.data[i]);
     st->pc=u256_from_u64(pc64+(uint64_t)values.len);
     iv_free(&values);
@@ -17861,22 +18144,42 @@ static int vliwprocess(Assembler *asmb, const char *line, IntVec *idxs_in, IntVe
             for(int pi=0;pi<rem;pi++) iv_push(&values, vliw_nopw(st, pi));
         }
         if(st->elf_objfile[0] && st->pas==2 && vliw_has_refs(st)){
-            /* スロットがソースの順にバイト単位で並ぶ形（テンプレートが無く、命令のビット数が
-               8 の倍数で、バンドルに余りが無く、スロット 0 が上位ならビッグエンディアン、下位なら
-               リトルエンディアン）は、ワード位置のままリロケーションを付ける。ほかの形は IA-64 の
-               psABI と同じく、位置をバンドルの番地＋スロットの番号にし、PC 相対の欄はバンドルの
-               頭から数える。axx.py の vliwprocess() と同じ。 */
-            /* `.vliwlayout` の束は欄が飛び飛びなので、いつもバンドルの番地＋スロットの番号。 */
-            if(!g->has_layout && st->vliwtemplatebits==0 && st->vliwinstbits%u==0
-               && vbits==noi*st->vliwinstbits && (!st->endian_big) == (st->vliwlowfirst != 0)){
+            /* リロケーションの位置は `.vliwreloc` の決め方（vliw_bundle_new()）。宣言が無ければ、スロットが
+               ソースの順にバイト単位で並ぶ形（テンプレートが無く、命令のビット数がワードの倍数で、バンドルに
+               余りが無く、スロット 0 が上位ならビッグエンディアン、下位ならリトルエンディアン）は欄のワード
+               位置、ほかの形（`.vliwlayout` の束も）は IA-64 の psABI と同じくバンドルの番地＋スロットの番号で、
+               PC 相対の欄はバンドルの頭から数える。axx.py の vliwprocess() と同じ。 */
+            int nn = noi > 0 ? noi : 1;
+            int *vo = malloc((size_t)nn * sizeof(int)), *vs = malloc((size_t)nn * sizeof(int));
+            int *vw = malloc((size_t)nn * sizeof(int)), *vl = malloc((size_t)nn * sizeof(int));
+            int *vc = malloc((size_t)nn * sizeof(int));
+            if(!vo || !vs || !vw || !vl || !vc){ perror("malloc"); exit(1); }
+            for(int j = 0; j < noi; j++){
+                if(g->has_layout){
+                    uint256_t m = g->lsmasks[j];
+                    int lb = 0;
+                    while(lb < 256 && !u256_bit(m, lb)) lb++;
+                    int pc = u256_popcount(m);
+                    vo[j] = loffs[j]; vs[j] = lsize[j]; vw[j] = pc; vl[j] = lb;
+                    vc[j] = 1;
+                    for(int b = lb; b < lb + pc; b++) if(b >= 256 || !u256_bit(m, b)){ vc[j] = 0; break; }
+                } else {
+                    vo[j] = j * ibyte; vs[j] = ibyte; vw[j] = st->vliwinstbits; vc[j] = 1;
+                    vl[j] = st->vliwinstbits * (st->vliwlowfirst ? j : noi - 1 - j)
+                            + (st->vliwtemplatebits > 0 ? st->vliwtemplatebits : 0);
+                }
+            }
+            VBundle *vb = vliw_bundle_new(asmb, noi, vo, vs, vw, vl, vc, g->has_layout ? g->lsmasks : NULL,
+                                          vliw_vw(vbits, u),
+                                          !g->has_layout && st->vliwtemplatebits==0 && st->vliwinstbits%u==0
+                                          && vbits==noi*st->vliwinstbits
+                                          && (!st->endian_big) == (st->vliwlowfirst != 0));
+            free(vo); free(vs); free(vw); free(vl); free(vc);
+            if(vb){
+                st->elf_vb = vb;
                 vliw_bundle_relocs(st,&values);
-            } else {
-                st->elf_vliw_slotb = ibyte;
-                if(g->has_layout){ st->elf_vliw_slotoffs = loffs; st->elf_vliw_nslotoffs = noi + 1; }
-                vliw_bundle_relocs(st,&values);
-                st->elf_vliw_slotb = 0;
-                st->elf_vliw_slotoffs = NULL;
-                st->elf_vliw_nslotoffs = 0;
+                st->elf_vb = NULL;
+                vb_free(vb);
             }
         }
 
@@ -19594,6 +19897,30 @@ static void hdrsnap_restore(DirSnap *d, AsmState *st){
     }
 }
 
+/* 行の頭（束ならスロットと入れ子の命令の頭も）で、照合の走査が処理したディレクティブの状態（`.check`・
+   `.reloc`・`.enum`・`.free` とパターンファイルのシンボル）を戻す（axx.py の Assembler._line_dir_reset()）。
+   束の 2 つ目以降のスロットも 1 行と同じく、前のスロットを照合したときの宣言を持ち越さない。 */
+static void line_dir_reset(Assembler *asmb){
+    if(g_hoist_rows && g_hdrsnap.valid){
+        hdrsnap_restore(&g_hdrsnap, &asmb->st);
+        subv_unfreeze_all(&asmb->st.subs);
+    } else {
+        for(int _ci = 0; _ci < g_nvars; _ci++){
+            chk_install(&asmb->st.check_constraints[_ci], NULL);
+            asmb->st.reloc_constraints[_ci] = 0;
+            asmb->st.reloc_masks[_ci] = 0;
+            asmb->st.reloc_pairs[_ci] = 0;
+            enumdef_clear(&asmb->st.enum_defs[_ci]);
+        }
+        subv_unfreeze_all(&asmb->st.subs);
+
+        smap_clear(&asmb->st.symbols);
+        for(int pi=0; pi<asmb->st.patsymbols.nb; pi++)
+            for(SymEntry *se=asmb->st.patsymbols.buckets[pi]; se; se=se->next)
+                smap_set(&asmb->st.symbols, se->key, se->val);
+    }
+}
+
 /* セクション sec のバイト位置 off に置くアンカー（局所シンボル）の名前を返す。
    同じ位置には同じアンカーを使う。名前は .Lanchor<n> で、ラベルと重なれば
    `_` を足す（.Lcfi<n> と同じ）。axx.py の _elf_anchor_at() と同じ規則である。 */
@@ -19753,6 +20080,7 @@ static int pat_dir_exec(Assembler *asmb, PatEntry *i){
     case PD_EPIC:     _dir_done = dir_epic(asmb,i);         break;
     case PD_VLIW:     _dir_done = dir_vliwp(asmb,i);        break;
     case PD_VLIWLAYOUT: _dir_done = dir_vliwlayout(asmb,i); break;
+    case PD_VLIWRELOC: _dir_done = dir_vliwreloc(asmb,i); break;
     case PD_VLIWSUB:  _dir_done = dir_vliwsub(asmb,i);      break;
     case PD_CHECK:    _dir_done = dir_check(asmb,i);        break;
     case PD_CLRCHECK: _dir_done = dir_clrcheck(asmb,i);     break;
@@ -20215,13 +20543,10 @@ static void line_relocations(AsmState *st, IntVec *objlp){
         uint64_t sec_completed_words = _rse ? u256_to_u64(_rse->size) : 0;
         uint64_t sec_entry_pc_cur    = _rse ? u256_to_u64(_rse->entry_pc) : 0;
         uint64_t cur_pc    = u256_to_u64(st->pc);
-        /* IA-64 の形のバンドル（vliwprocess()）ならスロットのバイト数、ほかは 0。出力ワード w の
-           セクションの中のバイト位置は、そのときバンドルの番地＋スロットの番号（axx.py の
-           _LineRelocs._sec_off() と同じ）。 */
-        int _slotb = st->elf_vliw_slotb;
-        #define RSEC_OFF(w) (_slotb \
-            ? (int64_t)((sec_completed_words + (cur_pc - sec_entry_pc_cur)) * (uint64_t)bpw) + (int64_t)vliw_slot_of(st, (w), _slotb) \
-            : (int64_t)((sec_completed_words + (cur_pc + (uint64_t)(w) - sec_entry_pc_cur)) * (uint64_t)bpw))
+        /* 出力ワード w の欄のリロケーションのセクションの中のバイト位置。束の中では `.vliwreloc` の決め方
+           （vb_delta()。axx.py の _LineRelocs._sec_off() と同じ）。 */
+        #define RSEC_OFF(w) ((int64_t)((sec_completed_words + (cur_pc - sec_entry_pc_cur)) * (uint64_t)bpw) \
+                             + vb_delta(st, (w), 0))
 
         const ElfMachineInfo *_mtbl_rm = elf_machine_effective(st);
         #define RTYPE_FOR(nb) reloctype_for(st, _mtbl_rm, (nb))
@@ -20377,6 +20702,7 @@ static void line_relocations(AsmState *st, IntVec *objlp){
                                     st->relocations[st->reloc_count].nbytes     = _nbytes;
                                     st->relocations[st->reloc_count].fmask      = 0;
                                     st->reloc_count++;
+                                    vb_fix_last(st, _widx, 1, vb_full_mask(st, _nwords));
                                     if(_ppair){
                                         int64_t _poff = st->relocations[st->reloc_count - 1].sec_offset;
                                         const char *_anc = elf_anchor_at(st, sec_name, _poff);
@@ -20394,6 +20720,7 @@ static void line_relocations(AsmState *st, IntVec *objlp){
                                         st->relocations[st->reloc_count].nbytes     = _nbytes;
                                         st->relocations[st->reloc_count].fmask      = 0;
                                         st->reloc_count++;
+                                        vb_fix_last(st, _widx, 0, 0);
                                     }
                                 }
                             }
@@ -20456,8 +20783,9 @@ static void line_relocations(AsmState *st, IntVec *objlp){
                                                "for a %d-byte reference to '%s'; relocation "
                                                "omitted.\n", _nbytes, _tn[_pl]);
                             } else {
-                                int64_t _pwo = (int64_t)(sec_completed_words +
-                                                         (cur_pc + (uint64_t)_widx - sec_entry_pc_cur));
+                                /* 加数の基点はリンカが引く位置（束の中は `.vliwreloc` の PC の基点）。 */
+                                int64_t _pwo = (int64_t)(sec_completed_words + (cur_pc - sec_entry_pc_cur))
+                                               + vb_pcw(st, _widx);
                                 if(_mtbl_rm->is_rela)
                                     for(int _k = 0; _k < _nwords; _k++)
                                         if(_widx + _k < objl.len) objl.data[_widx + _k] = u256_zero();
@@ -20468,7 +20796,7 @@ static void line_relocations(AsmState *st, IntVec *objlp){
                                     if(!st->relocations){ perror("realloc"); exit(1); }
                                 }
                                 st->relocations[st->reloc_count].section    = strdup(sec_name); st->relocations[st->reloc_count].nest = NULL;
-                                st->relocations[st->reloc_count].sec_offset = _pwo * (int64_t)bpw;
+                                st->relocations[st->reloc_count].sec_offset = RSEC_OFF(_widx);
                                 st->relocations[st->reloc_count].sym        = strdup(_tn[_pl]);
                                 st->relocations[st->reloc_count].rtype      = _prt;
                                 st->relocations[st->reloc_count].addend     =
@@ -20476,6 +20804,7 @@ static void line_relocations(AsmState *st, IntVec *objlp){
                                 st->relocations[st->reloc_count].nbytes     = _nbytes;
                                 st->relocations[st->reloc_count].fmask      = 0;
                                 st->reloc_count++;
+                                vb_fix_last(st, _widx, 1, vb_full_mask(st, _nwords));
                             }
                             for(int k = 0; k < _nt; k++) free(_tn[k]);
                             free(_tn); free(_ts);
@@ -20564,9 +20893,12 @@ static void line_relocations(AsmState *st, IntVec *objlp){
                         for(int k = 0; k < _nt; k++){
                             if((_pass == 0) != (_ts[k] > 0)) continue;
                             int64_t _ad = 0;
+                            int _dm = 0;
                             if(!_dput && (_ts[k] > 0 || !_has_plus)){
                                 _ad = _ts[k] > 0 ? _dconst : -_dconst;
                                 _dput = 1;
+                                /* REL で加数を書き戻すのはこの項目だけ（束の中の書き戻しの在りかもこれだけに）。 */
+                                _dm = 1;
                             }
                             if(st->reloc_count >= st->reloc_cap){
                                 st->reloc_cap = st->reloc_cap ? st->reloc_cap*2 : 16;
@@ -20582,6 +20914,8 @@ static void line_relocations(AsmState *st, IntVec *objlp){
                             st->relocations[st->reloc_count].nbytes     = _dnb;
                             st->relocations[st->reloc_count].fmask      = _dfd ? _valid[_gi].fmask : 0;
                             st->reloc_count++;
+                            vb_fix_last(st, _dw, _dm, _dfd ? _dfd->mask
+                                        : vb_full_mask(st, _dnb / bpw < 1 ? 1 : _dnb / bpw));
                         }
                     for(int k = 0; k < _nt; k++) free(_tn[k]);
                     free(_tn); free(_ts);
@@ -20626,9 +20960,9 @@ static void line_relocations(AsmState *st, IntVec *objlp){
                        から数えたもの。欄が頭に無い（`.elffield` のオフセット、バンドルの 2 つ目
                        以降のスロット）ときは、リンカが引く位置との差を加数に足す。axx.py の
                        _LineRelocs._field() と同じ。 */
-                    /* IA-64 の形のバンドルでは、リンカもバンドルの頭から数えるので差は無い。 */
-                    int64_t _pcd = (elf_machine_is_pcrel(_mtbl_rm, _hint_rtype) && !_slotb)
-                                   ? (int64_t)_fw * _scale : 0;
+                    /* 束の中では `.vliwreloc` の PC の基点から（bundle ならリンカもバンドルの頭から数えるので
+                       差は無い）。 */
+                    int64_t _pcd = elf_machine_is_pcrel(_mtbl_rm, _hint_rtype) ? vb_pcw(st, _fw) * _scale : 0;
                     /* `.elfresolve::1`: 同じセクションの局所ラベルへの PC 相対の欄は、
                        リンカが書く値（ラベル + 加数 + 補正 − 位置）をシフトして
                        マスクへ詰め、リロケーションは出さない（GNU as と llvm-mc が
@@ -20650,8 +20984,8 @@ static void line_relocations(AsmState *st, IntVec *objlp){
                             if(_lw < 0) _lw = (int64_t)u256_to_u64(_rle->value);
                         }
                         if(_lw >= 0){
-                            int64_t _pw = (int64_t)(sec_completed_words +
-                                                    (cur_pc + (uint64_t)(_slotb ? 0 : _fw) - sec_entry_pc_cur));
+                            int64_t _pw = (int64_t)(sec_completed_words + (cur_pc - sec_entry_pc_cur))
+                                          + vb_pcw(st, _fw);
                             int64_t _val = (_lw - _pw) * _scale + _valid[_gi].addend * _scale
                                            + (int64_t)_fdecl->bias + _pcd;
                             int64_t _sv = (_fdecl->shift < 64) ? (_val >> _fdecl->shift)
@@ -20735,6 +21069,7 @@ static void line_relocations(AsmState *st, IntVec *objlp){
                         st->relocations[st->reloc_count].nest = nest_dup(_nst);
                     }
                     st->reloc_count++;
+                    vb_fix_last(st, _fw, 1, _fmask);
                     /* `.reloc` の追加の再配置。同じシンボルを同じ加数（と型の補正）で
                        指す。`.elfanchor` の型はこの位置に置くアンカーを指し、加数は
                        補正だけ。 */
@@ -20773,10 +21108,11 @@ static void line_relocations(AsmState *st, IntVec *objlp){
                         st->relocations[st->reloc_count].rtype      = _prt;
                         st->relocations[st->reloc_count].addend     =
                             (_panc ? 0 : _valid[_gi].addend * _scale) + (int64_t)_pfd->bias
-                            + ((!_panc && !_slotb && elf_machine_is_pcrel(_mtbl_rm, _prt)) ? (int64_t)_pw * _scale : 0);
+                            + ((!_panc && elf_machine_is_pcrel(_mtbl_rm, _prt)) ? vb_pcw(st, _pw) * _scale : 0);
                         st->relocations[st->reloc_count].nbytes     = _pbytes;
                         st->relocations[st->reloc_count].fmask      = 0;
                         st->reloc_count++;
+                        vb_fix_last(st, _pw, 1, _pfd->mask);
                     }
                     _gi = _gj;
                     continue;
@@ -20917,8 +21253,9 @@ static void line_relocations(AsmState *st, IntVec *objlp){
                            定数を除いた部分（位置と変位の基点の差）は小さいので、そこを
                            欄の幅で符号付きに折り返す。axx.py の lineassemble() と同じ。 */
                         int64_t _cst = _valid[_gi].addend;
-                        /* IA-64 の形のバンドルでは PC はバンドルの頭（リンカもそこから数える）。 */
-                        int64_t _pbase = _slotb ? RSEC_OFF(0) : _sec_rel;
+                        /* 束の中では PC は `.vliwreloc` の PC の基点（bundle ならバンドルの頭。リンカもそこから数える）。 */
+                        int64_t _pbase = (int64_t)((sec_completed_words + (cur_pc - sec_entry_pc_cur)) * (uint64_t)bpw)
+                                         + vb_pcw(st, _widx) * bpw;
                         int64_t _pd = (int64_t)_raw_val - _abs_wi + _pbase / (int64_t)bpw - _cst;
                         int _fb = _nwords * _bts;
                         if(_fb > 0 && _fb < 64){
@@ -20949,6 +21286,7 @@ static void line_relocations(AsmState *st, IntVec *objlp){
                 st->relocations[st->reloc_count].nbytes     = _nbytes;
                 st->relocations[st->reloc_count].fmask      = 0;
                 st->reloc_count++;
+                vb_fix_last(st, _widx, 1, vb_full_mask(st, _nwords));
             }
             _gi = _gj;
         }
@@ -20995,24 +21333,7 @@ static int lineassemble(Assembler *asmb, const char *line_in){
 
     v2l_forget();
 
-    if(g_hoist_rows && g_hdrsnap.valid){
-        hdrsnap_restore(&g_hdrsnap, &asmb->st);
-        subv_unfreeze_all(&asmb->st.subs);
-    } else {
-        for(int _ci = 0; _ci < g_nvars; _ci++){
-            chk_install(&asmb->st.check_constraints[_ci], NULL);
-            asmb->st.reloc_constraints[_ci] = 0;
-            asmb->st.reloc_masks[_ci] = 0;
-            asmb->st.reloc_pairs[_ci] = 0;
-            enumdef_clear(&asmb->st.enum_defs[_ci]);
-        }
-        subv_unfreeze_all(&asmb->st.subs);
-
-        smap_clear(&asmb->st.symbols);
-        for(int pi=0; pi<asmb->st.patsymbols.nb; pi++)
-            for(SymEntry *se=asmb->st.patsymbols.buckets[pi]; se; se=se->next)
-                smap_set(&asmb->st.symbols, se->key, se->val);
-    }
+    line_dir_reset(asmb);
 
     /* `!!&(n)` は n 個の印になるので、分けた後の行は元より長くなりうる。 */
     lin_len = strlen(line);
@@ -22230,9 +22551,11 @@ static void write_elf_obj(AsmState *st, const char *path, int machine){
                     int64_t _na = rl->data[ei].addend;
                     int _nsh = _fd ? _fd->shift : 0;
                     int _nnb = rl->data[ei].nest->lv[0].nb;
-                    if(off < 0 || _nnb > 256 || (uint64_t)(off + (int64_t)_nnb * bpw) > csecs[i].bsz) continue;
+                    /* 語の頭は、いちばん外の段の位置（リロケーションの位置から語の頭までのバイト）だけ前。 */
+                    int64_t _o0 = off - rl->data[ei].nest->lv[0].wo;
+                    if(_o0 < 0 || _nnb > 256 || (uint64_t)(_o0 + (int64_t)_nnb * bpw) > csecs[i].bsz) continue;
                     uint64_t _nw[256];
-                    uint8_t *_ndp = csecs[i].data + off;
+                    uint8_t *_ndp = csecs[i].data + _o0;
                     for(int k=0;k<_nnb;k++){
                         uint64_t _wv = 0;
                         for(int j=0;j<bpw;j++){

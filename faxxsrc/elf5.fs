@@ -31,8 +31,8 @@ variable nrefs
 \ [31..97]=欄の在りか (NESTSZ。elf9.fs の nest-apply が使う)
 \ 入れ子のバンドルの中の欄の在りか (axx.py の _Nest、caxx.c の ElfNest): [0]=段の数 [1]=d0 [2]=iw
 \ [3]=窓の中の欄のマスク、段 k は 4 + 7k セルから [0..3]=スロットのマスク (q) [4]=幅 [5]=語のバイト数
-\ [6]=親の段の命令の中の語の位置 (いちばん外は 0)。段は外から順
-4 255 7 * + cells constant NESTSZ       \ 255 段まで
+\ [6]=親の段の命令の中の語の位置 (いちばん外は、リロケーションの位置から語の頭までのバイト)。段は外から順
+4 255 7 * + cells constant NESTSZ       \ 入れ子の欄は 255 段まで (vbr-fix が外に足す 1 段は別に確保する)
 : nest-lv ( nest k -- a ) 7 * 4 + cells + ;
 31 cells NESTSZ + constant SUBFSZ
 27 cells constant SUBF-MQ

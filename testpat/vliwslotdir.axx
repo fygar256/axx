@@ -1,0 +1,29 @@
+/* vliwslotdir.axx -- 束の 2 つ目以降のスロット（と入れ子の命令）も、1 行と同じく行の頭のディレクティブの状態から
+/* 照合する。JMP の行の前の .setsym::R1::7 と .reloc::a::f12 は、JMP を組んだ後のスロットの AD・CALL（JMP より前の
+/* 行）には効かない（R1 は 1、CALL の a は幅で決める PC 相対の型）。入れ子の副命令も同じ。vliwslotdir.s で組む。
+.bits::8
+.elfmachine::164::HEXAGON
+.elfclass::32
+.elfrela::1
+.elftype::abs32::6::4
+.elftype::abs16::5::2
+.elftype::pcrel16::99::2::1
+.elftype::f12::40::4
+.elffield::f12::0x0fff
+.elfwidth::4::abs32
+.elfwidth::2::abs16
+.elfextern::abs32
+.elfpcguess::1
+.setsym::R1::1
+.setsym::R2::2
+.vliw::128::32::0::0x7f000000
+.vliwsub::32::16::0::0xffff0000,0x0000ffff
+EPIC::{1,2},{1,2}::0
+AD a,b::0x01,0x80,a<<4|b,0
+CALL !a::0x03,0x80,(a-$$),(a-$$)>>8
+SA a:: ::0x0a,a::1
+.setsym::R1::7
+.reloc::a::f12
+JMP !a::a&0xff,((a>>8)&0x0f)|0x50,0x80,0x04
+SB a:: ::0x0b,a::2
+.clrreloc::a

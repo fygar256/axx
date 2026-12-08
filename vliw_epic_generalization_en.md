@@ -14,6 +14,8 @@ from machine to machine:
   kind requires
 - what fills the empty slots, or whether the bundle is packed without filling
 - whether a bundle holds a smaller bundle inside (Hexagon's duplex)
+- where an `-o` relocation in a bundle goes, where its PC counts from, and which
+  type it has
 
 axx writes all of these as **declarations in the pattern file**; the assembler
 itself has no per-machine branches. This document gathers the declarations and
@@ -43,6 +45,11 @@ In pattern expressions, `!!!` is the number of instructions in the bundle,
 order), `!!@` its position after an order reorders the bundle, and `!!!!` the
 stop at the end of the bundle (0 or 1).
 
+The instruction in every slot (and every nested instruction) is matched, like a
+line, from the directive state at the start of a line (`.check`, `.reloc`,
+`.enum`, `.free` and the pattern file's symbols); declarations processed for an
+earlier slot do not carry over.
+
 ### 1.2 In the pattern file
 
 | Declaration | Role |
@@ -53,6 +60,7 @@ stop at the end of the bundle (0 or 1).
 | the fourth field of a pattern line | the instruction's index (the key for `EPIC::`) |
 | `.vliwsub::<bits>::<instruction bits>::<template mask>::<slot mask>,...[::<function>]` | the shape of a nested bundle joined with `!!&` |
 | `.vliwsub2::…` to `.vliwsub255::…` | the shapes of the second to the 255th level, joined with `!!&(2)` to `!!&(255)` (written like `.vliwsub`) |
+| `.vliwreloc::<position>[::<PC base>[::<function>]]` | the rule for the position, PC base and type of `-o` relocations inside a bundle (section 6) |
 
 ---
 
@@ -362,16 +370,60 @@ w 1 !! p 5 !!& q 3 !!&(2) r 9      /* [w] [ level 1 {p, level 2 {q, r}} ]
 
 ## 6. `-o` relocations
 
-- A bundle whose slots are laid out byte by byte in source order (no template,
-  instruction bits a multiple of 8, no spare bits, and the position of slot 0
-  matching the byte order) gets relocations at word positions, as an ordinary
-  line does.
-- Any other bundle follows the IA-64 psABI: the position is the bundle's
-  address plus the slot number, and a PC-relative field counts from the start
-  of the bundle. A `.vliwlayout` bundle always uses this form.
+Where a relocation of a field in a bundle goes (`r_offset`), where a
+PC-relative field counts from, and which type it has differ with each
+machine's psABI. Intel Itanium puts it at "the bundle's address plus the slot
+number" with the PC at the start of the bundle; Xtensa FLIX puts it at the
+bundle's address and tells the slot by the type (`R_XTENSA_SLOT0_OP` and on);
+machines whose slots lie on bytes, such as Hexagon and C6000, put it on the
+field's bytes. axx declares this with `.vliwreloc`.
+
+```
+.vliwreloc::<position>[::<PC base>[::<function>]]
+```
+
+- **Position** — `word` is the field's real byte (word) position (the slot
+  must sit on whole words of the bundle; then bundles with a template or with
+  a slot order opposite to the byte order can use it too). Anything else is an
+  expression, and the position is "the bundle's address + the expression's
+  value (in bytes)". In the expression `!!@` (and `!!#`) is the number of the
+  slot holding the field (in `var` and `pack`, the instruction's number after
+  reordering). IA-64 is `!!@`, FLIX `0`.
+- **PC base** — `bundle` (the start of the bundle; the addend is the value the
+  pattern counted from `$$`) or `offset` (the relocation's position; the addend
+  gains "position − start of the bundle"). Omitted, it is `offset` for `word`
+  and `bundle` for an expression.
+- **Function** — a mini-language function given (type number, slot number)
+  whose result becomes the type of the bundle's relocations (FLIX's
+  `R_XTENSA_SLOTn_OP`). REL writes back with the field declaration of the
+  returned type.
+
+Without the declaration the defaults stay as they were:
+
+- `var` and `pack` bundles, and a `fixed` bundle whose slots are laid out byte
+  by byte in source order (no template, instruction bits a multiple of the
+  word bits, no spare bits, and the position of slot 0 matching the byte
+  order), use the field's word position, as an ordinary line does (the same
+  as `.vliwreloc::word::offset`).
+- Any other `fixed` bundle (a `.vliwlayout` bundle too) follows the IA-64
+  psABI: the bundle's address plus the slot number, with a PC-relative field
+  counted from the start of the bundle (the same as `.vliwreloc::!!@::bundle`).
+
+RELA clears a field within the bytes the pattern emitted for its slot under
+any rule. In a bundle whose position is an expression, REL writes the addend
+back by the same mechanism as a field of a nested bundle (below): it takes the
+slot's instruction out of the bundle's value, writes the field and deposits it
+back. The relocation record carries "the slot's mask in the bundle and the
+bytes from the relocation's position to the start of the bundle" as an outer
+level, so the bundle may be at most 256 bits and the field must lie within
+one slot (a field crossing the slots of a two-slot instruction is an error).
+A field of a nested word sits at the position of the word's first word by the
+outer bundle's rule, and its write-back record gains that outer level.
+
 - In a reordered bundle a relocation goes to the slot its instruction moved to
   (an instruction of two slots or more moves as a whole). Such a bundle has a
-  template, so the position is the bundle's address plus the slot number.
+  template, so the default position is the bundle's address plus the slot
+  number.
 - The references inside a nested bundle are moved into its word. A field type
   (a `.reloc` type with `.elffield`) sits at the start of the word (as llvm-mc
   puts `R_HEX_6_X` and the like on a sub-instruction of a Hexagon duplex), and
@@ -480,4 +532,8 @@ Every pair (4,932 packets) has been checked byte by byte against llvm-mc 19
 | `vliwopr.axx` | `vliwopr.s`, `vliwopr_err.s` | `variable[k]` in instruction expressions (assembling again, nested bundles) and its errors |
 | `vliwlated.axx` | `vliwsub.s` | a pattern file with non-constant VLIW declarations written last |
 | `vliwdeep.axx` | `vliwdeep.s` | twelve levels of nesting |
+| `vliwrelocw.axx`, `vliwrelocs.axx`, `vliwrelocl.axx`, `vliwrelocv.axx` | `vliwrelpos.s` | `.vliwreloc`: `word` (a reversed bundle with a template), the bundle's address with a type function (the FLIX way), REL write-back in the default layout, REL in `var` with an expression position and `offset` (`-o`) |
+| `vliwsubwq.axx` | `vliwsubw.s` | REL write-back of nested-word fields in a bundle whose position is an expression |
+| `vliwslotdir.axx` | `vliwslotdir.s` | the directive state reset at the start of each slot and nested instruction (`-b`, `-o`) |
+| `vliwrelocerr.axx` to `vliwrelocerr4.axx` | `vliwrelpos_err.s` | `.vliwreloc` errors (slots off whole words, declaration errors, a field crossing slots, a bundle over 256 bits) |
 | `hexagon.axx` | `hexagon_dup.s`, `hexagon_dup_err.s` | duplexes and their constant extenders (checked against llvm-mc) |

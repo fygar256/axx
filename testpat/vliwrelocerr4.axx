@@ -1,0 +1,16 @@
+/* vliwrelocerr4.axx -- 位置が式の束の REL の誤り: 256 ビットを超える束（var の 9 語の束）。vliwrelpos_err.s で組む（-o）。
+.bits::8
+.elfmachine::164::HEXAGON
+.elfclass::32
+.elfrela::0
+.elftype::abs32::6::4
+.elfwidth::4::abs32
+.elfextern::abs32
+.setsym::R1::1
+.setsym::R2::2
+.setsym::R3::3
+.vliw::512::32::0::0::var
+.vliwreloc::!!@
+AD a,b,c::0x01,(!!#==!!!-1?0xC0:0x80)|!!#,a<<4|b,c
+LDI d,!a::0x02,(!!#==!!!-1?0xC0:0x80)|!!#,d,0x10,a,a>>8,a>>16,a>>24
+LDX d,!a::0x05,(!!#==!!!-1?0xC0:0x80)|!!#,a,a>>8,a>>16,a>>24,d,0x10
