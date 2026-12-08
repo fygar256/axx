@@ -181,6 +181,75 @@ lazy-sb gs-b
   begin dup 0> if over c@ dup 32 = swap 9 = or else false then while 1 /string repeat
   begin dup 0> if 2dup + 1- c@ dup 32 = swap 9 = or else false then while 1- repeat ;
 
+\ q の立っているビットの数
+: cell-popcnt ( x -- n ) 0 swap begin dup while dup 1- and swap 1+ swap repeat drop ;
+: q-popcnt ( q -- n ) { a } 0 4 0 do a i qw cell-popcnt + loop ;
+: q-bit ( q k -- f ) { a k } a k 64 / qw k 63 and rshift 1 and ;
+\ 値 v を mask の立っているビットへ下から順に詰める (axx.py の _vliw_deposit())
+: q-deposit ( mask v -- r ) { m v } q0 { r } 0 { k }
+  256 0 do
+    m i q-bit if
+      k 256 < if v k q-bit if r i 64 / cells + dup @ 1 i 63 and lshift or swap ! then then
+      k 1+ to k
+    then
+  loop r ;
+
+\ q (256 ビット) と bq の間の写し
+: q>bq ( q a -- ) { v a } a MBQ erase 256 0 ?do v i q-bit if a i bq-set then loop ;
+: bq>q ( a -- q ) { a } q0 { r }
+  256 0 ?do a i bq-bit if r i 64 / cells + dup @ 1 i 63 and lshift or swap ! then loop r ;
+
+create vnop-big MBQ allot
+\ 長さを問わずそのまま読む数 (16 進 0x… か 10 進。前後の空白のあとはカンマか欄の終わり) を a u の k から dst (bq)
+\ へ読む (axx.py の _vliw_long())。読めれば 次の位置・VLIW-MAXBITS を超えたか・真、数でなければ偽
+: vl-xdigit ( c -- n|-1 ) { c }
+  c 48 >= c 57 <= and if c 48 - exit then
+  c 65 >= c 70 <= and if c 55 - exit then
+  c 97 >= c 102 <= and if c 87 - exit then
+  -1 ;
+: vl-ch ( a u p -- c ) { a u p } p u < if a p + c@ else 0 then ;
+: vl-dec? ( c -- f ) dup 48 >= swap 57 <= and ;
+variable vl-d  variable vl-b  variable vl-over
+: vliw-long-lit ( a u k dst -- k' over true | false ) { a u k dst }
+  k { p }
+  begin a u p vl-ch dup 32 = swap 9 = or while p 1+ to p repeat
+  a u p vl-ch 48 = a u p 1+ vl-ch dup 120 = swap 88 = or and a u p 2 + vl-ch vl-xdigit 0>= and { hex }
+  hex if p 2 + else p then { b }
+  b { e }
+  hex if
+    begin a u e vl-ch vl-xdigit 0>= while e 1+ to e repeat
+  else
+    a u b vl-ch 48 = if b 1+ to e else
+      a u b vl-ch dup 49 >= swap 57 <= and if
+        begin a u e vl-ch vl-dec? while e 1+ to e repeat
+      then
+    then
+  then
+  e b = if false exit then
+  e { q }
+  begin a u q vl-ch dup 32 = swap 9 = or while q 1+ to q repeat
+  q u < if a q + c@ 44 <> else false then if false exit then
+  dst MBQ erase  false vl-over !
+  hex if
+    e b - 0 ?do
+      a e 1- i - + c@ vl-xdigit vl-d !
+      4 0 ?do
+        vl-d @ i rshift 1 and if
+          j 4 * i + vl-b !
+          vl-b @ VLIW-MAXBITS >= if true vl-over ! then
+          dst vl-b @ bq-set
+        then
+      loop
+    loop
+  else
+    e b - 0 ?do
+      a b + i + c@ 48 - vl-d !
+      MBQ 0 ?do dst i + c@ 10 * vl-d @ + dup 255 and dst i + c! 8 rshift vl-d ! loop
+      vl-d @ if true vl-over ! then
+    loop
+  then
+  q vl-over @ true ;
+
 \ NOP の欄が "..." なら、埋める NOP をその命令としてパターンで組む (NOP のバイトは 0)。
 \ 第 5 欄は fixed (既定)・var・pack。axx.py の vliwp() と同じ順に調べる。
 : exec-vliw ( row -- ) { r }
@@ -209,7 +278,13 @@ lazy-sb gs-b
   then
   r 1 rf 0 expr-pat drop { v1 }  r 2 rf 0 expr-pat drop { v2 }
   r 3 rf 0 expr-pat drop { v3 }
-  tu if 0 else r 4 rf 0 expr-pat drop @ then { nop }
+  \ NOP は数をそのまま書けば長さを問わず読む (式なら 256 ビット)
+  false { nlit }  false { nover }
+  tu 0= if r 4 rf 0 vnop-big vliw-long-lit if to nover drop true to nlit then then
+  tu nlit or if q0 else r 4 rf 0 expr-pat drop then { nopq }
+  nlit nover and if
+    mb-reset s"  error - .vliw: the nop value has more than " mb+ VLIW-MAXBITS mb-n s"  bits." mb+ mb-get diag-e exit
+  then
   v1 @ { b }  v2 @ { n }  v3 @ { t }
   b -8192 < b 8192 > or if s"  error - .vliw: vliwbits is out of range (must be -8192..8192)." diag-e exit then
   n -8192 < n 8192 > or if
@@ -227,28 +302,16 @@ lazy-sb gs-b
   then
   mode vliw-mode !  lowfirst vliw-lowfirst !  ta vliw-noptext tu move  tu vliw-noptext-n !
   b vliw-bits !  n vliw-instbits !  t vliw-tmplbits !  true vliw-flag !
-  \ NOP のコードの値そのものを 8 バイトで持つ (埋めるときに vnopw がワードに分ける)
-  8 vliw-nopn !
-  8 0 ?do nop 255 and vliw-nop i + c!  nop 8 rshift to nop loop ;
+  \ NOP のコードの値そのものを (ビット p をバイト p/8 のビット p mod 8 に) 持つ (埋めるときに vnopw がワードに分ける)
+  nlit 0= if nopq vnop-big q>bq then
+  vnop-big vliw-nop MBQ move
+  vnop-big bq-bitlen 7 + 8 / vliw-nopn ! ;
 
 : bang4? ( a u j -- f ) { a u j }                   \ j から `!!!!` か
   j 4 + u > if false exit then
   true 4 0 ?do a j + i + c@ 33 <> if drop false then loop ;
 : epic-skipsp ( a u j -- j' ) { a u j }
   begin j u < if a j + c@ dup 32 = swap 9 = or else false then while j 1+ to j repeat j ;
-\ q の立っているビットの数
-: cell-popcnt ( x -- n ) 0 swap begin dup while dup 1- and swap 1+ swap repeat drop ;
-: q-popcnt ( q -- n ) { a } 0 4 0 do a i qw cell-popcnt + loop ;
-: q-bit ( q k -- f ) { a k } a k 64 / qw k 63 and rshift 1 and ;
-\ 値 v を mask の立っているビットへ下から順に詰める (axx.py の _vliw_deposit())
-: q-deposit ( mask v -- r ) { m v } q0 { r } 0 { k }
-  256 0 do
-    m i q-bit if
-      k 256 < if v k q-bit if r i 64 / cells + dup @ 1 i 63 and lshift or swap ! then then
-      k 1+ to k
-    then
-  loop r ;
-
 \ EPIC の組の添字リスト (arr) の並び: [索引の数 n][集合の大きさ c0..c(n-1)][集合の値を続けて]
 \ [並べ方 (0 書いた順 / 1 sort / 2 番号の並び)][番号の並び n 個 (2 のとき)]
 : ia-num! ( n ia k -- ) arr-item >r qn r> item-num! ;
@@ -259,7 +322,7 @@ lazy-sb gs-b
 \ 小さい順、等しければ書いた順) か、書いた順の命令を置くスロットの番号の並び
 \ 解析の途中の状態 (1 語の局所変数を抑えるため。gforth の局所の領域があふれる)
 variable epc-ia  variable epc-cnts  variable epc-vals  variable epc-ncap
-variable epc-cnt  variable epc-nv  variable epc-stops  variable epc-ok  variable epc-p
+variable epc-cnt  variable epc-nv  variable epc-stops  variable epc-ok  variable epc-p  variable epc-num
 : ep-val+ ( q -- ) q>n epc-nv @ epc-ncap @ < if epc-vals @ epc-nv @ cells + !  1 epc-nv +! else drop then ;
 : epc-cnt+ ( c -- ) epc-cnt @ epc-ncap @ < if epc-cnts @ epc-cnt @ cells + !  1 epc-cnt +! else drop then ;
 \ 集合 `{a,b,...}` を読む (j は `{` の位置)
@@ -348,7 +411,9 @@ variable epc-cnt  variable epc-nv  variable epc-stops  variable epc-ok  variable
     oa2 arr-n p = if
       true { same }
       p 0 ?do oa2 i arr-item item-q ia i arr-item item-q q= 0= if false to same then loop
-      same vliw-stops-a i cells + @ epc-stops @ cnt anys stops-same? and if vliw-pat-a i cells + @ vliw-pat-u i cells + @ r 2 rf str=cs if true to dup? then then
+      same vliw-stops-a i cells + @ epc-stops @ cnt anys stops-same? and if
+        vliw-pat-a i cells + @ vliw-pat-u i cells + @ r 2 rf str=cs vliw-num-a i cells + @ epc-num @ = and if true to dup? then
+      then
     then
   loop
   dup? 0= vliw-set @ VLIW-SET-MAX >= and if
@@ -357,6 +422,7 @@ variable epc-cnt  variable epc-nv  variable epc-stops  variable epc-ok  variable
   dup? 0= if
     anys if cnt allocate throw dup epc-stops @ swap cnt move else 0 then vliw-stops-a vliw-set @ cells + !
     ia vliw-idx-a vliw-set @ cells + !
+    epc-num @ vliw-num-a vliw-set @ cells + !
     r 2 rf hdup vliw-pat-u vliw-set @ cells + !  vliw-pat-a vliw-set @ cells + !
     1 vliw-set +!
   else ia arr-free then ;
@@ -378,6 +444,14 @@ variable epc-cnt  variable epc-nv  variable epc-stops  variable epc-ok  variable
     then
   then
   epc-ok @ if oa ou epc-build then
+  \ 第 4 欄: 束の形式の番号 (番号つきの .vliwlayout。0 か省けば既定の形式)
+  0 epc-num !
+  epc-ok @ if r 4 rf vliw-trim nip if
+    r 4 rf 0 expr-pat drop { v }
+    v q-neg? v 255 q-nonneg-gt? or if
+      s"  error - .epic: the layout number must be 0 to 255." diag-e  false epc-ok !
+    else v q>n epc-num ! then
+  then then
   epc-cnts @ free throw  epc-vals @ free throw
   epc-ok @ 0= if epc-ia @ arr-free  epc-stops @ free throw exit then
   epc-p @ epc-ia @ !  \ 個数を格納
@@ -385,50 +459,110 @@ variable epc-cnt  variable epc-nv  variable epc-stops  variable epc-ok  variable
   epc-stops @ free throw ;
 : exec-epic ( row -- ) epic-row ;
 
-\ `.vliwlayout`・`.vliwsub` のテンプレートのマスク (dst-t へ) とスロットのマスクの並び (dst-s へ) を読む。
+\ `.vliwlayout`・`.vliwsub` のテンプレートのマスク (dst-t へ) とスロットのマスクの並び (dst-s へ。bq の並び) を読む。
 \ どのスロットのマスクも 1〜width ビット (負なら問わない) を立て (立てたビットの数がそのスロットの命令の幅)、
-\ マスクどうし (テンプレートとも) は重ならないこと。読めればマスクの数、だめなら -1 (axx.py の _vliw_masks() と同じ検査)
+\ マスクどうし (テンプレートとも) は重ならないこと。数をそのまま書いたマスクは VLIW-MAXBITS まで長さを問わず
+\ 読む (式なら 256 ビット)。読めればマスクの数、だめなら -1 (axx.py の _vliw_masks() と同じ検査)
+variable vm-badval  variable vm-over  variable vm-k  variable vm-ov
+create vm-tmp MBQ allot  create vm-seen MBQ allot
 : vliw-masks ( wa wu ta tu sa su width dst-t dst-s -- n ) { wa wu ta tu sa su width dt ds }
-  ta tu vliw-trim nip if ta tu 0 expr-pat drop else q0 then dt q!
+  false vm-badval !  false vm-over !
+  dt MBQ erase
+  ta tu vliw-trim nip if
+    ta tu 0 dt vliw-long-lit if
+      vm-over @ or vm-over !  drop
+    else
+      ta tu 0 expr-pat drop { v }
+      v q-neg? if true vm-badval ! then
+      v dt q>bq
+    then
+  then
   0 { n } 0 { k }
   sa su vliw-trim nip if
     begin
-      sa su k expr-pat { v ki }
-      n VLIW-MAXMASK < if v ds n QB * + q! then
+      sa su k vm-tmp vliw-long-lit if
+        vm-ov !  vm-k !
+        vm-ov @ if true vm-over ! then
+        n VLIW-MAXMASK < vm-tmp bq-zero? and vm-ov @ 0= and if true vm-badval ! then
+      else
+        sa su k expr-pat vm-k ! { v }
+        n VLIW-MAXMASK < v q-zero? v q-neg? or and if true vm-badval ! then
+        v vm-tmp q>bq
+      then
+      n VLIW-MAXMASK < if vm-tmp ds n MBQ * + MBQ move then
       n 1+ to n
-      sa su ki epic-skipsp to k
+      sa su vm-k @ epic-skipsp to k
       k su < if sa k + c@ 44 = else false then if k 1+ to k false else true then
     until
   then
-  n 0= dt q-neg? or { bad }
-  n VLIW-MAXMASK min 0 ?do ds i QB * + dup q-zero? swap q-neg? or if true to bad then loop
-  bad if
+  n 0= vm-badval @ or if
     mb-reset s"  error - " mb+ wa wu mb+ s" : give the template mask and at least one slot mask (positive)." mb+ mb-get diag-e -1 exit
   then
   n VLIW-MAXMASK > if
     mb-reset s"  error - " mb+ wa wu mb+ s" : at most " mb+ VLIW-MAXMASK mb-n s"  slot masks." mb+ mb-get diag-e -1 exit
   then
-  dt qcopy { seen }
+  vm-over @ if
+    mb-reset s"  error - " mb+ wa wu mb+ s" : a mask has bits beyond " mb+ VLIW-MAXBITS mb-n s" ." mb+ mb-get diag-e -1 exit
+  then
+  dt vm-seen MBQ move
   n 0 ?do
-    width 0>= if ds i QB * + q-popcnt width > else false then if
+    width 0>= if ds i MBQ * + bq-popcnt width > else false then if
       mb-reset s"  error - " mb+ wa wu mb+ s" : a slot mask must have 1 to " mb+
       width mb-n s"  bits set (the instruction bits)." mb+ mb-get diag-e -1 unloop exit
     then
-    seen ds i QB * + qand q-zero? 0= if
+    vm-seen ds i MBQ * + bq-overlap? if
       mb-reset s"  error - " mb+ wa wu mb+ s" : the masks overlap." mb+ mb-get diag-e -1 unloop exit
     then
-    seen ds i QB * + qor to seen
+    vm-seen ds i MBQ * + bq-or!
   loop
   n ;
+\ マスクの並び (テンプレートと n 個のスロット) の、立っているいちばん上のビットの位置 + 1
+: vm-bitlen ( dt ds n -- hi ) { dt ds n } dt bq-bitlen n 0 ?do ds i MBQ * + bq-bitlen max loop ;
 
-\ `.vliwlayout::<テンプレートのマスク>::<スロットのマスク>,...` — fixed のバンドルの欄の置き場所
-\ (axx.py の vliwlayout() と同じ)
-create vm-t QB allot  create vm-s VLIW-MAXMASK QB * allot
+\ `.vliwlayout::<テンプレートのマスク>::<スロットのマスク>,...[::<番号>[::<束のビット数>]]` — fixed の
+\ バンドルの欄の置き場所。番号 (1〜255) をつければ、その番号を書いた .epic の行に当たった束だけが使う形式
+\ (入れ子の束ではその段の .vliwsub のマスクの代わり)。番号 0 か省けば既定の形式。束のビット数 (1〜8192) を
+\ 書けば、その形式の束はそのビット数 (axx.py の vliwlayout() と同じ)
+create vm-t MBQ allot  VLIW-MAXMASK MBQ * lazy vm-s
+create vm-tq QB allot  VLIW-MAXMASK QB * lazy vm-sq
+create lay-new LAYSZ allot  variable lay-nt  variable lay-put  variable lay-t
+: lay-push ( a -- ) lay-t @ lay-nt @ LAYSZ * + LAYSZ move  1 lay-nt +! ;
 : exec-vliwlayout ( row -- ) { r }
+  0 { num }  0 { bits }
+  r 3 rf vliw-trim nip if
+    r 3 rf 0 expr-pat drop { v }
+    v q-neg? if -1 else v 255 q-nonneg-gt? if 256 else v q>n then then to num
+  then
+  r 4 rf vliw-trim nip if
+    r 4 rf 0 expr-pat drop { v2 }
+    v2 q-neg? if -1 else v2 VLIW-MAXBITS q-nonneg-gt? if VLIW-MAXBITS 1+ else v2 q>n then then to bits
+    bits 1 < bits VLIW-MAXBITS > or if
+      mb-reset s"  error - .vliwlayout: the bundle bits must be 1 to " mb+ VLIW-MAXBITS mb-n s" ." mb+ mb-get diag-e exit
+    then
+  then
+  num 0< num 255 > or if s"  error - .vliwlayout: the number must be 0 to 255." diag-e exit then
   s" .vliwlayout" r 1 rf r 2 rf -1 vm-t vm-s vliw-masks { n }
   n 0< if exit then
-  true VG-HASL vg !  n VG-NLS vg !
-  vm-t VG-LT vg q!  vm-s n vmask-intern VG-LS vg ! ;
+  bits if vm-t vm-s n vm-bitlen bits > else false then if
+    s"  error - .vliwlayout: a mask has bits beyond the bundle bits." diag-e exit
+  then
+  num 0= if
+    true VG-HASL vg !  n VG-NLS vg !  bits VG-LBITS vg !
+    vm-t MBQ vbytes-intern VG-LT vg !  vm-s n MBQ * vbytes-intern VG-LS vg !
+    exit
+  then
+  \ 番号つきの表を写して番号 num を替え (無ければ番号の順に足し)、同じ中身の表にまとめる
+  num lay-new !  bits lay-new cell+ !  n lay-new 2 cells + !
+  vm-t MBQ vbytes-intern lay-new 3 cells + !  vm-s n MBQ * vbytes-intern lay-new 4 cells + !
+  VG-NLAYS vg @ 1+ LAYSZ * allocate throw lay-t !
+  0 lay-nt !  false lay-put !
+  VG-NLAYS vg @ 0 ?do
+    VG-LAYS vg @ i LAYSZ * + @ num >= lay-put @ 0= and if lay-new lay-push  true lay-put ! then
+    VG-LAYS vg @ i LAYSZ * + @ num <> if VG-LAYS vg @ i LAYSZ * + lay-push then
+  loop
+  lay-put @ 0= if lay-new lay-push then
+  lay-t @ lay-nt @ LAYSZ * vbytes-intern VG-LAYS vg !  lay-nt @ VG-NLAYS vg !
+  lay-t @ free throw ;
 
 : lower-name? ( a u -- f ) { a u }                 \ [a-z][a-z0-9_]* (空も可)
   u 0= if true exit then
@@ -450,18 +584,18 @@ create vm-t QB allot  create vm-s VLIW-MAXMASK QB * allot
   then
   da du r 3 rf r 4 rf n vm-t vm-s vliw-masks { ns }
   ns 0< if exit then
-  vm-t qcopy { all }
-  ns 0 ?do all vm-s i QB * + qor to all loop
-  b 256 < if all b qshr q-zero? 0= else false then if
+  vm-t vm-s ns vm-bitlen b > if
     mb-reset s"  error - " mb+ da du mb+ s" : a mask has bits beyond the bundle bits." mb+ mb-get diag-e exit
   then
+  vm-t bq>q vm-tq q!
+  ns 0 ?do vm-s i MBQ * + bq>q vm-sq i QB * + q! loop
   r 5 rf vliw-trim { fa fu }
   fa fu lower-name? 0= fu 127 > or if
     mb-reset s"  error - " mb+ da du mb+ s" : '" mb+ fa fu mb+ s" ' is not a function name." mb+ mb-get diag-e exit
   then
   true VG-HASS vg !  b VG-SBITS vg !  n VG-SN vg !  ns VG-NSM vg !
   fa VG-FN vg fu move  fu VG-FNU vg !
-  vm-t VG-ST vg q!  vm-s ns vmask-intern VG-SS vg ! ;
+  vm-tq VG-ST vg q!  vm-sq ns vmask-intern VG-SS vg ! ;
 : exec-vliwsub ( row -- ) s" .vliwsub" vliwsub-impl ;
 
 \ `.vliwreloc` の行の (位置, PC の基点, 関数) の綴り。欄が 1 つ (`.vliwreloc::word`) なら第 2 欄に入っている

@@ -299,6 +299,26 @@ caxx $TP/vliwrelocerr3.axx $TS/vliwrelpos_err.s -o b322 2>&1 | grep -v '^elf: wr
 caxx $TP/vliwrelocerr4.axx $TS/vliwrelpos_err.s -o b323 2>&1 | grep -v '^elf: wrote ' > b323e
 caxx $TP/vliwslotdir.axx $TS/vliwslotdir.s -b b324
 caxx $TP/vliwslotdir.axx $TS/vliwslotdir.s -o b325
+caxx $TP/vliwlevel.axx $TS/vliwlevel.s -b b326
+caxx $TP/vliwlevelerr.axx $TS/vliwlevel_err.s -b b327 2>&1 | grep -v '^raw: wrote ' > b327e
+caxx $TP/vliwlongn.axx $TS/vliwlongn.s -b b328
+caxx $TP/vliwlonge.axx $TS/vliwlongn.s -b b329
+caxx $TP/vliwlongl.axx $TS/vliwlongl.s -b b330
+caxx $TP/vliwfmt.axx $TS/vliwfmt.s -b b331
+caxx $TP/vliwfmto.axx $TS/vliwfmto.s -o b332
+caxx $TP/vliwfmterr.axx $TS/vliwfmt_err.s -b b333 2>&1 | grep -v '^raw: wrote ' > b333e
+caxx $TP/vliwfmterr2.axx $TS/vliwfmt_err2.s -b b334 2>&1 | grep -v '^raw: wrote ' > b334e
+caxx $TP/vliwfmterr3.axx $TS/vliwfmt_err2.s -b b335 2>&1 | grep -v '^raw: wrote ' > b335e
+caxx $TP/vliwrelbig.axx $TS/vliwrelbig.s -o b336
+caxx $TP/vliwrelbigl.axx $TS/vliwrelbig.s -o b337
+caxx $TP/vliwprobe.axx $TS/vliwprobe.s -o b338
+caxx $TP/vliwprober.axx $TS/vliwprobe.s -o b339
+caxx $TP/vliwprobeerr.axx $TS/vliwprobe.s -o b340 2>&1 | grep -v '^elf: wrote ' > b340e
+caxx $TP/vliwprobeerr2.axx $TS/vliwprobe.s -o b341 2>&1 | grep -v '^elf: wrote ' > b341e
+caxx $TP/vliwahead.axx $TS/vliwahead.s -b b342
+caxx $TP/vliwaheadr.axx $TS/vliwaheadr.s -b b343
+caxx $TP/vliwaheaderr.axx $TS/vliwahead_err.s -b b344 2>&1 | grep -v '^raw: wrote ' > b344e
+caxx $TP/vliwunord.axx $TS/vliwunord.s -b b345
 
 # 中核 16 組を他のオプションでも突き合わせる。-b だけでは ELF 出力・DWARF・
 # リスティング・テキスト出力の経路が一度も比較されない。
@@ -641,6 +661,26 @@ faxx $TP/vliwrelocerr3.axx $TS/vliwrelpos_err.s -o a322 2>&1 | grep -v '^elf: wr
 faxx $TP/vliwrelocerr4.axx $TS/vliwrelpos_err.s -o a323 2>&1 | grep -v '^elf: wrote ' > a323e
 faxx $TP/vliwslotdir.axx $TS/vliwslotdir.s -b a324
 faxx $TP/vliwslotdir.axx $TS/vliwslotdir.s -o a325
+faxx $TP/vliwlevel.axx $TS/vliwlevel.s -b a326
+faxx $TP/vliwlevelerr.axx $TS/vliwlevel_err.s -b a327 2>&1 | grep -v '^raw: wrote ' > a327e
+faxx $TP/vliwlongn.axx $TS/vliwlongn.s -b a328
+faxx $TP/vliwlonge.axx $TS/vliwlongn.s -b a329
+faxx $TP/vliwlongl.axx $TS/vliwlongl.s -b a330
+faxx $TP/vliwfmt.axx $TS/vliwfmt.s -b a331
+faxx $TP/vliwfmto.axx $TS/vliwfmto.s -o a332
+faxx $TP/vliwfmterr.axx $TS/vliwfmt_err.s -b a333 2>&1 | grep -v '^raw: wrote ' > a333e
+faxx $TP/vliwfmterr2.axx $TS/vliwfmt_err2.s -b a334 2>&1 | grep -v '^raw: wrote ' > a334e
+faxx $TP/vliwfmterr3.axx $TS/vliwfmt_err2.s -b a335 2>&1 | grep -v '^raw: wrote ' > a335e
+faxx $TP/vliwrelbig.axx $TS/vliwrelbig.s -o a336
+faxx $TP/vliwrelbigl.axx $TS/vliwrelbig.s -o a337
+faxx $TP/vliwprobe.axx $TS/vliwprobe.s -o a338
+faxx $TP/vliwprober.axx $TS/vliwprobe.s -o a339
+faxx $TP/vliwprobeerr.axx $TS/vliwprobe.s -o a340 2>&1 | grep -v '^elf: wrote ' > a340e
+faxx $TP/vliwprobeerr2.axx $TS/vliwprobe.s -o a341 2>&1 | grep -v '^elf: wrote ' > a341e
+faxx $TP/vliwahead.axx $TS/vliwahead.s -b a342
+faxx $TP/vliwaheadr.axx $TS/vliwaheadr.s -b a343
+faxx $TP/vliwaheaderr.axx $TS/vliwahead_err.s -b a344 2>&1 | grep -v '^raw: wrote ' > a344e
+faxx $TP/vliwunord.axx $TS/vliwunord.s -b a345
 
 faxx $P/4004.axx $S/4004.s -o a31
 faxx $P/z80.axx $S/z80.s -o a32
@@ -936,8 +976,29 @@ check a320e b320e
 check a321e b321e
 check a322e b322e
 check a323e b323e
+check a323 b323
 check a324 b324
 check a325 b325
+check a326 b326
+check a327e b327e
+check a328 b328
+check a329 b329
+check a330 b330
+check a331 b331
+check a332 b332
+check a333e b333e
+check a334e b334e
+check a335e b335e
+check a336 b336
+check a337 b337
+check a338 b338
+check a339 b339
+check a340e b340e
+check a341e b341e
+check a342 b342
+check a343 b343
+check a344e b344e
+check a345 b345
 
 if [ $FAIL -eq 0 ]; then
     echo "test all passed"

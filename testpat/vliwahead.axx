@@ -1,0 +1,15 @@
+/* vliwahead.axx -- 先読み #>名前・#>(k)名前（3.15 節・4.2 節）。命令は自分の束の命令の数をグローバル fmt に入れ、
+/* 束のテンプレート（命令の前の 1 バイト）の上位 4 ビットに次の行の fmt を、下位に自分の数を置く（TriMedia の、
+/* 次の命令の形式を今の命令に書く形）。B は 2 行あとの fmt を出す。vliwahead.s で組む。
+.bits::big::8
+.vliw::64::8::-8::0::var
+.let fmt=0
+.func setfmt(n)
+.global fmt
+fmt = n
+.endfunc
+.epic::0::(#>fmt<<4)|1
+.epic::0,0::(#>fmt<<4)|2
+.epic::0,0,0::(#>fmt<<4)|3
+A !a :: .call setfmt(!!!),a
+B !a :: .call setfmt(!!!),#>(2)fmt,a

@@ -30,10 +30,12 @@ variable nrefs
 \ [10..26]=追加の再配置 (pairs と同じ形: 個数、型と語の頭からの位置の対) [27..30]=語の中のマスク (q)
 \ [31..97]=欄の在りか (NESTSZ。elf9.fs の nest-apply が使う)
 \ 入れ子のバンドルの中の欄の在りか (axx.py の _Nest、caxx.c の ElfNest): [0]=段の数 [1]=d0 [2]=iw
-\ [3]=窓の中の欄のマスク、段 k は 4 + 7k セルから [0..3]=スロットのマスク (q) [4]=幅 [5]=語のバイト数
-\ [6]=親の段の命令の中の語の位置 (いちばん外は、リロケーションの位置から語の頭までのバイト)。段は外から順
-4 255 7 * + cells constant NESTSZ       \ 入れ子の欄は 255 段まで (vbr-fix が外に足す 1 段は別に確保する)
-: nest-lv ( nest k -- a ) 7 * 4 + cells + ;
+\ [3]=窓の中の欄のマスク、段 k は 4 + 8k セルから [0..3]=スロットのマスク (q) [4]=幅 [5]=語のバイト数
+\ [6]=親の段の命令の中の語の位置 (いちばん外は、リロケーションの位置から語の頭までのバイト) [7]=束の段のマスク
+\ (bq の番地。0 なら [0..3] の q) [8]=語から拾う位置の並び (幅 [4] 個のセル。-1 は拾わない。関数が欄を動かした
+\ 段。0 ならマスク)。段は外から順
+4 255 9 * + cells constant NESTSZ       \ 入れ子の欄は 255 段まで (vbr-fix が外に足す 1 段は別に確保する)
+: nest-lv ( nest k -- a ) 9 * 4 + cells + ;
 31 cells NESTSZ + constant SUBFSZ
 27 cells constant SUBF-MQ
 31 cells constant SUBF-NEST
@@ -351,6 +353,7 @@ bind trk-has-refs? elf-has-refs?
 \ ---- vliw.fs の vliw-hook ----
 : refs-since? ( n0 -- f ) { n0 } false nrefs @ n0 max n0 ?do i ref@ ref-widx 0>= if drop true leave then loop ;
 \ `.vliwsub` の関数を (値, !!#, !!!) で呼び、出したワードと返り値を objl に積む (axx.py の _subbundle())
+variable vsub-quiet  false vsub-quiet !       \ 真なら関数の誤りの診断を出さない (sr-probe の試し)
 : vsub-call ( w slot cnt -- ok ) { w sl cn }
   VG-FN vgs VG-FNU vgs @ { fa fu }
   fa fu mfuncs om-find ?dup 0= if
@@ -361,7 +364,8 @@ bind trk-has-refs? elf-has-refs?
   3 cells mi-alloc { args }
   w mi-int args !  sl qn mi-int args cell+ !  cn qn mi-int args 2 cells + !
   fn args 3 ['] mini-run catch dup X-MINI = if
-    drop mb-reset s"  error - " mb+ merr-buf merr-u @ mb+ mb-get diag-e false exit
+    drop vsub-quiet @ if false exit then
+    mb-reset s"  error - " mb+ merr-buf merr-u @ mb+ mb-get diag-e false exit
   then
   throw
   { ret }

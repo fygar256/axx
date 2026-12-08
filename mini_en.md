@@ -500,6 +500,11 @@ cnt -> 02
   reads what the call wrote; a directive's expression reads the value before
   the line changes it. `.let` is not a directive, so `.unordered` does not
   change this.
+- `#>name` (`#>(k)name`) reads the value just after the next line (k lines
+  ahead) is assembled (look-ahead). The value comes from the previous pass, and
+  pass 1 repeats until the look-ahead values settle. With no line ahead it is
+  0. This is for machines such as TriMedia that write the format of the next
+  instruction into the current one.
 
 ```
 .let n=0
@@ -511,7 +516,8 @@ CNT :: :: .call cnt(),#n
 ```
 
 See "Globals" in section 3.15 of the technical manual. The examples are
-`letglobal.axx` / `letglobal.s`, and `letread.axx` / `letread.s` for `#name`.
+`letglobal.axx` / `letglobal.s`, `letread.axx` / `letread.s` for `#name`, and
+`vliwahead.axx` / `vliwahead.s` for `#>name`.
 
 ## Return values
 

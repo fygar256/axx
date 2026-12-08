@@ -69,17 +69,13 @@ variable g-na  variable g-nu  variable g-abs  variable g-first  variable g-nw  v
       mb-reset s"  error - .vliwreloc: no function named '" mb+ fa fu mb+ s" '." mb+ mb-get diag-e false exit
     then
   then
-  \ REL の書き戻しはバンドルの値のスロットのマスクで行う (マスクは 256 ビットまで)
-  VG-RWORD vg @ 0= mt-rela? 0= and vbr-nb @ bts @ * 256 > and if
-    mb-reset s"  error - .vliwreloc: REL writes the addends back only into a bundle of at most 256 bits (this one has "
-    mb+ vbr-nb @ bts @ * mb-n s" )." mb+ mb-get diag-e false exit
-  then
   true ;
 bind vbr-check-impl vbr-check
 \ いま積んだリロケーション (記録の最後) を束の中の決め方に合わせる (_LineRelocs._put()、caxx.c の vb_fix_last())。
 \ .vliwreloc の関数で型を (型, スロットの番号) から選び、位置が式の束の REL では、has なら書き戻しの在りか
 \ (入れ子の欄の在りかと同じ形。窓の中のマスク wm) を持たせる (記録が入れ子の語の欄なら、その語をスロットの中に
 \ 置いたもの)。w は欄の (最初の) ワード位置。欄がスロットをはみ出せば診断を出してそのまま
+create vbr-mtmp MBQ allot
 : vbr-fix ( w has wm -- ) { w has wm }
   vbr-on @ 0= rl-n @ 0= or if exit then
   rl-n @ 1- rl@ { e }
@@ -96,13 +92,18 @@ bind vbr-check-impl vbr-check
     s"  of the bundle, so REL cannot write its addend back." mb+ mb-get diag-e exit
   then
   sub if sub @ else 0 then 1+ { nl }
-  nl 7 * 4 + cells allocate throw { ns }
+  nl 9 * 4 + cells allocate throw { ns }
   nl ns !
   ns 0 nest-lv { l0 }
-  vbr-lm @ if vbr-lm @ k QB * + else k 2 vbr@ @ q-ones k 3 vbr@ @ qshl then l0 q!
+  \ 束の段のマスクは bq (VLIW-MAXBITS まで) で持つ
+  q0 l0 q!
+  vbr-lm @ if vbr-lm @ k MBQ * + else
+    vbr-mtmp MBQ erase  k 2 vbr@ @ 0 ?do vbr-mtmp k 3 vbr@ @ i + bq-set loop
+    vbr-mtmp MBQ vbytes-intern
+  then l0 7 cells + !  0 l0 8 cells + !
   k 2 vbr@ @ l0 4 cells + !  vbr-nb @ l0 5 cells + !  k 5 vbr@ @ l0 6 cells + !
   sub if
-    sub 0 nest-lv  ns 1 nest-lv  sub @ 7 * cells move
+    sub 0 nest-lv  ns 1 nest-lv  sub @ 9 * cells move
     d ns 1 nest-lv 6 cells + !
     sub cell+ @ ns cell+ !  sub 2 cells + @ ns 2 cells + !  sub 3 cells + @ ns 3 cells + !
     sub free throw

@@ -1,0 +1,23 @@
+/* vliwprobeerr2.axx -- 関数が語を 4 ビット回すと、型の欄（J の f12）は移せるが、型の無い 4 バイトの欄（L）は
+/* 出力のバイトをまたぐので誤り（4.7 節）。vliwprobe.s で組む。
+.bits::8
+.elfmachine::164::HEXAGON
+.elfclass::32
+.elfrela::1
+.elftype::abs32::6::4
+.elftype::f12::40::4
+.elffield::f12::0x0fff
+.elfwidth::4::abs32
+.elfextern::abs32
+.vliw::256::64::0::0::var
+.vliwsub::64::32::0::0xffffffff00000000,0xffffffff::rot
+.epic::{1,2},{1,2}::0
+.reloc::t::f12
+J !t :: :: t&0xff,((t>>8)&0x0f)|0x50,0x60,0x70 :: 1
+.clrreloc::t
+L !a :: :: a,a>>8,a>>16,a>>24 :: 2
+W !a :: a,a>>8,a>>16,a>>24
+.func rot(w, n, c)
+v = ((w << 4) | (w >> 60)) & 0xffffffffffffffff
+.return [v&0xff,(v>>8)&0xff,(v>>16)&0xff,(v>>24)&0xff,(v>>32)&0xff,(v>>40)&0xff,(v>>48)&0xff,(v>>56)&0xff]
+.endfunc

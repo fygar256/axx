@@ -9,14 +9,6 @@ variable h-forced
 variable h-nest  0 h-nest !         \ 入れ子のバンドルの中の欄の在りか (emit-sub-field が置く。0 は無し)
 
 \ ---- 入れ子のバンドルの中の欄 (axx.py の _nest_apply()、caxx.c の nest_apply()) ----
-\ mask の立っているビットを下から順に集める (q-deposit の逆)
-: q-gather ( mask v -- r ) { m v } q0 { r } 0 { k }
-  256 0 do
-    m i q-bit if
-      v i q-bit if r k 64 / cells + dup @ 1 k 63 and lshift or swap ! then
-      k 1+ to k
-    then
-  loop r ;
 \ ワード (.bits) n 個のセルの並びを .bits のバイト順の値に読む・値をワード n 個に書く
 : nb>q ( a n -- q ) { a n } q0 { v }
   n 0 ?do v bts @ qshl  endian-big @ if a i cells + else a n 1- i - cells + then @ vwm and qun qor to v loop v ;
@@ -25,27 +17,52 @@ variable h-nest  0 h-nest !         \ 入れ子のバンドルの中の欄の在
 \ 書き替え方: na-op が 0 なら欄を 0 に、1 なら na-sv を欄へ詰め、2 なら .elfencode の関数 (na-ea na-eu) を
 \ (窓の値, na-val) で呼んだ値にする
 variable na-op  create na-sv QB allot  variable na-ea  variable na-eu  create na-val QB allot
-\ 段は入れ子の 255 段と、.vliwreloc の式の位置の束の REL で外に足す 1 段まで
+\ 段は入れ子の 255 段と、.vliwreloc の式の位置の束の REL で外に足す 1 段まで。段 0 は束のこともあるので
+\ VLIW-MAXBITS ワード、深い段は 256 ワードまで
 256 256 * cells lazy na-w  256 256 * cells lazy na-i  create na-ib 256 cells allot
+VLIW-MAXBITS cells lazy na-w0  VLIW-MAXBITS cells lazy na-i0
 create na-win 256 cells allot
 \ a の pos から始まる入れ子のバンドルの語の、nest の欄の窓を書き替える。語から段ごとにスロットの命令のバイトを
-\ 取り出し (na-take1)、いちばん内の命令の窓を書いて (na-window)、段ごとに詰め戻す (na-put1)。窓のうち命令の外の
-\ バイトは 0 として読み、書き戻さない (gforth 0.7.3 の局所の数のため語を分ける)
-variable na-a  variable na-pos  variable na-ns
+\ 取り出し (na-take1)、いちばん内の命令の窓を書いて (na-window)、段ごとに詰め戻す (na-put1)。取り出しと詰め戻しは
+\ ビットごとに行う。窓のうち命令の外のバイトは 0 として読み、書き戻さない (gforth 0.7.3 の局所の数のため語を分ける)
+variable na-a  variable na-pos  variable na-ns  variable na-j  variable na-p
 : na-lv ( k -- l ) na-ns @ swap nest-lv ;
-: na-wb ( k -- a ) 256 * cells na-w + ;
-: na-ia ( k -- a ) 256 * cells na-i + ;
+: na-wb ( k -- a ) { k } k if k 256 * cells na-w + else na-w0 then ;
+: na-ia ( k -- a ) { k } k if k 256 * cells na-i + else na-i0 then ;
 : na-ib@ ( k -- n ) cells na-ib + @ ;
+\ 段 l のマスクのビット p (束の段の bq があればそちら) と、調べるビットの数
+: na-mbit ( l p -- f ) { l p } l 7 cells + @ ?dup if p bq-bit exit then p 256 < if l p q-bit 0<> else false then ;
+: na-mlen ( l -- n ) 7 cells + @ if VLIW-MAXBITS else 256 then ;
+\ n 個のワード w (.bits のバイト順) の値のビット p を読む・書く
+: nw-idx ( n p -- i ) bts @ / { n k } endian-big @ if n 1- k - else k then ;
+: nw-bit ( w n p -- f ) { w n p } p bts @ / n >= if false exit then
+  w n p nw-idx cells + @ p bts @ mod rshift 1 and 0<> ;
+: nw-set ( w n p f -- ) { w n p f } p bts @ / n >= if exit then
+  w n p nw-idx cells + { a }  1 p bts @ mod lshift { b }
+  f if a @ b or a ! else a @ b invert and a ! then ;
 : na-take1 ( k -- ok ) { k }
-  k na-lv { l }  l 5 cells + @ { lnb }  l 6 cells + @ { lwo }
-  lnb 256 > l 4 cells + @ 256 > or if false exit then
+  k na-lv { l }  l 5 cells + @ { lnb }  l 6 cells + @ { lwo }  l 4 cells + @ { lsw }
+  k if 256 else VLIW-MAXBITS then { lim }
+  lnb lim > lsw lim > or if false exit then
   k 0= if na-a @ na-pos @ cells + else
     lwo 0< lwo lnb + k 1- na-ib@ > or if false exit then
     k 1- na-ia lwo cells +
   then
   k na-wb lnb cells move
-  l 4 cells + @ vwn k cells na-ib + !
-  l  k na-wb lnb nb>q  q-gather  k na-ia k na-ib@ q>nb
+  lsw vwn k cells na-ib + !
+  k na-ia k na-ib@ cells erase
+  l 8 cells + @ ?dup if
+    { ps } lsw 0 ?do
+      ps i cells + @ dup 0>= if k na-wb lnb rot nw-bit if k na-ia k na-ib@ i true nw-set then else drop then
+    loop true exit
+  then
+  0 na-j !
+  l na-mlen 0 ?do
+    na-j @ lsw < if l i na-mbit if
+      k na-wb lnb i nw-bit if k na-ia k na-ib@ na-j @ true nw-set then
+      1 na-j +!
+    then then
+  loop
   true ;
 : na-window ( -- ok )
   na-ns @ @ 1- { last }
@@ -65,11 +82,23 @@ variable na-a  variable na-pos  variable na-ns
   iw 0 ?do d0 i + ibn < if na-win i cells + @ ins d0 i + cells + ! then loop
   true ;
 : na-put1 ( k -- ) { k }
-  k na-lv { l }  l 5 cells + @ { lnb }
-  k na-wb lnb nb>q  l qnot qand
-  l  k na-ia k na-ib@ nb>q l 4 cells + @ mask-q qand  q-deposit qor
-  lnb bts @ * mask-q qand
-  k if k 1- na-ia l 6 cells + @ cells + else na-a @ na-pos @ cells + then lnb q>nb ;
+  k na-lv { l }  l 5 cells + @ { lnb }  l 4 cells + @ { lsw }
+  l 8 cells + @ { ps }
+  ps if
+    lsw 0 ?do
+      ps i cells + @ dup 0>= if na-p !  k na-wb lnb na-p @  k na-ia k na-ib@ i nw-bit  nw-set else drop then
+    loop
+  else
+  0 na-j !
+  l na-mlen 0 ?do
+    na-j @ lsw < if l i na-mbit if
+      i na-p !
+      k na-wb lnb na-p @  k na-ia k na-ib@ na-j @ nw-bit  nw-set
+      1 na-j +!
+    then then
+  loop
+  then
+  k na-wb  k if k 1- na-ia l 6 cells + @ cells + else na-a @ na-pos @ cells + then lnb cells move ;
 : nest-apply ( a len pos nest -- ok ) { a len pos ns }
   a na-a !  pos na-pos !  ns na-ns !
   ns @ 1 < pos 0< or if false exit then
@@ -79,10 +108,10 @@ variable na-a  variable na-pos  variable na-ns
   ns @ 0 ?do ns @ 1- i - na-put1 loop
   true ;
 \ 出力の pos 番目のワードから始まる語に nest-apply をかける
-create na-buf 256 cells allot
+VLIW-MAXBITS cells lazy na-buf
 : nest-apply-obj ( pos nest -- ok ) { pos ns }
   ns 0 nest-lv 5 cells + @ { nb }
-  pos 0< pos nb + nobj @ > or nb 256 > or if false exit then
+  pos 0< pos nb + nobj @ > or nb VLIW-MAXBITS > or if false exit then
   nb 0 ?do pos i + obj-q @ vwm and na-buf i cells + ! loop
   na-buf nb 0 ns nest-apply 0= if false exit then
   nb 0 ?do na-buf i cells + @ qun pos i + obj-q q! loop true ;
@@ -340,7 +369,7 @@ variable nvr  variable nvr2
   0 na-op !  h-fw @ h-nest @ nest-apply-obj drop
   h-fw @ sec-bytes { srh }
   \ 記録に持たせる写しは段の数だけ
-  h-nest @ @ 7 * 4 + cells { nsz }
+  h-nest @ @ 9 * 4 + cells { nsz }
   nsz allocate throw { nc }  h-nest @ nc nsz move  nc rl-nest !
   0 h-nest !
   e-sa @ e-su @ srh g-na @ g-nu @ h-rt @ h-addq scale* g-fbias @ qn q+ h-rt @ h-fw @ pcd-q q+ h-ib @ 0 rel-add
@@ -540,11 +569,11 @@ create sr-nst NESTSZ allot
     mb-reset s"  error - VLIW: too many levels of nested bundles (" mb+ sr-dname mb+ s" )." mb+ mb-get sr-fail exit
   then
   f SUBF-NEST + sr-nst NESTSZ move
-  sr-nst 0 nest-lv  sr-nst 1 nest-lv  nlv 7 * cells move
+  sr-nst 0 nest-lv  sr-nst 1 nest-lv  nlv 9 * cells move
   d0 sr-nst 1 nest-lv 6 cells + !
   sr-nst 0 nest-lv { l0 }
   VG-SS vgs @ sr-s @ QB * + { smq }
-  smq l0 q!  smq q-popcnt l0 4 cells + !  sr-nb @ l0 5 cells + !  0 l0 6 cells + !
+  smq l0 q!  smq q-popcnt l0 4 cells + !  sr-nb @ l0 5 cells + !  0 l0 6 cells + !  0 l0 7 cells + !  0 l0 8 cells + !
   nlv 1+ sr-nst !
   sr-base @ sr-wo @ +  f cell+ @ f 2 cells + @  f 3 cells + @  m  sr-nb @  f 6 cells + 0 sr-nst subf-add
   m sr-used qor sr-used q!
@@ -661,10 +690,114 @@ create sr-px 17 cells allot
     fld if na nu hi sr-field else na nu ix j ix - sr-plain then
     j to ix
   repeat ;
-: sub-fn-msg ( -- )
-  mb-reset s"  error - VLIW: the function '" mb+ VG-FN vgs VG-FNU vgs @ mb+
-  s" ' of " mb+ sr-dname mb+ s"  must leave the bundle word in its last " mb+ sr-nb @ mb-n
-  s"  word(s) when the nested bundle has a relocation." mb+ mb-get diag-e ;
+\ ---- 関数が欄のビットを動かしたとき (axx.py の Assembler._sub_probe()、caxx.c の sub_probe()) ----
+\ w の sr-used のビットを 1 つずつ変えて関数を呼び (ミニ言語のグローバルは呼ぶ前から)、出力で変わるビットが
+\ ちょうど 1 つならそれをそのビットの行き先 (pr-dw のワード・pr-db のビット) とする。この段で積んだ欄
+\ (subf の sr-sf0 から) は、欄のビットの行き先を含むワードの並びの頭へ移し、語から欄のビットを拾う位置の並びを
+\ 外の段に足す。型の無い参照 (refs の sr-rf0 から) は、語のワードのビットがそのまま出力の 1 ワードへ移るときだけ、
+\ そのワードへ付け替える (ヒントと欄の境目も)
+variable sr-sf0  variable sr-rf0  variable sr-hk0  variable sr-br0
+create pr-dw 256 cells allot  create pr-db 256 cells allot  create pr-pos 256 cells allot
+variable pr-b  variable pr-nd  variable pr-x  variable pr-n0  variable pr-ok  variable pr-o0  variable pr-o1
+MAXREFS cells lazy pr-from  MAXREFS cells lazy pr-to
+: pr-fn-head ( -- ) mb-reset s"  error - VLIW: the function '" mb+ VG-FN vgs VG-FNU vgs @ mb+ s" ' of " mb+ sr-dname mb+ ;
+: pr-run ( wq -- ok ) { wq }
+  nobj @ pr-n0 !  true pr-ok !
+  gl-probe-post  true vsub-quiet !
+  VG-SBITS vgs @ 0 ?do
+    -1 pr-dw i cells + !  -1 pr-db i cells + !
+    pr-ok @ if sr-used i q-bit if
+      i pr-b !
+      gl-probe-back-pre
+      q1 i qshl wq qxor vliw-slot @ vliw-cnt @ 2 vliw-hook
+      nobj @ pr-n0 @ - pr-n0 @ = and if
+        0 pr-nd !
+        pr-n0 @ 0 ?do
+          i obj-q @ pr-n0 @ i + obj-q @ xor vwm and pr-x !
+          bts @ 0 ?do pr-x @ i rshift 1 and if 1 pr-nd +!  j pr-dw pr-b @ cells + !  i pr-db pr-b @ cells + ! then loop
+        loop
+      else 2 pr-nd ! then
+      pr-n0 @ nobj !
+      pr-nd @ 1 <> if
+        pr-fn-head s"  must move each bit of a relocated field to one bit of its output (bit " mb+ pr-b @ mb-n
+        s"  of the bundle word does not)." mb+ mb-get sr-fail  false pr-ok !
+      then
+    then then
+  loop
+  gl-probe-back-post  false vsub-quiet !
+  pr-ok @ ;
+\ 出力のワード k の、nn ワードの並びの値の中のシフト量
+: pr-wbit ( k nn -- sh ) endian-big @ if 1- swap - else drop then bts @ * ;
+: pr-field ( e -- ok ) { e }
+  -1 pr-o0 !  -1 pr-o1 !
+  VG-SBITS vgs @ 0 ?do
+    e SUBF-MQ + i q-bit if
+      pr-dw i cells + @ pr-x !
+      pr-o0 @ 0< pr-x @ pr-o0 @ < or if pr-x @ pr-o0 ! then
+      pr-x @ pr-o1 @ > if pr-x @ pr-o1 ! then
+    then
+  loop
+  pr-o0 @ 0< if true exit then
+  pr-o1 @ pr-o0 @ - 1+ { nn }
+  nn bts @ * 256 > if
+    pr-fn-head s"  spreads a relocated field over more than 256 bits of its output." mb+ mb-get sr-fail false exit
+  then
+  q0 { mq }
+  VG-SBITS vgs @ 0 ?do
+    -1 pr-pos i cells + !
+    e SUBF-MQ + i q-bit if
+      pr-dw i cells + @ pr-o0 @ - nn pr-wbit pr-db i cells + @ + dup pr-pos i cells + !
+      q1 swap qshl mq qor to mq
+    then
+  loop
+  e SUBF-NEST + { ns }  ns @ { nlv }
+  nlv 255 >= if
+    mb-reset s"  error - VLIW: too many levels of nested bundles (" mb+ sr-dname mb+ s" )." mb+ mb-get sr-fail false exit
+  then
+  ns 0 nest-lv ns 1 nest-lv nlv 9 * cells move
+  ns 0 nest-lv { l0 }
+  q0 l0 q!  VG-SBITS vgs @ l0 4 cells + !  nn l0 5 cells + !  0 l0 6 cells + !  0 l0 7 cells + !
+  pr-pos VG-SBITS vgs @ cells vbytes-intern l0 8 cells + !
+  nlv 1+ ns !
+  bts @ 7 + 8 / 1 max { bpw }
+  e 10 cells + @ 0 ?do
+    e 10 cells + i 2* 2 + cells + dup @ sr-wo @ pr-o0 @ - bpw * + swap !
+  loop
+  sr-base @ pr-o0 @ + e !
+  mq e SUBF-MQ + q!  mq @ e 4 cells + !  nn e 5 cells + !
+  true ;
+: pr-refs ( -- ok )
+  nrefs @ sr-rf0 @ ?do
+    i ref@ ref-widx { pos }
+    pos sr-base @ - sr-wo @ - sr-nb @ sr-wsh { sh }
+    -1 pr-x !  true pr-nd !
+    bts @ 0 ?do
+      sh i + pr-b !
+      pr-b @ 0< pr-b @ VG-SBITS vgs @ >= or if false pr-nd ! else
+        pr-dw pr-b @ cells + @ 0< pr-db pr-b @ cells + @ i <> or if false pr-nd ! else
+          pr-x @ 0>= pr-dw pr-b @ cells + @ pr-x @ <> and if false pr-nd ! else pr-dw pr-b @ cells + @ pr-x ! then
+        then
+      then
+    loop
+    pr-nd @ 0= pr-x @ 0< or if
+      pr-fn-head s"  must move a relocated byte of the bundle word to one word of its output, or use a field type (.reloc with .elffield)."
+      mb+ mb-get sr-fail false unloop exit
+    then
+    pos pr-from i sr-rf0 @ - cells + !  sr-base @ pr-x @ + pr-to i sr-rf0 @ - cells + !
+  loop
+  nrefs @ sr-rf0 @ - { nmv }
+  nhints @ sr-hk0 @ ?do
+    nmv 0 ?do pr-from i cells + @ j hint@ cell+ @ = if pr-to i cells + @ j hint@ cell+ ! leave then loop
+  loop
+  ndbreaks @ sr-br0 @ ?do
+    nmv 0 ?do pr-from i cells + @ j cells dbreaks + @ = if pr-to i cells + @ j cells dbreaks + ! leave then loop
+  loop
+  nmv 0 ?do pr-to i cells + @ sr-rf0 @ i + ref@ 2 cells + ! loop
+  true ;
+: sr-probe ( wq -- ok )
+  pr-run 0= if false exit then
+  nsubf @ sr-sf0 @ ?do i subf@ pr-field 0= if false unloop exit then loop
+  pr-refs ;
 : sub-relocs-impl ( wq base0 -- ok ) { wq base0 }
   base0 sr-base !  false sr-err !
   sb-lv @ 20 lshift sr-sw0 !
@@ -672,23 +805,27 @@ create sr-px 17 cells allot
   sb-lv @ 1 > if sb-lv @ n>s { da du } da sr-dn 8 + du move  8 du + sr-dnu ! then
   sr-take
   nsr @ 0= nssf @ 0= and if true exit then
+  nsubf @ sr-sf0 !  nrefs @ sr-rf0 !  nhints @ sr-hk0 !  ndbreaks @ sr-br0 !
   mach-table
   sr-sort sr-dedupe
   VG-SBITS vgs @ vwn sr-nb !
-  nobj @ sr-nb @ - sr-wo !
+  \ 語は出力の最後の nb ワードとして積み (関数が欄を動かしたら sr-probe が付け替える)
+  nobj @ sr-nb @ - 0 max sr-wo !
   q0 sr-used q!
-  sr-wo @ 0< if sub-fn-msg false exit then
   sr-groups
   sr-err @ if false exit then
   sr-deeper
   sr-err @ if false exit then
   VG-FNU vgs @ if
-    q0 { wout }
-    sr-nb @ 0 ?do
-      sr-wo @ i + obj-q @ vwm and qun { by }
-      endian-big @ 0= if by i bts @ * qshl wout qor to wout else wout bts @ qshl by qor to wout then
-    loop
-    wout wq qxor sr-used qand q-zero? 0= if sub-fn-msg false exit then
+    nobj @ sr-nb @ < if true else
+      q0 { wout }
+      sr-nb @ 0 ?do
+        sr-wo @ i + obj-q @ vwm and qun { by }
+        endian-big @ 0= if by i bts @ * qshl wout qor to wout else wout bts @ qshl by qor to wout then
+      loop
+      wout wq qxor sr-used qand q-zero? 0=
+    then
+    if wq sr-probe exit then
   then
   true ;
 bind sub-relocs-impl vliw-subrel

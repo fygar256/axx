@@ -1,0 +1,22 @@
+/* vliwprobeerr.axx -- 関数が欄のビットを動かすときの -o の誤り（4.7 節）。関数 dup は語の下位バイトを 2 か所に出す
+/* （ビットの行き先が 1 つでない）。vliwprobe.s で組む。vliwprobeerr2.axx は型の無い欄のバイトをまたぐ形。
+.bits::8
+.elfmachine::164::HEXAGON
+.elfclass::32
+.elfrela::1
+.elftype::abs32::6::4
+.elftype::f12::40::4
+.elffield::f12::0x0fff
+.elfwidth::4::abs32
+.elfextern::abs32
+.vliw::256::64::0::0::var
+.vliwsub::64::32::0::0xffffffff00000000,0xffffffff::dup
+.epic::{1,2},{1,2}::0
+.reloc::t::f12
+J !t :: :: t&0xff,((t>>8)&0x0f)|0x50,0x60,0x70 :: 1
+.clrreloc::t
+L !a :: :: a,a>>8,a>>16,a>>24 :: 2
+W !a :: a,a>>8,a>>16,a>>24
+.func dup(w, n, c)
+.return [w&0xff,(w>>8)&0xff,(w>>16)&0xff,(w>>24)&0xff,(w>>32)&0xff,(w>>40)&0xff,(w>>48)&0xff,(w>>56)&0xff,w&0xff]
+.endfunc

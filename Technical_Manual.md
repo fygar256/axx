@@ -71,16 +71,16 @@ above.
 
 All three are intended to produce **byte-identical output** for the same input.
 The bundled pattern files, test sources and the `test1` script exist to check
-exactly that for Paxx and Caxx: `test1` assembles all two hundred and two
+exactly that for Paxx and Caxx: `test1` assembles all two hundred and twenty-two
 bundled pattern/source pairs with both and `cmp`s the results, three hundred and
-twenty-seven runs on each side. Besides the `-b` images it compares the translated
+forty-seven runs on each side. Besides the `-b` images it compares the translated
 text of `-V` (the `.textmode` pairs, `exprmiss.axx`, `regress.axx`), the `.echo`
 lines written to standard error (`echo.axx`, `ministr.axx`), the diagnostics of
 the `_err.s` files and of the regression tests, the ELF objects of the
 relocation tests and the `--elfdesc` output. The sixteen core pairs are run
 under `-o`, `-m 3 -f 32 -o`, `-g -o`, `-v` and `-V` as well, so the ELF32 and
 ELF64 objects, the DWARF, the listing and the text output are compared too, for
-three hundred and fifty-five comparisons in all. Appendix B lists them.
+three hundred and seventy-six comparisons in all. Appendix B lists them.
 
 Faxx is not run by `test1`. Where this manual says "both implementations" it
 means Paxx and Caxx, the pair `test1` checks; Faxx follows the same rules,
@@ -245,10 +245,10 @@ in section 2.4). Ordinary von Neumann processors rarely come near any of them.
 - At most 20 optional parts `[[ ]]` per pattern and 65,536 combinations tried
   per line (Paxx's `_MAX_OPT_GROUPS` and `_MAX_COMBINATIONS`, Caxx's
   `MAX_OPT_GROUPS` and `MAX_COMBINATIONS`). Section 3.8 has what happens past them.
-- The `.vliw` NOP value is truncated to 64 bits (Paxx applies
-  `& 0xFFFFFFFFFFFFFFFF`, Caxx takes it as a `uint64_t`). When an instruction slot is
-  wider than 64 bits the upper part is filled with 0, so a non-zero NOP encoding wider
-  than 64 bits cannot be given through `.vliw` alone.
+- The `.vliw` NOP value and the `.vliwlayout` masks may be up to the 8192-bit
+  bundle limit when written as plain numbers, and up to the 256 bits of an
+  expression's integer when written as expressions (section 4.1; the NOP used to
+  be truncated to 64 bits).
 - Integers in expressions and in the mini language wrap at 256 bits (`_MINI_BITS = 256`;
   `uint256_t` in Caxx). Since output can be split across several words, this is rarely a
   practical issue.
@@ -3528,6 +3528,42 @@ W !e :: #n>2;7 :: #w[e]
 - In an assembly source expression, `#name` still reads only `.setsym`
   symbols.
 
+**Reading a later line's value (look-ahead `#>name`).** `#>name` reads the
+global `name` as it is just after the **next line** has been assembled;
+`#>(k)name` reads it k lines ahead (k is an expression, 1 or more). This is for
+machines such as TriMedia that write the format of the next instruction into
+the current one.
+
+```
+.let fmt=0
+.func setfmt(n)
+.global fmt
+fmt = n
+.endfunc
+.epic::0,0::(#>fmt<<4)|2          /* the high 4 bits: the count of the next line's bundle
+A !a :: .call setfmt(!!!),a        /* the count of its own bundle into fmt
+```
+
+- Lines are the source lines that are not empty after their labels
+  (instructions, bundles, and data lines such as `.db`); a line with only a
+  label does not count. With no such line ahead, the value is 0 (an array's
+  elements are all 0).
+- The values come from the previous pass. Pass 1 repeats until, besides the
+  addresses of the labels, the per-line values of the globals read by `#>`
+  equal those of the previous iteration (the first iteration reads 0), and
+  pass 2 reads the last iteration's values. A look-ahead value may change the
+  length of an instruction. Values that oscillate stop with an error, like
+  oscillating labels.
+- An array is read as `#>name[index]`. A string, an array without an index, a
+  name with no `.let` and a k under 1 are errors.
+- It is used only in pattern file expressions and does not read `.setsym`
+  symbols. In interactive mode (no source file) there are no passes and it
+  reads 0.
+
+`vliwahead.axx` with `vliwahead.s`, `vliwaheadr.axx` (instructions whose length
+changes) with `vliwaheadr.s`, and the errors `vliwaheaderr.axx` with
+`vliwahead_err.s` are bundled as examples.
+
 The bundled `letread.axx` (and `letreadu.axx`, the same contents reordered
 under `.unordered`) is assembled with `letread.s`. `itanium.axx` uses globals
 to remember the sizes of `alloc` and map `in0`, `loc0` and `out0` to register
@@ -4274,6 +4310,9 @@ themselves. The declaration itself may go anywhere (an included file counts too)
   same variable, an `.error` of the same code, or the same setting twice **with
   different contents** is an error. Repeating it word for word is fine. A
   variable on the left of an `.as` counts as defined by that `.as` (3.7.12).
+  `.epic` lines are entries of a table, so any number of different ones may be
+  written. Each number of a numbered `.vliwlayout` (section 4.1) is a separate
+  definition.
 - `.clearsym`, `.clrcheck`, `.clrenum`, `.clrreloc` and `.free`, which only mean
   "from here on", cannot be used (error).
 - The ELF description (`.elf*`) can be written as many times as before.
@@ -4354,8 +4393,10 @@ emitted as its bits rounded up to words (16-bit words with `.bits::16`). The
 NOP code that fills an empty slot is split into that slot's words from the
 lowest up. The bundle is built from the instructions' words, not as an
 expression, so the bundle bits may exceed 256 (the width of an expression's
-integer), up to 8192. Masks and template values are expressions and stay
-within 256 bits (section 6.4).
+integer), up to 8192. The NOP code of `.vliw` and the masks of `.vliwlayout`
+may be written up to 8192 bits when written as a plain number (hex `0x...` or
+decimal); as an expression they stay within the 256 bits of an expression's
+integer. Template values are expressions and stay within 256 bits (section 6.4).
 
 **Where the declarations go.** The VLIW declarations (`.vliw`, `.vliwlayout`,
 `.vliwreloc`, `.vliwsub` to `.vliwsub255` and `.epic`) apply to the whole pattern file
@@ -4403,6 +4444,41 @@ not contiguous fields, masks give where the fields go.
 .vliw::32::12::0::0xabc
 .vliwlayout::0xf0000000::0x0fff0000,0x0000ff00,0x000000ff   /* slots of 12, 8 and 8 bits
 ```
+
+**A format per bundle (numbered `.vliwlayout`).** For machines whose fields
+move or whose bundles change size from bundle to bundle (the formats of Xtensa
+FLIX, TriMedia's compressed instructions), `.vliwlayout` may be numbered and
+written many times.
+
+```
+.vliwlayout::<template mask>::<slot masks>[::<number>[::<bundle bits>]]
+.vliwlayout::0xf::0xfffffff0,0xffffffff00000000::1          /* format 1: two slots
+.vliwlayout::0xf::0xff0,0xff000,0xff00000,0xffffffff00000000::2
+.vliwlayout::0xff::0xffffff00::3::32                        /* format 3: a 32-bit bundle
+.epic::0,0::0x1::::1                                        /* two instructions: format 1
+.epic::0::0x33::::3
+```
+
+- Numbers are 1 to 255. A `.vliwlayout` with number 0 or no number is the
+  default format (as before).
+- A bundle chooses its format by the number in the fourth field of `.epic`
+  (section 4.2): its fields are filled through the masks of that format, and a
+  format with bundle bits (1 to 8192) makes a bundle of that size (otherwise
+  the bits of `.vliw`). Number 0 is the default format. A number with no
+  declaration is an error (*no .vliwlayout numbered N*). With numbered formats,
+  `.epic` is looked up even when the template mask is 0.
+- In a nested bundle, the masks of the matched `.epic` line's format replace
+  the masks of that level's `.vliwsub` (section 4.4). Numbers are used only by
+  fixed bundles and nested bundles; a numbered line matching a `var` or `pack`
+  bundle is an error.
+- `-o` relocations go to the slots of the chosen format's masks (section 4.7).
+
+`vliwfmt.axx` (outer formats 1 to 3 and a nested format 4) with `vliwfmt.s`,
+`vliwfmto.axx` (relocations in formats) with `vliwfmto.s`, `vliwlongn.axx` and
+`vliwlonge.axx` (a 128-bit NOP) with `vliwlongn.s`, `vliwlongl.axx` (masks over
+256 bits) with `vliwlongl.s`, and the errors `vliwfmterr.axx` to
+`vliwfmterr3.axx` with `vliwfmt_err.s` and `vliwfmt_err2.s` are bundled as
+examples.
 
 ### 4.2 EPIC
 
@@ -4479,6 +4555,12 @@ to.
 - The `-o` relocations of a reordered instruction go to the slot it moved to
   (section 4.7).
 - The table is searched from the top, and the first matching line is used.
+
+**Format number.** The fourth field of `.epic`
+(`.epic::<indices>::<template>::<order>::<number>`; `::::<number>` without an
+order) is the number (0 to 255) of the format of the bundles that match the
+line: they are built with the masks and bundle bits of the numbered
+`.vliwlayout` (section 4.1). Omitted or 0, it is the default format.
 
 **Templates that read operands.** In a template expression (the second field
 of `.epic`), `variable[k]` reads the value the variable had just after the
@@ -4686,6 +4768,12 @@ w 1 !! p 5 !!& q 3 !!&(2) r 9      /* [w] [ level 1 {p, level 2 {q, r}} ]
 - A separator of a level with no declaration is an error (*... a nested bundle
   of level N, but the pattern file has no .vliwsubN*). Nesting needs the
   first-level declaration `.vliwsub`.
+- When the `.epic` line matched by a nested bundle has a number, the masks of
+  that numbered `.vliwlayout` replace the template and slot masks of the
+  level's `.vliwsub` (and its bundle bits, if written, the bits; a nested
+  bundle stays within 256 bits, the masks within the bits, and a slot mask
+  within the instruction bits, or it is an error *the .vliwlayout numbered N
+  does not fit a nested bundle*). The function is the level's `.vliwsub`'s.
 - A field-type `-o` relocation sits at the start of the outermost word, and
   its field is read and written through the slots of every level
   (section 4.7).
@@ -4745,6 +4833,31 @@ a 1 !! b 2          /* b moves first: a has !!# 0 and !!@ 1, b has !!# 1 and !!@
   template expression.
 
 `vliwpos.axx`, assembled with `vliwpos.s`, is bundled as an example.
+
+**Count, number and position of each level: `!!!(n)`, `!!#(n)`, `!!@(n)`.**
+In the expressions of an instruction inside a nested bundle and in a template
+expression, `!!!` and `!!#` are the outer bundle's. The values of level n are
+read with the level in parentheses.
+
+```
+R !a :: :: (!!!(2)<<4)|!!#(2),(!!@(2)<<4)|!!@(1) :: 3     /* level 2's count and number, positions of levels 2 and 1
+w 1 !! p 0x10 !!& r 5 !!&(2) s 6 !!& q 0x20
+```
+
+- Level 0 is the outermost bundle (`!!!(0)` is `!!!`, `!!#(0)` is `!!#`), and
+  level n is the `!!&(n)` nesting (level 1 is `!!&`). n is an expression from
+  0 to 255 (an error otherwise).
+- `!!!(n)` is the number of instructions of the level-n nested bundle,
+  `!!#(n)` the written-order number at level n, and `!!@(n)` the position
+  after reordering at level n. A level that is not being assembled (one that
+  does not contain the current instruction) reads 0. In the template expression
+  of level n, `!!#(n)` and `!!@(n)` are 0.
+- When `!!@(n)` reads an outer level's position and that level's order moves
+  the instructions, the level is assembled again at the reordered positions
+  (as with `!!@`).
+
+`vliwlevel.axx` with `vliwlevel.s` and the errors `vliwlevelerr.axx` with
+`vliwlevel_err.s` are bundled as examples.
 
 `vliwslot.axx` (non-EPIC) and `vliwslote.axx` (EPIC), assembled with
 `vliwslot.s`, are bundled as examples.
@@ -4911,11 +5024,10 @@ machine's psABI.
   the declaration applies to the whole file wherever it is written (section
   4.1).
 - In a bundle whose position is an expression, REL writes the addends back
-  through the slot's bits in the bundle's value, so the bundle may be at most
-  256 bits (an error beyond: *REL writes the addends back only into a bundle
-  of at most 256 bits*). A field that crosses slots (one starting in the first
-  slot of a two-slot instruction) cannot be written back either and is an
-  error (*a relocated field crosses slot k of the bundle*).
+  through the slot's bits in the bundle's value (whatever the bundle's size,
+  including `.vliwlayout` masks over 256 bits). A field that crosses slots (one
+  starting in the first slot of a two-slot instruction) cannot be written back
+  and is an error (*a relocated field crosses slot k of the bundle*).
 - A field of a nested bundle (`.vliwsub`) sits at the position of the word's
   first word, by the outer bundle's rule.
 
@@ -4966,9 +5078,25 @@ inside are moved into the word of the nested bundle.
   it is an error; give it a field type (a relocation without a field writes
   whole bytes only, and ELF has no way to write part of a byte, so this rule
   stays).
-- When a function emits the word, the word must be the last
-  `(bits + 7) ÷ 8` words of the function's output with the bits of the
-  fields unchanged (an error otherwise). Words added in front are fine.
+- When a function emits the word and the word is the last `(bits + 7) ÷ 8`
+  words of its output with the bits of the fields unchanged, the relocations
+  sit at the word's start as before (words added in front are fine).
+- **When the function moves the bits of a field** (swapping the halves of the
+  word, adding words between or after its parts, repacking into an Xtensa FLIX
+  format, putting a field after the word like the trailing literals of Elbrus
+  and R600), axx calls the function again with each bit of the fields flipped
+  (the mini-language globals start from their values before the call) and
+  finds where each bit goes in the output. A field-type relocation sits at the
+  start of the run of output words that holds the field, and the REL addend,
+  RELA's zero, `.elfresolve` and `.elfencode` read and write those bits. A
+  relocation without a type moves only when the bits of one word of the bundle
+  word go unchanged to one word of the output.
+  - Every bit of a field must go to exactly one bit of the output (not two
+    places, not mixed with other bits: *must move each bit of a relocated field
+    to one bit of its output*).
+  - A byte of a relocation without a type that spreads over output words is an
+    error (*must move a relocated byte of the bundle word to one word of its
+    output*). The bits of one field lie within 256 bits of the output.
 
 `vliwrelocr.axx` (a reordered bundle, with a two-slot instruction) and
 `vliwsubr.axx` and `vliwsubrf.axx` (nested bundles; the latter emits the word
@@ -4976,7 +5104,11 @@ with a function), assembled with `vliwrelocr.s` and `vliwsubr.s`, are bundled
 as examples. `vliwsubw.axx` and `vliwsubwr.axx` (its REL version) assemble
 `vliwsubw.s`: fields in a 128-bit nested word, `.elfencode` and
 `.elfresolve` types, and an extra relocation from a second-level nested
-bundle.
+bundle. Functions that move the bits of fields are `vliwprobe.axx` (swapping
+the word's halves, RELA) and `vliwprober.axx` (bytes before and between the
+parts, REL), assembled with `vliwprobe.s` together with the errors
+`vliwprobeerr.axx` and `vliwprobeerr2.axx`. REL in bundles over 256 bits is
+`vliwrelbig.axx` and `vliwrelbigl.axx` (scattered masks) with `vliwrelbig.s`.
 
 `vliwreloc.axx` (var), `vliwrelocp.axx` (pack), `vliwrelocf.axx` (fixed) and
 `vliwrelocx.axx` (a little-endian fixed layout: the bundle's address plus the
@@ -4989,7 +5121,8 @@ bundle with a template and a slot order opposite to the byte order),
 `vliwrelocv.axx` (REL in `var`, an expression position and `offset`),
 assembled with `vliwrelpos.s`; `vliwsubwq.axx` (REL fields of a nested word)
 with `vliwsubw.s`; and the errors `vliwrelocerr.axx` to `vliwrelocerr4.axx`
-with `vliwrelpos_err.s`. `vliwslotdir.axx`, assembled with `vliwslotdir.s`,
+with `vliwrelpos_err.s` (the bundle over 256 bits of `vliwrelocerr4.axx` is now
+written back, not an error). `vliwslotdir.axx`, assembled with `vliwslotdir.s`,
 checks under `-b` and `-o` that the directive state is reset for each slot
 (section 4.4).
 
@@ -5789,6 +5922,7 @@ pattern variables cannot be referenced from an assembly line.**
 | `!!!` | Number of instructions joined by `!!` |
 | `!!#` | Position of the instruction being assembled within its bundle (from 0, section 4.5) |
 | `!!@` | Position of the instruction being assembled after a `.epic` order reorders the bundle (from 0, section 4.5) |
+| `!!!(n)`, `!!#(n)`, `!!@(n)` | The count, number and position of nesting level n (0 is the outermost bundle, section 4.5) |
 | `variable[k]` | In a template expression (the second field of `.epic`) and in the expressions of an instruction inside a bundle: the variable's value just after the k-th instruction of the bundle in the written order was assembled (section 4.2) |
 | `%%` | Number of times `%%` has appeared so far (index from 0) |
 | `$$` | Current location counter |
@@ -5872,6 +6006,7 @@ decides, so the feature set changes with the moment of the call:
 | `$$` / `$.` | yes | yes | yes | `$` / `$$`, previous iteration |
 | `#symbol` | yes | yes | yes | — |
 | `#name` (a mini-language global) | yes | no | no (read with `.global`) | — |
+| `#>name`, `#>(k)name` (look-ahead) | yes | no | no | — |
 | Pattern variables | yes | uppercase only | no | no |
 | `!!!` / `!!!!` / `!!#` | yes | no | no | no |
 | `@`, `'`, `*(x,y)` | yes | yes | no | yes |
@@ -6283,13 +6418,17 @@ Diagnostics raised by the assembler itself:
 | The NOP instruction does not assemble or is not one slot long | *the NOP instruction '...' does not assemble* / *takes N byte(s) but a slot holds M* |
 | A slot mask of `.vliwlayout` or `.vliwsub` with more set bits than the instruction bits, or more than 256 slot masks (sections 4.1 and 4.4) | *a slot mask must have 1 to N bits set (the instruction bits).* / *at most 256 slot masks.* |
 | A `.vliwreloc` PC base other than `bundle` or `offset`, a function that is not a name, or an undefined function (section 4.7) | *the PC base must be bundle or offset, got 'X'.* / *the function must be a name, got 'X'.* / *no function named 'X'.* |
-| Under `.vliwreloc::word` a slot not on whole words of the bundle; in a REL bundle whose position is an expression, a field crossing slots or a bundle over 256 bits (section 4.7) | *slot k of the bundle does not lie on whole words, so 'word' cannot place a relocation in it.* / *a relocated field crosses slot k of the bundle, so REL cannot write its addend back.* / *REL writes the addends back only into a bundle of at most 256 bits (this one has N).* |
+| Under `.vliwreloc::word` a slot not on whole words of the bundle; in a REL bundle whose position is an expression, a field crossing slots (section 4.7) | *slot k of the bundle does not lie on whole words, so 'word' cannot place a relocation in it.* / *a relocated field crosses slot k of the bundle, so REL cannot write its addend back.* |
+| A `.vliwlayout` number outside 0 to 255, bundle bits outside 1 to 8192, a mask beyond the bundle bits or beyond 8192 bits; a `.vliw` NOP over 8192 bits; an `.epic` number outside 0 to 255 (sections 4.1 and 4.2) | *the number must be 0 to 255.* / *the bundle bits must be 1 to 8192.* / *a mask has bits beyond the bundle bits.* / *a mask has bits beyond 8192.* / *the nop value has more than 8192 bits.* / *the layout number must be 0 to 255.* |
+| No `.vliwlayout` for the number of the matched `.epic` line, a format that does not fit a nested bundle, a numbered line matching a `var` or `pack` bundle (sections 4.1 and 4.4) | *no .vliwlayout numbered N.* / *the .vliwlayout numbered N does not fit a nested bundle of .vliwsub ...* / *a slot mask of the .vliwlayout numbered N must have 1 to M bits set ...* / *the .vliwlayout number of .epic works only in the fixed mode and in nested bundles.* |
+| The level of `!!!(n)`, `!!#(n)` or `!!@(n)` outside 0 to 255, or a missing `)` (section 4.5) | *the level of '!!!(n)' must be 0 to 255.* / *'!!!(': missing ')'.* |
+| `#>name` with no `.let` named so, k under 1, a missing `)`, an array without an index, a string (section 3.15) | *'#>name': no .let global named 'name'.* / *'#>(k)name': the number of lines ahead must be 1 or more.* / *'#>(': missing ')'.* / *'#>name' is an array global ...* / *'#>name' is a string ...* |
 | An instruction of a `.vliwlayout` bundle that does not end on a slot boundary, or a nested instruction whose bytes differ from its slot (sections 4.1 and 4.4) | *an instruction of N byte(s) does not end on a slot boundary of the .vliwlayout bundle.* / *a nested bundle holds at most N instruction(s), each of the bytes of its slot (...).* |
 | A nested-bundle separator of a level with no declaration (`!!&(2)` without `.vliwsub2`, for one; section 4.4) | *'!!&(2)' joins the instructions of a nested bundle of level 2, but the pattern file has no .vliwsub2.* |
 | The k of `variable[k]` in a template expression or an instruction inside a bundle is outside the bundle's instructions, or `]` is missing (section 4.2) | *'...[k]' in the template is out of range ...* / *'...[k]' is out of range ...* / *'...[': missing ']'.* |
 | A reference without a field type inside a nested bundle does not move to a whole byte of the word (section 4.7) | *the relocation to '...' inside a nested bundle (.vliwsub) must take whole bytes of the bundle word, or a field type ...* |
 | A field type inside a nested bundle goes beyond the instruction, an extra relocation of `.reloc` outside the function's output, or an `.elfanchor` type for an extra relocation of a second or deeper level (section 4.7) | *the field of the relocation to '...' goes beyond the instruction ...* / *the extra relocation of .reloc to '...' ... must fall on the words that the function '...' puts before the bundle word* / *an extra relocation of .reloc with an .elfanchor type cannot be used inside a nested bundle of the second or deeper level ...* |
-| The `.vliwsub` function does not leave a word with relocations at the end of its output, or changes the bits of a field (section 4.7) | *the function '...' of .vliwsub must leave the bundle word in its last N word(s) ...* |
+| The `.vliwsub` function does not move each bit of a relocated field to exactly one bit of its output, moves a byte of a relocation without a type over output words, or spreads a field over more than 256 bits of its output (section 4.7) | *the function '...' of .vliwsub must move each bit of a relocated field to one bit of its output ...* / *... must move a relocated byte of the bundle word to one word of its output ...* / *... spreads a relocated field over more than 256 bits of its output.* |
 | The output (`-b` raw binary, or the contents of the `-o` ELF) exceeds 1 GiB | *output size ... exceeds maximum* (usually a wrong `.org`) |
 
 When a label cannot be defined (the first two rows above), the instruction written
@@ -6720,8 +6859,18 @@ The x86_64 pattern file is also maintained separately at
 | **vliwrelocs.axx** | 981 B | 30 | **vliwrelpos.s** | `.vliwreloc` with the bundle's address as the position and a function choosing the type from the slot (the Xtensa FLIX way, section 4.7); test only |
 | **vliwrelocl.axx** | 991 B | 27 | **vliwrelpos.s** | REL in the default layout (the bundle's address plus the slot number), addends written back into the fields inside the slots (section 4.7); test only |
 | **vliwrelocv.axx** | 981 B | 30 | **vliwrelpos.s** | REL in a var bundle with an expression position, the PC base `offset` and a type function (section 4.7); test only |
-| **vliwrelocerr.axx**, **vliwrelocerr2.axx**, **vliwrelocerr3.axx**, **vliwrelocerr4.axx** | 771 B, 715 B, 629 B, 550 B | 20, 19, 17, 16 | **vliwrelpos_err.s** | `.vliwreloc` errors: a slot not on whole words under `word`, a wrong PC base or function name and an undefined function, a REL field crossing slots, a REL bundle over 256 bits (section 4.7); test only |
+| **vliwrelocerr.axx**, **vliwrelocerr2.axx**, **vliwrelocerr3.axx**, **vliwrelocerr4.axx** | 771 B, 715 B, 629 B, 656 B | 20, 19, 17, 17 | **vliwrelpos_err.s** | `.vliwreloc` errors: a slot not on whole words under `word`, a wrong PC base or function name and an undefined function, a REL field crossing slots; `vliwrelocerr4.axx` is REL in a bundle over 256 bits (now written back, not an error; section 4.7); test only |
 | **vliwslotdir.axx** | 1.0 KB | 29 | **vliwslotdir.s** | Later slots of a bundle and instructions of a nested bundle are matched from the directive state at the start of a line (`.reloc`, `.setsym` and so on, section 4.4); test only |
+| **vliwlevel.axx**, **vliwlevelerr.axx** | 1.0 KB, 262 B | 17, 7 | **vliwlevel.s**, **vliwlevel_err.s** | The count, number and position of each level, `!!!(n)`, `!!#(n)` and `!!@(n)`, and their errors (section 4.5); test only |
+| **vliwlongn.axx**, **vliwlonge.axx** | 376 B, 405 B | 5, 5 | **vliwlongn.s** | A NOP filling 128-bit slots (any length as a number, up to 256 bits as an expression; section 4.1); test only |
+| **vliwlongl.axx** | 805 B | 10 | **vliwlongl.s** | `.vliwlayout` masks over 256 bits (section 4.1); test only |
+| **vliwfmt.axx** | 869 B | 21 | **vliwfmt.s** | A format per bundle: numbered `.vliwlayout`s chosen by the number of `.epic` (outer and nested bundles; sections 4.1, 4.2 and 4.4); test only |
+| **vliwfmto.axx** | 1.0 KB | 27 | **vliwfmto.s** | Relocations in per-bundle formats (section 4.7); test only |
+| **vliwfmterr.axx**, **vliwfmterr2.axx**, **vliwfmterr3.axx** | 4.5 KB, 794 B, 303 B | 10, 18, 6 | **vliwfmt_err.s**, **vliwfmt_err2.s** | Errors of formats and long numbers (declarations, an undeclared number, a format that does not fit a nested bundle, a var bundle; section 4.1); test only |
+| **vliwrelbig.axx**, **vliwrelbigl.axx** | 502 B, 1.3 KB | 12, 13 | **vliwrelbig.s** | REL in a 512-bit bundle (the latter with scattered masks over 256 bits; section 4.7); test only |
+| **vliwprobe.axx**, **vliwprober.axx**, **vliwprobeerr.axx**, **vliwprobeerr2.axx** | 1.0 KB, 899 B, 849 B, 826 B | 23, 23, 22, 23 | **vliwprobe.s** | Relocations when the `.vliwsub` function moves the bits of fields (swapped halves, trailing bytes, REL), and the errors (section 4.7); test only |
+| **vliwahead.axx**, **vliwaheadr.axx**, **vliwaheaderr.axx** | 661 B, 542 B, 351 B | 15, 17, 12 | **vliwahead.s**, **vliwaheadr.s**, **vliwahead_err.s** | Look-ahead `#>name` and `#>(k)name` (the next bundle's format in the template, instructions whose length changes, errors; section 3.15); test only |
+| **vliwunord.axx** | 529 B | 11 | **vliwunord.s** | Several `.epic` lines and numbered `.vliwlayout`s in an `.unordered` pattern file (section 3.19); test only |
 | **vliwlow.axx** | 804 B | 13 | **vliwlow.s** | A negative instruction-bit count in `.vliw` (slot 0 at the bottom), stops inside a bundle and `!!!!` after a `.epic` index (sections 4.1, 4.2 and 4.4); test only |
 | **vliwgen.axx** | 685 B | 14 | **vliwgen.s**, **vliwgen_err.s** | `.epic` index sets and orders (`sort` and slot numbers), stops inside a bundle, and `.vliwlayout` scattered fields (sections 4.1 and 4.2); test only |
 | **vliwdir_err.axx** | 509 B | 15 | **vliwgen_err.s** | Errors in `.epic`, `.vliwlayout` and `.vliwsub` declarations; test only |
@@ -6729,7 +6878,7 @@ The x86_64 pattern file is also maintained separately at
 | **vliwsubn.axx** | 681 B | 11 | **vliwsub.s** | `vliwsub.axx` without the function (the word emitted as bytes); test only |
 | **vliwrelocr.axx** | 1.3 KB | 27 | **vliwrelocr.s** | Relocations in a fixed bundle that a `.epic` order reorders, with a two-slot instruction (sections 4.2 and 4.7); test only |
 | **vliwsubr.axx** | 1.2 KB | 25 | **vliwsubr.s** | Relocations inside a nested bundle (`.vliwsub`): references without a type, and field types turned into a mask in the word (section 4.7); test only |
-| **vliwsubrf.axx** | 1.0 KB | 28 | **vliwsubr.s**, **vliwsubr_err.s** | `vliwsubr.axx` with the word emitted by a function (a word added in front), and the errors of relocations inside a nested bundle; test only |
+| **vliwsubrf.axx** | 1.1 KB | 29 | **vliwsubr.s**, **vliwsubr_err.s** | `vliwsubr.axx` with the word emitted by a function (a word added in front), and the errors of relocations inside a nested bundle; test only |
 | **letglobal.axx** | 1.6 KB | 52 | **letglobal.s** | Mini-language globals `.let` / `.global` (section 3.15): a serial number and the distance to an earlier slot of the bundle (Hexagon new-value style); test only |
 | **letglobal_err.axx** | 439 B | 24 | **letglobal_err.s** | Errors of `.global` at run time; test only |
 | **letdecl_err.axx** | 269 B | 16 | **letglobal_err.s** | Errors of `.let` and an empty `.global` found when the file is read; test only |
@@ -6911,7 +7060,7 @@ they do from a file. The `reloctype.s` pair (`x86_64.axx`) compares
 the `-o` relocations of the types chosen with `.reloctype`. The `labelc_err.s` pair
 (`z80.axx`) compares the diagnostics showing that `.labelc` does not reach the
 labels above it. The `vliw_err.s` pair (`vliw.axx`) compares the
-diagnostics of empty slots and of a packet whose instructions do not fit. The `vliwcont.s` pairs (`vliw.axx` and `epicsketch.axx`) compare bundles split over several lines with trailing and leading `!!` (section 4.4) in the `-b` image and the `-v` listing. The `vliwint.s` pairs (the same two) feed the same continuations to interactive mode on standard input and compare the output and the diagnostics. The `vliwslot.s` pairs (`vliwslot.axx` and `vliwslote.axx`) compare the slot number `!!#` (section 4.5) in the `-b` image. The `vliwmode.s` pairs (`vliwvar.axx`, `vliwpack.axx` and `vliwnop.axx`) compare the `.vliw` modes and NOP instructions (section 4.6) in the `-b` image, and for `vliwpack.axx` also the labels and `$$` moved past the padding in the `-v` listing; the `vliwmode_err.s` pair (`vliwmode_err.axx`) compares their diagnostics. The `vliwpos.s` pair (`vliwpos.axx`) compares the position after reordering, `!!@` (section 4.5), in the `-b` image, the `vliwsub2.s` pairs (`vliwsub2.axx`) compare two-level nested bundles (section 4.4) in the `-b` image and the `-o` ELF, and the `vliwsub2_err.s` pair their diagnostics. The `vliwsubx.s` pair (`vliwsubx.axx`) compares extra relocations of `.reloc` inside a nested bundle (section 4.7) in the `-o` ELF, and the `vliwsubx_err.s` pair their diagnostics. The `vliwsubw.s` pairs compare `-o` fields inside nested bundles (section 4.7) in the `-o` ELF and the `-b` image of `vliwsubw.axx` (RELA) and the `-o` ELF of `vliwsubwr.axx` (REL); the `vliwwidth.s` pairs (`vliwwidth.axx`) compare slots of different widths (section 4.1) in the `-b` image and the `-o` ELF, and the `vliwwidth_err.s` pair their diagnostics; the `vliwwidthn.s` pair (`vliwwidthn.axx`) compares a nested bundle with slots of different widths (section 4.4) in the `-b` image, and the `vliwwidthn_err.s` pair its diagnostics; the `vliwmany.s` pair (`vliwmany.axx`) compares twenty slots in the `-b` image; and `vliwsub.s` also runs with `vliwlate.axx` (declarations written last, section 4.1) and `vliwlated.axx` (non-constant declarations written last) in the `-b` image. The `vliwword.s` pairs (`vliwword.axx`) compare bundles and nested bundles of 16-bit words in the `-b` image and the `-o` ELF; the `vliwwordv.s`, `vliwwordp.s` and `vliwwordl.s` pairs compare var and pack bundles of 16-bit words and a `.vliwlayout` of 12-bit words; the `vliwbig.s` pair a 520-bit bundle; the `vliwstop.s` pair a stop in the middle of an 80-instruction bundle; the `vliwdeep.s` pair twelve levels of nesting; and the `vliwopr.s` pair (`vliwopr.axx`) `variable[k]` in instruction expressions, all in the `-b` image, with the `vliwopr_err.s` pair its diagnostics. The `vliwtplop.s` (`vliwtplop.axx`) and `vliwtplopn.s` (`vliwtplopn.axx`) pairs compare templates that read operands (section 4.2) in the `-b` image, and the `vliwtplop_err.s` pair their diagnostics. The `vliwmode.s` pair also runs with `vliwpackt.axx` (a template after the instructions) in the `-b` image, and the `vliwvart.s` pairs (`vliwvart.axx`) compare a template before the instructions in the `-o` ELF and the `-b` image (section 4.6). The `vliwreloc.s` pairs compare relocations inside bundles (section 4.7) in the `-o` ELF of `vliwreloc.axx`, `vliwrelocp.axx`, `vliwrelocf.axx` and `vliwrelocx.axx` (the bundle's address plus the slot number), and the `vliwlow.s` pair compares negative instruction-bit counts and stops inside a bundle (sections 4.1, 4.2 and 4.4) in the `-b` image. The `vliwgen.s` pair (`vliwgen.axx`) compares `.epic` index sets and orders and `.vliwlayout` (sections 4.1 and 4.2) in the `-b` image, and the `vliwgen_err.s` pairs compare the diagnostics of `vliwgen.axx` and of the declaration errors in `vliwdir_err.axx`. The `vliwsub.s` pairs compare nested bundles `!!&` (section 4.4) in the `-b` image of `vliwsub.axx` (with a function) and `vliwsubn.axx` (without one), and the `vliwsub_err.s` pair their diagnostics. The `vliwrelocr.s` pairs (`vliwrelocr.axx`) compare relocations in a reordered bundle (sections 4.2 and 4.7) in the `-o` ELF and the `-b` image, the `vliwsubr.s` pairs compare relocations inside a nested bundle (section 4.7) in the `-o` ELF of `vliwsubr.axx` (the word as is) and `vliwsubrf.axx` (the word from a function), and the `vliwsubr_err.s` pair (`vliwsubrf.axx`) their errors. The `vliwrelpos.s` pairs compare the rule for relocations inside bundles, `.vliwreloc` (section 4.7), in the `-o` ELF of `vliwrelocw.axx`, `vliwrelocs.axx`, `vliwrelocl.axx` and `vliwrelocv.axx`, the `vliwsubw.s` pair also runs with `vliwsubwq.axx` in the `-o` ELF, and the `vliwrelpos_err.s` pairs compare the diagnostics of `vliwrelocerr.axx` to `vliwrelocerr4.axx`. The `vliwslotdir.s` pairs (`vliwslotdir.axx`) compare the directive state reset for each slot (section 4.4) in the `-b` image and the `-o` ELF. The `letglobal.s` pair compares the mini-language globals (section 3.15) in the `-b` image and the `-v` listing, and the `letglobal_err.s` pairs compare the diagnostics of `letglobal_err.axx` and `letdecl_err.axx`. The `arrcat.s` pair compares `+` of two arrays in the `-b` image, the `arrcat_err.s` pair its errors, and the `labelcolon.s` pair the label rule in the `-v` listing. The `hexagon.s` pair compares a sample of the Hexagon instructions in the `-b` image, the `hexagon_reloc.s` pair the `-o` ELF, the `hexagon_err.s` pair the diagnostics of the lines to refuse, the `hexagon_dup.s` pair duplexes in the `-b` image, and the `hexagon_dup_err.s` pair the diagnostics of duplexes to refuse. The `c6000.s` pair compares a sample of the TI C6000 instructions in the `-b` image, the `c6000_reloc.s` pair the `-o` ELF, the `c6000_op.s` pairs the `$` operators in the `-o` ELF and the `-b` image, the `c6000_err.s` pairs the diagnostics of the lines to refuse under `-b` and `-o`, the `c6000_compact.s` pairs compact regions under `-b` and `-o`, and the `c6000_compact_err.s` pairs the diagnostics of the lines to refuse in a region under `-b` and `-o`. The `itanium.s` pair compares a sample of the Itanium instructions and the bundle rules in the `-b` image, the `itanium_reloc.s` pair the `-o` ELF, and the `itanium_err.s` pairs the diagnostics of the lines to refuse under `-b` and `-o`. The `letread.s` pairs compare `#name` reading globals (section 3.15) in the `-b` image of `letread.axx` and of `letreadu.axx` under `.unordered`. The `dirjunk_err.s` pair (`z80.axx`)
+diagnostics of empty slots and of a packet whose instructions do not fit. The `vliwcont.s` pairs (`vliw.axx` and `epicsketch.axx`) compare bundles split over several lines with trailing and leading `!!` (section 4.4) in the `-b` image and the `-v` listing. The `vliwint.s` pairs (the same two) feed the same continuations to interactive mode on standard input and compare the output and the diagnostics. The `vliwslot.s` pairs (`vliwslot.axx` and `vliwslote.axx`) compare the slot number `!!#` (section 4.5) in the `-b` image. The `vliwmode.s` pairs (`vliwvar.axx`, `vliwpack.axx` and `vliwnop.axx`) compare the `.vliw` modes and NOP instructions (section 4.6) in the `-b` image, and for `vliwpack.axx` also the labels and `$$` moved past the padding in the `-v` listing; the `vliwmode_err.s` pair (`vliwmode_err.axx`) compares their diagnostics. The `vliwpos.s` pair (`vliwpos.axx`) compares the position after reordering, `!!@` (section 4.5), in the `-b` image, the `vliwsub2.s` pairs (`vliwsub2.axx`) compare two-level nested bundles (section 4.4) in the `-b` image and the `-o` ELF, and the `vliwsub2_err.s` pair their diagnostics. The `vliwsubx.s` pair (`vliwsubx.axx`) compares extra relocations of `.reloc` inside a nested bundle (section 4.7) in the `-o` ELF, and the `vliwsubx_err.s` pair their diagnostics. The `vliwsubw.s` pairs compare `-o` fields inside nested bundles (section 4.7) in the `-o` ELF and the `-b` image of `vliwsubw.axx` (RELA) and the `-o` ELF of `vliwsubwr.axx` (REL); the `vliwwidth.s` pairs (`vliwwidth.axx`) compare slots of different widths (section 4.1) in the `-b` image and the `-o` ELF, and the `vliwwidth_err.s` pair their diagnostics; the `vliwwidthn.s` pair (`vliwwidthn.axx`) compares a nested bundle with slots of different widths (section 4.4) in the `-b` image, and the `vliwwidthn_err.s` pair its diagnostics; the `vliwmany.s` pair (`vliwmany.axx`) compares twenty slots in the `-b` image; and `vliwsub.s` also runs with `vliwlate.axx` (declarations written last, section 4.1) and `vliwlated.axx` (non-constant declarations written last) in the `-b` image. The `vliwword.s` pairs (`vliwword.axx`) compare bundles and nested bundles of 16-bit words in the `-b` image and the `-o` ELF; the `vliwwordv.s`, `vliwwordp.s` and `vliwwordl.s` pairs compare var and pack bundles of 16-bit words and a `.vliwlayout` of 12-bit words; the `vliwbig.s` pair a 520-bit bundle; the `vliwstop.s` pair a stop in the middle of an 80-instruction bundle; the `vliwdeep.s` pair twelve levels of nesting; and the `vliwopr.s` pair (`vliwopr.axx`) `variable[k]` in instruction expressions, all in the `-b` image, with the `vliwopr_err.s` pair its diagnostics. The `vliwtplop.s` (`vliwtplop.axx`) and `vliwtplopn.s` (`vliwtplopn.axx`) pairs compare templates that read operands (section 4.2) in the `-b` image, and the `vliwtplop_err.s` pair their diagnostics. The `vliwmode.s` pair also runs with `vliwpackt.axx` (a template after the instructions) in the `-b` image, and the `vliwvart.s` pairs (`vliwvart.axx`) compare a template before the instructions in the `-o` ELF and the `-b` image (section 4.6). The `vliwreloc.s` pairs compare relocations inside bundles (section 4.7) in the `-o` ELF of `vliwreloc.axx`, `vliwrelocp.axx`, `vliwrelocf.axx` and `vliwrelocx.axx` (the bundle's address plus the slot number), and the `vliwlow.s` pair compares negative instruction-bit counts and stops inside a bundle (sections 4.1, 4.2 and 4.4) in the `-b` image. The `vliwgen.s` pair (`vliwgen.axx`) compares `.epic` index sets and orders and `.vliwlayout` (sections 4.1 and 4.2) in the `-b` image, and the `vliwgen_err.s` pairs compare the diagnostics of `vliwgen.axx` and of the declaration errors in `vliwdir_err.axx`. The `vliwsub.s` pairs compare nested bundles `!!&` (section 4.4) in the `-b` image of `vliwsub.axx` (with a function) and `vliwsubn.axx` (without one), and the `vliwsub_err.s` pair their diagnostics. The `vliwrelocr.s` pairs (`vliwrelocr.axx`) compare relocations in a reordered bundle (sections 4.2 and 4.7) in the `-o` ELF and the `-b` image, the `vliwsubr.s` pairs compare relocations inside a nested bundle (section 4.7) in the `-o` ELF of `vliwsubr.axx` (the word as is) and `vliwsubrf.axx` (the word from a function), and the `vliwsubr_err.s` pair (`vliwsubrf.axx`) their errors. The `vliwrelpos.s` pairs compare the rule for relocations inside bundles, `.vliwreloc` (section 4.7), in the `-o` ELF of `vliwrelocw.axx`, `vliwrelocs.axx`, `vliwrelocl.axx` and `vliwrelocv.axx`, the `vliwsubw.s` pair also runs with `vliwsubwq.axx` in the `-o` ELF, and the `vliwrelpos_err.s` pairs compare the diagnostics of `vliwrelocerr.axx` to `vliwrelocerr4.axx`. The `vliwslotdir.s` pairs (`vliwslotdir.axx`) compare the directive state reset for each slot (section 4.4) in the `-b` image and the `-o` ELF. `vliwlevel.s` compares `!!!(n)`, `!!#(n)` and `!!@(n)` (section 4.5); `vliwlongn.s` and `vliwlongl.s` long NOPs and masks; `vliwfmt.s` and `vliwfmto.s` per-bundle formats (section 4.1) in the `-b` image and the `-o` ELF; `vliwrelbig.s` REL in bundles over 256 bits and `vliwprobe.s` nested relocations through functions that move the bits of fields (section 4.7) in the `-o` ELF; `vliwahead.s` and `vliwaheadr.s` the look-ahead `#>name` (section 3.15) and `vliwunord.s` `.epic` under `.unordered` in the `-b` image; and `vliwlevel_err.s`, `vliwfmt_err.s`, `vliwfmt_err2.s`, `vliwahead_err.s` and `vliwprobe.s` the diagnostics of the errors. The `letglobal.s` pair compares the mini-language globals (section 3.15) in the `-b` image and the `-v` listing, and the `letglobal_err.s` pairs compare the diagnostics of `letglobal_err.axx` and `letdecl_err.axx`. The `arrcat.s` pair compares `+` of two arrays in the `-b` image, the `arrcat_err.s` pair its errors, and the `labelcolon.s` pair the label rule in the `-v` listing. The `hexagon.s` pair compares a sample of the Hexagon instructions in the `-b` image, the `hexagon_reloc.s` pair the `-o` ELF, the `hexagon_err.s` pair the diagnostics of the lines to refuse, the `hexagon_dup.s` pair duplexes in the `-b` image, and the `hexagon_dup_err.s` pair the diagnostics of duplexes to refuse. The `c6000.s` pair compares a sample of the TI C6000 instructions in the `-b` image, the `c6000_reloc.s` pair the `-o` ELF, the `c6000_op.s` pairs the `$` operators in the `-o` ELF and the `-b` image, the `c6000_err.s` pairs the diagnostics of the lines to refuse under `-b` and `-o`, the `c6000_compact.s` pairs compact regions under `-b` and `-o`, and the `c6000_compact_err.s` pairs the diagnostics of the lines to refuse in a region under `-b` and `-o`. The `itanium.s` pair compares a sample of the Itanium instructions and the bundle rules in the `-b` image, the `itanium_reloc.s` pair the `-o` ELF, and the `itanium_err.s` pairs the diagnostics of the lines to refuse under `-b` and `-o`. The `letread.s` pairs compare `#name` reading globals (section 3.15) in the `-b` image of `letread.axx` and of `letreadu.axx` under `.unordered`. The `dirjunk_err.s` pair (`z80.axx`)
 compares the diagnostics of text left after the argument of a directive. `datadir.s`
 compares the data directives such as `.db` (section 5.3): the `-v` listing built
 with three pattern files of different byte order and word width (`datadir.axx`,
@@ -6926,7 +7075,7 @@ The sixteen core pairs (`4004` `z80` `6502` `6800` `6809` `8080` `8048` `8051`
 `68000` `vliw` `epicsketch` `x86_64` `x86_64m` `bf` `8080toz80` `aarch64`) are run
 under `-o` (the ELF of the pattern's machine; x86-64 ELF64 when it has no `.elfmachine`), `-m 3 -f 32 -o` (ELF32), `-g -o` (with DWARF), `-v` (the
 listing) and `-V` (the text output) as well, to exercise the paths `-b` alone
-never compares, for three hundred and fifty-five comparisons in all.
+never compares, for three hundred and seventy-six comparisons in all.
 
 When comparing under `-g`, run both implementations in the same directory: DWARF
 records the working directory in `DW_AT_comp_dir`, so running them in different
@@ -6963,8 +7112,8 @@ reflects where the work has gone, not the limit of what axx can describe.
 | `format_of_exp_imp_file` | Export/import file format |
 | `axx.1.gz` | Man page |
 
-`test1` assembles all two hundred and two bundled pattern/source pairs with
-Paxx and Caxx and compares the results, three hundred and fifty-five comparisons
+`test1` assembles all two hundred and twenty-two bundled pattern/source pairs with
+Paxx and Caxx and compares the results, three hundred and seventy-six comparisons
 in all (Appendix B lists what each pair compares).
 
 ### C.2 External

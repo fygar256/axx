@@ -23,6 +23,27 @@ variable vliw-slot                 \ いま組んでいる命令のバンドル�
 \ !!@ を読んだか、vposmap は組み直しのときの書いた順 -> 並べた後の位置 (vposmap-n が負なら無し)
 variable vliw-pos  0 vliw-pos !
 variable vliw-pos-used  false vliw-pos-used !
+\ !!!(n)・!!#(n)・!!@(n): 組んでいる入れ子の段 n の命令の数・書いた順の番号・並べ替えた後の位置と、組んでいるか。
+\ vlv-cur はいちばん内の段 (0 なら入れ子の外)、vpos-outer はいちばん外の束の !!@ (入れ子に入る前の位置)、
+\ vlv-used は !!@(n) で外の段 n の位置を読んだか (その段の並べ方で組み直すため)。axx.py の VLIWState.nest・
+\ pos_outer・used_at と同じ
+256 constant VLVN
+create vlv-on VLVN cells allot  create vlv-cnt VLVN cells allot  create vlv-slot VLVN cells allot
+create vlv-pos VLVN cells allot  create vlv-used VLVN cells allot
+variable vlv-cur  variable vpos-outer
+: vlv-reset ( -- ) vlv-on VLVN cells erase  vlv-used VLVN cells erase  0 vlv-cur !  0 vpos-outer ! ;
+vlv-reset
+\ !!!(n) (w が 33)・!!#(n) (35)・!!@(n) (64) の値。段 0 はいちばん外の束、組んでいない段は 0
+\ (axx.py の VLIWState.level_value())
+: vlv-value ( w n -- v ) { w n }
+  n cells vlv-on + @ { on }
+  w 33 = if n 0= if vliw-cnt @ exit then on if n cells vlv-cnt + @ exit then 0 exit then
+  w 35 = if n 0= if vliw-slot @ exit then on if n cells vlv-slot + @ exit then 0 exit then
+  n vlv-cur @ = if true vliw-pos-used ! vliw-pos @ exit then
+  n 0= on or 0= if 0 exit then
+  true n cells vlv-used + !
+  n 0= if vpos-outer @ exit then
+  n cells vlv-pos + @ ;
 256 constant VMAXI                  \ 1 つの束（入れ子も）の命令の数の上限
 create vposmap VMAXI cells allot
 variable vposmap-n  -1 vposmap-n !
@@ -65,6 +86,11 @@ defer gl-num-get ( a u -- q true | false )     \ パターンファイルの式�
 : arr-len-nn14 ( a u -- n ) 2drop -1 ; bind arr-len-nn14 arr-len
 : arr-item-num-nn15 ( a u i -- q kind ) drop 2drop q0 0 ; bind arr-item-num-nn15 arr-item-num
 : gl-num-get-nn81 ( a u -- q true | false ) 2drop false ; bind gl-num-get-nn81 gl-num-get
+\ #>名前・#>(k)名前 の先読み (axx.py の _LookAhead)。la-nn は #> が読むグローバルの数、la-count はこのパスで数えた
+\ 行の数、la-line は組んでいる行の番号。読むのは mini4.fs の gl-ahead-term-impl (ep は # の位置)
+variable la-nn  0 la-nn !  variable la-count  0 la-count !  variable la-line  -1 la-line !
+defer gl-ahead-term ( -- q )
+: gl-ahead-term-nn82 2 ep +! q0 ; bind gl-ahead-term-nn82 gl-ahead-term
 : enum-match-nn16 ( -- q true | false ) false ; bind enum-match-nn16 enum-match
 : brace-eval-nn17 ( kind -- q true | false ) drop false ; bind brace-eval-nn17 brace-eval
 : loc-counter-nn18 ( -- q ) in-binlist @ if pc-start @ else pc @ then qn
@@ -379,6 +405,7 @@ defer expr
     in-binlist @ sec-frame @ or equ-track @ or if sec-rel-pc then
     int-or-float fin exit
   then
+  cur 35 = 1 ch 62 = and caps-pat @ and if gl-ahead-term int-or-float fin exit then
   cur 35 = if hash-term int-or-float fin exit then
   s" 0b" qtxt? if 2 adv pbin int-or-float fin exit then
   s" 0x" qtxt? if 2 adv phex int-or-float fin exit then
@@ -422,10 +449,27 @@ defer expr
   to x
   x ix qbyte drop bw-result ;
 
+\ !!!(n)・!!#(n)・!!@(n) (ep は !! の頭)。n の式を読み、段 n の値を返す (axx.py の _factor_impl() と同じ)
+: vlv-factor ( -- q )
+  2 ch { w }
+  4 adv
+  caps-pat @ { sp }  true caps-pat !
+  expr { nq }
+  sp caps-pat !
+  cur 41 = if 1 adv else
+    mb-reset s"  error - '!!" mb+ w mb-c s" (': missing ')'." mb+ mb-get xerr
+  then
+  nq qundef? if q0 to nq then
+  nq q-neg? nq 1 qw nq 2 qw or nq 3 qw or 0<> or nq @ 255 > or if
+    mb-reset s"  error - VLIW: the level of '!!" mb+ w mb-c s" (" mb+ nq q>dec mb+ s" )' must be 0 to 255." mb+
+    mb-get xerr  q0 exit
+  then
+  w nq @ vlv-value qn exp-float @ if qi>dq then ;
 defer recurse-factor
 : factor-impl ( -- q )
   skipsp
   s" !!!!" qtxt? caps-vliw @ and if 4 adv vliw-stop @ qn exp-float @ if qi>dq then skipsp exit then
+  s" !!!(" qtxt? s" !!#(" qtxt? or s" !!@(" qtxt? or caps-vliw @ and if vlv-factor skipsp exit then
   s" !!!" qtxt? caps-vliw @ and if 3 adv vliw-cnt @ qn exp-float @ if qi>dq then skipsp exit then
   s" !!#" qtxt? caps-vliw @ and if 3 adv vliw-slot @ qn exp-float @ if qi>dq then skipsp exit then
   s" !!@" qtxt? caps-vliw @ and if 3 adv true vliw-pos-used ! vliw-pos @ qn exp-float @ if qi>dq then skipsp exit then

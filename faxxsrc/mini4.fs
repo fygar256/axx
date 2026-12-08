@@ -104,11 +104,81 @@ bind mi-exec-impl mi-exec
   loop
   gl-heap gl-init gl-copy ;
 variable gl-line-set
+\ ---- #>名前・#>(k)名前 の先読み (axx.py の _LookAhead、caxx.c の LookAhead) ----
+\ la-na la-nu はパターンファイルの #> が読むグローバルの名前、la-cur はこのパスの行ごとの値 (行 i の名前 j は
+\ i * la-nn + j 番目のセル。ヒープの値)、la-prev は前のパス (パス 1 の前の反復か、パス 2 なら最後の反復) の値
+1024 constant LA-MAXN
+LA-MAXN cells lazy la-na  LA-MAXN cells lazy la-nu
+variable la-prev  0 la-prev !  variable la-nprev  0 la-nprev !
+variable la-cur  0 la-cur !  variable la-ncur  0 la-ncur !  variable la-ccur  0 la-ccur !
+\ パスの頭: このパスの値を前のパスの値にして、数え直す
+: la-begin-pass ( -- )
+  la-prev @ ?dup if
+    la-nprev @ la-nn @ * 0 ?do dup i cells + @ pv-free loop free throw
+  then
+  la-cur @ la-prev !  la-ncur @ la-nprev !
+  0 la-cur !  0 la-ncur !  0 la-ccur !  0 la-count !  -1 la-line ! ;
+\ 行を組み終えたときのグローバルの値を積む
+: la-record-impl ( -- )
+  la-ncur @ la-ccur @ >= if
+    la-ccur @ 2* 64 max la-ccur !
+    la-cur @ ?dup if la-ccur @ la-nn @ * cells resize throw else la-ccur @ la-nn @ * cells 1 max allocate throw then la-cur !
+  then
+  la-nn @ 0 ?do
+    la-na i cells + @ la-nu i cells + @ gl-heap om-find ?dup if @ pv-dup else q0 mi-int pv-dup then
+    la-cur @ la-ncur @ la-nn @ * i + cells + !
+  loop
+  1 la-ncur +!  1 la-count +! ;
+\ 名前 a u の番号 (無ければ -1)
+: la-index ( a u -- j ) { a u }
+  -1 la-nn @ 0 ?do la-na i cells + @ la-nu i cells + @ a u str=cs if drop i leave then loop ;
+\ パターンファイルの欄の綴り a u から、#>名前・#>(k)名前 が読む名前を集める (書いた順、重複なし。axx.py の
+\ _la_scan_names())
+variable las-q  variable las-d  variable las-h  variable las-e
+: la-namech? ( c -- f ) dup 95 = over 48 58 within or over 65 91 within or swap 97 123 within or ;
+: la-scan-text ( a u -- ) { a u }
+  0 las-q !
+  begin las-q @ 1+ u < while
+    a las-q @ + c@ 35 = a las-q @ + 1+ c@ 62 = and if
+      las-q @ 2 + las-q !
+      las-q @ u < if a las-q @ + c@ 40 = else false then if
+        0 las-d !  false las-e !
+        begin las-q @ u < las-e @ 0= and while
+          a las-q @ + c@ 40 = if 1 las-d +! then
+          a las-q @ + c@ 41 = if -1 las-d +!  las-d @ 0= if true las-e ! then then
+          1 las-q +!
+        repeat
+      then
+      las-q @ las-h !
+      begin las-q @ u < if a las-q @ + c@ la-namech? else false then while 1 las-q +! repeat
+      las-q @ las-h @ > if
+        a las-h @ + las-q @ las-h @ - la-index 0< la-nn @ LA-MAXN < and if
+          a las-h @ + las-q @ las-h @ - intern la-nu la-nn @ cells + !  la-na la-nn @ cells + !  1 la-nn +!
+        then
+      then
+    else 1 las-q +! then
+  repeat ;
+: la-scan-impl ( -- )
+  0 la-nn !
+  nrows @ 0 ?do 6 0 ?do j i rf dup if la-scan-text else 2drop then loop loop ;
+\ 値 v のハッシュ (収束の確かめ)
+: la-vhash ( v -- h ) { v }
+  v v-arr? if
+    v ma-len { n }  n 1+
+    n 0 ?do 31 * v i ma-ref recurse xor loop exit
+  then
+  v v-str? if v v-str fnv 7 xor exit then
+  v v-q QB fnv ;
+: la-hash-impl ( -- h )
+  la-ncur @ la-nn @ * { n }  n 977 *
+  n 0 ?do 1000003 * la-cur @ i cells + @ la-vhash xor loop ;
+bind la-hash-impl la-hash
 create gl-subs 256 cells allot  gl-subs 256 cells erase     \ 段ごと (入れ子は 255 段まで)
+1 lazy-om gl-ppre  1 lazy-om gl-ppost                     \ 入れ子のバンドルの関数を呼ぶ前と後
 : gl-sub ( lv -- om ) cells gl-subs + dup @ ?dup if nip exit then 1 om-new dup rot ! ;
 : gl-hook-impl ( n -- )
   case
-    1 of gl-init gl-heap gl-copy endof
+    1 of gl-init gl-heap gl-copy la-begin-pass endof
     2 of gl-heap gl-line gl-copy  true gl-line-set ! endof
     3 of gl-line-set @ if gl-line gl-heap gl-copy then endof
     4 of gl-heap gl-best gl-copy endof
@@ -119,36 +189,73 @@ create gl-subs 256 cells allot  gl-subs 256 cells erase     \ 段ごと (入れ�
     9 of eval-lets-impl endof
     10 of gl-heap swap gl-sub gl-copy endof
     11 of gl-sub gl-heap gl-copy endof
+    12 of gl-heap gl-ppre gl-copy endof
+    13 of gl-heap gl-ppost gl-copy endof
+    14 of gl-ppre gl-heap gl-copy endof
+    15 of gl-ppost gl-heap gl-copy endof
+    16 of la-scan-impl endof
+    17 of la-record-impl endof
   endcase ;
 bind gl-hook-impl gl-hook
 
 \ パターンファイルの式の #名前 (#名前[添字]) でミニ言語のグローバルを読む。数ならその値、配列なら [添字] の
 \ 要素 (範囲外は 0、ミニ言語の a[i] と同じ)。文字列と、添字の無い配列はエラーで 0。
 \ axx.py の _mini_global_value() と同じ。
-: gl-num-get-impl ( a u -- q true | false ) { a u }
-  a u gl-heap om-find { sl }
-  sl 0= if false exit then
-  sl @ { v }
+: gl-value-at ( v la lu -- q ) { v la lu }          \ #名前・#>名前 の値 v を読む (la lu は診断の綴り)
   v v-arr? if
     cur 91 <> if
-      mb-reset s"  error - '#" mb+ a u mb+ s" ' is an array global; write '#" mb+ a u mb+ s" [index]'." mb+
-      mb-get xerr q0 true exit
+      mb-reset s"  error - '" mb+ la lu mb+ s" ' is an array global; write '" mb+ la lu mb+ s" [index]'." mb+
+      mb-get xerr q0 exit
     then
     caps-pat @ { sp }  true caps-pat !
     1 adv expr { iv }
     sp caps-pat !
     cur 93 = if 1 adv else
-      mb-reset s"  error - '#" mb+ a u mb+ s" [': missing ']'." mb+ mb-get xerr
+      mb-reset s"  error - '" mb+ la lu mb+ s" [': missing ']'." mb+ mb-get xerr
     then
-    iv q-neg? iv @ v ma-len >= or if q0 true exit then
+    iv q-neg? iv @ v ma-len >= or if q0 exit then
     v iv @ ma-ref to v
   then
   v v-str? if
-    mb-reset s"  error - '#" mb+ a u mb+ s" ' is a string and has no numeric value." mb+ mb-get xerr
-    q0 true exit
+    mb-reset s"  error - '" mb+ la lu mb+ s" ' is a string and has no numeric value." mb+ mb-get xerr
+    q0 exit
   then
-  v v-q true ;
+  v v-q ;
+: gl-num-get-impl ( a u -- q true | false ) { a u }
+  a u gl-heap om-find { sl }
+  sl 0= if false exit then
+  sl @  s" #" a u sconcat  gl-value-at true ;
 bind gl-num-get-impl gl-num-get
+\ パターンファイルの式の #>名前・#>(k)名前 (ep は # の位置): グローバル 名前 の、k 行あと (k を省けば 1) の行を
+\ 組んだ直後の値 (前のパスの値。無ければ、いまの値と同じ種類の空の値)。axx.py の _mini_ahead_value() と同じ
+: gl-ahead-term-impl ( -- q )
+  2 adv
+  1 { k }
+  cur 40 = if
+    caps-pat @ { sp }  true caps-pat !
+    1 adv expr { kq }
+    sp caps-pat !
+    cur 41 = if 1 adv else s"  error - '#>(': missing ')'." xerr then
+    kq qundef? if 0 else kq q-neg? if kq @ else kq 2147483647 q-nonneg-gt? if 2147483647 else kq @ then then then to k
+  then
+  symword { ra ru }
+  ra ru gl-heap om-find { sl }
+  sl 0= if
+    mb-reset s"  error - '#>" mb+ ra ru mb+ s" ': no .let global named '" mb+ ra ru mb+ s" '." mb+ mb-get xerr q0 exit
+  then
+  k 1 < if
+    mb-reset s"  error - '#>(" mb+ k mb-n s" )" mb+ ra ru mb+ s" ': the number of lines ahead must be 1 or more." mb+
+    mb-get xerr q0 exit
+  then
+  ra ru la-index { j }
+  la-line @ k + { li }
+  j 0>= li 0>= and li la-nprev @ < and if la-prev @ li la-nn @ * j + cells + @ else 0 then { v }
+  v 0= if
+    \ 値が無ければ (最初の反復、後ろに行が無い)、いまの値と同じ種類の空の値 (数なら 0)
+    sl @ v-arr? if 0 mi-arr else sl @ v-str? if s" " mi-s else q0 mi-int then then to v
+  then
+  v s" #>" ra ru sconcat gl-value-at ;
+bind gl-ahead-term-impl gl-ahead-term
 
 \ ---- .call の引数 ----
 : skip-str ( a u k -- k' ) { a u k }                     \ "..." の次の位置

@@ -39,7 +39,7 @@ decimal
   \ 位置から語の頭までのバイト) だけ前
   ns 0 nest-lv 5 cells + @ { nnb }
   off ns 0 nest-lv 6 cells + @ - { o0 }
-  o0 0< o0 nnb e-bpw @ * + sidx sec-len > or nnb 256 > or if exit then
+  o0 0< o0 nnb e-bpw @ * + sidx sec-len > or nnb VLIW-MAXBITS > or if exit then
   sidx sec-base o0 + { na0 }
   nnb 0 ?do na0 i e-bpw @ * + rp-word@ e-mask @ and na-buf i cells + ! loop
   na-buf nnb 0 ns nest-apply if

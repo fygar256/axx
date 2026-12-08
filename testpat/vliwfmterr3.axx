@@ -1,0 +1,6 @@
+/* vliwfmterr3.axx -- var の束に番号つきの .epic が当たると誤り（番号は fixed の束と入れ子の束だけ）。vliwfmt_err2.s で組む。
+.bits::little::8
+.vliw::72::32::-8::0::var
+.vliwlayout::0xf::0xfffffff0,0xffffffff00000000::1
+.epic::0,0::0x1::::1
+W !a :: a,a>>8,a>>16,a>>24

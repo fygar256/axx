@@ -43,8 +43,12 @@ defer vbr-check ( -- ok )
 \ ワード (.bits のビット数) の数とマスク、NOP のコードの k 番目のワード (コードの下位から)
 : vwn ( bits -- n ) bts @ + 1- bts @ / ;
 : vwm ( -- m ) bts @ 64 >= if -1 else 1 bts @ lshift 1- then ;
-: vnopv ( -- u ) 0 8 0 do vliw-nop i + c@ i 8 * lshift or loop ;
-: vnopw ( k -- w ) bts @ * dup 64 >= if drop 0 else vnopv swap rshift vwm and then ;
+variable vnw-p
+: vnopw ( k -- w ) { k }
+  0 bts @ 0 ?do
+    k bts @ * i + vnw-p !
+    vnw-p @ 3 rshift vliw-nopn @ < if vliw-nop vnw-p @ bq-bit if 1 i lshift or then then
+  loop ;
 \ q の並び a の n 語 (ワード) を .bits のバイト順で 1 つの値 (q) にする
 : qw>q ( a n -- q ) { a n }
   q0 { v }
@@ -186,6 +190,9 @@ variable vp-sbase                  \ vliw-build のテンプレートが読む�
   tb vbuf-n +! ;
 \ 組み立ての途中の値 (1 語の局所変数を抑えるため。gforth 0.7.3 の局所の領域があふれる)
 variable vb-lay  variable vb-at  variable vb-ibyte  variable vb-noi  variable vb-nv  variable vb-vbits
+\ 束の形式 (当たった .epic の番号の .vliwlayout か番号のない .vliwlayout): テンプレートのマスク (bq の番地)、
+\ スロットのマスクの並び (bq の並びの番地)、その数
+variable vb-lt  variable vb-ls  variable vb-nls
 \ テンプレートの式を評価する (k が負なら 0)。テンプレートの式では !!# は 0 (axx.py と同じ)
 : vb-template ( k sbase -- q ) { k sb }
   0 vliw-slot !
@@ -205,15 +212,15 @@ create vb-lwidth VLIW-MAXMASK cells allot  create vb-lsize VLIW-MAXMASK cells al
 create vb-loffs VLIW-MAXMASK 1+ cells allot
 : vb-layout-ok? ( -- f )
   vb-lay @ 0= if true exit then
-  VG-NLS vg @ 0 ?do
-    VG-LS vg @ i QB * + q-popcnt vliw-instbits @ > if
+  vb-nls @ 0 ?do
+    vb-ls @ i MBQ * + bq-popcnt vliw-instbits @ > if
       mb-reset s"  error - .vliwlayout: a slot mask must have 1 to "
       mb+ vliw-instbits @ mb-n s"  bits set (the instruction bits)." mb+ mb-get diag-e false unloop exit
     then
   loop
   0 vb-loffs !
-  VG-NLS vg @ 0 ?do
-    VG-LS vg @ i QB * + q-popcnt dup vb-lwidth i cells + !
+  vb-nls @ 0 ?do
+    vb-ls @ i MBQ * + bq-popcnt dup vb-lwidth i cells + !
     vwn dup vb-lsize i cells + !
     vb-loffs i cells + @ + vb-loffs i 1+ cells + !
   loop true ;
@@ -221,7 +228,7 @@ create vb-loffs VLIW-MAXMASK 1+ cells allot
 \ !!@ を読んだ命令があり、並べ方で順が変わったか。そうなら vposmap に書いた順 -> 並べた後の位置を入れて真
 variable vp-la  variable vp-lu      \ 組み直す行 (vliw-build が使う)
 : vb-repos? ( k -- f ) { k }
-  vliw-pos-used @ 0= vposmap-n @ 0>= or k 0< or if false exit then
+  vliw-pos-used @ vlv-used @ or 0= vposmap-n @ 0>= or k 0< or if false exit then
   vidx-n @ vliw-ninst @ = if k vidx vidx-n @ epic-order else false then 0= if false exit then
   vliw-ninst @ 0 ?do i vposmap vperm i cells + @ cells + ! loop  vliw-ninst @ vposmap-n !
   true ;
@@ -323,9 +330,9 @@ variable vb-moved                    \ 並べ替えたか (並べ替えたら i 
   vbr-make if true vbr-on !  vliw-bundle-relocs  false vbr-on ! then ;
 \ .vliwlayout のマスク m のいちばん下のビットと、立っているビットが続いているか
 : vb-mask-lo ( m -- lo contig ) { m }
-  0 { lb }  begin lb 256 < if m lb q-bit 0= else false then while lb 1+ to lb repeat
-  m q-popcnt { pc }  true { ct }
-  pc 0 ?do lb i + 256 >= if false to ct leave then m lb i + q-bit 0= if false to ct leave then loop
+  0 { lb }  begin lb VLIW-MAXBITS < if m lb bq-bit 0= else false then while lb 1+ to lb repeat
+  m bq-popcnt { pc }  true { ct }
+  pc 0 ?do m lb i + bq-bit 0= if false to ct leave then loop
   lb ct ;
 \ リロケーションの位置は `.vliwreloc` の決め方 (vbr-make)。宣言が無ければ、スロットがソースの順にバイト単位で
 \ 並ぶ形 (テンプレートが無く、命令のビット数がワードの倍数で、バンドルに余りが無く、スロット 0 が上位ならビッグ
@@ -334,11 +341,11 @@ variable vb-moved                    \ 並べ替えたか (並べ替えたら i 
 : vb-relocs ( -- )
   pass @ 2 = o-obj-u @ 0<> and if elf-has-refs? else false then 0= if exit then
   vb-noi @ 1 max vbr-alloc  vb-noi @ vbr-n !  vb-vbits @ vwn vbr-nb !
-  vb-lay @ if VG-LS vg @ else 0 then vbr-lm !
+  vb-lay @ if vb-ls @ else 0 then vbr-lm !
   vb-noi @ 0 ?do
     vb-lay @ if
       vb-loffs i cells + @ i 0 vbr@ !  vb-lsize i cells + @ i 1 vbr@ !  vb-lwidth i cells + @ i 2 vbr@ !
-      VG-LS vg @ i QB * + vb-mask-lo i 4 vbr@ ! i 3 vbr@ !
+      vb-ls @ i MBQ * + vb-mask-lo i 4 vbr@ ! i 3 vbr@ !
     else
       i vb-ibyte @ * i 0 vbr@ !  vb-ibyte @ i 1 vbr@ !  vliw-instbits @ i 2 vbr@ !  true i 4 vbr@ !
       vliw-instbits @ vliw-lowfirst @ if i else vb-noi @ 1- i - then * vliw-tmplbits @ 0 max + i 3 vbr@ !
@@ -347,22 +354,6 @@ variable vb-moved                    \ 並べ替えたか (並べ替えたら i 
   vb-nv @ vbuf-n !
   vb-lay @ 0= vliw-tmplbits @ 0= and vliw-instbits @ bts @ mod 0= and vb-vbits @ vb-noi @ vliw-instbits @ * = and
   endian-big @ 0= vliw-lowfirst @ 0<> = and vbr-relocs ;
-\ スロット j の命令の値 (ibyte 語から)
-: vb-slot-val ( j -- q ) { j }
-  q0 { vv }
-  vb-lay @ if vb-loffs j cells + @ else j vb-ibyte @ * then { c0 }
-  vb-lay @ if vb-lsize j cells + @ else vb-ibyte @ then { jb }
-  endian-big @ 0= if
-    jb 0 ?do
-      c0 i + vb-nv @ < if c0 i + vb-q @ 255 and qn i 8 * qshl vv qor to vv then
-    loop
-  else
-    jb 0 ?do
-      vv 8 qshl to vv
-      c0 i + vb-nv @ < if c0 i + vb-q @ 255 and qn vv qor to vv then
-    loop
-  then
-  vv vb-lay @ if vb-lwidth j cells + @ else vliw-instbits @ then q-ones qand ;
 \ 束はビットの並び (1 ビット 1 バイト) で組む (式の幅 256 ビットに縛られない。axx.py の vliwprocess() と同じ値)
 variable vbB  variable vbN  variable vb-nw
 create vb-sbits 8200 allot          \ スロットの値のビット (幅は 8192 まで)
@@ -385,9 +376,9 @@ create vb-sbits 8200 allot          \ スロットの値のビット (幅は 819
 : vb-place-slot ( j -- ) { j }
   j vb-slot-bits { wj }
   vb-lay @ if
-    VG-LS vg @ j QB * + { m }  0 { k }
-    256 0 ?do
-      k wj < if m i q-bit if
+    vb-ls @ j MBQ * + { m }  0 { k }
+    VLIW-MAXBITS 0 ?do
+      k wj < if m i bq-bit if
         i vb-vbits @ < if vb-sbits k + c@ if i vbb! then then  k 1+ to k
       then then
     loop
@@ -403,7 +394,7 @@ create vb-sbits 8200 allot          \ スロットの値のビット (幅は 819
   vb-noi @ 0 ?do i vb-place-slot loop
   vb-lay @ if
     0 { tk }
-    256 0 ?do VG-LT vg i q-bit if templ tk q-bit if i vbb! then tk 1+ to tk then loop
+    VLIW-MAXBITS 0 ?do vb-lt @ i bq-bit if tk 256 < if templ tk q-bit if i vbb! then then tk 1+ to tk then loop
   else
     vliw-tmplbits @ 0< if vb-vbits @ vb-at @ - else 0 then { tbase }
     vb-at @ 256 min 0 ?do templ i q-bit if tbase i + vbb! then loop
@@ -418,27 +409,24 @@ create vb-sbits 8200 allot          \ スロットの値のビット (幅は 819
   loop
   vb-nw @ pc +!
   vbB @ free throw ;
-: vb-pack ( -- r )
-  q0 { r }
-  vb-noi @ 0 ?do
-    vb-lay @ if
-      VG-LS vg @ i QB * + i vb-slot-val q-deposit r qor to r
-    else vliw-lowfirst @ if
-      i vb-slot-val vliw-instbits @ i * qshl r qor to r
-    else
-      r vliw-instbits @ qshl i vb-slot-val qor to r
-    then then
-  loop
-  r vb-vbits @ q-ones qand ;
 \ k はテンプレートの組 (負ならテンプレート 0・書いた順)。`.vliwlayout` があれば、テンプレートとスロットを
 \ その欄へ下から詰める (axx.py の vliwprocess() と同じ)
 : vliw-build ( k -- ok ) { k }
   vliw-bits @ abs vb-vbits !
-  VG-HASL vg @ vb-lay !
-  vb-lay @ if VG-LT vg q-popcnt else vliw-tmplbits @ abs then vb-at !
+  \ 束の形式: 当たった .epic の番号の .vliwlayout (0 なら番号のない .vliwlayout、無ければ .vliw の並び)
+  VG-HASL vg @ vb-lay !  VG-LT vg @ vb-lt !  VG-LS vg @ vb-ls !  VG-NLS vg @ vb-nls !
+  vb-lay @ if VG-LBITS vg @ if VG-LBITS vg @ vb-vbits ! then then
+  k 0>= if k cells vliw-num-a + @ else 0 then { num }
+  num if
+    num vg-layout { lt }
+    lt 0= if mb-reset s"  error - VLIW: no .vliwlayout numbered " mb+ num mb-n s" ." mb+ mb-get diag-e false exit then
+    true vb-lay !  lt 3 cells + @ vb-lt !  lt 4 cells + @ vb-ls !  lt 2 cells + @ vb-nls !
+    vliw-bits @ abs vb-vbits !  lt cell+ @ if lt cell+ @ vb-vbits ! then
+  then
+  vb-lay @ if vb-lt @ bq-popcnt else vliw-tmplbits @ abs then vb-at !
   k vp-sbase @ vb-template vb-at @ q-ones qand { templ }
   vliw-instbits @ vwn vb-ibyte !
-  vb-lay @ if VG-NLS vg @ else vb-vbits @ vb-at @ - vliw-instbits @ / then vb-noi !
+  vb-lay @ if vb-nls @ else vb-vbits @ vb-at @ - vliw-instbits @ / then vb-noi !
   vb-layout-ok? 0= if false exit then
   k vb-repos? if vp-la @ vp-lu @ vliw-repos exit then
   k vb-reorder 0= if false exit then
@@ -584,6 +572,10 @@ create vb-sbits 8200 allot          \ スロットの値のビット (幅は 819
     vliw-tmplbits @ if
       vidx vidx-n @ vstopb epic-find { k }
       k 0< if s"  error - No vliw instruction-set defined." diag-e false exit then
+      k cells vliw-num-a + @ if
+        s"  error - VLIW: the .vliwlayout number of .epic works only in the fixed mode and in nested bundles." diag-e
+        false exit
+      then
       k sbase vb-template vtplq q!
       k vb-repos? if la lu vliw-repos exit then
       k vb-reorder drop
@@ -599,7 +591,7 @@ create vb-sbits 8200 allot          \ スロットの値のビット (幅は 819
   la vp-la !  lu vp-lu !
   sbase vp-sbase !
   \ テンプレートが無ければ EPIC の表を引かず、テンプレート 0・書いた順で組む (表は消さない)
-  vliw-tmplbits @ 0<> VG-HASL vg @ if VG-LT vg q-zero? 0= else false then or if
+  vliw-tmplbits @ 0<> VG-HASL vg @ if VG-LT vg @ bq-zero? 0= else false then or VG-NLAYS vg @ 0> or if
     vidx vidx-n @ vstopb epic-find { k }
     k 0< if s"  error - No vliw instruction-set defined." diag-e false exit then
     k vliw-build
@@ -648,7 +640,14 @@ create sblv-tab SBLV cells allot  sblv-tab SBLV cells erase
 \ いま組んでいる段の宣言の欄 (off は VG-SN などの 1 段目の欄の位置)。1 段目は VG-SN などの欄そのもの、
 \ 2 段目からは段ごとの置き場 (subd@) の中。パターンの照合のたびにディレクティブの行を処理し直すので、
 \ 宣言を 1 段目の欄へ写して使うことはできない
+\ 当たった .epic の番号の .vliwlayout のマスクを使う段の、宣言の写し (SUBDSZ。sbo-on が真の段だけ。
+\ sb-layout が作り、vgs が読む)
+create sbo-on SBLV cells allot  sbo-on SBLV cells erase
+SBLV SUBDSZ * lazy sbo-blk
 : vgs ( off -- a )
+  sb-lv @ cells sbo-on + @ if
+    sb-lv @ SUBDSZ * sbo-blk + swap  dup VG-ST >= if VG-ST - SUBDA + else VG-HASS - then + exit
+  then
   sb-lv @ 2 < if vg exit then
   sb-lv @ subd@ swap  dup VG-ST >= if VG-ST - SUBDA + else VG-HASS - then + ;
 
@@ -692,6 +691,7 @@ defer nest-unit ( a u idx lv -- idxs flag idx' )
     else
       lv 20 lshift sidx-n @ 12 lshift + false elf-slot-begin
       sb-pmn @ 0>= sidx-n @ sb-pmn @ < and if sb-posmap sidx-n @ cells + @ else sidx-n @ then vliw-pos !
+      sidx-n @ lv cells vlv-slot + !  vliw-pos @ lv cells vlv-pos + !
       \ 入れ子の命令の頭でもディレクティブの状態を行の頭と同じに戻す
       line-dir-reset  vliw-pre
       a u j lv 1+ nest-unit { ni nf nidx }
@@ -716,6 +716,37 @@ defer nest-unit ( a u idx lv -- idxs flag idx' )
 \ いま組んでいる段のスロット s の幅 (マスクの立っているビットの数) とバイト数
 : sb-swidth ( s -- n ) VG-SS vgs @ swap QB * + q-popcnt ;
 : sb-ssize ( s -- n ) sb-swidth vwn ;
+\ この段の宣言の名前 (.vliwsub・.vliwsub2 …) を mb に足す
+: sb-dname+ ( -- ) s" .vliwsub" mb+  sb-lv @ 1 > if sb-lv @ mb-n then ;
+\ 当たった .epic の番号の .vliwlayout のマスクを、この段の .vliwsub のマスクの代わりに使う (束のビット数を書いて
+\ いればそのビット数)。この段の宣言を写してマスクとビット数を替え、vgs がそれを読むようにする (axx.py の
+\ Assembler._subbundle() と同じ検査)
+: sb-layout ( -- )
+  false sb-lv @ cells sbo-on + !
+  sb-k @ cells vliw-num-a + @ { num }
+  num 0= if exit then
+  num vg-layout { ly }
+  ly 0= if mb-reset s"  error - VLIW: no .vliwlayout numbered " mb+ num mb-n s" ." mb+ mb-get diag-e false sb-ok ! exit then
+  ly cell+ @ ?dup 0= if VG-SBITS vgs @ then { lb }
+  ly 3 cells + @ ly 4 cells + @ ly 2 cells + @ vm-bitlen { hi }
+  lb 256 > hi lb > or if
+    mb-reset s"  error - VLIW: the .vliwlayout numbered " mb+ num mb-n s"  does not fit a nested bundle of " mb+ sb-dname+
+    s"  (at most 256 bits and the masks within the bits)." mb+ mb-get diag-e false sb-ok ! exit
+  then
+  ly 2 cells + @ 0 ?do
+    ly 4 cells + @ i MBQ * + bq-popcnt VG-SN vgs @ > if
+      mb-reset s"  error - VLIW: a slot mask of the .vliwlayout numbered " mb+ num mb-n s"  must have 1 to " mb+
+      VG-SN vgs @ mb-n s"  bits set (the instruction bits of " mb+ sb-dname+ s" )." mb+ mb-get diag-e false sb-ok ! unloop exit
+    then
+  loop
+  sb-lv @ SUBDSZ * sbo-blk + { d }
+  sb-lv @ 2 < if d sub-save else sb-lv @ subd@ d SUBDSZ move then
+  lb d VG-SBITS VG-HASS - + !
+  ly 2 cells + @ d VG-NSM VG-HASS - + !
+  ly 3 cells + @ bq>q d SUBDA + q!
+  ly 2 cells + @ 0 ?do ly 4 cells + @ i MBQ * + bq>q vm-sq i QB * + q! loop
+  vm-sq ly 2 cells + @ vmask-intern d SUBDA + QB + !
+  true sb-lv @ cells sbo-on + ! ;
 : sb-check ( -- )
   sb-ok @ if
     sidx sidx-n @ 0 epic-find sb-k !
@@ -725,6 +756,7 @@ defer nest-unit ( a u idx lv -- idxs flag idx' )
   sb-ok @ had-error @ and if
     sidx-n @ 0 ?do ssl i 1+ cells + @ ssl i cells + @ = if false sb-ok ! then loop
   then
+  sb-ok @ if sb-layout then
   sb-ok @ if
     \ スロット q の命令はそのマスクの幅の (幅 + 7) ÷ 8 バイト
     sb-k @ sidx sidx-n @ epic-order drop
@@ -768,7 +800,7 @@ defer nest-unit ( a u idx lv -- idxs flag idx' )
   sbase0 { sbc }
   begin
     sbc nsnap !  sbc opv-base !
-    false vliw-pos-used !
+    false vliw-pos-used !  false lv cells vlv-used + !
     a u idx0 lv sb-collect to idx
     opv-fwd @ opv-full @ 0< and sb-ok @ and if
       \ まだ組んでいない命令の 変数[k] を読んだ: 1 回目の写しを読んで組み直す
@@ -779,7 +811,7 @@ defer nest-unit ( a u idx lv -- idxs flag idx' )
     else
     sb-check
     sb-ok @ if
-      sb-k @ sidx sidx-n @ epic-order vliw-pos-used @ and sb-pmn @ 0< and if
+      sb-k @ sidx sidx-n @ epic-order vliw-pos-used @ lv cells vlv-used + @ or and sb-pmn @ 0< and if
         sidx-n @ 0 ?do i sb-posmap vperm i cells + @ cells + ! loop  sidx-n @ sb-pmn !
         sb-trk? if lv 20 lshift vliw-subdiscard then
         lv gl-sub-back
@@ -802,6 +834,7 @@ defer nest-unit ( a u idx lv -- idxs flag idx' )
   sb-ok @ 0= if q0 false idx exit then
   \ テンプレートの式の !!# はこのスロットの番号のまま (axx.py と同じ。vb-template は 0 にするので戻す)
   vliw-slot @ { ss }
+  0 lv cells vlv-slot + !  0 lv cells vlv-pos + !
   sb-k @ sb-sbase @ vb-template VG-ST vgs q-popcnt q-ones qand VG-ST vgs swap q-deposit { w }
   sb-org @ nsnap !
   ss vliw-slot !
@@ -815,6 +848,7 @@ defer nest-unit ( a u idx lv -- idxs flag idx' )
     sb-trk? if sb-w sb-base0 @ vliw-subrel else true then
     q0 swap idx exit
   then
+  sb-trk? if gl-probe-pre then
   w vliw-slot @ vliw-cnt @ 2 vliw-hook
   dup sb-trk? and if drop sb-w sb-base0 @ vliw-subrel then
   q0 swap idx ;
@@ -827,7 +861,15 @@ defer nest-unit ( a u idx lv -- idxs flag idx' )
   then
   sb-lv @ { plv }
   lv sb-lv !
+  \ 組む間、段 lv の命令の数・番号・位置を !!!(n)・!!#(n)・!!@(n) のために覚える
+  vlv-cur @ { cur0 }
+  cur0 0= if vliw-pos @ vpos-outer ! then
+  lv vlv-cur !  true lv cells vlv-on + !
+  a u idx lv sub-count lv cells vlv-cnt + !
+  0 lv cells vlv-slot + !  0 lv cells vlv-pos + !
   a u idx lv sb-body { ri rf rx }
+  false lv cells vlv-on + !  false lv cells vlv-used + !  cur0 vlv-cur !
+  false lv cells sbo-on + !
   plv sb-lv !
   ri rf rx ;
 \ idx から始まる段 lv の単位を組む (axx.py の Assembler._nest())。段 lv の区切り (& が lv 個) で結んだものは

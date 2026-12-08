@@ -1,0 +1,17 @@
+/* vliwaheadr.axx -- 先読みで命令の長さが変わる形（3.15 節）。P は自分の値をグローバル n に入れ、次の行の n が 0 で
+/* なければ 0xee を 1 バイト足す。ラベルの番地が先読みの値で動くので、パス 1 はラベルと先読みの値が落ち着くまで
+/* 繰り返す。vliwaheadr.s で組む。
+.bits::big::8
+.let n=0
+.func setn(v)
+.global n
+n = v
+.endfunc
+.func pad(k)
+.if k .then
+.return [0xee]
+.endif
+.return []
+.endfunc
+P !a :: .call setn(a),a,.call pad(#>n)
+J !a :: 0x4a,a

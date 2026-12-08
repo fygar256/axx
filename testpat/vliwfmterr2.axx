@@ -1,0 +1,18 @@
+/* vliwfmterr2.axx -- 束ごとの形式の誤り（4.1・4.2 節）。宣言の無い番号、入れ子に合わない形式（256 ビットを超える・
+/* マスクが入れ子のビット数を超える・スロットのマスクが命令のビット数を超える）。vliwfmt_err2.s で組む。
+.bits::little::8
+.vliw::64::32::0::0
+.vliwlayout::0xf::0xfffffff0,0xffffffff00000000::1
+.vliwlayout::0xf00000000::0xffff0000,0xffff::5
+.vliwlayout::0xf0000000::0x0fff000,0x00000fff::6::300
+.vliwlayout::0xf0000000::0x0ffff000,0x00000fff::8
+.vliwsub::32::12::0xff000000::0xfff000,0xfff
+.epic::0,0::0x1::::1
+.epic::0,0,0::0x2::::7
+.epic::5,5::0x77::::5
+.epic::6,5::0x78::::6
+.epic::6,6::0x79::::4
+.epic::5,6::0x7a::::8
+W !a :: a,a>>8,a>>16,a>>24
+N !a :: :: a,a>>8 :: 5
+M !a :: :: a,a>>8 :: 6

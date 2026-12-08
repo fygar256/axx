@@ -1,0 +1,23 @@
+/* vliwprober.axx -- 関数が入れ子の語の前と間にバイトを足すときの -o（4.7 節。後置の定数の形）。関数 lit は
+/* 0xee・スロット 0・0xdd・スロット 1 の順に出すので、欄は語の最後の 8 バイトに無い。REL（加数は欄の行き先へ
+/* 書き戻す）。vliwprobe.s で組む。
+.bits::8
+.elfmachine::164::HEXAGON
+.elfclass::32
+.elfrela::0
+.elftype::abs32::6::4
+.elftype::f12::40::4
+.elffield::f12::0x0fff
+.elfwidth::4::abs32
+.elfextern::abs32
+.vliw::256::64::0::0::var
+.vliwsub::64::32::0::0xffffffff00000000,0xffffffff::lit
+.epic::{1,2},{1,2}::0
+.reloc::t::f12
+J !t :: :: t&0xff,((t>>8)&0x0f)|0x50,0x60,0x70 :: 1
+.clrreloc::t
+L !a :: :: a,a>>8,a>>16,a>>24 :: 2
+W !a :: a,a>>8,a>>16,a>>24
+.func lit(w, n, c)
+.return [0xee,(w>>32)&0xff,(w>>40)&0xff,(w>>48)&0xff,(w>>56)&0xff,0xdd,w&0xff,(w>>8)&0xff,(w>>16)&0xff,(w>>24)&0xff]
+.endfunc

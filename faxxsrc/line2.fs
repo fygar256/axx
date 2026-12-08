@@ -257,7 +257,7 @@ create sv-ntxt 256 allot  variable sv-ntxtn  variable sv-vmode
 variable sv-endian variable sv-bts variable sv-pad
 variable sv-vb variable sv-vi variable sv-vt variable sv-vf variable sv-vnn variable sv-vset
 create sv-vidx VLIW-SET-MAX cells allot  create sv-vpa VLIW-SET-MAX cells allot  create sv-vpu VLIW-SET-MAX cells allot
-create sv-vstops VLIW-SET-MAX cells allot  variable sv-vlow
+create sv-vstops VLIW-SET-MAX cells allot  create sv-vnum VLIW-SET-MAX cells allot  variable sv-vlow
 create sv-vgeo VGSZ allot
 4 lazy-om sv-psyms
 1 lazy-om sv-chk
@@ -282,7 +282,7 @@ create sv-vgeo VGSZ allot
   vliw-set @ sv-vset !
   vliw-set @ cells { vn }
   vliw-idx-a sv-vidx vn move  vliw-pat-a sv-vpa vn move  vliw-pat-u sv-vpu vn move
-  vliw-stops-a sv-vstops vn move  vliw-lowfirst @ sv-vlow !
+  vliw-stops-a sv-vstops vn move  vliw-num-a sv-vnum vn move  vliw-lowfirst @ sv-vlow !
   vgeo sv-vgeo VGSZ move
   numsyms sv-psyms om-copy
   chkmap sv-chk chk-copy
@@ -298,7 +298,7 @@ create sv-vgeo VGSZ allot
   sv-vset @ vliw-set !
   sv-vset @ cells { vn }
   sv-vidx vliw-idx-a vn move  sv-vpa vliw-pat-a vn move  sv-vpu vliw-pat-u vn move
-  sv-vstops vliw-stops-a vn move  sv-vlow @ vliw-lowfirst !
+  sv-vstops vliw-stops-a vn move  sv-vnum vliw-num-a vn move  sv-vlow @ vliw-lowfirst !
   sv-vgeo vgeo VGSZ move
   sv-psyms numsyms om-copy
   sv-chk chkmap chk-copy
@@ -309,14 +309,14 @@ create sv-vgeo VGSZ allot
 create vs-nop 1024 allot  create vs-ntxt 256 allot  variable vs-ntxtn  variable vs-vmode
 variable vs-vb variable vs-vi variable vs-vt variable vs-vf variable vs-vnn variable vs-vset variable vs-vlow
 create vs-vidx VLIW-SET-MAX cells allot  create vs-vpa VLIW-SET-MAX cells allot  create vs-vpu VLIW-SET-MAX cells allot
-create vs-vstops VLIW-SET-MAX cells allot  create vs-vgeo VGSZ allot
+create vs-vstops VLIW-SET-MAX cells allot  create vs-vnum VLIW-SET-MAX cells allot  create vs-vgeo VGSZ allot
 : vstate-save ( -- )
   vliw-bits @ vs-vb !  vliw-instbits @ vs-vi !  vliw-tmplbits @ vs-vt !  vliw-flag @ vs-vf !
   vliw-nopn @ vs-vnn !  vliw-nop vs-nop 1024 move
   vliw-mode @ vs-vmode !  vliw-noptext vs-ntxt 256 move  vliw-noptext-n @ vs-ntxtn !
   vliw-set @ vs-vset !  vliw-set @ cells { vn }
   vliw-idx-a vs-vidx vn move  vliw-pat-a vs-vpa vn move  vliw-pat-u vs-vpu vn move
-  vliw-stops-a vs-vstops vn move  vliw-lowfirst @ vs-vlow !
+  vliw-stops-a vs-vstops vn move  vliw-num-a vs-vnum vn move  vliw-lowfirst @ vs-vlow !
   vgeo vs-vgeo VGSZ move ;
 : vstate-load ( -- )
   vs-vb @ vliw-bits !  vs-vi @ vliw-instbits !  vs-vt @ vliw-tmplbits !  vs-vf @ vliw-flag !
@@ -324,7 +324,7 @@ create vs-vstops VLIW-SET-MAX cells allot  create vs-vgeo VGSZ allot
   vs-vmode @ vliw-mode !  vs-ntxt vliw-noptext 256 move  vs-ntxtn @ vliw-noptext-n !
   vs-vset @ vliw-set !  vs-vset @ cells { vn }
   vs-vidx vliw-idx-a vn move  vs-vpa vliw-pat-a vn move  vs-vpu vliw-pat-u vn move
-  vs-vstops vliw-stops-a vn move  vs-vlow @ vliw-lowfirst !
+  vs-vstops vliw-stops-a vn move  vs-vnum vliw-num-a vn move  vs-vlow @ vliw-lowfirst !
   vs-vgeo vgeo VGSZ move ;
 \ 定数でない VLIW の宣言 (axx.py の Assembler._vliw_pre() の pat_vliwdyn): シンボルを変える宣言
 \ (.setsym・.clearsym・.free) と VLIW の宣言をファイルの順に処理し、VLIW の状態だけを残す

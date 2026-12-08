@@ -1,0 +1,27 @@
+/* vliwfmto.axx -- 束ごとの形式の中のリロケーション（-o、4.2・4.7 節）。番号つきの .vliwlayout で形式 1（スロット 2 つ）・
+/* 3（32 ビットの束）を選び、入れ子の束は形式 4 のマスクにする。位置は既定の決め方（束の番地＋スロットの番号、
+/* 入れ子は語の頭）。型の番号はテスト用。vliwfmto.s で組む。
+.bits::little::8
+.elfmachine::164::HEXAGON
+.elfclass::32
+.elfrela::1
+.elftype::abs32::6::4
+.elftype::f12::40::4
+.elffield::f12::0x0fff
+.elfwidth::4::abs32
+.elfextern::abs32
+.vliw::64::32::0::0
+.vliwlayout::0xf::0xfffffff0,0xffffffff00000000::1
+.vliwlayout::0xf::0xfffffff0::3::32
+.vliwlayout::0xf0000000::0x0ffff000,0x00000fff::4
+.vliwsub::32::16::0xff000000::0xfff000,0xfff
+.epic::0,0::0x1::::1
+.epic::0::0x3::::3
+.epic::5,5::0x77
+.epic::6,5::0x9::::4
+LD !a :: a,a>>8,a>>16,a>>24
+.reloc::t::f12
+J !t :: t&0xff,(t>>8)&0x0f,0,0
+N !t :: :: t&0xff,(t>>8)&0x0f :: 5
+.clrreloc::t
+M !a :: :: a,a>>8 :: 6

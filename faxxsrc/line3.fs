@@ -94,6 +94,7 @@ defer macro-reset-pass ( -- )
   chk-clear-all  enumdefs om-clear  freed-subs om-clear
   lineclear-extra
   nsym-reset ;
+defer lineassemble-rest ( la lu -- flag )
 : lineassemble ( a u -- flag ) { a u }
   a u lead-ws { ik }
   indent-text sb-clear
@@ -111,8 +112,17 @@ defer macro-reset-pass ( -- )
   line-dir-reset
   label-text sb-clear
   la lu label-proc to lu to la
+  \ #>名前 の先読み: ラベルを除いて空でない行を数え、組み終えたらグローバルの値を積む
+  false { lon }
+  la-nn @ if lu 0 ?do la i + c@ dup 32 <> swap 9 <> and if true to lon leave then loop then
+  lon if la-count @ la-line ! then
+  la lu lineassemble-rest { lf }
+  lon if la-record then
+  lf ;
+\ lineassemble のラベルの後ろ (!! の分解・テキスト置換モード・-o のリロケーション)
+: lineassemble-rest-impl ( la lu -- flag ) { la lu }
   la lu vliw-parts vliw-cnt !  0 vliw-slot !
-  0 vliw-pos !  false vliw-pos-used !  -1 vposmap-n !
+  0 vliw-pos !  false vliw-pos-used !  -1 vposmap-n !  vlv-reset
   0 nsnap !
   \ 束の中の命令の式の 変数[k] の文脈 (行に !! か !!!! があれば束)
   false lu 0 ?do la i + c@ dup 254 = swap 255 = or if drop true leave then loop opv-on !
@@ -152,6 +162,7 @@ defer macro-reset-pass ( -- )
   else
     la lu idxs flag idx vliw-process
   then ;
+bind lineassemble-rest-impl lineassemble-rest
 
 : lineassemble0 ( a u -- flag ) { a u }
   seen-reset  ar-mark { amk }

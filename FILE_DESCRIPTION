@@ -83,9 +83,11 @@ elf_generalization_en.md            the same (English)
 vliw_epic_generalization.md         the generalization of VLIW and EPIC
                                     bundles: the steps that build a bundle,
                                     .epic index sets and orders, .vliwlayout
-                                    scattered fields, nested bundles (!!& and
-                                    .vliwsub), relocations, and the Itanium
-                                    and Hexagon duplex examples (Japanese)
+                                    scattered fields, formats per bundle,
+                                    nested bundles (!!& and .vliwsub, !!!(n)),
+                                    relocations (functions that move fields),
+                                    look-ahead #>name, and the Itanium and
+                                    Hexagon duplex examples (Japanese)
 vliw_epic_generalization_en.md      the same (English)
 axx_ai_pattern_guide_ja.md          step-by-step guide to writing pattern
                                     files with AI: AI does the copying of the
@@ -417,12 +419,48 @@ vliwrelocerr2.axx                   .vliwreloc declaration errors: a wrong PC
                                     undefined function
 vliwrelocerr3.axx                   REL with an expression position: a field
                                     crossing two slots
-vliwrelocerr4.axx                   REL with an expression position: a var
-                                    bundle over 256 bits
+vliwrelocerr4.axx                   REL with an expression position in a var
+                                    bundle over 256 bits (once an error, now
+                                    written back)
 vliwslotdir.axx                     later slots and nested instructions are
                                     matched from the directive state at the
                                     start of a line (.reloc and .setsym before
                                     a row do not carry over)
+vliwlevel.axx                       !!!(n), !!#(n) and !!@(n): the count,
+                                    number and position of each nesting level
+vliwlevelerr.axx                    errors of !!!(n) and the like (a level out
+                                    of 0 to 255, a missing ')')
+vliwlongn.axx                       a 128-bit NOP written as a long number
+vliwlonge.axx                       a 128-bit NOP written as an expression
+vliwlongl.axx                       .vliwlayout masks over 256 bits, written as
+                                    long numbers
+vliwfmt.axx                         a format per bundle: numbered .vliwlayout
+                                    chosen by the number of .epic (outer
+                                    formats of 2, 4 and 1 slots, a 32-bit
+                                    bundle, a nested format)
+vliwfmto.axx                        relocations (-o) in per-bundle formats
+vliwfmterr.axx                      declaration errors of formats and long
+                                    numbers (number, bundle bits, masks, NOP)
+vliwfmterr2.axx                     an undeclared format number and formats
+                                    that do not fit a nested bundle
+vliwfmterr3.axx                     a numbered .epic line matching a var bundle
+vliwrelbig.axx                      REL in a 512-bit bundle (.vliwreloc::!!@)
+vliwrelbigl.axx                     the same with scattered masks over 256 bits
+vliwprobe.axx                       a .vliwsub function that swaps the halves
+                                    of the word: relocations follow the moved
+                                    bits (RELA)
+vliwprober.axx                      a .vliwsub function that adds bytes before
+                                    and between the parts (REL)
+vliwprobeerr.axx                    a function that emits a field bit twice
+vliwprobeerr2.axx                   a function that rotates the word: a typed
+                                    field moves, an untyped byte cannot
+vliwahead.axx                       look-ahead #>name and #>(k)name: the next
+                                    bundle's count in the template (TriMedia)
+vliwaheadr.axx                      look-ahead that changes instruction lengths
+                                    (pass 1 repeats until it settles)
+vliwaheaderr.axx                    errors of #>name
+vliwunord.axx                       several .epic lines and numbered
+                                    .vliwlayouts under .unordered
 vliwpos.axx                         !!@, the position after a .epic order
                                     reorders the bundle: a bundle assembled
                                     again when its sequence changes, a list
@@ -1111,6 +1149,22 @@ vliwrelpos_err.s                    for vliwrelocerr.axx to vliwrelocerr4.axx:
 vliwslotdir.s                       for vliwslotdir.axx: bundles whose earlier
                                     slot hits a row after .setsym and .reloc,
                                     and a nested bundle
+vliwlevel.s                         for vliwlevel.axx: two nesting levels,
+                                    and a level-2 bundle without level 1
+vliwlevel_err.s                     for vliwlevelerr.axx
+vliwlongn.s                         for vliwlongn.axx and vliwlonge.axx
+vliwlongl.s                         for vliwlongl.axx
+vliwfmt.s                           for vliwfmt.axx
+vliwfmto.s                          for vliwfmto.axx
+vliwfmt_err.s                       for vliwfmterr.axx
+vliwfmt_err2.s                      for vliwfmterr2.axx and vliwfmterr3.axx
+vliwrelbig.s                        for vliwrelbig.axx and vliwrelbigl.axx
+vliwprobe.s                         for vliwprobe.axx, vliwprober.axx,
+                                    vliwprobeerr.axx and vliwprobeerr2.axx
+vliwahead.s                         for vliwahead.axx
+vliwaheadr.s                        for vliwaheadr.axx
+vliwahead_err.s                     for vliwaheaderr.axx
+vliwunord.s                         for vliwunord.axx
 vliwpos.s                           for vliwpos.axx: bundles of two and three
                                     instructions, reordered and not
 vliwsub2.s                          for vliwsub2.axx: a second-level nested

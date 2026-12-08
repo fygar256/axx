@@ -1,0 +1,12 @@
+/* vliwrelbig.axx -- 256 ビットを超える束の REL（4.7 節）。512 ビットの束に 64 ビットのスロット 8 つ、位置は束の番地＋
+/* スロットの番号（.vliwreloc::!!@）。加数はスロットのマスクで束の中へ書き戻す。vliwrelbig.s で組む（-o）。
+.bits::8
+.elfmachine::164::HEXAGON
+.elfclass::32
+.elfrela::0
+.elftype::abs32::6::4
+.elfwidth::4::abs32
+.elfextern::abs32
+.vliw::512::64::0::0
+.vliwreloc::!!@
+LDI !a :: 0x02,0x10,0,0,a,a>>8,a>>16,a>>24

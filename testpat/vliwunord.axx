@@ -1,0 +1,11 @@
+/* vliwunord.axx -- .unordered のパターンファイルの .epic と番号つきの .vliwlayout（3.19 節・4.2 節）。.epic の行は表の
+/* 項目なので中身の違う行がいくつあってもよく、番号つきの .vliwlayout は番号ごとに別の定義。宣言は命令の行の後ろに
+/* 書いても効く。vliwunord.s で組む。
+.unordered
+.bits::little::8
+A !a :: a
+.epic::0,0::0x11::::2
+.epic::0::0x22::::1
+.vliwlayout::0xf::0xff0::1::16
+.vliwlayout::0xf::0xff0,0xff000::2::24
+.vliw::32::8::0::0

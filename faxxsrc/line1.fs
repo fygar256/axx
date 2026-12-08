@@ -15,6 +15,12 @@ defer gl-hook ( n -- )
 : eval-lets 9 gl-hook ;
 \ 入れ子のバンドルの段 lv の前の値を写す・戻す (`!!@` で組み直すとき)
 : gl-sub-mark ( lv -- ) 10 gl-hook ;  : gl-sub-back ( lv -- ) 11 gl-hook ;
+\ 入れ子のバンドルの関数を呼ぶ前と後のグローバル (sr-probe が呼び直すため)
+: gl-probe-pre 12 gl-hook ;  : gl-probe-post 13 gl-hook ;  : gl-probe-back-pre 14 gl-hook ;  : gl-probe-back-post 15 gl-hook ;
+\ #>名前 の先読み: パターンファイルから名前を集める・行を組み終えたグローバルの値を積む (パスの頭の数え直しは 1 番)
+: la-scan 16 gl-hook ;  : la-record 17 gl-hook ;
+defer la-hash ( -- h )                 \ 収束を確かめるための、このパスの先読みの値のハッシュ
+: la-hash-nn83 0 ; bind la-hash-nn83 la-hash
 
 254 constant VLIW-SEP-C
 255 constant VLIW-STOP-C

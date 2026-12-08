@@ -16,6 +16,8 @@ from machine to machine:
 - whether a bundle holds a smaller bundle inside (Hexagon's duplex)
 - where an `-o` relocation in a bundle goes, where its PC counts from, and which
   type it has
+- whether the format (the places of the fields, the bundle's size) changes
+  from bundle to bundle, and whether a bundle carries information about a later one
 
 axx writes all of these as **declarations in the pattern file**; the assembler
 itself has no per-machine branches. This document gathers the declarations and
@@ -43,7 +45,9 @@ input.
 In pattern expressions, `!!!` is the number of instructions in the bundle,
 `!!#` the slot number of the instruction being assembled (in the written
 order), `!!@` its position after an order reorders the bundle, and `!!!!` the
-stop at the end of the bundle (0 or 1).
+stop at the end of the bundle (0 or 1). `!!!(n)`, `!!#(n)` and `!!@(n)` are the
+values of nesting level n (0 is the outermost bundle; section 5.5). `#>name` is
+a global's value just after the next line is assembled (section 9).
 
 The instruction in every slot (and every nested instruction) is matched, like a
 line, from the directive state at the start of a line (`.check`, `.reloc`,
@@ -55,8 +59,8 @@ earlier slot do not carry over.
 | Declaration | Role |
 |---|---|
 | `.vliw::<bundle bits>::<instruction bits>::<template bits>::<NOP>[::<mode>]` | the bundle size, the instruction width, the template width and position, the NOP that fills empty slots, and the mode (`fixed`, `var`, `pack`) |
-| `.vliwlayout::<template mask>::<slot mask>,...` | put the template and the slots in scattered fields |
-| `.epic::<index list>::<template expression>[::<order>]` | the table from the list of instruction indexes to the template and the slot of each instruction |
+| `.vliwlayout::<template mask>::<slot mask>,...[::<number>[::<bundle bits>]]` | put the template and the slots in scattered fields; numbered ones are formats per bundle (section 4.5) |
+| `.epic::<index list>::<template expression>[::<order>[::<number>]]` | the table from the list of instruction indexes to the template, the slot order and the bundle's format |
 | the fourth field of a pattern line | the instruction's index (the key for `.epic`) |
 | `.vliwsub::<bits>::<instruction bits>::<template mask>::<slot mask>,...[::<function>]` | the shape of a nested bundle joined with `!!&` |
 | `.vliwsub2::…` to `.vliwsub255::…` | the shapes of the second to the 255th level, joined with `!!&(2)` to `!!&(255)` (written like `.vliwsub`) |
@@ -244,6 +248,10 @@ template land in bits 3-0 of the bundle and the high 4 bits in bits 31-28.
   "slot number" of an `-o` relocation's position is looked up from the byte
   position by the slots' starts.
 - A zero template mask builds the bundle without looking up `.epic`.
+- Masks (and the NOP code of `.vliw`) may be written up to the bundle limit of
+  8192 bits as a plain number (hex `0x...` or decimal); as an expression they
+  stay within the 256 bits of an expression's integer. Template values are
+  expressions and stay within 256 bits.
 
 ### 4.3 The deposit operation
 
@@ -253,7 +261,7 @@ up and places the bits of v there, lowest first.
 ```
 deposit(m, v):
     out = 0; k = 0
-    for b in 0 .. 255:
+    for b in 0 .. 8191:
         if bit b of m is 1:
             if bit k of v is 1: set bit b of out
             k = k + 1
@@ -285,6 +293,33 @@ in `fixed`.
 - When the template comes first, the `-o` relocations move past it as well.
 - With template bits 0, `.epic` is not looked up and the written order is
   kept.
+
+### 4.5 A format per bundle (numbered `.vliwlayout`)
+
+For machines whose fields move or whose bundles change size from bundle to
+bundle (the formats of Xtensa FLIX, TriMedia's compressed instructions),
+`.vliwlayout` may carry a number (1 to 255) and be written many times; the
+fourth field of `.epic` chooses one.
+
+```
+.vliwlayout::0xf::0xfffffff0,0xffffffff00000000::1          /* format 1: two slots
+.vliwlayout::0xf::0xff0,0xff000,0xff00000,0xffffffff00000000::2
+.vliwlayout::0xff::0xffffff00::3::32                        /* format 3: a 32-bit bundle
+.epic::0,0::0x1::::1
+.epic::0,0,0,0::0x2::::2
+.epic::0::0x33::::3
+```
+
+- The fields are deposited through the masks of the format whose number the
+  matched `.epic` line gives. A format with bundle bits makes a bundle of that
+  size (otherwise the bits of `.vliw`). Number 0, or no number, is the default
+  format (the unnumbered `.vliwlayout`, or else the placement of section 4.1).
+- When a line with a number matches a nested bundle, that format's masks
+  replace the masks of the level's `.vliwsub` (within 256 bits). Numbers are
+  not used by `var` or `pack` bundles.
+- The format is known only after `.epic` is looked up, so with numbered formats
+  `.epic` is looked up even when the template mask is 0.
+- `-o` relocations go to the slots of the chosen format's masks.
 
 ---
 
@@ -366,6 +401,24 @@ w 1 !! p 5 !!& q 3 !!&(2) r 9      /* [w] [ level 1 {p, level 2 {q, r}} ]
 - A field-type relocation is deposited into the slot masks level by level,
   which gives its mask in the outermost word (section 6).
 
+### 5.5 Count, number and position of each level: `!!!(n)`, `!!#(n)`, `!!@(n)`
+
+In the expressions of an instruction inside a nested bundle and in a template
+expression, `!!!` and `!!#` are the outer bundle's. The values of level n are
+read with the level's number in parentheses; level 0 is the outermost bundle
+and level n the `!!&(n)` nesting.
+
+```
+R !a :: :: (!!!(2)<<4)|!!#(2),(!!@(2)<<4)|!!@(1) :: 3
+```
+
+- `!!!(n)` is the number of instructions of level n, `!!#(n)` the
+  written-order number, and `!!@(n)` the position after reordering. A level
+  not being assembled reads 0, and in the template expression of level n,
+  `!!#(n)` and `!!@(n)` are 0.
+- When `!!@(n)` reads an outer level's position and that level's order moves
+  the instructions, the level is assembled again at the reordered positions.
+
 ---
 
 ## 6. `-o` relocations
@@ -415,7 +468,8 @@ back by the same mechanism as a field of a nested bundle (below): it takes the
 slot's instruction out of the bundle's value, writes the field and deposits it
 back. The relocation record carries "the slot's mask in the bundle and the
 bytes from the relocation's position to the start of the bundle" as an outer
-level, so the bundle may be at most 256 bits and the field must lie within
+level. The write-back works bit by bit, so the bundle may be of any size
+(including `.vliwlayout` masks over 256 bits), and the field must lie within
 one slot (a field crossing the slots of a two-slot instruction is an error).
 A field of a nested word sits at the position of the word's first word by the
 outer bundle's rule, and its write-back record gains that outer level.
@@ -442,9 +496,21 @@ outer bundle's rule, and its write-back record gains that outer level.
   becomes a field type inside it and sits at the start of the word. A
   reference without a field type sits on a byte of the word only when a word
   of the instruction moves to that byte unchanged (a relocation without a
-  field writes whole bytes only). When a function emits the
-  word, the word must be the last `(bits + 7) ÷ 8` words of its output with
-  the bits of the fields unchanged.
+  field writes whole bytes only). When a function emits the word and the word
+  is the last `(bits + 7) ÷ 8` words of its output with the bits of the
+  fields unchanged, the relocations sit at the word's start.
+- **When the function moves the bits of a field** (swapping parts of the word,
+  adding words between or after them, repacking into a FLIX format, the
+  trailing literals of Elbrus and R600), axx calls the function again with
+  each bit of the fields flipped (the mini-language globals start from their
+  values before the call) and finds where each bit goes in the output. A field
+  type sits at the start of the run of output words that holds the field, and
+  the record gains an outer level that is "the list of positions picking the
+  field's bits out of the output" (REL, RELA, `.elfresolve` and `.elfencode`
+  read and write through it). A reference without a type moves only when one
+  word of the bundle word goes unchanged to one word of the output. A function
+  that does not move each bit of a field to exactly one bit (two places, or
+  mixed with other bits) is an error.
 
 ---
 
@@ -535,5 +601,43 @@ Every pair (4,932 packets) has been checked byte by byte against llvm-mc 19
 | `vliwrelocw.axx`, `vliwrelocs.axx`, `vliwrelocl.axx`, `vliwrelocv.axx` | `vliwrelpos.s` | `.vliwreloc`: `word` (a reversed bundle with a template), the bundle's address with a type function (the FLIX way), REL write-back in the default layout, REL in `var` with an expression position and `offset` (`-o`) |
 | `vliwsubwq.axx` | `vliwsubw.s` | REL write-back of nested-word fields in a bundle whose position is an expression |
 | `vliwslotdir.axx` | `vliwslotdir.s` | the directive state reset at the start of each slot and nested instruction (`-b`, `-o`) |
-| `vliwrelocerr.axx` to `vliwrelocerr4.axx` | `vliwrelpos_err.s` | `.vliwreloc` errors (slots off whole words, declaration errors, a field crossing slots, a bundle over 256 bits) |
+| `vliwrelocerr.axx` to `vliwrelocerr4.axx` | `vliwrelpos_err.s` | `.vliwreloc` errors (slots off whole words, declaration errors, a field crossing slots) and REL in a bundle over 256 bits (now written back) |
+| `vliwlevel.axx`, `vliwlevelerr.axx` | `vliwlevel.s`, `vliwlevel_err.s` | `!!!(n)`, `!!#(n)` and `!!@(n)` of each level, and their errors |
+| `vliwlongn.axx`, `vliwlonge.axx`, `vliwlongl.axx` | `vliwlongn.s`, `vliwlongl.s` | a 128-bit NOP (number and expression), `.vliwlayout` masks over 256 bits |
+| `vliwfmt.axx`, `vliwfmto.axx`, `vliwfmterr.axx` to `vliwfmterr3.axx` | `vliwfmt.s`, `vliwfmto.s`, `vliwfmt_err.s`, `vliwfmt_err2.s` | formats per bundle (outer and nested, `-o`), and their errors |
+| `vliwrelbig.axx`, `vliwrelbigl.axx` | `vliwrelbig.s` | REL in a 512-bit bundle (scattered masks too) |
+| `vliwprobe.axx`, `vliwprober.axx`, `vliwprobeerr.axx`, `vliwprobeerr2.axx` | `vliwprobe.s` | nested relocations through functions that move the bits of fields (RELA and REL), and their errors |
+| `vliwahead.axx`, `vliwaheadr.axx`, `vliwaheaderr.axx` | `vliwahead.s`, `vliwaheadr.s`, `vliwahead_err.s` | look-ahead `#>name` (instructions whose length changes too), and its errors |
+| `vliwunord.axx` | `vliwunord.s` | several `.epic` lines and numbered `.vliwlayout`s under `.unordered` |
 | `hexagon.axx` | `hexagon_dup.s`, `hexagon_dup_err.s` | duplexes and their constant extenders (checked against llvm-mc) |
+
+---
+
+## 9. Look-ahead (`#>name`)
+
+For machines such as TriMedia that write the format of the next instruction
+into the current one, a pattern expression may write `#>name` (`#>(k)name`) to
+read the mini-language global `name` as it is just after the next line (k
+lines ahead) is assembled.
+
+```
+.let fmt=0
+.func setfmt(n)
+.global fmt
+fmt = n
+.endfunc
+.epic::0,0::(#>fmt<<4)|2          /* the high 4 bits: the count of the next bundle
+A !a :: .call setfmt(!!!),a
+```
+
+- Lines are the source lines not empty after their labels. With no such line
+  ahead the value is 0.
+- The values come from the previous pass. Pass 1 repeats until the label
+  addresses and the look-ahead values equal those of the previous iteration,
+  and pass 2 reads the last iteration's values. A look-ahead value may change
+  the length of an instruction.
+
+With this, every shape that axx's VLIW/EPIC handling could not yet write as a
+declaration (look-ahead, a format per bundle, `-o` on fields repacked by a
+function, 256-bit masks and a 64-bit NOP, the counts of levels inside a nested
+bundle) can now be written as declarations.

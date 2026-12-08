@@ -417,7 +417,8 @@ defer pass-reset-extra ( passno -- )
     save-relax-values
     commit-macro-state
     hu 0= if
-      pcs-hash { h }
+      \ #>名前 の先読みの値も落ち着くまで繰り返す
+      pcs-hash la-hash $9e3779b9 * xor { h }
       h hist-find { fs }
       fs 0<> if
         it 1+ fs - { cl }
@@ -652,6 +653,7 @@ variable iv-prev-pc
 
 : prep-pattern ( -- ok )
   o-pat-a @ o-pat-u @ read-pattern
+  la-scan
   build-pat-index
   unordered-plan
   vliw-pre-scan

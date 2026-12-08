@@ -1,0 +1,23 @@
+/* vliwprobe.axx -- 関数が入れ子の語のビットを動かすときの -o（4.7 節）。64 ビットの語のスロット 0（上位 32 ビット）と
+/* スロット 1（下位）を、関数 sw が入れ替えて出す（スロット 0 を先に）。axx は語のビットを 1 つずつ変えて sw を呼び、
+/* 欄の行き先を調べてリロケーションをそこへ付ける。J の欄は型 f12、L は型の無い 4 バイト。RELA。vliwprobe.s で組む。
+.bits::8
+.elfmachine::164::HEXAGON
+.elfclass::32
+.elfrela::1
+.elftype::abs32::6::4
+.elftype::f12::40::4
+.elffield::f12::0x0fff
+.elfwidth::4::abs32
+.elfextern::abs32
+.vliw::256::64::0::0::var
+.vliwsub::64::32::0::0xffffffff00000000,0xffffffff::sw
+.epic::{1,2},{1,2}::0
+.reloc::t::f12
+J !t :: :: t&0xff,((t>>8)&0x0f)|0x50,0x60,0x70 :: 1
+.clrreloc::t
+L !a :: :: a,a>>8,a>>16,a>>24 :: 2
+W !a :: a,a>>8,a>>16,a>>24
+.func sw(w, n, c)
+.return [(w>>32)&0xff,(w>>40)&0xff,(w>>48)&0xff,(w>>56)&0xff,w&0xff,(w>>8)&0xff,(w>>16)&0xff,(w>>24)&0xff]
+.endfunc

@@ -1,0 +1,12 @@
+/* vliwaheaderr.axx -- 先読みの誤り（3.15 節）。何行あとかが 1 より小さい、.let の無い名前、閉じ括弧が無い、添字の無い
+/* 配列、文字列。vliwahead_err.s で組む。
+.bits::big::8
+.let n=1
+.let arr=[1,2,3]
+.let str="ab"
+A :: #>(0)n
+B :: #>none
+C :: #>(1 n
+D :: #>arr
+E :: #>str
+F :: #>arr[1],#>(2)arr[2]

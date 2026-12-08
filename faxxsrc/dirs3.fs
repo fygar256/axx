@@ -312,7 +312,7 @@ defer vliw-pre-dyn-run ( -- )
     mu 0 ?do ma i + c@ 32 or 97 123 within 0= if false unloop exit then loop
     true exit
   then
-  k 23 = if r 1 rf vpre-num? r 2 rf vpre-num? and exit then
+  k 23 = if r 1 rf vpre-num? r 2 rf vpre-num? and r 3 rf vpre-num? and r 4 rf vpre-num? and exit then
   k 32 = if
     \ 位置の式は綴りのまま覚えて束ごとに評価するので何でもよい。PC の基点は英字だけ、関数は名前だけ
     r vliwreloc-fields vpre-trim { fa fu } vpre-trim { ba bu } 2drop
@@ -325,8 +325,8 @@ defer vliw-pre-dyn-run ( -- )
   then
   r 1 rf vpre-epic-idx? 0= if false exit then
   r 3 rf vpre-trim { sa su }
-  su 4 = if sa su s" SORT" str=ci if true exit then then
-  r 3 rf vpre-num? ;
+  su 4 = if sa su s" SORT" str=ci else false then r 3 rf vpre-num? or 0= if false exit then
+  r 4 rf vpre-num? ;
 : vliw-pre-kind? ( r -- f ) { r }
   r risdir @ 0= if false exit then
   r rkind @ { k }
