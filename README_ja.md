@@ -198,6 +198,7 @@ LLVM の AsmMatcher は、Hexagon のニーモニックのない `r0 = r1` と�
 
 | 内容 | 英語 | 日本語 |
 | --- | --- | --- |
+| チュートリアル（最初に読む） | `tutorial_en.md` | `tutorial.md` |
 | 技術マニュアル（完全なリファレンス） | `Technical_Manual.md` | `Technical_Manual_ja.md` |
 | 紹介論文 | `axx_introduction_paper_en.md` | `axx_introduction_paper.md` |
 | ELF の一般化 | `elf_generalization_en.md` | `elf_generalization.md` |

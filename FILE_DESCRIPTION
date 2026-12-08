@@ -58,6 +58,9 @@ README_ja.md                        readme (Japanese)
 LICENSE                             license
 Technical_Manual.md                 technical manual, full reference (English)
 Technical_Manual_ja.md              technical manual, full reference (Japanese)
+tutorial.md                         tutorial: building the pattern file of a small
+                                    imaginary CPU step by step (Japanese)
+tutorial_en.md                      the same (English)
 MACRO.md                            macro layer reference (Japanese)
 macro_en.md                         macro layer reference (English)
 MINI.md                             mini language reference (Japanese)

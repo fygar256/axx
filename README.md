@@ -198,6 +198,7 @@ LLVM's AsmMatcher needed dedicated handling for Hexagon's mnemonic-less `r0 = r1
 
 | Topic | English | Japanese |
 | --- | --- | --- |
+| Tutorial (start here) | `tutorial_en.md` | `tutorial.md` |
 | Technical manual (full reference) | `Technical_Manual.md` | `Technical_Manual_ja.md` |
 | Introduction paper | `axx_introduction_paper_en.md` | `axx_introduction_paper.md` |
 | ELF generalization | `elf_generalization_en.md` | `elf_generalization.md` |
