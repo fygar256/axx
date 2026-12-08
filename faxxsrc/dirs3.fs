@@ -256,7 +256,7 @@ lazy-sb ms-b
   endcase ;
 
 \ ---- 位置によらず効かせる VLIW の宣言 (axx.py の _vliw_pre_rows()・Assembler._vliw_pre()) ----
-\ VLIW の宣言 (.vliw・.vliwlayout・.vliwreloc・.vliwsub〜.vliwsub255・EPIC::) がどれも定数で書かれていれば、各行を組む前に
+\ VLIW の宣言 (.vliw・.vliwlayout・.vliwreloc・.vliwsub〜.vliwsub255・.epic) がどれも定数で書かれていれば、各行を組む前に
 \ ファイルの順に処理し、照合の走査では飛ばす。1 つでもそうでなければ、これまでどおり書いた位置で効く。
 MAXROWS lazy rvpre
 variable vliw-pre-any  variable vliw-pre-done
@@ -292,7 +292,7 @@ defer vliw-pre-dyn-run ( -- )
   u 0 ?do
     a i + c@ dup 97 123 within over 48 58 within or swap 95 = or 0= if false unloop exit then
   loop true ;
-\ EPIC:: の索引の欄: `!!!!` と `{` `}` を除いて数の欄か
+\ .epic の索引の欄: `!!!!` と `{` `}` を除いて数の欄か
 : vpre-epic-idx? ( a u -- f ) { a u }
   u 1 max allocate throw { buf }
   0 0 { k n }

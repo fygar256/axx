@@ -186,6 +186,7 @@ variable nrows
   2dup s" .echo" str=cs if 2drop 19 exit then
   2dup s" .unordered" str=cs if 2drop 20 exit then
   2dup s" .as" str=cs if 2drop 22 exit then
+  2dup s" .epic" str=cs if 2drop 21 exit then
   s" .elftype .elfmachine .elfclass .elfrela .elfwidth .elfextern .elfdwarf .elfheader .elfsection .elffield .elfpcguess .elfrelax .elfanchor .elfresolve .elfbuiltin .elfextra .elfdiff .elfencode .elfrinfo .elfunit .elflink .elfgroup .elfcfi .elfcfiinit .elfcfireg .elfunaligned"
   { a u la lu }
   begin lu 0> while
@@ -194,8 +195,7 @@ variable nrows
     la n + 1+ to la  lu n - 1- 0 max to lu
   repeat
   0 ;
-: epic-name? ( a u -- f ) dup 4 = if s" EPIC" str=ci else 2drop false then ;
-: is-directive? ( a u -- f ) 2dup dir-id 0<> if 2drop true exit then epic-name? ;
+: is-directive? ( a u -- f ) dir-id 0<> ;
 
 : count-sub ( a u -- n ) { a u } 0 0 { n k }
   begin k 1+ u < while

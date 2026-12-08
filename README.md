@@ -82,7 +82,7 @@ Put string templates in the output field and declare `.textmode`, and a pattern 
 
 ### VLIW, EPIC and any word size
 
-The `.vliw` declaration handles VLIW machines, including the EPIC of Itanium (IA-64, `itanium.axx`); `EPIC::` index sets and orders, scattered fields (`.vliwlayout`) nested bundles (`!!&` with `.vliwsub`, Hexagon duplexes) and the position and type of relocations inside a bundle (`.vliwreloc`, for psABIs such as IA-64 and Xtensa FLIX) are declared in the pattern file too. Word sizes from 1 to 64 bits are set with `.bits::12` and the like, covering bit-slice and 4-bit machines. Floating-point immediates from half to quad precision use `!F` / `!D` / `!Q`.
+The `.vliw` declaration handles VLIW machines, including the EPIC of Itanium (IA-64, `itanium.axx`); `.epic` index sets and orders, scattered fields (`.vliwlayout`) nested bundles (`!!&` with `.vliwsub`, Hexagon duplexes) and the position and type of relocations inside a bundle (`.vliwreloc`, for psABIs such as IA-64 and Xtensa FLIX) are declared in the pattern file too. Word sizes from 1 to 64 bits are set with `.bits::12` and the like, covering bit-slice and 4-bit machines. Floating-point immediates from half to quad precision use `!F` / `!D` / `!Q`.
 
 ### Any processor, as long as its ISA is a one-to-one finite static transformation
 

@@ -104,11 +104,11 @@ AArch64's logical immediates need a search that splits a bitmask into `N:immr:im
 How several instructions are packed into one word is declared in the pattern file as well, with no per-machine branches in the assembler (`vliw_epic_generalization_en.md`).
 
 - `.vliw`: the bundle size, the instruction width, the template width and position, the NOP that fills empty slots, and the mode (`fixed`, `var`, `pack`)
-- `EPIC::`: the table from the kinds of the instructions to the template, with **index sets** such as `{1,5,7}` and **slot reordering** with `sort` or `1,0`
+- `.epic`: the table from the kinds of the instructions to the template, with **index sets** such as `{1,5,7}` and **slot reordering** with `sort` or `1,0`
 - `.vliwlayout`: masks for machines whose template or slots are **scattered fields**
 - `!!&` and `.vliwsub`: **nested bundles** inside a slot
 
-The real Itanium's full instruction set chooses its templates with 30 `EPIC::` lines, and a Hexagon duplex is written `r0 = add(r0,#1) !!& r1 = memw(r2+#4)`. Both match their reference assemblers byte for byte.
+The real Itanium's full instruction set chooses its templates with 30 `.epic` lines, and a Hexagon duplex is written `r0 = add(r0,#1) !!& r1 = memw(r2+#4)`. Both match their reference assemblers byte for byte.
 
 ### 7. A translator between assembly languages
 
@@ -160,7 +160,7 @@ Most assemblers that cover many CPUs carry the knowledge of each CPU in their ow
 
 - **A homebrew CPU gets an assembler the same day.** For an FPGA soft core or a teaching CPU that exists only on paper, transcribe the instruction table into a pattern file and you can assemble, and link ELF, right away.
 - **The assembler and the translator are one tool.** Put text instead of bytes in the output field and the same mechanism translates between assembly languages.
-- **Bundling is declared too.** How Hexagon pairs its duplexes and how Itanium chooses its templates live in C/C++ code in LLVM and binutils; in axx they are `EPIC::` and `.vliwsub` declarations.
+- **Bundling is declared too.** How Hexagon pairs its duplexes and how Itanium chooses its templates live in C/C++ code in LLVM and binutils; in axx they are `.epic` and `.vliwsub` declarations.
 
 For deep, optimized support of a particular mainstream CPU inside a large toolchain, GNU as and LLVM MC are the right choice. axx leads along a different axis: reaching any CPU quickly, from a description you can read end to end.
 

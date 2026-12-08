@@ -17,7 +17,7 @@
 .elfextern::abs32
 .vliw::128::32::0::0::var
 .vliwsub::32::8::0x0f000000::0x00ff0000,0x00007f80
-EPIC::{1,2,3},{1,2,3}::0xe::sort
+.epic::{1,2,3},{1,2,3}::0xe::sort
 .reloc::f::f6
 P !a :: :: a :: 1
 F !f :: :: 0xc0|(f&0x3f) :: 2

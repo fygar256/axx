@@ -1305,25 +1305,16 @@ static int pat_dir_kind(const PatEntry *e){
         { ".elfcfi", PD_ELFCFI }, { ".elfcfiinit", PD_ELFCFIINIT },
         { ".elfcfireg", PD_ELFCFIREG },
         { ".echo", PD_ECHO }, { ".unordered", PD_UNORDERED }, { ".as", PD_AS },
+        { ".epic", PD_EPIC },
         { NULL, 0 } };
     if(!e || !e->f[0] || !e->f[0][0]) return PD_NONE;
     const char *n = e->f[0];
     for(int k=0; tbl[k].name; k++) if(strcmp(n, tbl[k].name) == 0) return tbl[k].kind;
     if(vliwsub_level(n) >= 2) return PD_VLIWSUB;
-    if(n[0] && n[1] && n[2] && n[3] && !n[4]){
-        static const char epic[] = "EPIC";
-        int k = 0;
-        for(; k < 4; k++){
-            char c = n[k];
-            if(c >= 'a' && c <= 'z') c = (char)(c - 'a' + 'A');
-            if(c != epic[k]) break;
-        }
-        if(k == 4) return PD_EPIC;
-    }
     return PD_NONE;
 }
 
-/* パターン行がディレクティブか。`EPIC::` も含める。 */
+/* パターン行がディレクティブか。 */
 static int pat_is_directive(const PatEntry *e){
     static const char *tbl[] = {
         ".setsym", ".clearsym", ".padding", ".bits", ".symbolc", ".vliw",
@@ -1334,21 +1325,11 @@ static int pat_is_directive(const PatEntry *e){
         ".elfpcguess", ".elfbuiltin", ".elfextra", ".elfdiff", ".elfencode",
         ".elfrelax", ".elfanchor", ".elfresolve", ".elfrinfo", ".elfunit", ".elflink", ".elfgroup", ".elfcfi", ".elfcfiinit",
         ".elfcfireg", ".elfunaligned", ".unordered", ".as", ".vliwlayout", ".vliwsub",
-        ".vliwreloc", NULL };
+        ".vliwreloc", ".epic", NULL };
     if(!e || !e->f[0] || !e->f[0][0]) return 0;
     const char *n = e->f[0];
     for(int k=0; tbl[k]; k++) if(strcmp(n, tbl[k]) == 0) return 1;
     if(vliwsub_level(n) >= 2) return 1;
-    if(n[0] && n[1] && n[2] && n[3] && !n[4]){
-        static const char epic[] = "EPIC";
-        int k = 0;
-        for(; k < 4; k++){
-            char c = n[k];
-            if(c >= 'a' && c <= 'z') c = (char)(c - 'a' + 'A');
-            if(c != epic[k]) break;
-        }
-        if(k == 4) return 1;
-    }
     return 0;
 }
 
@@ -2018,7 +1999,7 @@ static void pat_hoist_scan(PatVec *v){
    宣言があれば、すべてのディレクティブがファイル全体に効くので、パターン
    より先に 1 度ずつ処理する。その順は
      1. 設定もの（.unordered .symbolc .bits .padding .vliw .passthru .eol
-        .textmode と EPIC）
+        .textmode と .epic）
      2. .setsym — 値が別の .setsym の名前を読むなら、その定義を先に
      3. その他（.check .map .enum .reloc .error ELF の表など）
      4. .as — 写し元が別の .as の写し先なら、その .as を先に
@@ -2111,8 +2092,8 @@ static int unord_key(const PatEntry *e, char *key, size_t ksz, char *label, size
         snprintf(label, lsz, "'%s'", name);
         return 1;
     case PD_EPIC:
-        snprintf(key, ksz, "EPIC");
-        snprintf(label, lsz, "'EPIC'");
+        snprintf(key, ksz, ".epic");
+        snprintf(label, lsz, "'.epic'");
         return 1;
     default:
         return 0;
@@ -2261,7 +2242,7 @@ static int vliw_pre_ok(const PatEntry *e){
     }
 }
 
-/* VLIW の宣言（.vliw・.vliwlayout・.vliwreloc・.vliwsub〜.vliwsub255・EPIC::）がどれも vliw_pre_ok() なら、その行に
+/* VLIW の宣言（.vliw・.vliwlayout・.vliwreloc・.vliwsub〜.vliwsub255・.epic）がどれも vliw_pre_ok() なら、その行に
    vliw_pre を立てる（axx.py の _vliw_pre_rows()）。1 つでもそうでなければ、これまでどおり書いた位置で効く。 */
 static int g_vliw_pre_any = 0;
 static int g_vliw_pre_done = 0;
@@ -2546,12 +2527,12 @@ static void vset_init(VliwSet*v){v->data=NULL;v->len=0;v->cap=0;}
 static void vset_entry_free(VliwSetEntry *e){
     free(e->icnt); free(e->ivals); free(e->templ); free(e->order); free(e->stopv);
 }
-/* `EPIC::` の宣言を解放する（現在は未使用）。 */
+/* `.epic` の宣言を解放する（現在は未使用）。 */
 static AXX_UNUSED void vset_free(VliwSet*v){
     for(int i=0;i<v->len;i++) vset_entry_free(&v->data[i]);
     free(v->data);vset_init(v);
 }
-/* `EPIC::` の宣言を空にする。 */
+/* `.epic` の宣言を空にする。 */
 static void vset_clear(VliwSet*v){
     for(int i=0;i<v->len;i++) vset_entry_free(&v->data[i]);
     v->len=0;
@@ -2563,7 +2544,7 @@ static int *ints_dup(const int *a, int n){
     if(n) memcpy(d, a, (size_t)n * sizeof(int));
     return d;
 }
-/* `EPIC::` の宣言を 1 つ足す。索引の集合の並び・テンプレート・束の途中の停止・並べ方。同じものは足さない。 */
+/* `.epic` の宣言を 1 つ足す。索引の集合の並び・テンプレート・束の途中の停止・並べ方。同じものは足さない。 */
 static void vset_add(VliwSet*v,const int*icnt,const int*ivals,int n,int nvals,const char*templ,
                      const char *stopv,int sort,const int*order){
     for(int i=0;i<v->len;i++){
@@ -2588,7 +2569,7 @@ static void vset_add(VliwSet*v,const int*icnt,const int*ivals,int n,int nvals,co
     d->order = order ? ints_dup(order, n) : NULL;
 }
 
-/* `EPIC::` の宣言の表を写す（重複の検査はしない。表は vset_add() で重複なく作ってある）。 */
+/* `.epic` の宣言の表を写す（重複の検査はしない。表は vset_add() で重複なく作ってある）。 */
 static void vset_copy(VliwSet*dst,const VliwSet*src){
     vset_clear(dst);
     if(dst->cap < src->len){
@@ -2624,7 +2605,7 @@ static const char *vliw_stops_at(char **sv, int *nsv, int n){
     return *sv ? *sv : "";
 }
 
-/* `EPIC::` の項目 e が、索引の並び idx[0..n) と途中の停止 stopv（n 個。NULL なら停止なし）に当たるか
+/* `.epic` の項目 e が、索引の並び idx[0..n) と途中の停止 stopv（n 個。NULL なら停止なし）に当たるか
    （集合なら含まれるか）。axx.py の _epic_match() と同じ。 */
 static int epic_match(const VliwSetEntry *e, const int *idx, int n, const char *stopv){
     if(e->nidxs != n) return 0;
@@ -8590,11 +8571,10 @@ static int dir_vliwsub(Assembler *asmb, PatEntry *e){
     return 1;
 }
 
-/* `EPIC::` — インデックスコードの組み合わせごとのテンプレートを宣言する。 */
+/* `.epic` — インデックスコードの組み合わせごとのテンプレートを宣言する。 */
 static int dir_epic(Assembler *asmb, PatEntry *e){
     if(!e) return 0;
-    char uf[16]; axx_strupr_to(uf,e->f[0],sizeof(uf));
-    if(strcmp(uf,"EPIC")!=0) return 0;
+    if(strcmp(e->f[0],".epic")!=0) return 0;
     if(!e->f[1][0]) return 0;
     const char *s=e->f[1];
     int idx=0;
@@ -8622,7 +8602,7 @@ static int dir_epic(Assembler *asmb, PatEntry *e){
                 idx=axx_skipspc(s,io);
                 if(s[idx]==','){ idx++; continue; }
                 if(s[idx]=='}'){ idx++; break; }
-                axx_diagf(1, 0, " error - EPIC: missing '}' in an index set.\n");
+                axx_diagf(1, 0, " error - .epic: missing '}' in an index set.\n");
                 ok=0;
                 break;
             }
@@ -8642,7 +8622,7 @@ static int dir_epic(Assembler *asmb, PatEntry *e){
         break;
     }
     if(ok && ni > 0 && stopv[ni-1]){
-        axx_diagf(1, 0, " error - EPIC: '!!!!' after the last index code (the stop at the end "
+        axx_diagf(1, 0, " error - .epic: '!!!!' after the last index code (the stop at the end "
                         "of the bundle is the value of !!!! in the template).\n");
         ok=0;
     }
@@ -8677,7 +8657,7 @@ static int dir_epic(Assembler *asmb, PatEntry *e){
                     for(int b=0;b<a&&!bad;b++) if(ocap[a]==ocap[b]) bad=1;
                 }
                 if(bad){
-                    axx_diagf(1, 0, " error - EPIC: the order must place each instruction in a "
+                    axx_diagf(1, 0, " error - .epic: the order must place each instruction in a "
                                     "different slot (0 to the number of instructions - 1).\n");
                     ok=0;
                 } else {
@@ -17436,7 +17416,7 @@ static int sub_collect(Assembler *asmb, const char *line, int idx, int level, co
 
 /* 段 level の区切りで結んだ命令を、その段の `.vliwsub` の入れ子のバンドルとして 1 語に組む
    （axx.py の Assembler._subbundle()）。命令は索引（第 4 欄）を持つパターン行だけで組み（深い段の
-   入れ子は索引 0 の 1 つの命令）、索引の並びで `EPIC::` を引いてテンプレートと並べ方を決め、
+   入れ子は索引 0 の 1 つの命令）、索引の並びで `.epic` を引いてテンプレートと並べ方を決め、
    スロットのマスクとテンプレートのマスクへ詰める。命令が `!!@` を読み、並べ方で順が変われば、
    並べた後の位置で組み直す。関数があれば (値, !!#, !!!) で呼び、出したワードを返す。返り値は
    lineassemble2() と同じ形（インデックスは 0）。 */
@@ -17674,7 +17654,7 @@ static int lineassemble_slot(Assembler *asmb, const char *line, int idx,
     return lineassemble2(asmb, line, idx, idxs_out, objl_out, idx_out);
 }
 
-/* 当たった `EPIC::` の行 k の並べ方で、命令のまとまりを並べ替える（2 スロット以上の命令もまとまりで
+/* 当たった `.epic` の行 k の並べ方で、命令のまとまりを並べ替える（2 スロット以上の命令もまとまりで
    動く）。-o のパス2では、参照のワード位置を命令の新しい位置へ付け替え、命令の頭を欄の境目にする
    （axx.py の VLIWProcessor._reorder() と同じ）。 */
 static void vliw_reorder(AsmState *st, const VliwSetEntry *k, const int *idxlst, int nidxlst, IVVec *objs){
@@ -17707,7 +17687,7 @@ static void vliw_reorder(AsmState *st, const VliwSetEntry *k, const int *idxlst,
     free(perm);
 }
 
-/* 当たった `EPIC::` の行 k のテンプレートの式を評価する（`!!#` は 0。axx.py の _epic_template()）。
+/* 当たった `.epic` の行 k のテンプレートの式を評価する（`!!#` は 0。axx.py の _epic_template()）。
    写しの積み場の sbase 番から後ろが、書いた順の命令ごとの変数の写しで、式の `変数[k]` が読む。 */
 static uint256_t epic_template(Assembler *asmb, const VliwSetEntry *k, int sbase){
     AsmState *st=&asmb->st;
@@ -17979,7 +17959,7 @@ static int vliwprocess(Assembler *asmb, const char *line, IntVec *idxs_in, IntVe
     }
 
     if(st->vliwmode != 0){
-        /* テンプレートがあれば `EPIC::` を引いて値と並べ方を決め、テンプレートの語を命令の前（負）か
+        /* テンプレートがあれば `.epic` を引いて値と並べ方を決め、テンプレートの語を命令の前（負）か
            後ろ（正）に置く（axx.py の vliwprocess() と同じ）。 */
         IntVec tpl; iv_init(&tpl);
         if(st->vliwtemplatebits != 0){
@@ -18019,7 +17999,7 @@ static int vliwprocess(Assembler *asmb, const char *line, IntVec *idxs_in, IntVe
         return r;
     }
 
-    /* テンプレートが無ければ `EPIC::` の表を引かず、テンプレート 0・書いた順で組む（表は消さない）。 */
+    /* テンプレートが無ければ `.epic` の表を引かず、テンプレート 0・書いた順で組む（表は消さない）。 */
     VliwGeo *g=&st->vgeo;
     int has_t = st->vliwtemplatebits!=0 || (g->has_layout && !u256_is_zero(g->ltmask));
     int vbits=(st->vliwbits<0)?-st->vliwbits:st->vliwbits;
@@ -18076,7 +18056,7 @@ static int vliwprocess(Assembler *asmb, const char *line, IntVec *idxs_in, IntVe
                 loffs[m + 1] = loffs[m] + lsize[m];
             }
         }
-        /* 並べ方（`EPIC::` の第 3 欄）: k 番目に置く命令。2 スロット以上の命令はまとまりで動く。 */
+        /* 並べ方（`.epic` の第 3 欄）: k 番目に置く命令。2 スロット以上の命令はまとまりで動く。 */
         {
             int _rr;
             if(vliw_repos(asmb, line, k, idxlst, nidxlst, objs.len, &_rr)){

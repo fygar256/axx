@@ -82,7 +82,7 @@ elf_generalization.md               the generalization of the ELF output, for
 elf_generalization_en.md            the same (English)
 vliw_epic_generalization.md         the generalization of VLIW and EPIC
                                     bundles: the steps that build a bundle,
-                                    EPIC:: index sets and orders, .vliwlayout
+                                    .epic index sets and orders, .vliwlayout
                                     scattered fields, nested bundles (!!& and
                                     .vliwsub), relocations, and the Itanium
                                     and Hexagon duplex examples (Japanese)
@@ -241,7 +241,7 @@ hexagon.axx                         Qualcomm Hexagon V5 to V73 scalar
                                     against llvm-mc 19 and linked with ld.lld
                                     19; explicit duplexes (a !!& b) as nested
                                     bundles (.vliwsub) with the ICLASS and the
-                                    halves from EPIC:: index sets and sort,
+                                    halves from .epic index sets and sort,
                                     constant extenders (##) on the upper
                                     sub-instruction with R_HEX_32_6_X on the
                                     extender word, checked against llvm-mc
@@ -273,7 +273,7 @@ itanium.axx                         Intel Itanium (IA-64): all the instructions
                                     of the binutils 2.43.1 tables (predicates,
                                     pseudo-ops), bundles with a negative
                                     instruction-bit count (slot 0 at the
-                                    bottom) and EPIC:: templates chosen from
+                                    bottom) and .epic templates chosen from
                                     index sets of the units and the stops
                                     inside a bundle (30 lines),
                                     in/loc/out from the latest alloc, gas
@@ -324,13 +324,13 @@ vliwlow.axx                         test pattern file for a negative
                                     instruction-bit count in .vliw (slot 0 at
                                     the bottom, as in IA-64), stops inside a
                                     bundle (!!!! followed by an instruction
-                                    or !!) and !!!! after an EPIC:: index
-vliwgen.axx                         test pattern file for EPIC:: index sets
+                                    or !!) and !!!! after a .epic index
+vliwgen.axx                         test pattern file for .epic index sets
                                     and orders (sort and slot numbers), stops
                                     inside a bundle and .vliwlayout scattered
                                     template and slot fields
 vliwdir_err.axx                     test pattern file for the errors of the
-                                    EPIC::, .vliwlayout and .vliwsub
+                                    .epic, .vliwlayout and .vliwsub
                                     declarations
 vliwsub.axx                         test pattern file for nested bundles
                                     (!!& and .vliwsub) with a function that
@@ -423,7 +423,7 @@ vliwslotdir.axx                     later slots and nested instructions are
                                     matched from the directive state at the
                                     start of a line (.reloc and .setsym before
                                     a row do not carry over)
-vliwpos.axx                         !!@, the position after an EPIC:: order
+vliwpos.axx                         !!@, the position after a .epic order
                                     reorders the bundle: a bundle assembled
                                     again when its sequence changes, a list
                                     of numbers and a line with no order
@@ -478,13 +478,13 @@ vliwtplopn.axx                      the same in a var bundle (a template
                                     bundle
 vliwvart.axx                        a template in the var mode: a 16-bit word
                                     before the instructions (negative template
-                                    bits), its value and the order from EPIC::,
+                                    bits), its value and the order from .epic,
                                     and -o relocations that move past it
 vliwpackt.axx                       vliwpack.axx with a 32-bit template after
                                     the instructions (positive template bits)
-                                    and an EPIC:: list of numbers
+                                    and a .epic list of numbers
 vliwrelocr.axx                      -o relocations in a fixed bundle that an
-                                    EPIC:: order reorders: a two-slot
+                                    .epic order reorders: a two-slot
                                     instruction moves as a whole, and its
                                     references go to the slots it moved to
 vliwsubr.axx                        -o relocations inside a nested bundle
@@ -1087,7 +1087,7 @@ vliwmode_err.s                      for vliwmode_err.axx: a packet larger
 vliwgen.s                           for vliwgen.axx: sorted and reordered
                                     bundles, index sets, stops inside a bundle
 vliwgen_err.s                       for vliwgen.axx and vliwdir_err.axx: a
-                                    bundle with no EPIC:: line, !!& without
+                                    bundle with no .epic line, !!& without
                                     .vliwsub, and the declaration errors
 vliwsub.s                           for vliwsub.axx and vliwsubn.axx: nested
                                     bundles in var packets

@@ -12,12 +12,12 @@
 .elfwidth::4::abs32
 .vliw::32::12::0::0xabc
 .vliwlayout::0xf0000000::0x0fff0000,0x0000ff00,0x000000ff
-EPIC::1,2,2::0x1
-EPIC::1,2::0x2
-EPIC::2,1,2::0x3::1,0,2
-EPIC::1::0x4
-EPIC::2,1::0x5
-EPIC::2::0x6
+.epic::1,2,2::0x1
+.epic::1,2::0x2
+.epic::2,1,2::0x3::1,0,2
+.epic::1::0x4
+.epic::2,1::0x5
+.epic::2::0x6
 .reloc::f::f8
 A !a :: :: (a>>8)&15,a&0xff :: 1
 B !a :: :: a&0xff :: 2

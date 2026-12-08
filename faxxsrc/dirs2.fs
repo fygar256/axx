@@ -271,7 +271,7 @@ variable epc-cnt  variable epc-nv  variable epc-stops  variable epc-ok  variable
     sa su ni epic-skipsp to idx
     idx su < if sa idx + c@ 44 = else false then if idx 1+ to idx false else
       idx su < if sa idx + c@ 125 = else false then if idx 1+ to idx true else
-        s"  error - EPIC: missing '}' in an index set." diag-e
+        s"  error - .epic: missing '}' in an index set." diag-e
         false epc-ok !  true
       then
     then
@@ -319,7 +319,7 @@ variable epc-cnt  variable epc-nv  variable epc-stops  variable epc-ok  variable
     loop
   then
   bad if
-    s"  error - EPIC: the order must place each instruction in a different slot (0 to the number of instructions - 1)." diag-e
+    s"  error - .epic: the order must place each instruction in a different slot (0 to the number of instructions - 1)." diag-e
     false epc-ok !
   then
   cnt epc-p +! ;
@@ -352,7 +352,7 @@ variable epc-cnt  variable epc-nv  variable epc-stops  variable epc-ok  variable
     then
   loop
   dup? 0= vliw-set @ VLIW-SET-MAX >= and if
-    s"  error - EPIC: too many EPIC declarations." diag-e ia arr-free exit
+    s"  error - .epic: too many .epic declarations." diag-e ia arr-free exit
   then
   dup? 0= if
     anys if cnt allocate throw dup epc-stops @ swap cnt move else 0 then vliw-stops-a vliw-set @ cells + !
@@ -373,7 +373,7 @@ variable epc-cnt  variable epc-nv  variable epc-stops  variable epc-ok  variable
   sa su epc-indices
   epc-ok @ if
     epc-cnt @ 0> if epc-stops @ epc-cnt @ 1- + c@ else 0 then if
-      s"  error - EPIC: '!!!!' after the last index code (the stop at the end of the bundle is the value of !!!! in the template)." diag-e
+      s"  error - .epic: '!!!!' after the last index code (the stop at the end of the bundle is the value of !!!! in the template)." diag-e
       false epc-ok !
     then
   then

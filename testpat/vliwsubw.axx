@@ -25,9 +25,9 @@
 .vliw::256::128::0::0::var
 .vliwsub::128::32::0xf0000000000000000000000000000000::0x0ffffffff0000000000000000000000,0xffff
 .vliwsub2::16::8::0::0xff00,0x00ff::g2
-EPIC::0,{1,2}::0x7
-EPIC::{1,2}::0x3
-EPIC::3,3::0::sort
+.epic::0,{1,2}::0x7
+.epic::{1,2}::0x3
+.epic::3,3::0::sort
 .reloc::f::f8
 .reloc::e::e8
 .reloc::h::h8::0xff::x8@0

@@ -18,7 +18,7 @@ defer pat-repr ( a u -- a' u' )                  \ Python の repr (dirs2.fs で
   nrows @ rf0 { f0a f0u }
   f0a f0u is-directive? if
     true nrows @ risdir !
-    f0a f0u dir-id dup 0= if drop 21 then nrows @ rkind !
+    f0a f0u dir-id nrows @ rkind !
   else
     f0a f0u count-sub nrows @ rgrp !
   then

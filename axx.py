@@ -353,7 +353,7 @@ def _pat_dir_line_invariant(i):
         if not i[1] or any(ch in "!$#@'" for ch in i[1]):
             return False
         return all(not f or const(f) for f in i[3:]) and bool(const(i[2]))
-    if len(name) == 4 and StringUtils.upper(name) == 'EPIC':
+    if name == '.epic':
         # 索引（集合も）と並べ方が定数なら不変（テンプレートは綴りのまま覚え、バンドルごとに評価する）。
         f3 = i[3].strip() if len(i) > 3 and i[3] else ''
         return (all(const(x) for x in i[1].replace('!!!!', '').replace('{', '').replace('}', '').split(','))
@@ -430,7 +430,7 @@ def _vliw_pre_ok(i):
     """VLIW の宣言の行を、位置によらずファイル全体に効かせてよいか（欄が定数で書かれているか）。
 
     数の欄は数字・16 進（0x…）・演算子・カンマ・空白だけ。`.vliw` の NOP は数か引用符の命令、組み方は
-    英字だけ。`.vliwsub` の関数は名前だけ。`.vliwreloc` の位置は何でも、PC の基点は英字だけ、関数は名前だけ。`EPIC::` の索引は `{` `}` `!!!!` も可、テンプレートの式は何でも、
+    英字だけ。`.vliwsub` の関数は名前だけ。`.vliwreloc` の位置は何でも、PC の基点は英字だけ、関数は名前だけ。`.epic` の索引は `{` `}` `!!!!` も可、テンプレートの式は何でも、
     並べ方は `sort` か数。caxx.c の vliw_pre_ok() と同じ。
     """
     name = i[0]
@@ -465,7 +465,7 @@ def _pat_dir_skip(_i):
 
 
 def _vliw_pre_rows(pat, isdir):
-    """VLIW の宣言（`.vliw`・`.vliwlayout`・`.vliwreloc`・`.vliwsub`〜・`EPIC::`）の行の並びと、定数でない宣言があるか。
+    """VLIW の宣言（`.vliw`・`.vliwlayout`・`.vliwreloc`・`.vliwsub`〜・`.epic`）の行の並びと、定数でない宣言があるか。
 
     宣言は位置によらずファイル全体に効かせる（各行を組む前にファイルの順に処理し、照合の走査では飛ばす）。
     定数でない宣言（_vliw_pre_ok() が偽）があれば、`.setsym`・`.clearsym`・`.free` と一緒にファイルの順に
@@ -478,7 +478,7 @@ def _vliw_pre_rows(pat, isdir):
             continue
         nm = i[0]
         if (nm in ('.vliw', '.vliwlayout', '.vliwreloc') or nm in _VLIWSUB_NAMES
-                or (len(nm) == 4 and StringUtils.upper(nm) == 'EPIC' and len(i) > 1 and i[1] != '')):
+                or (nm == '.epic' and len(i) > 1 and i[1] != '')):
             if not _vliw_pre_ok(i):
                 dyn = True
             rows.append(r)
@@ -513,8 +513,8 @@ def _unordered_key(i):
         return '.error ' + code, f"error code {code}"
     if name in _UNORDERED_FIRST and name != '.unordered':
         return name, f"'{name}'"
-    if _pat_is_directive(i) and name not in _PAT_DIRECTIVES:
-        return 'EPIC', "'EPIC'"
+    if name == '.epic':
+        return '.epic', "'.epic'"
     return None, None
 
 
@@ -544,7 +544,7 @@ def _unordered_refs(text):
 def _pat_unordered_plan(pat, isdir):
     """`.unordered` のとき、ディレクティブ行を処理する順を返す（宣言が無ければ None）。
 
-    順は 設定もの（_UNORDERED_FIRST と EPIC）→ `.setsym`（依存順）→ その他 → `.as`（依存順）。
+    順は 設定もの（_UNORDERED_FIRST と `.epic`）→ `.setsym`（依存順）→ その他 → `.as`（依存順）。
     中身の違う重複定義と _UNORDERED_BANNED はエラー。`.as` の写し先に `.check` / `.map` /
     `.enum` / `.reloc` も書くのも重複定義とする。caxx.c の pat_unordered_plan() と同じ。
     """
@@ -579,7 +579,7 @@ def _pat_unordered_plan(pat, isdir):
             if prev[1] != text:
                 diag(f" error - .unordered: pattern lines {prev[0] + 1} and {r + 1} "
                      f"give {label} two different definitions.", set_error=True)
-        if name in _UNORDERED_FIRST or key == 'EPIC':
+        if name in _UNORDERED_FIRST or name == '.epic':
             first.append(r)
         elif name == '.setsym':
             syms.append(r)
@@ -1570,7 +1570,7 @@ class VLIWState:
     """`.vliw` の宣言と組み立て中のバンドル。
 
     bits バンドルのビット数 / instbits 命令のビット数 / templatebits テンプレート欄
-    （0 で非 EPIC、負なら左端）/ nop 埋める NOP / slotset `EPIC::` のスロットの組 /
+    （0 で非 EPIC、負なら左端）/ nop 埋める NOP / slotset `.epic` のスロットの組 /
     cnt `!!` で結んだ命令の数 / stop ストップビット（最後の命令の後ろの `!!!!`）/ slot いま組んで
     いる命令のバンドルの中の番号（0 起点、`!!#`）/ mode 'fixed'・'var'（埋めない）・'pack'（フェッチ
     パケットに詰める）/ noptext 埋める NOP をパターンで組むときの命令（空なら nop のバイト）/
@@ -1642,7 +1642,7 @@ class VLIWState:
         return [(self.nopv >> (u * k)) & ((1 << u) - 1) for k in range(n)]
 
     def has_template(self):
-        """テンプレートがあるか（`EPIC::` の表を引くか）。"""
+        """テンプレートがあるか（`.epic` の表を引くか）。"""
         return self.templatebits != 0 or bool(self.ltmask)
 
 
@@ -1785,14 +1785,14 @@ class _VBundle:
 
 
 def _epic_match(ent, idxlst, stops):
-    """`EPIC::` の項目 ent が、索引の並び idxlst と途中の停止 stops に当たるか（集合なら含まれるか）。"""
+    """`.epic` の項目 ent が、索引の並び idxlst と途中の停止 stops に当たるか（集合なら含まれるか）。"""
     items = ent[0]
     return (len(items) == len(idxlst) and ent[2] == stops
             and all(v in it for v, it in zip(idxlst, items)))
 
 
 def _epic_order(ent, idxlst):
-    """当たった `EPIC::` の並べ方で、スロット k に置く命令（書いた順の番号）の並び。"""
+    """当たった `.epic` の並べ方で、スロット k に置く命令（書いた順の番号）の並び。"""
     n = len(idxlst)
     order = ent[3]
     if order is None:
@@ -4815,11 +4815,11 @@ class DirectiveProcessor:
         return True
 
     def epic(self, i):
-        """`EPIC::` — インデックスコードの組み合わせごとにテンプレートを宣言する。"""
+        """`.epic` — インデックスコードの組み合わせごとにテンプレートを宣言する。"""
         if i[1] == '':
             return False
         if len(i) < 3:
-            self.state.diag(f" error - EPIC directive requires 2 parameters (indices, pattern), got {len(i) - 1}", set_error=True)
+            self.state.diag(f" error - .epic directive requires 2 parameters (indices, pattern), got {len(i) - 1}", set_error=True)
             return False
         s = i[1]
         idxs = []
@@ -4842,7 +4842,7 @@ class DirectiveProcessor:
                     if idx < len(s) and s[idx] == '}':
                         idx += 1
                         break
-                    self.state.diag(" error - EPIC: missing '}' in an index set.", set_error=True)
+                    self.state.diag(" error - .epic: missing '}' in an index set.", set_error=True)
                     return False
                 idxs.append(vals)
             else:
@@ -4857,7 +4857,7 @@ class DirectiveProcessor:
             else:
                 break
         if stops >> (len(idxs) - 1):
-            self.state.diag(" error - EPIC: '!!!!' after the last index code (the stop at the end "
+            self.state.diag(" error - .epic: '!!!!' after the last index code (the stop at the end "
                             "of the bundle is the value of !!!! in the template).", set_error=True)
             return False
         # 第 3 欄: 並べ方。`sort`（索引の小さい順、等しければ書いた順）か、書いた順の命令を置く
@@ -4879,7 +4879,7 @@ class DirectiveProcessor:
                         continue
                     break
                 if sorted(order) != list(range(len(idxs))):
-                    self.state.diag(" error - EPIC: the order must place each instruction in a "
+                    self.state.diag(" error - .epic: the order must place each instruction in a "
                                     "different slot (0 to the number of instructions - 1).",
                                     set_error=True)
                     return False
@@ -5814,8 +5814,7 @@ class DirectiveProcessor:
         return True
 
 
-# パターンファイルのディレクティブ → DirectiveProcessor のハンドラ名。`EPIC::` は表に無く、
-# ディレクティブ行で表に無いものがそれ（_build_dir_dispatch()）。
+# パターンファイルのディレクティブ → DirectiveProcessor のハンドラ名。
 _PAT_DIRECTIVE_HANDLERS = {
     '.setsym': 'set_symbol', '.clearsym': 'clear_symbol', '.padding': 'paddingp',
     '.bits': 'bits', '.symbolc': 'symbolc', '.vliw': 'vliwp',
@@ -5827,7 +5826,7 @@ _PAT_DIRECTIVE_HANDLERS = {
     '.textmode': 'textmode_processing', '.enum': 'enum_processing',
     '.clrenum': 'clrenum_processing', '.error': 'errmsg_processing',
     '.echo': 'echo_processing', '.unordered': 'unordered_processing',
-    '.as': 'as_processing',
+    '.as': 'as_processing', '.epic': 'epic',
 }
 # ELF 記述の宣言（ソースを読む前に register_elfdecls() が先に通す）。
 _ELF_DECLS = ('.elftype', '.elfmachine', '.elfclass', '.elfrela', '.elfwidth', '.elfextern',
@@ -5845,11 +5844,8 @@ _SETSYM_MISS = object()
 
 
 def _pat_is_directive(i):
-    """そのパターン行がディレクティブか（`EPIC::` も含める）。"""
-    if not i or not i[0]:
-        return False
-    i0 = i[0]
-    return i0 in _PAT_DIRECTIVES or (len(i0) == 4 and StringUtils.upper(i0) == 'EPIC')
+    """そのパターン行がディレクティブか。"""
+    return bool(i) and i[0] in _PAT_DIRECTIVES
 
 
 # テキスト置換モードでバイトを出さずに綴りだけ通す組み込みディレクティブ。
@@ -9188,7 +9184,7 @@ class VLIWProcessor:
     def vliwprocess(self, line, idxs, objl, flag, idx, lineassemble2_func):
         """1 バンドルを組み立てて出力する。
 
-        各スロットを lineassemble2_func でアセンブルし、インデックスコードの並びで `EPIC::`
+        各スロットを lineassemble2_func でアセンブルし、インデックスコードの並びで `.epic`
         を引いてテンプレートを決める（幅が正なら右端、負なら左端）。バイト順は `.bits` に従う。
         `.vliw` の組み方が var / pack なら _vliw_emit_var() が書き出す。
         """
@@ -9262,7 +9258,7 @@ class VLIWProcessor:
             return self.vliwprocess(line, idxs, objl, flag, idx, lineassemble2_func)
 
         if vl.mode != 'fixed':
-            # テンプレートがあれば `EPIC::` を引いて値と並べ方を決め、テンプレートの語を
+            # テンプレートがあれば `.epic` を引いて値と並べ方を決め、テンプレートの語を
             # 命令の前（負）か後ろ（正）に置く（caxx.c の vliwprocess() と同じ）。
             tpl = None
             if vl.templatebits:
@@ -9318,7 +9314,7 @@ class VLIWProcessor:
         widths = [bin(m).count('1') for m in vl.lsmasks] if layout else [vl.instbits] * max(noi, 0)
         sizes = [_vw(wd, u) for wd in widths]
         offs = list(itertools.accumulate([0] + sizes))
-        # 並べ方（`EPIC::` の第 3 欄）: k 番目に置く命令。2 スロット以上の命令はまとまりで動く。
+        # 並べ方（`.epic` の第 3 欄）: k 番目に置く命令。2 スロット以上の命令はまとまりで動く。
         perm = _epic_order(k, idxlst) if has_t else list(range(len(objs)))
         done, r = self._repos(perm, line, lineassemble2_func)
         if done:
@@ -9458,7 +9454,7 @@ class VLIWProcessor:
         return (dict(st.vars), dict(st.vars_undef), dict(st.vars_float))
 
     def _epic_template(self, k, opv):
-        """当たった `EPIC::` の行 k のテンプレートの式を評価する（`!!#` は 0。caxx.c と同じ）。
+        """当たった `.epic` の行 k のテンプレートの式を評価する（`!!#` は 0。caxx.c と同じ）。
 
         opv は書いた順の命令ごとの変数の写しで、式の `変数[k]` が読む。
         """
@@ -12720,7 +12716,7 @@ class Assembler:
         （caxx.c の subbundle()）。
 
         命令は索引（第 4 欄）を持つパターン行だけで組み（深い段の入れ子は索引 0 の 1 つの命令）、
-        索引の並びで `EPIC::` を引いてテンプレートと並べ方を決め、スロットのマスクとテンプレートの
+        索引の並びで `.epic` を引いてテンプレートと並べ方を決め、スロットのマスクとテンプレートの
         マスクへ詰める。命令が `!!@` を読み、並べ方で順が変われば、並べた後の位置で組み直す。
         関数があれば (値, !!#, !!!) で呼び、出したワードを返す。返り値は lineassemble2() と同じ形
         （インデックスは 0）。
@@ -15261,7 +15257,7 @@ class Assembler:
     def _build_dir_dispatch(self, pat, isdir):
         """ディレクティブ行ごとに呼ぶハンドラを先に決めておく（毎行すべてを試さないため）。"""
         d = self.directive_proc
-        return [getattr(d, _PAT_DIRECTIVE_HANDLERS.get(i[0], 'epic'))
+        return [getattr(d, _PAT_DIRECTIVE_HANDLERS[i[0]])
                 if isdir[row] and i and i[0] else None
                 for row, i in enumerate(pat)]
 

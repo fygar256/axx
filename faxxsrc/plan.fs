@@ -14,7 +14,7 @@ decimal
     9 of s" .reloc" endof    10 of s" .clrreloc" endof 11 of s" .map" endof     12 of s" .free" endof
     13 of s" .passthru" endof 14 of s" .eol" endof     15 of s" .textmode" endof 16 of s" .enum" endof
     17 of s" .clrenum" endof 18 of s" .error" endof    19 of s" .echo" endof    20 of s" .unordered" endof
-    21 of s" EPIC" endof     22 of s" .as" endof
+    21 of s" .epic" endof     22 of s" .as" endof
     23 of s" .vliwlayout" endof  24 of s" .vliwsub" endof
     31 of s" .vliwsub2" endof  32 of s" .vliwreloc" endof
     drop s" " 0
@@ -58,7 +58,7 @@ lazy-sb ul-b
     na nu sdup
     ul-b sb-clear s" '" ul-b sb+ na nu ul-b sb+ s" '" ul-b sb+  ul-b sb$ sdup true exit
   then
-  k 21 = if s" EPIC" s" 'EPIC'" true exit then
+  k 21 = if s" .epic" s" '.epic'" true exit then
   false ;
 
 3 lazy-om useen          \ 鍵 -> [row][text-a][text-u]

@@ -13,7 +13,7 @@
 .elfwidth::4::abs32
 .vliw::64::16::0::0x1111
 .vliwsub::16::8::0xf000::0x0ff0,0x000f
-EPIC::{1,2},{1,2}::0x5::sort
+.epic::{1,2},{1,2}::0x5::sort
 .reloc::f::f4
 A !a :: :: a
 B !a :: :: a,a>>16

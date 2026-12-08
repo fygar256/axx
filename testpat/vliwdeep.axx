@@ -14,7 +14,7 @@
 .vliwsub10::32::24::0::0xffffff00,0xff
 .vliwsub11::24::16::0::0xffff00,0xff
 .vliwsub12::16::8::0::0xff00,0xff
-EPIC::0,1::0
-EPIC::1,1::0
+.epic::0,1::0
+.epic::1,1::0
 B !a :: :: a :: 1
 W !a :: :: a,a>>8

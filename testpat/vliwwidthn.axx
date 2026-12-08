@@ -4,8 +4,8 @@
 /* スロット 0。vliwwidthn.s・vliwwidthn_err.s で組む。
 .vliw::64::24::0::0::var
 .vliwsub::24::16::0xf00000::0x0ffff0,0x00000f
-EPIC::{1,2},{1,2}::0x9::sort
-EPIC::1::0x1
+.epic::{1,2},{1,2}::0x9::sort
+.epic::1::0x1
 P !a :: :: a&0xff,(a>>8)&0xff :: 1
 Q !a :: :: a&15 :: 2
 W !a :: :: a,a>>8,a>>16

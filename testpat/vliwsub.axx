@@ -4,8 +4,8 @@
 /* 中だけ、持たない行（W）は外だけで使う。
 .vliw::64::32::0::0::var
 .vliwsub::32::8::0x0f000000::0x00ff0000,0x0000ff00::sw
-EPIC::{1,2},{1,2}::0xe::sort
-EPIC::1,1,1::0x2
+.epic::{1,2},{1,2}::0xe::sort
+.epic::1,1,1::0x2
 .func sw(w, n, c)
 .return [(w & 0xff) | n, (w >> 8) & 0xff, (w >> 16) & 0xff, ((w >> 24) & 0xff) | (c << 4)]
 .endfunc

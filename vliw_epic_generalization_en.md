@@ -35,7 +35,7 @@ input.
 |---|---|
 | `a !! b !! c` | put instructions a, b and c in one bundle |
 | `a !! b !!!!` | the stop at the end of the bundle (Itanium's `;;`); it is the value of `!!!!` in the template expression |
-| `a !!!! b !! c` | a stop inside the bundle (after a); used to match `EPIC::` |
+| `a !!!! b !! c` | a stop inside the bundle (after a); used to match `.epic` |
 | `a !!& b` | a nested bundle (Hexagon's duplex) in one slot |
 | `a !!& b !!&(2) c` | a second-level nested bundle (`!!&(2)`; `!!&(1)` is the same as `!!&`); a deeper level binds tighter, so {a, {b, c}}; up to the 255th level |
 | `!!` at the end or the start of a line | continue the bundle on the next line |
@@ -56,8 +56,8 @@ earlier slot do not carry over.
 |---|---|
 | `.vliw::<bundle bits>::<instruction bits>::<template bits>::<NOP>[::<mode>]` | the bundle size, the instruction width, the template width and position, the NOP that fills empty slots, and the mode (`fixed`, `var`, `pack`) |
 | `.vliwlayout::<template mask>::<slot mask>,...` | put the template and the slots in scattered fields |
-| `EPIC::<index list>::<template expression>[::<order>]` | the table from the list of instruction indexes to the template and the slot of each instruction |
-| the fourth field of a pattern line | the instruction's index (the key for `EPIC::`) |
+| `.epic::<index list>::<template expression>[::<order>]` | the table from the list of instruction indexes to the template and the slot of each instruction |
+| the fourth field of a pattern line | the instruction's index (the key for `.epic`) |
 | `.vliwsub::<bits>::<instruction bits>::<template mask>::<slot mask>,...[::<function>]` | the shape of a nested bundle joined with `!!&` |
 | `.vliwsub2::…` to `.vliwsub255::…` | the shapes of the second to the 255th level, joined with `!!&(2)` to `!!&(255)` (written like `.vliwsub`) |
 | `.vliwreloc::<position>[::<PC base>[::<function>]]` | the rule for the position, PC base and type of `-o` relocations inside a bundle (section 6) |
@@ -73,7 +73,7 @@ axx builds it in this order.
    patterns as ordinary lines. Each instruction has the **index** in the
    fourth field of its pattern line. The positions of inner `!!!!` are kept as
    a mask, bit k meaning "after slot k".
-2. **Look up the `EPIC::` table.** The first line whose index list and
+2. **Look up the `.epic` table.** The first line whose index list and
    inner-stop mask both match is used (section 3). Without a template field
    (template bits 0 and a zero `.vliwlayout` template mask) the table is not
    used, and the bundle is built with template 0 in the written order. No
@@ -92,13 +92,13 @@ axx builds it in this order.
 
 ---
 
-## 3. The `EPIC::` table
+## 3. The `.epic` table
 
 ### 3.1 Index lists
 
 ```
-EPIC::1,2::0x8|!!!!
-EPIC::1,2!!!!,2::0x02|!!!!
+.epic::1,2::0x8|!!!!
+.epic::1,2!!!!,2::0x02|!!!!
 ```
 
 Indexes are separated by `,`. A `!!!!` after an index means "there is a stop
@@ -110,20 +110,20 @@ expression.
 ### 3.2 Index sets
 
 ```
-EPIC::{1,5},2::0x10
+.epic::{1,5},2::0x10
 ```
 
 `{a,b,...}` is an **index set**: it matches when the instruction's index at
 that position is any of the set. Without sets, every list that gives the same
 template had to be written out. On Itanium the A-type instructions (which fit
-an M or an I slot) and the unitless nop, hint and break made 578 `EPIC::`
+an M or an I slot) and the unitless nop, hint and break made 578 `.epic`
 lines; with sets they are 30 (section 7.1).
 
 ### 3.3 Order
 
 ```
-EPIC::{1,2},{1,2}::0x11::sort
-EPIC::3,{1,2}::0x33::1,0
+.epic::{1,2},{1,2}::0x11::sort
+.epic::3,{1,2}::0x33::1,0
 ```
 
 The third field is the **order**.
@@ -153,7 +153,7 @@ position (from 0) **after** an order reorders the bundle with `!!@`.
 
 ```
 A !r :: :: (!!@<<4)|r,(!!#<<4)|0xa :: 2
-EPIC::{1,2},{1,2}::0xa000|!!!::sort
+.epic::{1,2},{1,2}::0xa000|!!!::sort
 ```
 
 - The order is known only once the indices of the bundle are in, so when an
@@ -174,9 +174,9 @@ number as that instruction's `!!#`) was assembled. An order that reorders the
 instructions does not change k.
 
 ```
-EPIC::{1,2},{1,2}::(r[0]<<4)|r[1]::sort
+.epic::{1,2},{1,2}::(r[0]<<4)|r[1]::sort
 LD r,!v :: :: 0x10|r,v,;;w:=v>>4 :: 2       /* w is computed, not emitted, for the template
-EPIC::{1,2},{1,2},{1,2}::0xb000|(w[!!!-1]<<8)
+.epic::{1,2},{1,2},{1,2}::0xb000|(w[!!!-1]<<8)
 ```
 
 - The value is the variable after the `binary_list` was evaluated; a variable
@@ -243,7 +243,7 @@ template land in bits 3-0 of the bundle and the high 4 bits in bits 31-28.
   their bytes). Empty slots are filled with NOPs of their own size, and the
   "slot number" of an `-o` relocation's position is looked up from the byte
   position by the slots' starts.
-- A zero template mask builds the bundle without looking up `EPIC::`.
+- A zero template mask builds the bundle without looking up `.epic`.
 
 ### 4.3 The deposit operation
 
@@ -278,12 +278,12 @@ in `fixed`.
 ```
 
 - The template bits are a multiple of 8 and of the word bits (`.bits`). The words follow `.bits`.
-- The value and the order come from the `EPIC::` table as in `fixed`
+- The value and the order come from the `.epic` table as in `fixed`
   (section 3).
 - The template word counts in the bundle's length, so whether a `pack` bundle
   crosses a boundary includes it.
 - When the template comes first, the `-o` relocations move past it as well.
-- With template bits 0, `EPIC::` is not looked up and the written order is
+- With template bits 0, `.epic` is not looked up and the written order is
   kept.
 
 ---
@@ -311,7 +311,7 @@ slot.
    nested bundle only lines without an index are tried. This lets the same
    spelling (Hexagon's `r0 = add(r0,#1)` and so on) have one line as an
    ordinary instruction and another as a sub-instruction.
-2. The index list (with no inner stops) looks up the `EPIC::` table for the
+2. The index list (with no inner stops) looks up the `.epic` table for the
    template and the order.
 3. The reordered instructions are deposited into the `.vliwsub` slot masks and
    the template into the template mask, giving a value w of `<bits>` bits.
@@ -331,7 +331,7 @@ slot.
   is not silently dropped).
 - It works in the `fixed`, `var` and `pack` modes.
 - The VLIW declarations (`.vliw`, `.vliwlayout`, `.vliwsub` to `.vliwsub255`
-  and `EPIC::`) apply to the whole pattern file wherever they are written
+  and `.epic`) apply to the whole pattern file wherever they are written
   (axx processes them in file order before assembling a line and skips them
   while matching; when a field is not constant, a `.setsym` name for one, they
   are processed in file order with `.setsym`, `.clearsym` and `.free` and
@@ -454,10 +454,10 @@ outer bundle's rule, and its write-back record gains that outer level.
 
 ```
 .vliw::128::-41::5::0x8000000
-EPIC::{1,5,7,8,11},{2,5,7,8},{2,5,7,8}::0x0|!!!!            /* MII
-EPIC::{1,5,7,8,11},{2,5,7,8}!!!!,{2,5,7,8}::0x2|!!!!        /* MI;;I
-EPIC::{1,5,7,8,11,12}!!!!,{1,5,7,8,11},{2,5,7,8}::0xa|!!!!  /* M;;MI
-EPIC::{1,5,7,8,11},{2,5,7,8},10::0x10|1                     /* MIB (the B ends the group)
+.epic::{1,5,7,8,11},{2,5,7,8},{2,5,7,8}::0x0|!!!!            /* MII
+.epic::{1,5,7,8,11},{2,5,7,8}!!!!,{2,5,7,8}::0x2|!!!!        /* MI;;I
+.epic::{1,5,7,8,11,12}!!!!,{1,5,7,8,11},{2,5,7,8}::0xa|!!!!  /* M;;MI
+.epic::{1,5,7,8,11},{2,5,7,8},10::0x10|1                     /* MIB (the B ends the group)
 ...
 ```
 
@@ -478,7 +478,7 @@ and 13) depends on the pair of classes.
 
 ```
 .vliwsub::32::13::0xe0002000::0x1fff0000,0x1fff::dxw
-EPIC::{indexes of A},{indexes of A}::0x3::sort
+.epic::{indexes of A},{indexes of A}::0x3::sort
 ...
 ```
 
@@ -488,7 +488,7 @@ EPIC::{indexes of A},{indexes of A}::0x3::sort
 - The ICLASS goes into the `.vliwsub` template mask `0xe0002000` (scattered
   fields of 3 bits and 1 bit).
 - Two stores keep the written order (order `0,1`); the pairs llvm-mc does not
-  make into a duplex have no `EPIC::` line, so they give "No vliw
+  make into a duplex have no `.epic` line, so they give "No vliw
   instruction-set defined."
 - When an endloop needs words before the duplex for its parse bits, the
   function `dxw` adds nops.
@@ -512,7 +512,7 @@ Every pair (4,932 packets) has been checked byte by byte against llvm-mc 19
 | Pattern file | Source | What is compared |
 |---|---|---|
 | `vliwgen.axx` | `vliwgen.s`, `vliwgen_err.s` | index sets, orders, inner stops and `.vliwlayout`, and their errors |
-| `vliwdir_err.axx` | `vliwgen_err.s` | errors in the `EPIC::`, `.vliwlayout` and `.vliwsub` declarations |
+| `vliwdir_err.axx` | `vliwgen_err.s` | errors in the `.epic`, `.vliwlayout` and `.vliwsub` declarations |
 | `vliwsub.axx`, `vliwsubn.axx` | `vliwsub.s`, `vliwsub_err.s` | nested bundles (with and without a function) and their errors |
 | `vliwrelocr.axx` | `vliwrelocr.s` | relocations in a reordered bundle, with a two-slot instruction (`-o`) |
 | `vliwpos.axx` | `vliwpos.s` | the position after reordering, `!!@` (assembling again, a list of numbers, a line with no order) |

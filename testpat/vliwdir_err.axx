@@ -1,8 +1,8 @@
-/* vliwdir_err.axx -- EPIC・.vliwlayout・.vliwsub の宣言の誤り（試験は vliwgen_err.s を読む）
+/* vliwdir_err.axx -- .epic・.vliwlayout・.vliwsub の宣言の誤り（試験は vliwgen_err.s を読む）
 .vliw::32::8::8::0x00
-EPIC::{1,2::0x1
-EPIC::1,2::0x1::0,0
-EPIC::1,2::0x1::0,1,2
+.epic::{1,2::0x1
+.epic::1,2::0x1::0,0
+.epic::1,2::0x1::0,1,2
 .vliwlayout::0xf000000f::0x0ff00000,0x0ff00000
 .vliwlayout::0x0::0
 .vliwsub::32::8::0xf0::0xff0,0xff000

@@ -18,7 +18,7 @@
 .let xe=0
 .let xv=0
 .vliwsub::16::8::0::0xff00,0x00ff::sx
-EPIC::{1,2,3},{1,2,3}::0::sort
+.epic::{1,2,3},{1,2,3}::0::sort
 .reloc::e::x6::0x3f::x32@0
 E !e :: :: .call ex(1,e) :: 2
 N !e :: :: .call ex(0,e) :: 3

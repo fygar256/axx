@@ -1,4 +1,4 @@
-/* vliwlated.axx -- 定数でない VLIW の宣言（4.1 節）。.vliwsub の命令のビット数とスロットのマスク、EPIC:: の
+/* vliwlated.axx -- 定数でない VLIW の宣言（4.1 節）。.vliwsub の命令のビット数とスロットのマスク、.epic の
 /* 索引を .setsym の名前（#名前）で書き、宣言はふつうの命令の行より後ろに置く。宣言はその位置の
 /* シンボルの値で評価され、ファイル全体に効く（vliwsub.axx と同じバイトになる）。vliwsub.s で組む。
 .func sw(w, n, c)
@@ -13,5 +13,5 @@ W !a :: :: 0x77,0x66,0x55,a
 .setsym::IY::2
 .vliw::64::32::0::0::var
 .vliwsub::32::#IB::0x0f000000::#S0,0x0000ff00::sw
-EPIC::{#IX,#IY},{#IX,#IY}::0xe::sort
-EPIC::#IX,#IX,#IX::0x2
+.epic::{#IX,#IY},{#IX,#IY}::0xe::sort
+.epic::#IX,#IX,#IX::0x2
