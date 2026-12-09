@@ -71,16 +71,16 @@ above.
 
 All three are intended to produce **byte-identical output** for the same input.
 The bundled pattern files, test sources and the `test1` script exist to check
-exactly that for Paxx and Caxx: `test1` assembles all two hundred and twenty-two
+exactly that for Paxx and Caxx: `test1` assembles all two hundred and thirty-seven
 bundled pattern/source pairs with both and `cmp`s the results, three hundred and
-forty-seven runs on each side. Besides the `-b` images it compares the translated
+fifty-six runs on each side. Besides the `-b` images it compares the translated
 text of `-V` (the `.textmode` pairs, `exprmiss.axx`, `regress.axx`), the `.echo`
 lines written to standard error (`echo.axx`, `ministr.axx`), the diagnostics of
 the `_err.s` files and of the regression tests, the ELF objects of the
 relocation tests and the `--elfdesc` output. The sixteen core pairs are run
 under `-o`, `-m 3 -f 32 -o`, `-g -o`, `-v` and `-V` as well, so the ELF32 and
 ELF64 objects, the DWARF, the listing and the text output are compared too, for
-three hundred and seventy-six comparisons in all. Appendix B lists them.
+three hundred and ninety-three comparisons in all. Appendix B lists them.
 
 Faxx is not run by `test1`. Where this manual says "both implementations" it
 means Paxx and Caxx, the pair `test1` checks; Faxx follows the same rules,
@@ -4717,8 +4717,14 @@ slot, with nothing before or after a `!!` (a line starting with `!!` that
 follows the first code line of the file or a line ending with `!!!!`,
 `ad r1,r2,r3!! !!!!`, `!!!!` alone, a line ending with `!!` followed by a line
 that starts with `!!` or is `!!!!` alone, and a last line of the file that ends
-with `!!`); instructions that take more bytes than the packet's slots hold; and
-`!!` after an instruction when the pattern file has no `.vliw`. `!!` inside a
+with `!!`); instructions that take more bytes than the packet's slots hold;
+`!!` after an instruction when the pattern file has no `.vliw`; and a directive
+(anything starting with `.`) written as a slot of a bundle or as an instruction
+of a nested bundle (below): `.org 6 !! ad r1,r2,r3`, `ad r1,r2,r3 !! .org 6`,
+`x 1 !!& .db 2` (*directives ... are not allowed inside VLIW slots*). The
+directive is refused before it is assembled, so it does not take effect (until
+2026-12-10 a directive in the first slot or in a nested bundle was silently run
+and left as an empty slot, and `.org` took effect only after the bundle). `!!` inside a
 string is just text, and so is `\!!` (an escaped `!` followed by `!`,
 chapter 5), so a line ending with either does not continue.
 
@@ -5094,7 +5100,11 @@ inside are moved into the word of the nested bundle.
   stays).
 - When a function emits the word and the word is the last `(bits + 7) ÷ 8`
   words of its output with the bits of the fields unchanged, the relocations
-  sit at the word's start as before (words added in front are fine).
+  sit at the word's start as before (words added in front are fine). This is
+  checked as below, by calling the function with each bit of the fields changed
+  in turn and seeing every bit come out at the same bit of the word (until
+  2026-12-10 only the values were compared, so other bits the function inserted
+  that happened to have the same values were mistaken for the word).
 - **When the function moves the bits of a field** (swapping the halves of the
   word, adding words between or after its parts, repacking into an Xtensa FLIX
   format, putting a field after the word like the trailing literals of Elbrus
@@ -5801,7 +5811,11 @@ ld b,9
 - `.extern` declares that a name is resolved elsewhere. A relocation type may
   be attached to an individual name with `:`. The default type used when no name
   is written is fixed per machine, and `.elfextern` in the pattern file
-  (section 3.7.7) changes it.
+  (section 3.7.7) changes it. On a machine with no default type (one missing
+  from the built-in tables, with no `.elfextern`), the type is guessed from the
+  field's width, as for an untyped reference (until 2026-12-10 an instruction
+  field used type 0 and dropped the relocation without a word; the fields of
+  the data directives were already guessed by width).
 
 `.extern` and `-i` are designed to be used together: `-i` supplies the actual
 address of an external label and `.extern` declares that the name is resolved
@@ -6437,6 +6451,7 @@ Diagnostics raised by the assembler itself:
 | A `.vliwlayout` number outside 0 to 255, bundle bits outside 1 to 8192, a mask beyond the bundle bits or beyond 8192 bits; a `.vliw` NOP over 8192 bits; an `.epic` number outside 0 to 255 (sections 4.1 and 4.2) | *the number must be 0 to 255.* / *the bundle bits must be 1 to 8192.* / *a mask has bits beyond the bundle bits.* / *a mask has bits beyond 8192.* / *the nop value has more than 8192 bits.* / *the layout number must be 0 to 255.* |
 | No `.vliwlayout` for the number of the matched `.epic` line, a format that does not fit a nested bundle, a numbered line matching a `var` or `pack` bundle (sections 4.1 and 4.4) | *no .vliwlayout numbered N.* / *the .vliwlayout numbered N does not fit a nested bundle of .vliwsub ...* / *a slot mask of the .vliwlayout numbered N must have 1 to M bits set ...* / *the .vliwlayout number of .epic works only in the fixed mode and in nested bundles.* |
 | The level of `!!!(n)`, `!!#(n)` or `!!@(n)` outside 0 to 255, or a missing `)` (section 4.5) | *the level of '!!!(n)' must be 0 to 255.* / *'!!!(': missing ')'.* |
+| A directive in a slot of a bundle (the first slot too) or in an instruction of a nested bundle (section 4.4) | *directives (e.g. .section/.endsection/.INCLUDE) are not allowed inside VLIW slots ...* |
 | `#>name` with no `.let` named so, k under 1, a missing `)`, an array without an index, a string (section 3.15) | *'#>name': no .let global named 'name'.* / *'#>(k)name': the number of lines ahead must be 1 or more.* / *'#>(': missing ')'.* / *'#>name' is an array global ...* / *'#>name' is a string ...* |
 | An instruction of a `.vliwlayout` bundle that does not end on a slot boundary, or a nested instruction whose bytes differ from its slot (sections 4.1 and 4.4) | *an instruction of N byte(s) does not end on a slot boundary of the .vliwlayout bundle.* / *a nested bundle holds at most N instruction(s), each of the bytes of its slot (...).* |
 | A nested-bundle separator of a level with no declaration (`!!&(2)` without `.vliwsub2`, for one; section 4.4) | *'!!&(2)' joins the instructions of a nested bundle of level 2, but the pattern file has no .vliwsub2.* |
@@ -6889,6 +6904,9 @@ The x86_64 pattern file is also maintained separately at
 | **vliwunorderr.axx** | 370 B | 9 | **vliwunord.s** | Numbered `.vliwlayout`s under `.unordered` are compared by value (`1` and `0x1` clash; section 3.19); test only |
 | **vliwjunk.axx**, **vliwjunk2.axx**, **vliwjunk3.axx** | 509 B, 282 B, 453 B | 11, 6, 13 | **vliwjunk.s**, **vliwjunk3.s** | Text left after an expression and missing operands in the fields of VLIW declarations (`.vliwlayout` and `.epic`, `.vliw`, `.vliwsub` and `.vliwreloc`; section 4.1); test only |
 | **vliwjunkok.axx** | 548 B | 12 | **vliwjunkok.s** | Blanks in the fields of VLIW declarations (inside and around expressions, empty fields, between `}` and `,` of index sets; section 4.1); test only |
+| **vliwsubtpl.axx** | 740 B | 14 | **vliwsubtpl.s** | `!!#` and `!!!` (the outer bundle's values) read in the template of a nested bundle, and `!!#(1)`, `!!@(1)` and `!!!(1)` in the template of a level-2 nested bundle (section 4.5); test only |
+| **vliwprobebr.axx** | 945 B | 21 | **vliwprobebr.s** | Adjacent untyped references in a nested bundle whose function swaps the bytes of the word (`-o`; two one-byte fields even in the second slot of the outer bundle, section 4.7); test only |
+| **vliwprobeins.axx** | 1043 B | 24 | **vliwprobeins.s** | A field type in a nested bundle whose function inserts a byte into the word (`-o`, RELA; the destination of the field's bits is checked even when the inserted byte happens to equal them, section 4.7); test only |
 | **vliwmaskerr.axx** | 507 B | 10 | **vliwmaskerr.s** | A `.vliwlayout` mask beyond the bundle bits of `.vliw` (section 4.1); test only |
 | **vliwlow.axx** | 804 B | 13 | **vliwlow.s** | A negative instruction-bit count in `.vliw` (slot 0 at the bottom), stops inside a bundle and `!!!!` after a `.epic` index (sections 4.1, 4.2 and 4.4); test only |
 | **vliwgen.axx** | 685 B | 14 | **vliwgen.s**, **vliwgen_err.s** | `.epic` index sets and orders (`sort` and slot numbers), stops inside a bundle, and `.vliwlayout` scattered fields (sections 4.1 and 4.2); test only |
@@ -7094,7 +7112,7 @@ The sixteen core pairs (`4004` `z80` `6502` `6800` `6809` `8080` `8048` `8051`
 `68000` `vliw` `epicsketch` `x86_64` `x86_64m` `bf` `8080toz80` `aarch64`) are run
 under `-o` (the ELF of the pattern's machine; x86-64 ELF64 when it has no `.elfmachine`), `-m 3 -f 32 -o` (ELF32), `-g -o` (with DWARF), `-v` (the
 listing) and `-V` (the text output) as well, to exercise the paths `-b` alone
-never compares, for three hundred and seventy-six comparisons in all.
+never compares, for three hundred and ninety-three comparisons in all.
 
 When comparing under `-g`, run both implementations in the same directory: DWARF
 records the working directory in `DW_AT_comp_dir`, so running them in different
@@ -7131,8 +7149,8 @@ reflects where the work has gone, not the limit of what axx can describe.
 | `format_of_exp_imp_file` | Export/import file format |
 | `axx.1.gz` | Man page |
 
-`test1` assembles all two hundred and twenty-two bundled pattern/source pairs with
-Paxx and Caxx and compares the results, three hundred and seventy-six comparisons
+`test1` assembles all two hundred and thirty-seven bundled pattern/source pairs with
+Paxx and Caxx and compares the results, three hundred and ninety-three comparisons
 in all (Appendix B lists what each pair compares).
 
 ### C.2 External

@@ -197,9 +197,9 @@ variable vb-lay  variable vb-at  variable vb-ibyte  variable vb-noi  variable vb
 \ 束の形式 (当たった .epic の番号の .vliwlayout か番号のない .vliwlayout): テンプレートのマスク (bq の番地)、
 \ スロットのマスクの並び (bq の並びの番地)、その数
 variable vb-lt  variable vb-ls  variable vb-nls
-\ テンプレートの式を評価する (k が負なら 0)。テンプレートの式では !!# は 0 (axx.py と同じ)
-: vb-template ( k sbase -- q ) { k sb }
-  0 vliw-slot !
+\ テンプレートの式を評価する (k が負なら 0)。!!# は vliw-slot のまま読む (入れ子の束のテンプレートの式では外の束の
+\ 番号。axx.py の Assembler._subbundle_body() と同じ)
+: vb-tpl-eval ( k sbase -- q ) { k sb }
   \ テンプレートの式では !!@ も 0。読んでも組み直しの印は立てない
   vliw-pos @ { pos0 }  vliw-pos-used @ { used0 }  0 vliw-pos !
   undef-flag @ { prior }  false undef-flag !
@@ -215,6 +215,8 @@ variable vb-lt  variable vb-ls  variable vb-nls
   then
   undef-flag @ report? and if true had-error ! then
   prior undef-flag @ or undef-flag ! ;
+\ 束のテンプレートの式を評価する (k が負なら 0)。テンプレートの式では !!# は 0 (axx.py と同じ)
+: vb-template ( k sbase -- q )  0 vliw-slot !  vb-tpl-eval ;
 \ .vliwlayout のスロット k の幅 (マスクの立っているビットの数)・バイト数 ((幅 + 7) ÷ 8)・頭の位置 (vb-loffs の
 \ noi 番目が全体)
 create vb-lwidth VLIW-MAXMASK cells allot  create vb-lsize VLIW-MAXMASK cells allot
@@ -555,10 +557,7 @@ create vb-sbits 8200 allot          \ スロットの値のビット (幅は 819
       la idx + c@ VLIW-SEP-C = if idx 1+ to idx then
       la lu idx peek-lstrip { pk }
       pk 0= pk VLIW-SEP-C = or pk VLIW-STOP-C = or pk VLIW-SUB-C = or if vliw-empty-slot false exit then
-      pk 46 = if
-        s"  error - directives (e.g. .section/.endsection/.INCLUDE) are not allowed inside VLIW slots (the packet's PC has not advanced yet at this point in the packet)." diag-e
-        false exit
-      then
+      pk 46 = if dir-slot-msg diag-e false exit then
       ns vliw-slot !  vposmap-n @ ns > if vposmap ns cells + @ else ns then vliw-pos !
       vbuf-n @ false elf-slot-begin
       la lu idx lineassemble-slot { ni nf nidx }
@@ -710,6 +709,9 @@ defer nest-unit ( a u idx lv -- idxs flag idx' )
     a u idx vliw-skip-sp { j }
     j u >= if true else a j + c@ vliw-brk? then if
       vliw-empty-slot  j to idx  false sb-ok !  true
+    else a j + c@ 46 = if
+      \ 入れ子の命令のディレクティブ (`ad !!& .org 6`) は、組む (実行する) 前にエラー (axx.py と同じ)
+      dir-slot-msg diag-e  j to idx  false sb-ok !  true
     else
       lv 20 lshift sidx-n @ 12 lshift + false elf-slot-begin
       sb-pmn @ 0>= sidx-n @ sb-pmn @ < and if sb-posmap sidx-n @ cells + @ else sidx-n @ then vliw-pos !
@@ -729,7 +731,7 @@ defer nest-unit ( a u idx lv -- idxs flag idx' )
         a u idx vliw-skip-sp to j
         a u j sub-run lv = if j lv + to idx false else j to idx true then
       then
-    then
+    then then
   until
   prev vsub-on !
   sb-trk? if sb-base0 @ trk-base !  -1 trk-widx ! then
@@ -854,10 +856,10 @@ defer nest-unit ( a u idx lv -- idxs flag idx' )
 : sb-body ( a u idx lv -- idxs flag idx' ) { a u idx lv }
   a u idx lv sb-gather to idx
   sb-ok @ 0= if q0 false idx exit then
-  \ テンプレートの式の !!# はこのスロットの番号のまま (axx.py と同じ。vb-template は 0 にするので戻す)
+  \ テンプレートの式の !!# は外の束のこのスロットの番号のまま (axx.py と同じ。vb-tpl-eval は 0 にしない)
   vliw-slot @ { ss }
   0 lv cells vlv-slot + !  0 lv cells vlv-pos + !
-  sb-k @ sb-sbase @ vb-template VG-ST vgs q-popcnt q-ones qand VG-ST vgs swap q-deposit { w }
+  sb-k @ sb-sbase @ vb-tpl-eval VG-ST vgs q-popcnt q-ones qand VG-ST vgs swap q-deposit { w }
   sb-org @ nsnap !
   ss vliw-slot !
   sidx-n @ 0 ?do

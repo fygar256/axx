@@ -119,6 +119,10 @@ _VLIW_BADSUB_MSG = (" error - a nested bundle separator is written '!!&' (level 
                     "'!!&(n)' (level n, 1 to 255).")
 _VLIW_NO_SUB_MSG = (" error - '!!&' joins the instructions of a nested bundle, but the "
                     "pattern file has no .vliwsub.")
+# caxx.c の VLIW_DIR_SLOT_MSG と同じ文面。
+_VLIW_DIR_SLOT_MSG = (" error - directives (e.g. .section/.endsection/.INCLUDE) "
+                      "are not allowed inside VLIW slots (the packet's PC has not "
+                      "advanced yet at this point in the packet).")
 
 
 def _sub_sep_text(level):
@@ -9541,9 +9545,7 @@ class VLIWProcessor:
                     st.diag(_VLIW_EMPTY_SLOT_MSG, set_error=True)
                     return False
                 if peek.startswith('.'):
-                    st.diag(" error - directives (e.g. .section/.endsection/.INCLUDE) "
-                            "are not allowed inside VLIW slots (the packet's PC has not "
-                            "advanced yet at this point in the packet).", set_error=True)
+                    st.diag(_VLIW_DIR_SLOT_MSG, set_error=True)
                     return False
                 vl.slot = len(objs)
                 vl.pos = vl.posmap[vl.slot] if vl.posmap and vl.slot < len(vl.posmap) else vl.slot
@@ -12695,6 +12697,10 @@ class _LineRelocs:
         st = self.st
         mach = self.mach
         objl = self.objl
+        # 型を書かない `.extern` で機種の既定の型が無い（0）ものは、型の無い参照として幅で推測する
+        # （以前は型 0 を使ってリロケーションを黙って落としていた。caxx.c の lineassemble() と同じ）。
+        if src_rtype == 0 and lname in st.extern_untyped:
+            src_rtype = None
         rtype = 0
         _rtype_is_default_guess = False
         # `.reloctype` はその幅の推測の型（型を書かない `.extern` の既定の型も）を上書きし、
@@ -13022,6 +13028,10 @@ class Assembler:
                 if j >= len(line) or line[j] in (VLIW_SEP, VLIW_STOP, VLIW_SUB):
                     st.diag(_VLIW_EMPTY_SLOT_MSG, set_error=True)
                     return False, objs, idxlst, opv, j
+                # 入れ子の命令のディレクティブ（`ad !!& .org 6`）は、組む（実行する）前にエラー。
+                if line[j] == '.':
+                    st.diag(_VLIW_DIR_SLOT_MSG, set_error=True)
+                    return False, objs, idxlst, opv, j
                 if trk:
                     self.vliw_proc._track_slot((level << 20) + (len(objs) << 12))
                 k = len(objs)
@@ -13261,6 +13271,8 @@ class Assembler:
         # この段で積むものの頭（関数が欄を動かしたとき _sub_probe() が付け替える）。
         sf0, rf0 = len(e.sub_fields), len(e.label_refs_seen)
         hk0, br0 = set(e.insn_reloc_hint), set(st._elf_field_breaks)
+        # この段が足す欄の境目（前からある境目と同じ番地でも別に数える。caxx.c の elf_breaks の br0 から後ろ）。
+        br_add = []
 
         def _err(msg):
             st.diag(f" error - VLIW: {msg}", set_error=True)
@@ -13376,6 +13388,7 @@ class Assembler:
                     if key in hints:
                         e.insn_reloc_hint[(key[0], nw2) if isinstance(key, tuple) else nw2] = hints[key]
             st._elf_field_breaks.add(base0 + wo + ks[0])
+            br_add.append(base0 + wo + ks[0])
         # 深い段の入れ子の語の中の欄を、この段の語の中の欄へ移す（その語はこの段の命令 j の d0 バイト目）。
         # 深い段の追加の再配置（関数がその語の前に出したワード、つまりこの段の命令 j の中）は、
         # 命令 j の中の型の欄としてこの段の語に付ける。
@@ -13403,11 +13416,16 @@ class Assembler:
                 e.sub_fields.append((base0 + wo, lname, prt, addend, (pm, 0) + tuple(pfd[2:]), nb, (),
                                      _Nest(((sms[s], swidth[s], nb, 0),), p0, piw, pfd[0])))
                 used |= pm
-        if fn and (len(out) < nb or (_w2i(out[wo:], nb, u, little) ^ w) & used):
-            return self._sub_probe(level, fn, w, out, base0, wo, bits, used, gpre, sf0, rf0, hk0, br0)
+        if fn and used:
+            # 関数が語を出すときは、欄のビットを 1 つずつ変えて行き先を確かめる。出力の最後の nb ワードの欄の
+            # ビットが語と同じ値でも、関数が差し込んだほかのビットが偶然同じ値なだけのことがある（2026-12-10 まで
+            # 値だけで比べていて、RELA で消す欄のビットを取り違えた）。caxx.c の sub_relocs() と同じ。
+            same = len(out) >= nb and not ((_w2i(out[wo:], nb, u, little) ^ w) & used)
+            return self._sub_probe(level, fn, w, out, base0, wo, bits, used, gpre, sf0, rf0, hk0, br0, br_add,
+                                   same)
         return True
 
-    def _sub_probe(self, level, fn, w, out, base0, wo, bits, used, gpre, sf0, rf0, hk0, br0):
+    def _sub_probe(self, level, fn, w, out, base0, wo, bits, used, gpre, sf0, rf0, hk0, br0, br_add, same=False):
         """段 level の入れ子のバンドルの関数が欄のビットを動かしたとき、欄と参照を出力の本当の位置へ移す
         （caxx.c の sub_probe()）。
 
@@ -13416,6 +13434,9 @@ class Assembler:
         置いて積んだ欄（e.sub_fields の sf0 から）は、欄のビットの行き先を含むワードの並びの頭へ移し、語から
         欄のビットを拾う並び（_Nest の段のマスクの代わりの位置の並び）を外に足す。型の無い参照（label_refs_seen の
         rf0 から）は、語のワードのビットがそのまま出力の 1 ワードへ移るときだけ、そのワードへ付け替える。
+        欄の境目は br0（前からある境目）を残し、br_add（この段が足した境目）を参照と一緒に動かす。
+        same（最後の nb ワードの欄のビットが語と同じ値）なら、どのビットも語のそのビットに出るときは何も動かさない
+        （語はそのまま出力の最後にある）。
         """
         st = self.state
         e = st.elf
@@ -13457,6 +13478,8 @@ class Assembler:
         finally:
             st.mini_globals = gpost
             sys.setrecursionlimit(saved_reclimit)
+        if same and all(d == (wo + (b // u if little else nb - 1 - b // u), b % u) for b, d in dest.items()):
+            return True
 
         def _wbit(k, nw):
             # nw ワードの並びのワード k の、値の中のシフト量。
@@ -13502,7 +13525,9 @@ class Assembler:
             mv = lambda p: moved.get(p, p)
             e.insn_reloc_hint = {(((k[0], mv(k[1])) if isinstance(k, tuple) else mv(k)) if k not in hk0 else k): v
                                  for k, v in e.insn_reloc_hint.items()}
-            st._elf_field_breaks = {b if b in br0 else mv(b) for b in st._elf_field_breaks}
+            # 前からある境目は残し、この段が足した境目を動かす（外の束のスロットの頭と同じ番地の境目も。
+            # 以前は集合の上で 1 つに潰れて動かず、隣り合う型の無い参照が 1 つの欄に束ねられて落ちた）。
+            st._elf_field_breaks = set(br0) | {mv(b) for b in br_add}
         return True
 
     def lineassemble2(self, line, idx):
@@ -13876,6 +13901,12 @@ class Assembler:
     def _lineassemble_rest(self, line):
         """lineassemble() のラベルの後ろ（`!!` の分解・テキスト置換モード・-o のリロケーション）。"""
         st = self.state
+        # 束の先頭のスロットのディレクティブ（`.org 6 !! ad ...`）も、2 つ目以降のスロットと同じくエラー。
+        # 組むとディレクティブを実行してしまう（以前は黙って空のスロットにし、`.org` は束の後ろにだけ効いた）
+        # ので、組む前に見る（caxx.c の lineassemble_rest()）。
+        if line.lstrip(' \t')[:1] == '.' and StringUtils.get_param_to_eon(line, 0)[1] < len(line):
+            st.diag(_VLIW_DIR_SLOT_MSG, set_error=True)
+            return False
         # 命令の数（`!!!`）。束の途中の停止 `!!!! !!` の間の空白は数えない。
         _vparts = line.replace(VLIW_STOP, VLIW_SEP).split(VLIW_SEP)
         st.vliw.cnt = sum(1 for _p in _vparts if _p.strip(' ') != '')

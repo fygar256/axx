@@ -42,6 +42,8 @@ defer macro-reset-pass ( -- )
 
 : empty-slot-msg ( -- a u ) s"  error - VLIW: empty slot in the packet (nothing before or after a '!!')." ;
 : no-vliw-msg ( -- a u ) s"  error - '!!' separates VLIW slots, but the pattern file has no .vliw." ;
+: dir-slot-msg ( -- a u )
+  s"  error - directives (e.g. .section/.endsection/.INCLUDE) are not allowed inside VLIW slots (the packet's PC has not advanced yet at this point in the packet)." ;
 
 : lead-ws ( a u -- n ) { a u } 0 { k }
   begin k u < if a k + c@ dup 32 = swap 9 = or else false then while k 1+ to k repeat k ;
@@ -52,6 +54,10 @@ defer macro-reset-pass ( -- )
 : first-vliw? ( a u -- f ) lstrip-tab dup 0> if drop c@ vliw-sep? else 2drop false then ;
 : first-brk? ( a u -- f ) lstrip-tab dup 0> if drop c@ vliw-brk? else 2drop false then ;
 : first-sub? ( a u -- f ) lstrip-tab dup 0> if drop c@ VLIW-SUB-C = else 2drop false then ;
+\ 束の先頭のスロットのディレクティブか (`.org 6 !! ad ...`。. で始まり、スロットの後ろに区切りが続く)
+: dir-slot? ( a u -- f )
+  2dup lstrip-tab dup 0> if drop c@ 46 = else 2drop false then
+  if dup >r 0 p-eon nip nip r> < else 2drop false then ;
 
 : textmode-label? ( -- f )
   textmode @ 0= if false exit then
@@ -121,6 +127,9 @@ defer lineassemble-rest ( la lu -- flag )
   lf ;
 \ lineassemble のラベルの後ろ (!! の分解・テキスト置換モード・-o のリロケーション)
 : lineassemble-rest-impl ( la lu -- flag ) { la lu }
+  \ 束の先頭のスロットのディレクティブ (`.org 6 !! ad ...`) も、2 つ目以降のスロットと同じくエラー。組むと
+  \ ディレクティブを実行してしまうので、組む前に見る (axx.py の _lineassemble_rest() と同じ)
+  la lu dir-slot? if dir-slot-msg diag-e false exit then
   la lu vliw-parts vliw-cnt !  0 vliw-slot !
   0 vliw-pos !  false vliw-pos-used !  -1 vposmap-n !  vlv-reset
   0 nsnap !

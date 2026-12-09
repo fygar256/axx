@@ -1,0 +1,21 @@
+/* vliwprobebr.axx -- 関数が語のバイトを入れ替える入れ子のバンドル（4.7 節）の、隣り合う型の無い参照。外の束の
+/* 2 つ目のスロットの入れ子に、同じラベルを読む 1 バイトの参照を 2 つ並べる。関数がバイトを入れ替えても、参照は
+/* 1 バイトの欄 2 つのまま（paxx は 2026-12-10 まで、スロットの頭と同じ番地の欄の境目を失って 2 バイトの欄に
+/* 束ね、2 バイトの型が無いので黙って落としていた）。vliwprobebr.s で組む。型の番号はテスト用。
+.bits::8
+.elfmachine::164::HEXAGON
+.elfclass::32
+.elfrela::1
+.elftype::abs32::6::4
+.elftype::abs8::8::1
+.elfwidth::4::abs32
+.elfwidth::1::abs8
+.elfextern::abs32
+.vliw::256::8::0::0::var
+.vliwsub::16::8::0::0xff,0xff00::sf
+.epic::1,1::0
+.func sf(w, n, c)
+.return [(w >> 8) & 0xff, w & 0xff]
+.endfunc
+P !a :: :: a :: 1
+W !a :: :: a,a>>8,a>>16,a>>24

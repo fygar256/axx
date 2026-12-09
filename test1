@@ -325,6 +325,9 @@ caxx $TP/vliwjunk3.axx $TS/vliwjunk3.s -o b348 2>&1 | grep -v '^elf: wrote ' > b
 caxx $TP/vliwjunkok.axx $TS/vliwjunkok.s -b b349
 caxx $TP/vliwmaskerr.axx $TS/vliwmaskerr.s -b b350 2>&1 | grep -v '^raw: wrote ' > b350e
 caxx $TP/vliwunorderr.axx $TS/vliwunord.s -b b351 2>&1 | grep -v '^raw: wrote ' > b351e
+caxx $TP/vliwsubtpl.axx $TS/vliwsubtpl.s -b b352
+caxx $TP/vliwprobebr.axx $TS/vliwprobebr.s -o b353
+caxx $TP/vliwprobeins.axx $TS/vliwprobeins.s -o b354
 
 # 中核 16 組を他のオプションでも突き合わせる。-b だけでは ELF 出力・DWARF・
 # リスティング・テキスト出力の経路が一度も比較されない。
@@ -693,6 +696,9 @@ paxx $TP/vliwjunk3.axx $TS/vliwjunk3.s -o a348 2>&1 | grep -v '^elf: wrote ' > a
 paxx $TP/vliwjunkok.axx $TS/vliwjunkok.s -b a349
 paxx $TP/vliwmaskerr.axx $TS/vliwmaskerr.s -b a350 2>&1 | grep -v '^raw: wrote ' > a350e
 paxx $TP/vliwunorderr.axx $TS/vliwunord.s -b a351 2>&1 | grep -v '^raw: wrote ' > a351e
+paxx $TP/vliwsubtpl.axx $TS/vliwsubtpl.s -b a352
+paxx $TP/vliwprobebr.axx $TS/vliwprobebr.s -o a353
+paxx $TP/vliwprobeins.axx $TS/vliwprobeins.s -o a354
 
 paxx $P/4004.axx $S/4004.s -o a31
 paxx $P/z80.axx $S/z80.s -o a32
@@ -1017,6 +1023,9 @@ check a348e b348e
 check a349 b349
 check a350e b350e
 check a351e b351e
+check a352 b352
+check a353 b353
+check a354 b354
 
 if [ $FAIL -eq 0 ]; then
     echo "test all passed"

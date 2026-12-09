@@ -1,0 +1,24 @@
+/* vliwprobeins.axx -- 関数が語の中にバイトを差し込む入れ子のバンドル（4.7 節）の型の欄（RELA）。差し込んだ 0x77 の
+/* 下位 6 ビットが、出力の最後の 2 バイトを語とみなしたときの欄のビットと偶然同じ値になる。axx は欄のビットを
+/* 1 つずつ変えて行き先を確かめ、欄のビットのある出力のバイトに付けてそこを 0 にする（2026-12-10 まで値だけで
+/* 比べて取り違え、差し込んだ 0x77 のビットを消して欄を残していた）。vliwprobeins.s で組む。型の番号はテスト用。
+.bits::8
+.elfmachine::164::HEXAGON
+.elfclass::32
+.elfrela::1
+.elftype::abs32::6::4
+.elftype::f6::30::1
+.elffield::f6::0x3f
+.elfwidth::4::abs32
+.elfextern::abs32
+.vliw::256::8::0::0::var
+.vliwsub::16::8::0::0xff,0xff00::sf
+.epic::{1,2},{1,2}::0
+.func sf(w, n, c)
+.return [w & 0xff, 0x77, (w >> 8) & 0xff]
+.endfunc
+.reloc::f::f6
+F !f :: :: 0xc0|(f&0x3f) :: 2
+.clrreloc::f
+X !a :: :: a :: 1
+W !a :: :: a,a>>8,a>>16,a>>24

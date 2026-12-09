@@ -235,7 +235,9 @@ variable d-raw-q 4 cells allot
 
 : data-type0 ( -- )
   0 d-rtype !  false d-guess !
-  g-na @ g-nu @ lab-find src-rtype { srt }
+  g-na @ g-nu @ lab-find src-rtype
+  \ 型を書かない .extern で機種の既定の型が無い (0) ものは、型の無い参照として幅で推測する (axx.py と同じ)
+  dup 0= g-na @ g-nu @ extern-untyped om-find 0<> and if drop -1 then { srt }
   nbytes ovr@ { ovr }
   h-forced @ 0>= if h-forced @ d-rtype ! exit then
   srt 0>= ovr 0<> g-na @ g-nu @ extern-untyped om-find 0<> and 0= and if
@@ -794,8 +796,20 @@ MAXREFS cells lazy pr-from  MAXREFS cells lazy pr-to
   loop
   nmv 0 ?do pr-to i cells + @ sr-rf0 @ i + ref@ 2 cells + ! loop
   true ;
+\ どの欄のビットも語のそのビットに出たか (語はそのまま出力の最後の nb ワードにある)
+variable pr-same
+: pr-ident? ( -- f )
+  true
+  VG-SBITS vgs @ 0 ?do
+    sr-used i q-bit if
+      i bts @ / endian-big @ if sr-nb @ 1- swap - then sr-wo @ + pr-dw i cells + @ <>
+      i bts @ mod pr-db i cells + @ <> or if drop false leave then
+    then
+  loop ;
+\ pr-same (最後の nb ワードの欄のビットが語と同じ値) なら、どのビットも語のそのビットに出るときは何も動かさない
 : sr-probe ( wq -- ok )
   pr-run 0= if false exit then
+  pr-same @ if pr-ident? if true exit then then
   nsubf @ sr-sf0 @ ?do i subf@ pr-field 0= if false unloop exit then loop
   pr-refs ;
 : sub-relocs-impl ( wq base0 -- ok ) { wq base0 }
@@ -816,16 +830,19 @@ MAXREFS cells lazy pr-from  MAXREFS cells lazy pr-to
   sr-err @ if false exit then
   sr-deeper
   sr-err @ if false exit then
-  VG-FNU vgs @ if
-    nobj @ sr-nb @ < if true else
+  \ 関数が語を出すときは、欄のビットを 1 つずつ変えて行き先を確かめる。出力の最後の nb ワードの欄のビットが語と
+  \ 同じ値でも、関数が差し込んだほかのビットが偶然同じ値なだけのことがある (axx.py の _sub_relocs() と同じ)
+  VG-FNU vgs @ sr-used q-zero? 0= and if
+    nobj @ sr-nb @ < if false else
       q0 { wout }
       sr-nb @ 0 ?do
         sr-wo @ i + obj-q @ vwm and qun { by }
         endian-big @ 0= if by i bts @ * qshl wout qor to wout else wout bts @ qshl by qor to wout then
       loop
-      wout wq qxor sr-used qand q-zero? 0=
+      wout wq qxor sr-used qand q-zero?
     then
-    if wq sr-probe exit then
+    pr-same !
+    wq sr-probe exit
   then
   true ;
 bind sub-relocs-impl vliw-subrel

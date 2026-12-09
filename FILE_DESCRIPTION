@@ -476,6 +476,13 @@ vliwjunkok.axx                      blanks in the declaration fields: inside
                                     between } and , of index sets
 vliwmaskerr.axx                     a .vliwlayout mask beyond the bundle bits
                                     of .vliw
+vliwprobebr.axx                     adjacent untyped references in a nested
+                                    bundle whose function swaps the bytes
+vliwprobeins.axx                    a field type in a nested bundle whose
+                                    function inserts a byte into the word
+vliwsubtpl.axx                      !!# and !!! (the outer bundle's values) in
+                                    the template of a nested bundle, and
+                                    !!#(1), !!@(1), !!!(1) in a level-2 one
 vliwpos.axx                         !!@, the position after a .epic order
                                     reorders the bundle: a bundle assembled
                                     again when its sequence changes, a list
@@ -1122,7 +1129,7 @@ vliw_err.s                          for vliw.axx: empty slots and a packet
                                     a !! line followed by an empty slot and a
                                     last line ending with !!; the .equ error
                                     for text after the argument shows !! as
-                                    written
+                                    written; a directive in the first slot
 vliwslot.s                          for vliwslot.axx and vliwslote.axx: !!#
                                     in bundles written on one line, with a
                                     trailing !! and with a leading !!, and
@@ -1145,8 +1152,8 @@ vliwgen_err.s                       for vliwgen.axx and vliwdir_err.axx: a
 vliwsub.s                           for vliwsub.axx and vliwsubn.axx: nested
                                     bundles in var packets
 vliwsub_err.s                       for vliwsub.axx: too many instructions in
-                                    a nested bundle, lines outside their scope
-                                    and empty slots
+                                    a nested bundle, lines outside their scope,
+                                    empty slots and directives in slots
 vliwreloc.s                         for vliwreloc.axx, vliwrelocp.axx,
                                     vliwrelocf.axx and vliwrelocx.axx:
                                     absolute and PC-relative references to an
@@ -1184,6 +1191,10 @@ vliwjunk.s                          for vliwjunk.axx and vliwjunk2.axx
 vliwjunk3.s                         for vliwjunk3.axx
 vliwjunkok.s                        for vliwjunkok.axx
 vliwmaskerr.s                       for vliwmaskerr.axx
+vliwprobebr.s                       for vliwprobebr.axx (-o)
+vliwprobeins.s                      for vliwprobeins.axx (-o)
+vliwsubtpl.s                        for vliwsubtpl.axx: nested bundles in
+                                    different slots of the outer bundle
 vliwpos.s                           for vliwpos.axx: bundles of two and three
                                     instructions, reordered and not
 vliwsub2.s                          for vliwsub2.axx: a second-level nested

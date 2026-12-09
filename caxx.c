@@ -2983,6 +2983,8 @@ static AXX_UNUSED void bufmap_free(BufMap*m){
 #define VLIW_STOP_CHAR ((char)0xFF)
 /* `!!&`: 入れ子のバンドル（`.vliwsub`）の中の命令の区切り。axx.py の VLIW_SUB。 */
 #define VLIW_SUB_CHAR  ((char)0xF9)
+/* スロットの終わりの印（strpbrk の集合。axx.py の get_param_to_eon() が止まる文字）。 */
+#define VLIW_SLOT_ENDS "\xFE\xFF\xF9"
 /* 書き方の誤った `!!&`（`!!&&`、`!!&(0)` など）。行を組む前にエラーにする。axx.py の VLIW_BADSUB。 */
 #define VLIW_BADSUB_CHAR ((char)0xF8)
 /* ソース行の `\ ` と `\<TAB>`。空白の読み飛ばしと潰しを受けない 1 文字の文字で、
@@ -2995,6 +2997,9 @@ static AXX_UNUSED void bufmap_free(BufMap*m){
 #define VLIW_NO_VLIW_MSG " error - '!!' separates VLIW slots, but the pattern file has no .vliw.\n"
 #define VLIW_BADSUB_MSG " error - a nested bundle separator is written '!!&' (level 1) or '!!&(n)' (level n, 1 to 255).\n"
 #define VLIW_NO_SUB_MSG " error - '!!&' joins the instructions of a nested bundle, but the pattern file has no .vliwsub.\n"
+/* スロットのディレクティブの診断。axx.py の _VLIW_DIR_SLOT_MSG と同じ文面。 */
+#define VLIW_DIR_SLOT_MSG " error - directives (e.g. .section/.endsection/.INCLUDE) are not allowed inside VLIW " \
+    "slots (the packet's PC has not advanced yet at this point in the packet).\n"
 #define EXP_PAT  0
 #define EXP_ASM  1
 
@@ -17650,7 +17655,8 @@ static int sub_call(Assembler *asmb, MiniFunc *f, uint256_t w, IntVec *out, int 
 }
 
 static int sub_probe(Assembler *asmb, const char *dname, const VliwSub *d, uint256_t w, const IntVec *out,
-                     int base0, int wo, uint256_t used, const MiniFrame *gpre, int sf0, int rf0, int br0);
+                     int base0, int wo, uint256_t used, const MiniFrame *gpre, int sf0, int rf0, int br0,
+                     int same);
 
 static int sub_relocs(Assembler *asmb, int level, const VliwSub *d, const int *perm, int ninst, uint256_t w,
                       const IntVec *out, int base0, const MiniFrame *gpre){
@@ -17901,10 +17907,13 @@ static int sub_relocs(Assembler *asmb, int level, const VliwSub *d, const int *p
             used = u256_or(used, pm);
         }
     }
-    if(!emsg && d->fn[0]){
+    if(!emsg && d->fn[0] && !u256_is_zero(used)){
+        /* 関数が語を出すときは、欄のビットを 1 つずつ変えて行き先を確かめる。出力の最後の nb ワードの欄の
+           ビットが語と同じ値でも、関数が差し込んだほかのビットが偶然同じ値なだけのことがある（2026-12-10 まで
+           値だけで比べていて、RELA で消す欄のビットを取り違えた）。axx.py の _sub_relocs() と同じ。 */
         uint256_t wout = out->len >= nb ? vliw_w2i(out->data + wo, nb, nb, u, !little) : u256_zero();
-        if(out->len < nb || !u256_is_zero(u256_and(u256_xor(wout, w), used)))
-            ok = sub_probe(asmb, dname, d, w, out, base0, wo, used, gpre, sf0, rf0, br0);
+        int same = out->len >= nb && u256_is_zero(u256_and(u256_xor(wout, w), used));
+        ok = sub_probe(asmb, dname, d, w, out, base0, wo, used, gpre, sf0, rf0, br0, same);
     }
 done:
     if(emsg){
@@ -17923,9 +17932,12 @@ done:
    から）、出力で変わるビットがちょうど 1 つならそれをそのビットの行き先とする。sub_relocs() が語を出力の wo
    ワード目に置いて積んだ欄（elf_subf の sf0 から）は、欄のビットの行き先を含むワードの並びの頭へ移し、語から
    欄のビットを拾う位置の並びを外の段に足す。型の無い参照（elf_refs の rf0 から）は、語のワードのビットが
-   そのまま出力の 1 ワードへ移るときだけ、そのワードへ付け替える（欄の境目 elf_breaks の br0 からも）。 */
+   そのまま出力の 1 ワードへ移るときだけ、そのワードへ付け替える（欄の境目 elf_breaks の br0 からも）。
+   same（最後の nb ワードの欄のビットが語と同じ値）なら、どのビットも語のそのビットに出るときは何も動かさない
+   （語はそのまま出力の最後にある）。 */
 static int sub_probe(Assembler *asmb, const char *dname, const VliwSub *d, uint256_t w, const IntVec *out,
-                     int base0, int wo, uint256_t used, const MiniFrame *gpre, int sf0, int rf0, int br0){
+                     int base0, int wo, uint256_t used, const MiniFrame *gpre, int sf0, int rf0, int br0,
+                     int same){
     AsmState *st = &asmb->st;
     int u = st->bts;
     uint64_t wmu = vliw_wm(u);
@@ -17962,6 +17974,13 @@ static int sub_probe(Assembler *asmb, const char *dname, const VliwSub *d, uint2
     mini_globals_copy(&g_mini_globals, &gpost);
     mini_frame_clear(&gpost);
     if(!ok) return 0;
+    if(same){
+        int ident = 1;
+        for(int b = 0; b < bits && ident; b++)
+            if(u256_bit(used, b) && (destw[b] != wo + (little ? b / u : nb - 1 - b / u) || destb[b] != b % u))
+                ident = 0;
+        if(ident) return 1;
+    }
     #define PROBE_SH(k, nw) (little ? u * (k) : u * ((nw) - 1 - (k)))
     /* 型の欄: 欄のビットの行き先を含むワードの並び [o0, o0 + N) の頭へ移し、拾う位置の並びを外の段にする */
     for(int q = sf0; q < st->elf_subf_len; q++){
@@ -18130,6 +18149,11 @@ static int sub_collect(Assembler *asmb, const char *line, int idx, int level, co
         int j = axx_skipspc(line, idx);
         if(!line[j] || line[j] == VLIW_SEP_CHAR || line[j] == VLIW_STOP_CHAR || line[j] == VLIW_SUB_CHAR){
             if(should_report_errors(st)) axx_diagf(1, 0, VLIW_EMPTY_SLOT_MSG);
+            idx = j; ok = 0; break;
+        }
+        /* 入れ子の命令のディレクティブ（`ad !!& .org 6`）は、組む（実行する）前にエラー。 */
+        if(line[j] == '.'){
+            if(should_report_errors(st)) axx_diagf(1, 0, VLIW_DIR_SLOT_MSG);
             idx = j; ok = 0; break;
         }
         if(trk) vliw_track_slot(st, (level << 20) + (objs->len << 12), 0);
@@ -18677,11 +18701,7 @@ static int vliwprocess(Assembler *asmb, const char *line, IntVec *idxs_in, IntVe
                   return 0;
               }
               if(_peek<slen && line[_peek]=='.'){
-                  if(should_report_errors(st)){
-                      axx_diagf(1, 0, " error - directives (e.g. .section/.endsection/.INCLUDE) "
-                                 "are not allowed inside VLIW slots (the packet's PC has not "
-                                 "advanced yet at this point in the packet).\n");
-                  }
+                  if(should_report_errors(st)) axx_diagf(1, 0, VLIW_DIR_SLOT_MSG);
                   ivv_free(&objs); free(idxlst);
                   if(idx_out) *idx_out=idx;
                   return 0;
@@ -21721,6 +21741,9 @@ static void line_relocations(AsmState *st, IntVec *objlp){
             LabelEntry *_le_rt = lmap_find(&st->labels, _lname);
             int _src_rtype = (_le_rt && _le_rt->reloc_type_override >= 0)
                            ? _le_rt->reloc_type_override : -1;
+            /* 型を書かない `.extern` で機種の既定の型が無い（0）ものは、型の無い参照として幅で推測する
+               （以前は型 0 を使ってリロケーションを黙って落としていた。axx.py の _LineRelocs._guess()）。 */
+            if(_src_rtype == 0 && extern_untyped_has(st, _lname)) _src_rtype = -1;
 
             int _forced_rtype = 0;
             if(_valid[_gi].rtype > 0){
@@ -22153,6 +22176,17 @@ static int lineassemble(Assembler *asmb, const char *line_in){
 /* lineassemble() のラベルの後ろ（`!!` の分解・テキスト置換モード・-o のリロケーション）。processed は持ち主になる。 */
 static int lineassemble_rest(Assembler *asmb, char *processed){
     AsmState *st=&asmb->st;
+    /* 束の先頭のスロットのディレクティブ（`.org 6 !! ad ...`）も、2 つ目以降のスロットと同じくエラー。
+       組むとディレクティブを実行してしまう（以前は黙って空のスロットにし、`.org` は束の後ろにだけ
+       効いた）ので、組む前に見る（axx.py の _lineassemble_rest()）。 */
+    {
+        const char *_d0 = processed;
+        while(*_d0==' '||*_d0=='\t') _d0++;
+        if(*_d0=='.' && strpbrk(_d0, VLIW_SLOT_ENDS)){
+            if(should_report_errors(st)) axx_diagf(1, 0, VLIW_DIR_SLOT_MSG);
+            free(processed); return 0;
+        }
+    }
 
     if(st->pc.w[1]||st->pc.w[2]||st->pc.w[3]){
         if(!st->pc_overflow_set || u256_gt_signed(st->pc, st->pc_overflow_max)){
