@@ -641,3 +641,27 @@ With this, every shape that axx's VLIW/EPIC handling could not yet write as a
 declaration (look-ahead, a format per bundle, `-o` on fields repacked by a
 function, 256-bit masks and a 64-bit NOP, the counts of levels inside a nested
 bundle) can now be written as declarations.
+
+---
+
+## 10. Completeness of the generalization
+
+The generalization of axx's VLIW/EPIC handling has **reached about 95%
+completeness**.
+
+It has been tried against the bundle shapes of real VLIW and EPIC machines
+(Intel Itanium, the Qualcomm Hexagon duplex, TI TMS320C6000, the NVIDIA Maxwell
+control words, Xtensa FLIX, the trailing constants of Elbrus and R600, and the
+TriMedia look-ahead). Every difference listed at the top of this document
+(ordering, templates, reordering, filling empty slots, nesting, `-o`
+relocations, a format per bundle and look-ahead) can be written as declarations
+in a pattern file. Itanium is checked against gas, Hexagon against llvm-mc and
+C6000 against tic6x-elf-as.
+
+The remaining 5% or so:
+
+| What remains | Details |
+|---|---|
+| The width of expression integers | Template values, the bit count of a nested bundle and the destination of a probed field are limited to 256 bits (expressions and mini-language integers are 256 bits). Outer bundles, masks and NOPs can be written up to 8192 bits |
+| Adding NOPs to the previous bundle | axx does not add NOPs to the previous execute packet to avoid fetch-packet boundaries as C62x and C67x do (`pack` fills NOPs only in front of a bundle) |
+| Machines that depend on run-time state | Machines such as the Mill CPU, whose operand references depend on the execution history, cannot in principle be expressed by pattern matching, which fixes the encoding of each line statically |
