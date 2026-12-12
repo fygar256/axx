@@ -658,9 +658,27 @@ relocations, a format per bundle and look-ahead) can be written as declarations
 in a pattern file. Itanium is checked against gas, Hexagon against llvm-mc and
 C6000 against tic6x-elf-as.
 
-The remaining 5% or so:
+**Most of the remaining 5% or so comes from the limited expressiveness of
+ELF.** The bundles themselves can be built in any shape by declarations, but
+when `-o` writes an ELF object, an ELF relocation can only point to a field as
+"a byte address (`r_offset`) plus a type fixed per machine". Bit positions
+inside a bundle, fields scattered across words and fields written to two
+places have no way to be expressed on the ELF side, so axx reports them as
+explicit errors.
 
-| What remains | Details |
+| Due to the limited expressiveness of ELF | Details |
+|---|---|
+| Slots not on whole words | `.vliwreloc::word` cannot put a relocation on a field of a slot that does not lie on whole words of the bundle (`r_offset` is a byte address, so it cannot point to a slot starting in the middle of a word) |
+| REL on a field crossing slots | With an expression position, REL cannot write back the addend of a field that starts in the first slot of a two-slot instruction |
+| Destinations of bits of a field repacked by a function | When probing, every bit of the field must move to exactly one bit of the output (writing it to two places or mixing it with other bits cannot be expressed by an ELF type) |
+| Untyped references | They can be attached only when the field lies on bytes of the word and those bytes stay within one word of the output |
+
+Outside ELF (the binary output of `-b` and so on), these shapes are built as
+they are.
+
+Only the following few do not depend on ELF:
+
+| Not due to ELF | Details |
 |---|---|
 | The width of expression integers | Template values, the bit count of a nested bundle and the destination of a probed field are limited to 256 bits (expressions and mini-language integers are 256 bits). Outer bundles, masks and NOPs can be written up to 8192 bits |
 | Adding NOPs to the previous bundle | axx does not add NOPs to the previous execute packet to avoid fetch-packet boundaries as C62x and C67x do (`pack` fills NOPs only in front of a bundle) |
