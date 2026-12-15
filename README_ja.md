@@ -79,6 +79,7 @@ axx は 1 文字ずつ照合するので、文法はパターンの書き手が�
 - `8080toz80.axx`: Intel 8080 のソースを Z80 の記法へ
 - `intel2att.axx`: x86-64 の Intel 構文を AT&T 構文へ（60 行が 3,437 パターンに展開されます）
 - `a64tox64_axx.axx`: AArch64 のアセンブリを x86\_64 へ。axx だけで実行ファイルまで作れます
+- `structx64.axx`: x86\_64 の構造化アセンブリ（`IF` / `ELSEIF` / `ELSE` / `ENDIF`、`WHILE` / `ENDW`、`REPEAT` / `UNTIL`、`BREAK` / `CONTINUE`）を、`x86_64.axx` でアセンブルできる命令形アセンブリへ。サンプルは `asmsrc/sample.sx` です
 
 ### VLIW、EPIC、任意のワード幅
 
@@ -148,6 +149,7 @@ make faxx                                                # または ccforth で
 | `bfsh/bf_x86_64_linux.sh run` | axx で作った Brainfuck インタプリタが `mandelbrot.bf` を描きます |
 | `aarch64tox64/testrun.sh` | AArch64 のソースを axx で x86\_64 に翻訳し、axx でアセンブルし、ld でリンクして `mandelbrot.bf` を描きます |
 | `caxx patfile/intel2att.axx asmsrc/intel2att.s -V \| as --64` | 翻訳された AT&T のテキストが、そのまま GNU as を通ります |
+| `caxx patfile/structx64.axx asmsrc/sample.sx -V` | `IF` / `WHILE` / `REPEAT` が `cmp` と条件分岐と自動生成のラベルに落ちます |
 | `caxx patfile/8080toz80.axx asmsrc/hello8080.s -V` | CP/M の hello world を Z80 の記法で。ラベル・コメント・字下げはそのまま残ります |
 | `caxx patfile/z80.axx asmsrc/z80.s -v` | アドレス・ソース行・出力バイトのリスティング |
 
@@ -228,4 +230,4 @@ LLVM の AsmMatcher は、Hexagon のニーモニックのない `r0 = r1` と�
 
 ## 貢献
 
-ARM（A32/T32）、RV32、32 ビット PowerPC のパターンファイル、それに構造化マクロや最適化は、貢献を心から歓迎している分野です。`RET :: 0xc3` という 1 行から始まる世界を、一緒に広げてください。
+ARM（A32/T32）、RV32、32 ビット PowerPC のパターンファイル、x86\_64 以外の ISA 向けの構造化アセンブリの翻訳器、関数型アセンブリの翻訳器、それに最適化は、貢献を心から歓迎している分野です。`RET :: 0xc3` という 1 行から始まる世界を、一緒に広げてください。

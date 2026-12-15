@@ -362,7 +362,7 @@ One is the part "introduce loops and branches into the pattern file and confine 
 
 The other is the part "add string literals and string operations to binary_list, enabling translation between assembly languages", realized as text templates and `.textmode` (Section 6). Though binary_list keeps its name, it already has the character of an object_list, in the sense that its output may be either bytes or text.
 
-Regarding the remaining tasks, the author notes that the pattern-data format is more intuitive and that a descriptive meta-language would require a major rewrite. He also considers that high-performance macros translating structured and functional assembly into imperative assembly, optimization features, and pattern files for ARM (A32/T32), 32-bit PowerPC and RV32 — including validation on real hardware or emulators — are too large for one person to complete, and welcomes collaborators. These are constraints of labour, not of design, and the pattern-file format is fully documented.
+Regarding the remaining tasks, the author notes that the pattern-data format is more intuitive and that a descriptive meta-language would require a major rewrite. Translation of structured assembly into imperative assembly has been realized as `structx64.axx`, an x86_64 translator written with `.textmode` and the mini language. He also considers that a translator of functional assembly into imperative assembly, optimization features, and pattern files for ARM (A32/T32), 32-bit PowerPC and RV32 — including validation on real hardware or emulators — are too large for one person to complete, and welcomes collaborators. These are constraints of labour, not of design, and the pattern-file format is fully documented.
 
 ## 13. Strengths
 

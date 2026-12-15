@@ -79,6 +79,7 @@ Put string templates in the output field and declare `.textmode`, and a pattern 
 - `8080toz80.axx`: Intel 8080 source into Z80 notation
 - `intel2att.axx`: x86-64 Intel syntax into AT&T syntax (60 lines expand to 3,437 patterns)
 - `a64tox64_axx.axx`: AArch64 assembly into x86\_64, all the way to an executable with axx alone
+- `structx64.axx`: x86\_64 structured assembly (`IF` / `ELSEIF` / `ELSE` / `ENDIF`, `WHILE` / `ENDW`, `REPEAT` / `UNTIL`, `BREAK` / `CONTINUE`) into imperative assembly that `x86_64.axx` assembles. The sample is `asmsrc/sample.sx`
 
 ### VLIW, EPIC and any word size
 
@@ -148,6 +149,7 @@ The two implementations are also checked against each other by differential fuzz
 | `bfsh/bf_x86_64_linux.sh run` | A Brainfuck interpreter built with axx draws `mandelbrot.bf` |
 | `aarch64tox64/testrun.sh` | AArch64 source translated to x86\_64 by axx, assembled by axx, linked with ld, and it draws `mandelbrot.bf` |
 | `caxx patfile/intel2att.axx asmsrc/intel2att.s -V \| as --64` | The translated AT&T text passes GNU as unchanged |
+| `caxx patfile/structx64.axx asmsrc/sample.sx -V` | `IF` / `WHILE` / `REPEAT` lowered into `cmp`, conditional jumps and generated labels |
 | `caxx patfile/8080toz80.axx asmsrc/hello8080.s -V` | A CP/M hello world in Z80 notation, labels, comments and indentation kept |
 | `caxx patfile/z80.axx asmsrc/z80.s -v` | A listing of addresses, source lines and output bytes |
 
@@ -228,4 +230,4 @@ In those 38 years VLIW, EPIC, word sizes other than 8 bits and scalable vector e
 
 ## Contributing
 
-Pattern files for ARM (A32/T32), RV32 and 32-bit PowerPC, plus structured macros and optimization, are areas where contributions are warmly welcome. Come help widen the world that starts with one line, `RET :: 0xc3`.
+Pattern files for ARM (A32/T32), RV32 and 32-bit PowerPC, structured-assembly translators for ISAs other than x86\_64, a translator for functional assembly, and optimization are areas where contributions are warmly welcome. Come help widen the world that starts with one line, `RET :: 0xc3`.

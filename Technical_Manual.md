@@ -202,9 +202,15 @@ out of the box; it is a "general assembler" in the sense of having one common
 mechanism underneath every target.
 
 It does not do the optimizations a hand-written assembler for a specific chip
-would do, and it does not translate structured or functional assembly
-constructs down into imperative form. It does have a full macro layer
-(section 7).
+would do. It does have a full macro layer (section 7).
+
+Structured assembly (constructs such as `IF` / `WHILE` / `REPEAT`) can be
+lowered into imperative assembly by a pattern file. With `.textmode` (3.18) and
+the mini language (3.15), the pattern file itself becomes a "structured
+assembly to imperative assembly" translator, and its output is assembled with
+the ISA's pattern file. The bundled `structx64.axx` does this for x86_64 (3.18,
+"Example: structured assembly to imperative assembly"). A translator that lowers
+functional assembly constructs is not bundled yet.
 
 Because the pattern file and the source file are separate, one source can be
 assembled for a different processor by swapping the pattern file, and a common
@@ -282,7 +288,9 @@ The mapping from assembly to machine code is **one-to-one** when each
 instruction line corresponds to exactly one piece of machine code (a sequence
 of words) and each piece comes from exactly one instruction line. A line is
 not expanded into a sequence of several instructions as a structured construct
-would be, and several lines do not combine into one piece of machine code.
+would be, and several lines do not combine into one piece of machine code. Structured
+constructs are lowered into a sequence of imperative lines by a translator in
+the stage before (`structx64.axx`, 3.18) and passed on from there.
 
 The mapping from assembly to machine code is a **finite static
 transformation** when it is both of the following.
@@ -4280,6 +4288,144 @@ The translated bf runs `mandelbrot.bf` and gives the same output (48 lines,
 6,240 bytes) as a reference interpreter written in C; this was checked on
 FreeBSD/amd64.
 
+#### Example: structured assembly to imperative assembly
+
+The bundled `structx64.axx` lowers x86_64 **structured assembly** into
+**imperative assembly** that `x86_64.axx` assembles as it is. Only the lines of
+structured constructs are rewritten, into `cmp`, a conditional jump and
+generated labels; every other line (ordinary instructions, labels, directives,
+comments) passes through unchanged by the `.textmode` passthrough.
+
+```sh
+caxx structx64.axx sample.sx -V > sample.s
+caxx x86_64.axx sample.s -o sample.o
+ld sample.o -o sample && ./sample ; echo $?     # 163
+```
+
+The bundled `sample.sx` is a Linux program that sums the multiples of 3 from 1
+to 20, adds 100 when the sum exceeds 15, and returns the result as its exit
+code (its comments are written in Japanese). To run it under the FreeBSD
+Linuxulator, add `brandelf -t Linux sample` after linking.
+
+**Syntax** (case-insensitive):
+
+| Construct | Meaning |
+|---|---|
+| `IF a op b` … `ELSEIF a op b` … `ELSE` … `ENDIF` | Conditional. Any number of `ELSEIF`s; `ELSE` is optional |
+| `WHILE a op b` … `ENDW` | Loop tested at the top |
+| `REPEAT` … `UNTIL a op b` | Loop tested at the bottom; exits when the condition holds |
+| `BREAK` / `CONTINUE` | Leave the innermost loop / go on to its next iteration |
+| `BREAK IF a op b` / `CONTINUE IF a op b` | Conditional `BREAK` / `CONTINUE` |
+
+- `op` is a signed comparison `==` `!=` `<` `<=` `>` `>=` or an unsigned one
+  `u<` `u<=` `u>` `u>=`.
+- `a` and `b` are written in the notation of `x86_64.axx`: registers,
+  immediates, label expressions, `[...]`, `[...]B` and
+  `BYTE` / `WORD` / `DWORD` / `QWORD [...]`. They go into `cmp a, b` spelled as
+  written.
+- Blocks nest to any depth. `BREAK` / `CONTINUE` skip over any `IF`s in between
+  and refer to the innermost `WHILE` / `REPEAT`. `CONTINUE` inside `REPEAT` goes
+  on to the `UNTIL` test.
+
+**Example of the translation** (part of `sample.sx`; the lines between `endw`
+and `repeat` are left out). The input
+
+```
+	while ecx <= 20			; i が 20 以下の間
+	  if edx != 0			; 3 の倍数でなければ
+	    inc	ecx
+	    continue
+	  endif
+	  add	ebx, ecx
+	  inc	ecx
+	endw
+	repeat
+	  inc	edi
+	  break if edi u>= 1000
+	until DWORD [rsi] u< 1
+```
+
+becomes
+
+```
+	
+_S1_cont:
+	cmp ecx, 20
+	jg _S1_end ; i が 20 以下の間
+	  cmp edx, 0
+	je _S2_0 ; 3 の倍数でなければ
+	    inc ecx
+	    jmp _S1_cont
+	  
+_S2_0:
+_S2_end:
+	  add ebx, ecx
+	  inc ecx
+	jmp _S1_cont
+_S1_end:
+	
+_S4_top:
+	  inc edi
+	  cmp edi, 1000
+	jae _S4_end
+	
+_S4_cont:
+	cmp DWORD [rsi], 1
+	jae _S4_top
+_S4_end:
+```
+
+`IF` / `WHILE` / `UNTIL` jump over a clause on the **inverted** condition (`jg`
+for `<=`), and `BREAK IF` / `CONTINUE IF` jump on the condition **as written**.
+Labels have the form `_S<block number>_<name>`, where the name is the clause
+number of an `IF` (`0`, `1`, …) or `end`, and `cont`, `top` or `end` for a
+loop. The source comments and indentation stay before and after the rewritten
+text.
+
+**How it is written:**
+
+- **The block stack is mini-language globals.** The arrays `sid` (block
+  number), `skind` (kind: IF, WHILE, REPEAT, IF after ELSE) and `spart` (which
+  clause of an IF), declared with `.let` (3.15), keep their values from line to
+  line, so `IF` pushes a block and `ENDIF` pops it.
+- **One line produces several lines.** The `binary_list` of each construct
+  calls a function with `.call`, and the function returns a string containing
+  `"\n"`. In text replacement mode the returned string becomes the text (see
+  "A string returned by `.call`" above). An axx label can only stand at the
+  start of a line, so output that begins with a label begins with a newline;
+  that is why empty lines appear in the output.
+- **Operands keep their spelling.** The sub table `.sub::opd` (3.7.2) lists the
+  operand shapes (`!La`, `[!La]` and `[!La]` with a size keyword), and
+  `!S{{opd}}a` captures the whole operand. `.exp(a)` returns the spelling as
+  written for any capture, and that is what the functions receive.
+- **The per-operator patterns are generated by the macro layer.** The pairs of
+  10 operators and 6 conditional constructs are generated with `!def` / `!while`
+  (7). Its 29 lines expand into 83 patterns (`caxx structx64.axx -p out.axx`
+  shows them).
+- **Mismatched blocks are errors.** `.error` (3.14) attaches messages to codes
+  90 to 94, and the functions `.raise` them.
+
+```
+Line 1 Error code 91 ENDIF without IF:
+Line 2 Error code 94 BREAK/CONTINUE outside loop:
+```
+
+| Code | Message | When |
+|---|---|---|
+| 90 | `ELSEIF/ELSE without IF` | `ELSEIF` / `ELSE` outside an `IF` (or after its `ELSE`) |
+| 91 | `ENDIF without IF` | `ENDIF` whose innermost block is not an `IF` |
+| 92 | `ENDW without WHILE` | `ENDW` whose innermost block is not a `WHILE` |
+| 93 | `UNTIL without REPEAT` | `UNTIL` whose innermost block is not a `REPEAT` |
+| 94 | `BREAK/CONTINUE outside loop` | `BREAK` / `CONTINUE` outside any loop |
+
+A block still open at the end of the file is not detected. If an `ENDIF` or
+the like is missing, that block's labels are never written, and the next stage,
+`x86_64.axx`, reports an undefined label.
+
+To carry this to another ISA, replace the `cmp` in the function `cj`, the
+conditional jumps in the arrays `jinv` / `jpos`, and the spelling of `jmp`. The
+block stack and the labelling scheme stay as they are.
+
 ### 3.19 `.unordered` — order-independent directives
 
 ```
@@ -6847,6 +6993,7 @@ The x86_64 pattern file is also maintained separately at
 | **endsub.axx** | 1.2 KB | 20 | **endsub.s** | closing a `.sub` block with `.endsub` (3.7.2); test only |
 | **intel2att.axx** | 12 KB | 60 (3,437 expanded) | **intel2att.s** | x86-64 Intel to AT&T source translator; `.textmode`, `!Y`, `!L` and macro-layer pattern generation (3.18). The translated text assembles with GNU as |
 | **a64tox64_axx.axx** | 32 KB | 152 (1,903 expanded) | **bf_aarch64.s** | AArch64 to x86_64 source translator whose output `x86_64.axx` assembles; uses the runtimes `a64rt_axx.s` (Linux) and `a64rt_axx_freebsd.s` (FreeBSD) and the declaration file `a64ext.s` (3.18) |
+| **structx64.axx** | 7.6 KB | 29 (83 expanded) | **sample.sx** | x86_64 structured assembly (`IF`, `WHILE`, `REPEAT`, `BREAK`, `CONTINUE`) to imperative assembly translator whose output `x86_64.axx` assembles; keeps the block stack in mini-language globals and writes multi-line strings returned by `.call` (3.18) |
 | **epicsketch.axx** | 542 B | 16 | **vliw.s**, **vliwcont.s**, **vliwint.s** | Sketch of an Itanium-style EPIC (`.epic` indexes and templates); test only (formerly `itanium.axx`) |
 | **hexagon.axx** | 526 KB | 6,635 | **hexagon.s**, **hexagon_reloc.s**, **hexagon_err.s**, **hexagon_dup.s**, **hexagon_dup_err.s** | Qualcomm Hexagon V5 to V73 scalar instructions (not HVX): 1,688 instructions, 147 aliases and 21 pseudo instructions, packets with `!!`, parse bits, constant extenders, new-value operands, `:endloop` and explicit duplexes `!!&` through `.vliwsub` with their constant extenders (section 4.9). `-o` gives ELF32 (RELA, `R_HEX_*`). Generated from the LLVM 19 instruction tables, every row checked against llvm-mc 19, linked with ld.lld 19 |
 | **c6000.axx** | 1,398 KB | 6,078 | **c6000.s**, **c6000_reloc.s**, **c6000_op.s**, **c6000_err.s**, **c6000_compact.s**, **c6000_compact_err.s** | TI TMS320C6000 (C674x: the 32-bit instructions of the C62x, C64x, C64x+, C67x and C67x+, and the compact 16-bit instructions of the C64x+): 415 entries and 235 mnemonics, execute packets with `!!`, the p bit, predicates, PREFER ranks, the SPLOOP ii and SPMASK, gas's operators such as `$GOT`, the check for a functional unit used twice, and the header-based fetch packets of `.compact` (section 4.10). `-o` gives ELF32 (RELA, `R_C6000_*`). Generated from the binutils 2.43.1 instruction table, every line checked against tic6x-elf-as 2.43.1, linked with tic6x-elf-ld |
@@ -7168,10 +7315,15 @@ in all (Appendix B lists what each pair compares).
 
 ### D.1 Not implemented
 
-Pattern files plus advanced structured macros and optimization would make this
-a considerably more capable system, but covering the full range of
-structured-assembly macro constructs is more than one person can do. If someone
-wants to take it on, I would be glad to see it.
+Structured assembly is realized for x86_64 by the translator `structx64.axx`
+(3.18). It lowers `IF` / `ELSEIF` / `ELSE` / `ENDIF`, `WHILE` / `ENDW`,
+`REPEAT` / `UNTIL` and `BREAK` / `CONTINUE` (also conditional) into imperative
+assembly. It extends to other ISAs in the same shape by replacing the spelling
+of the comparison and the conditional jumps.
+
+What remains is a translator that lowers functional assembly constructs into
+imperative form, and optimization. With these it would become a still more
+capable system. If someone wants to take it on, I would be glad to see it.
 
 ### D.2 The axx2 concept
 
@@ -7222,9 +7374,9 @@ makes compatibility with a general disassembler harder.
   implementations follow it.
 - Constants are currently limited to quadruple precision, which is a Python 3
   limitation. It would be good if Python 4 handled quad precision natively.
-- The macro layer is built in, but covering every assembly language would need
-  a stronger macro processor — one that lowers functional and structured
-  assembly constructs into imperative form.
+- The macro layer is built in. Structured assembly can be lowered into
+  imperative form by a `.textmode` translator (`structx64.axx`, 3.18). One that
+  lowers functional assembly constructs is still to come.
 - Assemblers were originally built to make machine code readable by humans. Now
   that AI writes code, a generalized assembler covering both assembly language
   and the machine seems worth having — and generating pattern files for large
