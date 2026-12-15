@@ -1,0 +1,312 @@
+/* ===================================================================== */
+/*  structx64.axx -- x86_64 構造化アセンブリ -> 命令形アセンブリ 変換器 */
+/* */
+/*  使い方: */
+/*    axx structx64.axx prog.sx -V > prog.s */
+/*    axx x86_64.axx prog.s -o prog.o */
+/*    ld prog.o -o prog */
+/* */
+/*  構造化構文（大文字小文字は区別しない）: */
+/*    IF   a op b   /  ELSEIF a op b  /  ELSE  /  ENDIF */
+/*    WHILE a op b  /  ENDW */
+/*    REPEAT        /  UNTIL a op b */
+/*    BREAK  /  CONTINUE */
+/*    BREAK IF a op b  /  CONTINUE IF a op b */
+/* */
+/*  op（符号付き）: ==  !=  <  <=  >  >= */
+/*  op（符号なし）: u<  u<=  u>  u>= */
+/*  a, b: レジスタ・即値・ラベル式・[...]・[...]B・BYTE/WORD/DWORD/QWORD [...] */
+/*        （x86_64.axx の記法のまま書く） */
+/* */
+/*  変換は「cmp a, b」+「条件分岐」+「自動生成ラベル _S<番号>_...」。 */
+/*  構造化構文以外の行は .textmode によりそのまま素通しされる。 */
+/*  axx はラベルを行頭にしか置けないので、ラベルで始まる出力は改行から始める。 */
+/* ===================================================================== */
+
+.textmode
+
+.error::90::"ELSEIF/ELSE without IF"
+.error::91::"ENDIF without IF"
+.error::92::"ENDW without WHILE"
+.error::93::"UNTIL without REPEAT"
+.error::94::"BREAK/CONTINUE outside loop"
+
+/* --------------------------------------------------------------------- */
+/*  オペランド: 書かれた綴りをそのまま拾う */
+/* --------------------------------------------------------------------- */
+.sub::opd
+BYTE \[!La\]B::1
+WORD \[!La\]B::2
+DWORD \[!La\]B::3
+QWORD \[!La\]B::4
+BYTE \[!La\]::1
+WORD \[!La\]::2
+DWORD \[!La\]::3
+QWORD \[!La\]::4
+\[!La\]B::5
+\[!La\]::5
+!La::0
+.endsub
+
+/* --------------------------------------------------------------------- */
+/*  ブロックのスタック（行をまたいで持ち越すグローバル） */
+/*    sid   : ブロック番号      skind : 0=IF 1=WHILE 2=REPEAT 3=IF(ELSE後) */
+/*    spart : IF の何番目の節か */
+/* --------------------------------------------------------------------- */
+.let nlab=0
+.let sid=[]
+.let skind=[]
+.let spart=[]
+
+/*  演算子番号 k:  0:==  1:!=  2:<=  3:<  4:>=  5:>  6:u<=  7:u<  8:u>=  9:u> */
+.let jinv=["jne","je","jg","jge","jl","jle","ja","jae","jb","jbe"]
+.let jpos=["je","jne","jle","jl","jge","jg","jbe","jb","jae","ja"]
+
+/* --------------------------------------------------------------------- */
+/*  ミニ言語の補助関数 */
+/* --------------------------------------------------------------------- */
+.func lb(id, s)
+.return "_S" + .str(id) + "_" + s
+.endfunc
+
+.func cj(a, b, j, t)
+.return "cmp " + a + ", " + b + "\n\t" + j + " " + t
+.endfunc
+
+.func push(kind)
+.global nlab, sid, skind, spart
+nlab = nlab + 1
+sid = sid + [nlab]
+skind = skind + [kind]
+spart = spart + [0]
+.return nlab
+.endfunc
+
+.func pop()
+.global sid, skind, spart
+t = .len(sid) - 1
+sid = sid[0:t]
+skind = skind[0:t]
+spart = spart[0:t]
+.return
+.endfunc
+
+/*  いちばん内側のループ（WHILE / REPEAT）の番号。無ければ 0 */
+.func inloop()
+.global sid, skind
+t = .len(sid) - 1
+.while(t >= 0)
+.if skind[t] == 1 || skind[t] == 2 .then
+.return sid[t]
+.endif
+t = t - 1
+.endwhile
+.return 0
+.endfunc
+
+/* --------------------------------------------------------------------- */
+/*  IF / ELSEIF / ELSE / ENDIF */
+/* --------------------------------------------------------------------- */
+.func s_if(a, b, k)
+.global jinv
+id = .call push(0)
+l0 = .call lb(id, "0")
+.return .call cj(a, b, jinv[k], l0)
+.endfunc
+
+.func s_elseif(a, b, k)
+.global sid, skind, spart, jinv
+t = .len(sid) - 1
+.if t < 0 .then
+.raise 90
+.return ""
+.endif
+.if skind[t] != 0 .then
+.raise 90
+.return ""
+.endif
+id = sid[t]
+p = spart[t]
+spart[t] = p + 1
+le = .call lb(id, "end")
+lp = .call lb(id, .str(p))
+ln = .call lb(id, .str(p + 1))
+c = .call cj(a, b, jinv[k], ln)
+.return "jmp " + le + "\n" + lp + ":\n\t" + c
+.endfunc
+
+.func s_else()
+.global sid, skind, spart
+t = .len(sid) - 1
+.if t < 0 .then
+.raise 90
+.return ""
+.endif
+.if skind[t] != 0 .then
+.raise 90
+.return ""
+.endif
+id = sid[t]
+p = spart[t]
+skind[t] = 3
+le = .call lb(id, "end")
+lp = .call lb(id, .str(p))
+.return "jmp " + le + "\n" + lp + ":"
+.endfunc
+
+.func s_endif()
+.global sid, skind, spart
+t = .len(sid) - 1
+.if t < 0 .then
+.raise 91
+.return ""
+.endif
+.if skind[t] != 0 && skind[t] != 3 .then
+.raise 91
+.return ""
+.endif
+id = sid[t]
+r = ""
+.if skind[t] == 0 .then
+lp = .call lb(id, .str(spart[t]))
+r = lp + ":\n"
+.endif
+.call pop()
+le = .call lb(id, "end")
+.return "\n" + r + le + ":"
+.endfunc
+
+/* --------------------------------------------------------------------- */
+/*  WHILE / ENDW */
+/* --------------------------------------------------------------------- */
+.func s_while(a, b, k)
+.global jinv
+id = .call push(1)
+lc = .call lb(id, "cont")
+le = .call lb(id, "end")
+c = .call cj(a, b, jinv[k], le)
+.return "\n" + lc + ":\n\t" + c
+.endfunc
+
+.func s_endw()
+.global sid, skind
+t = .len(sid) - 1
+.if t < 0 .then
+.raise 92
+.return ""
+.endif
+.if skind[t] != 1 .then
+.raise 92
+.return ""
+.endif
+id = sid[t]
+.call pop()
+lc = .call lb(id, "cont")
+le = .call lb(id, "end")
+.return "jmp " + lc + "\n" + le + ":"
+.endfunc
+
+/* --------------------------------------------------------------------- */
+/*  REPEAT / UNTIL */
+/* --------------------------------------------------------------------- */
+.func s_repeat()
+id = .call push(2)
+lt = .call lb(id, "top")
+.return "\n" + lt + ":"
+.endfunc
+
+.func s_until(a, b, k)
+.global sid, skind, jinv
+t = .len(sid) - 1
+.if t < 0 .then
+.raise 93
+.return ""
+.endif
+.if skind[t] != 2 .then
+.raise 93
+.return ""
+.endif
+id = sid[t]
+.call pop()
+lc = .call lb(id, "cont")
+lt = .call lb(id, "top")
+le = .call lb(id, "end")
+c = .call cj(a, b, jinv[k], lt)
+.return "\n" + lc + ":\n\t" + c + "\n" + le + ":"
+.endfunc
+
+/* --------------------------------------------------------------------- */
+/*  BREAK / CONTINUE（条件付きもあり） */
+/* --------------------------------------------------------------------- */
+.func s_jmp(s)
+id = .call inloop()
+.if id == 0 .then
+.raise 94
+.return ""
+.endif
+l = .call lb(id, s)
+.return "jmp " + l
+.endfunc
+
+.func s_jif(a, b, k, s)
+.global jpos
+id = .call inloop()
+.if id == 0 .then
+.raise 94
+.return ""
+.endif
+l = .call lb(id, s)
+.return .call cj(a, b, jpos[k], l)
+.endfunc
+
+/* --------------------------------------------------------------------- */
+/*  パターン（条件付きの構文は、演算子ごとにマクロ層で生成する） */
+/* --------------------------------------------------------------------- */
+!def op(k) {
+!if k == 0 !then {
+!return "\\=\\="
+}
+!if k == 1 !then {
+!return "\\!\\="
+}
+!if k == 2 !then {
+!return "\\<\\="
+}
+!if k == 3 !then {
+!return "\\<"
+}
+!if k == 4 !then {
+!return "\\>\\="
+}
+!if k == 5 !then {
+!return "\\>"
+}
+!if k == 6 !then {
+!return " U\\<\\="
+}
+!if k == 7 !then {
+!return " U\\<"
+}
+!if k == 8 !then {
+!return " U\\>\\="
+}
+!return " U\\>"
+}
+
+!set k = 0
+!while k < 10 {
+BREAK IF !S{{opd}}a!{op(k)}!S{{opd}}b    :: .call s_jif(.exp(a),.exp(b),!{k},"end")
+CONTINUE IF !S{{opd}}a!{op(k)}!S{{opd}}b :: .call s_jif(.exp(a),.exp(b),!{k},"cont")
+ELSEIF !S{{opd}}a!{op(k)}!S{{opd}}b      :: .call s_elseif(.exp(a),.exp(b),!{k})
+IF !S{{opd}}a!{op(k)}!S{{opd}}b          :: .call s_if(.exp(a),.exp(b),!{k})
+WHILE !S{{opd}}a!{op(k)}!S{{opd}}b       :: .call s_while(.exp(a),.exp(b),!{k})
+UNTIL !S{{opd}}a!{op(k)}!S{{opd}}b       :: .call s_until(.exp(a),.exp(b),!{k})
+!set k = k + 1
+}
+
+ELSE       :: .call s_else()
+ENDIF      :: .call s_endif()
+ENDW       :: .call s_endw()
+REPEAT     :: .call s_repeat()
+BREAK      :: .call s_jmp("end")
+CONTINUE   :: .call s_jmp("cont")

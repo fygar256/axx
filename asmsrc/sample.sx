@@ -1,0 +1,44 @@
+; sample.sx -- 構造化アセンブリのサンプル（x86_64 Linux, axx x86_64.axx 記法）
+; 1..20 のうち 3 の倍数を合計し、15 を超えたら 100 を足す。
+; 結果を終了コードとして返す。
+;
+;   axx structx64.axx sample.sx -V > sample.s
+;   axx x86_64.axx sample.s -o sample.o
+;   ld sample.o -o sample && ./sample ; echo $?     -> 163
+;
+.export _start
+.section .text
+_start:
+	xor	ebx, ebx		; 合計
+	mov	ecx, 1			; i
+	while ecx <= 20			; i が 20 以下の間
+	  mov	eax, ecx
+	  xor	edx, edx
+	  mov	esi, 3
+	  div	esi
+	  if edx != 0			; 3 の倍数でなければ
+	    inc	ecx
+	    continue
+	  endif
+	  add	ebx, ecx
+	  inc	ecx
+	endw
+	if ebx > 15
+	  add	ebx, 100
+	elseif ebx == 0
+	  mov	ebx, 1
+	else
+	  mov	ebx, 2
+	endif
+	lea	rsi, [RIP+counter]
+	mov	edi, 0
+	repeat
+	  inc	edi
+	  break if edi u>= 1000
+	until DWORD [rsi] u< 1
+	mov	edi, ebx
+	mov	eax, 60
+	syscall
+counter:
+	.dd	0
+.endsection
