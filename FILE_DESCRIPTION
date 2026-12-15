@@ -1446,6 +1446,25 @@ contin.s                            z80.axx: a \ at the end of a line joins
                                     the -v listing
 contin_inc.s                        the file contin.s takes in with !include
 contin_inc2.s                       the file contin.s takes in with .include
+multistmt.s                         z80.axx: statements joined with :: on one
+                                    line (manual chapter 5): labels in later
+                                    statements, :: inside strings, character
+                                    constants and comments, empty statements,
+                                    a .equ ::type that runs to the end of the
+                                    line, an .include and a macro in a joined
+                                    line; test1 compares the -b image and the
+                                    -v listing (one row per statement)
+multistmt_inc.s                     the file multistmt.s includes
+multistmt_elf.s                     x86_64.axx under -o: relocations of joined
+                                    statements, and .extern / .global / .equ
+                                    with ::type, which run to the end of the
+                                    line; test1 compares the object
+multistmt_text.s                    textmode.axx under -V: one line per joined
+                                    statement, the line's indentation on the
+                                    later statements and the comment on the
+                                    last; test1 compares the text
+multistmt_err.s                     z80.axx: diagnostics made per statement
+                                    of a joined line; test1 compares them
 
 -------------------------------------------------------------------------------
 bfsh/: build and run scripts for the brainfuck interpreters

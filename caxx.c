@@ -5127,6 +5127,70 @@ static int axx_vliw_lead(const char *l) {
     return (l[0]=='!' && l[1]=='!' && !(l[2]=='!' && l[3]=='!')) ? 1 : 0;
 }
 
+/* 文の頭に来ると `::` を自分の書式に使う指令（`.extern 名前::型` など）。その文は行末までで、
+   後ろの `::` では割らない（axx.py の StringUtils._STMT_REST_DIRS と同じ）。 */
+static const char *const STMT_REST_DIRS[] = {
+    ".EXTERN", ".GLOBAL", ".EXPORT", ".TYPE", ".SIZE", ".OTHER", ".COMM", ".EQU", NULL
+};
+
+/* s から始まる文が `::` を書式に使う指令で始まるか。頭の語が `:` で終わればラベルとして
+   次の語を見る。語はスペースとタブで切る（axx.py の StringUtils._stmt_rest_dir() と同じ）。 */
+static int axx_stmt_rest_dir(const char *s) {
+    while(*s==' '||*s=='\t') s++;
+    const char *w = s;
+    while(*s && *s!=' ' && *s!='\t') s++;
+    size_t n = (size_t)(s - w);
+    if(n > 1 && w[n-1]==':'){
+        while(*s==' '||*s=='\t') s++;
+        w = s;
+        while(*s && *s!=' ' && *s!='\t') s++;
+        n = (size_t)(s - w);
+    }
+    for(int k = 0; STMT_REST_DIRS[k]; k++)
+        if(strlen(STMT_REST_DIRS[k]) == n && strncasecmp(w, STMT_REST_DIRS[k], n) == 0) return 1;
+    return 0;
+}
+
+/* 行を `::` で並べた文に割る。割るのは `"..."`・文字定数（`'c'` `'\c'`）・`\` のエスケープの
+   外で、`;` コメントより前の `::` だけ。各文の頭の位置を b[]、終わりの位置を e[] に入れ、文の
+   数を返す（l の中を指すだけで書き換えない）。2 つ目からの文は頭の空白を落とす。コメントは
+   最後の文に付く。`::` を書式に使う指令で始まる文は行末まで。中身の無い文は落とす。
+   axx.py の StringUtils.split_statements() と同じ。b・e は strlen(l)/2+1 個あれば足りる。 */
+static int axx_split_statements(const char *l, int *b, int *e) {
+    int n = (int)strlen(l), cnt = 0, s = 0, i = 0, inq = 0;
+    int rest = axx_stmt_rest_dir(l);
+    while(i < n && !rest){
+        char c = l[i];
+        if(c=='\\' && i+1 < n){ i += 2; continue; }
+        if(inq){
+            if(c=='"') inq = 0;
+        } else if(c=='"'){
+            inq = 1;
+        } else if(c=='\''){
+            if(i+3 < n && l[i+1]=='\\' && l[i+3]=='\''){ i += 4; continue; }
+            if(i+2 < n && l[i+2]=='\''){ i += 3; continue; }
+        } else if(c==';'){
+            break;
+        } else if(c==':' && l[i+1]==':'){
+            b[cnt] = s; e[cnt] = i; cnt++;
+            s = i + 2;
+            while(s < n && (l[s]==' '||l[s]=='\t')) s++;
+            i = s;
+            rest = axx_stmt_rest_dir(l + s);
+            continue;
+        }
+        i++;
+    }
+    b[cnt] = s; e[cnt] = n; cnt++;
+    int k = 0;
+    for(int j = 0; j < cnt; j++){
+        int blank = 1;
+        for(int p = b[j]; p < e[j]; p++) if(l[p]!=' ' && l[p]!='\t'){ blank = 0; break; }
+        if(!blank){ b[k] = b[j]; e[k] = e[j]; k++; }
+    }
+    return k;
+}
+
 /* 空白か VLIW スロット境界まで読む。 */
 static int axx_get_param_to_spc(const char *s, int idx, char *t, size_t tsz) {
     idx=axx_skipspc(s,idx);
@@ -5637,7 +5701,7 @@ static uint256_t expr_expression_esc(Assembler *asmb, const char *s, int idx, ch
 
 static int lineassemble2(Assembler *asmb, const char *line, int idx,
                          IntVec *idxs_out, IntVec *objl_out, int *idx_out);
-static int lineassemble(Assembler *asmb, const char *line);
+static int lineassemble(Assembler *asmb, const char *line, const char *indent);
 static int lineassemble0(Assembler *asmb, const char *line);
 static void fileassemble(Assembler *asmb, const char *fn);
 
@@ -22119,7 +22183,9 @@ static void line_relocations(AsmState *st, IntVec *objlp){
    評価してから出力欄でワード列を作る。テキスト置換モードのときは、綴りを
    保ったテキストを作る経路へ回す。 */
 static int lineassemble_rest(Assembler *asmb, char *processed);
-static int lineassemble(Assembler *asmb, const char *line_in){
+/* indent は `::` で並べた 2 つ目からの文の、`.textmode` の字下げ（行の頭の空白）。NULL なら
+   文の頭の空白（axx.py の lineassemble() の indent と同じ）。 */
+static int lineassemble(Assembler *asmb, const char *line_in, const char *indent){
     AsmState *st=&asmb->st;
 
     size_t lin_len = strlen(line_in);
@@ -22129,10 +22195,11 @@ static int lineassemble(Assembler *asmb, const char *line_in){
 
     st->indent_text[0] = '\0';
     if(st->textmode){
+        const char *ip = indent ? indent : line;
         size_t _ni = 0;
-        while(line[_ni]==' ' || line[_ni]=='\t') _ni++;
+        while(ip[_ni]==' ' || ip[_ni]=='\t') _ni++;
         if(_ni > sizeof(st->indent_text)-1) _ni = sizeof(st->indent_text)-1;
-        memcpy(st->indent_text, line, _ni);
+        memcpy(st->indent_text, ip, _ni);
         st->indent_text[_ni] = '\0';
     }
 
@@ -22412,19 +22479,13 @@ static int lineassemble_rest(Assembler *asmb, char *processed){
 }
 
 /* 1 行を処理する外枠。行の前処理と診断の文脈を整える。 */
-static int lineassemble0(Assembler *asmb, const char *line){
+/* 1 文を処理する。shown は -v の一覧に出す綴り。診断の重複の抑止は文ごと
+   （axx.py の _statement0() と同じ）。 */
+static int statement0(Assembler *asmb, const char *text, const char *shown, const char *indent){
     AsmState *st=&asmb->st;
     diag_seen_clear(st);
 
-    size_t n = strlen(line);
-    char *cleaned = malloc(n + 1);
-    if(!cleaned){ perror("malloc"); exit(1); }
-    size_t w = 0;
-    for(size_t i = 0; i < n; i++)
-        if(line[i] != '\n' && line[i] != '\r') cleaned[w++] = line[i];
-    cleaned[w] = '\0';
-
-    strncpy(st->cl, cleaned, sizeof(st->cl)-1);
+    strncpy(st->cl, shown, sizeof(st->cl)-1);
     st->cl[sizeof(st->cl)-1] = '\0';
 
     int show = (st->pas==0) || ((st->pas==2) && st->verbose);
@@ -22434,12 +22495,12 @@ static int lineassemble0(Assembler *asmb, const char *line){
            axx.py の lineassemble0() の _listing_open と同じ。 */
         if(st->listing_open) printf("\n");
         printf("%016llx %s %d %s //",(unsigned long long)u256_to_u64(st->pc),
-               st->current_file, st->ln, cleaned);
+               st->current_file, st->ln, shown);
         st->listing_open = 1;
     }
     free(st->asmtext); st->asmtext=NULL;
     free(st->asmtext_disp); st->asmtext_disp=NULL;
-    int f=lineassemble(asmb,cleaned);
+    int f=lineassemble(asmb,text,indent);
     /* `.textmode` の -V は、-b に書いたバイト列をそのまま標準出力に出す（.emit の分も）。 */
     if(st->text_bytes_len){
         fwrite(st->text_bytes, 1, st->text_bytes_len, stdout);
@@ -22453,6 +22514,50 @@ static int lineassemble0(Assembler *asmb, const char *line){
     free(st->asmtext_disp); st->asmtext_disp=NULL;
     if(show && st->listing_open) printf("\n");
     if(show) st->listing_open = 0;
+    return f;
+}
+
+/* 1 行を処理する外枠。`::` で並べた文は 1 つずつ組む（行番号は同じ。axx_split_statements()）。
+   axx.py の lineassemble0() と同じ。 */
+static int lineassemble0(Assembler *asmb, const char *line){
+    AsmState *st=&asmb->st;
+    size_t n = strlen(line);
+    char *cleaned = malloc(n + 1);
+    if(!cleaned){ perror("malloc"); exit(1); }
+    size_t w = 0;
+    for(size_t i = 0; i < n; i++)
+        if(line[i] != '\n' && line[i] != '\r') cleaned[w++] = line[i];
+    cleaned[w] = '\0';
+
+    int f;
+    if(!strstr(cleaned, "::")){
+        f = statement0(asmb, cleaned, cleaned, NULL);
+    } else {
+        int *sb = malloc((w / 2 + 1) * 2 * sizeof(int));
+        if(!sb){ perror("malloc"); exit(1); }
+        int *se = sb + (w / 2 + 1);
+        int k = axx_split_statements(cleaned, sb, se);
+        if(k < 2){
+            char *t = k ? strndup(cleaned + sb[0], (size_t)(se[0] - sb[0])) : strdup("");
+            if(!t){ perror("strdup"); exit(1); }
+            f = statement0(asmb, t, cleaned, NULL);
+            free(t);
+        } else {
+            size_t ni = 0;
+            while(cleaned[ni]==' ' || cleaned[ni]=='\t') ni++;
+            char *ind = strndup(cleaned, ni);
+            if(!ind){ perror("strdup"); exit(1); }
+            f = 1;
+            for(int j = 0; j < k; j++){
+                char *t = strndup(cleaned + sb[j], (size_t)(se[j] - sb[j]));
+                if(!t){ perror("strdup"); exit(1); }
+                f = statement0(asmb, t, t, j ? ind : NULL) && f;
+                free(t);
+            }
+            free(ind);
+        }
+        free(sb);
+    }
     free(cleaned);
     st->ln++;
     return f;

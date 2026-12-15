@@ -100,11 +100,66 @@ defer macro-reset-pass ( -- )
   chk-clear-all  enumdefs om-clear  freed-subs om-clear
   lineclear-extra
   nsym-reset ;
+\ ---- `::` で並べた文 (axx.py の StringUtils.split_statements()) ----
+\ k から空白とタブを飛ばした語 a' u' と、その後ろの位置 k'
+: stmt-word ( a u k -- k' a' u' ) { a u k }
+  begin k u < if a k + c@ spc? else false then while k 1+ to k repeat
+  k { wb }
+  begin k u < if a k + c@ spc? 0= else false then while k 1+ to k repeat
+  k a wb + k wb - ;
+\ 文の頭に来ると `::` を自分の書式に使う指令か。頭の語が `:` で終わればラベルとして次の語を見る
+\ (axx.py の StringUtils._stmt_rest_dir() と同じ)
+: stmt-rest-dir? ( a u -- f ) { a u }
+  a u 0 stmt-word { wk wa wu }
+  wu 1 > if wa wu + 1- c@ 58 = else false then if a u wk stmt-word to wu to wa drop then
+  wa wu s" .EXTERN" str=ci  wa wu s" .GLOBAL" str=ci or  wa wu s" .EXPORT" str=ci or
+  wa wu s" .TYPE" str=ci or  wa wu s" .SIZE" str=ci or  wa wu s" .OTHER" str=ci or
+  wa wu s" .COMM" str=ci or  wa wu s" .EQU" str=ci or ;
+\ a の b..e が空白とタブだけか
+: span-blank? ( a b e -- f ) { a b e }
+  true e b ?do a i + c@ spc? 0= if drop false leave then loop ;
+\ 行を `::` で並べた文に割る。割るのは "..."・文字定数 ('c' '\c')・\ のエスケープの外で、`;`
+\ コメントより前の `::` だけ。文の頭と終わりの位置を sbs・ses (u 2/ 1+ セル) に入れ、中身のある
+\ 文の数を返す。2 つ目からの文は頭の空白を落とす。`::` を書式に使う指令で始まる文は行末まで
+: split-stmts ( a u sbs ses -- n ) { a u sbs ses }
+  0 0 0 false false { cnt s k inq stop }
+  a u stmt-rest-dir? { rest }
+  begin k u < rest 0= and stop 0= and while
+    a k + c@ { c }  1 { stp }
+    c 92 = k 1+ u < and if 2 to stp
+    else inq if c 34 = if false to inq then
+    else c 34 = if true to inq
+    else c 39 = if
+      k 3 + u < if a k 1+ + c@ 92 = a k 3 + + c@ 39 = and else false then if 4 to stp then
+      stp 1 = k 2 + u < and if a k 2 + + c@ 39 = if 3 to stp then then
+    else c 59 = if true to stop
+    else c 58 = k 1+ u < and if a k 1+ + c@ 58 = else false then if
+      s sbs cnt cells + !  k ses cnt cells + !  cnt 1+ to cnt
+      k 2 + to s
+      begin s u < if a s + c@ spc? else false then while s 1+ to s repeat
+      s k - to stp
+      a s + u s - stmt-rest-dir? to rest
+    then then then then then then
+    stop 0= if k stp + to k then
+  repeat
+  s sbs cnt cells + !  u ses cnt cells + !  cnt 1+ to cnt
+  0 { kk }
+  cnt 0 ?do
+    a sbs i cells + @ ses i cells + @ span-blank? 0= if
+      sbs i cells + @ sbs kk cells + !  ses i cells + @ ses kk cells + !  kk 1+ to kk
+    then
+  loop kk ;
+\ `::` で並べた 2 つ目からの文の .textmode の字下げ (行の頭の空白)。-1 なら文の頭の空白。
+\ lineassemble が読んだら戻す (文の .include の先の行に持ち越さない)
+variable stmt-ind-a  variable stmt-ind-u  -1 stmt-ind-u !
+
 defer lineassemble-rest ( la lu -- flag )
 : lineassemble ( a u -- flag ) { a u }
-  a u lead-ws { ik }
+  a u lead-ws a { ik ia }
+  stmt-ind-u @ { siu }  -1 stmt-ind-u !
+  siu 0< 0= if stmt-ind-a @ to ia siu to ik then
   indent-text sb-clear
-  textmode @ if a ik 511 min indent-text sb+ then
+  textmode @ if ia ik 511 min indent-text sb+ then
   a u normalize-ws split-comment { ca cu ma mu }
   comment-text sb-clear
   textmode @ if ma mu comment-text sb+ then
@@ -173,17 +228,14 @@ defer lineassemble-rest ( la lu -- flag )
   then ;
 bind lineassemble-rest-impl lineassemble-rest
 
-: lineassemble0 ( a u -- flag ) { a u }
-  seen-reset  ar-mark { amk }
-  a u { ra ru } 0 { k }
-  ru 1+ ar-alloc { cl } 0 to k
-  ru 0 ?do ra i + c@ dup 10 <> over 13 <> and if cl k + c! k 1+ to k else drop then loop
-  cl k { ca cu }
+\ 1 文を処理する。sa su は -v の一覧に出す綴り。診断の重複の抑止は文ごと (axx.py の _statement0())
+: statement0 ( ca cu sa su -- flag ) { ca cu sa su }
+  seen-reset
   pass @ 2 = verbose @ and pass @ 0= or { show }
   show if
     listing-open @ if cr then
     pc @ 16 hexw  32 emit
-    file@ type 32 emit line-no @ 0 .r 32 emit ca cu type s"  //" type
+    file@ type 32 emit line-no @ 0 .r 32 emit sa su type s"  //" type
     true listing-open !
   then
   asmtext-clear
@@ -197,6 +249,34 @@ bind lineassemble-rest-impl lineassemble-rest
   asmtext-clear
   show listing-open @ and if cr then
   show if false listing-open ! then
+  f ;
+
+\ 1 行を処理する外枠。`::` で並べた文は 1 つずつ組む (行番号は同じ。axx.py の lineassemble0())
+: lineassemble0 ( a u -- flag ) { a u }
+  ar-mark { amk }
+  a u { ra ru } 0 { k }
+  ru 1+ ar-alloc { cl } 0 to k
+  ru 0 ?do ra i + c@ dup 10 <> over 13 <> and if cl k + c! k 1+ to k else drop then loop
+  cl k { ca cu }
+  true { f }
+  ca cu s" ::" search nip nip 0= if
+    ca cu ca cu statement0 to f
+  else
+    cu 2/ 1+ cells { nb }
+    nb ar-alloc nb ar-alloc { sbs ses }
+    ca cu sbs ses split-stmts { n }
+    n 2 < if
+      s" "  n if 2drop ca sbs @ + ses @ sbs @ - then
+      ca cu statement0 to f
+    else
+      n 0 ?do
+        i if ca stmt-ind-a !  ca cu lead-ws stmt-ind-u ! then
+        ca sbs i cells + @ + ses i cells + @ sbs i cells + @ -
+        2dup statement0 f and to f
+        -1 stmt-ind-u !
+      loop
+    then
+  then
   1 line-no +!
   amk ar-release
   f ;

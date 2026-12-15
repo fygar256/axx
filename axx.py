@@ -2495,6 +2495,77 @@ class StringUtils:
             diag(f" warning - unterminated string literal in line: {l!r}", set_error=False)
         return code.rstrip(' \t\n\r'), ''
 
+    # 文の頭に来ると `::` を自分の書式に使う指令（`.extern 名前::型` など）。その文は行末までで、
+    # 後ろの `::` では割らない（caxx.c の STMT_REST_DIRS と同じ）。
+    _STMT_REST_DIRS = frozenset(('.EXTERN', '.GLOBAL', '.EXPORT', '.TYPE', '.SIZE',
+                                 '.OTHER', '.COMM', '.EQU'))
+
+    @staticmethod
+    def _stmt_rest_dir(l, b, e):
+        """l[b:e] の文が `::` を書式に使う指令で始まるか（頭の語が `:` で終わればラベルとして次の語を見る）。
+
+        語はスペースとタブで切る（caxx.c の axx_stmt_rest_dir() と同じ）。
+        """
+        def word(i):
+            while i < e and l[i] in ' \t':
+                i += 1
+            j = i
+            while j < e and l[j] not in ' \t':
+                j += 1
+            return l[i:j], j
+        w, j = word(b)
+        if len(w) > 1 and w[-1] == ':':
+            w, j = word(j)
+        return StringUtils.upper(w) in StringUtils._STMT_REST_DIRS
+
+    @staticmethod
+    def split_statements(l):
+        """行を `::` で並べた文に割る（caxx.c の axx_split_statements() と同じ）。
+
+        割るのは `"..."`・文字定数（`'c'` `'\\c'`）・`\\` のエスケープの外で、`;` コメントより
+        前の `::` だけ。2 つ目からの文は頭の空白を落とす（`label:` で始められる）。コメントは
+        最後の文に付く。`::` を書式に使う指令（_STMT_REST_DIRS）で始まる文は行末まで。中身の
+        無い文は落とす。`::` が無ければ [l]。
+        """
+        if '::' not in l:
+            return [l]
+        out = []
+        n = len(l)
+        b = 0
+        i = 0
+        in_dquote = False
+        rest = StringUtils._stmt_rest_dir(l, 0, n)
+        while i < n and not rest:
+            ch = l[i]
+            if ch == '\\' and i + 1 < n:
+                i += 2
+                continue
+            if in_dquote:
+                if ch == '"':
+                    in_dquote = False
+            elif ch == '"':
+                in_dquote = True
+            elif ch == '\'':
+                if i + 3 < n and l[i + 1] == '\\' and l[i + 3] == '\'':
+                    i += 4
+                    continue
+                if i + 2 < n and l[i + 2] == '\'':
+                    i += 3
+                    continue
+            elif ch == ';':
+                break
+            elif ch == ':' and l[i + 1:i + 2] == ':':
+                out.append(l[b:i])
+                b = i + 2
+                while b < n and l[b] in ' \t':
+                    b += 1
+                i = b
+                rest = StringUtils._stmt_rest_dir(l, b, n)
+                continue
+            i += 1
+        out.append(l[b:])
+        return [s for s in out if s.strip(' \t')]
+
     @staticmethod
     def vliw_continued(l, next_lead=False):
         """行が VLIW のパケットの途中で次の行へ続くなら、`;` コメントを除いた行の頭を返す。
@@ -13868,10 +13939,14 @@ class Assembler:
         self.state.asmtext_disp = '"%s"' % asmtext_escaped(txt)
         return 0, objl, True, idx
 
-    def lineassemble(self, line):
-        """ソース 1 行を処理する（ラベル・`!!` の分解・テキスト置換モード・-o のリロケーション）。"""
+    def lineassemble(self, line, indent=None):
+        """ソース 1 文を処理する（ラベル・`!!` の分解・テキスト置換モード・-o のリロケーション）。
+
+        indent は `::` で並べた 2 つ目からの文の、`.textmode` の字下げ（行の頭の空白）。
+        """
         st = self.state
-        _ind = line[:len(line) - len(line.lstrip(' \t'))][:511]
+        _ind = line[:len(line) - len(line.lstrip(' \t'))] if indent is None else indent
+        _ind = _ind[:511]
         st.indent_text = _ind if st.textmode else ''
         line = StringUtils.normalize_ws(line)
         line, _cmt = StringUtils.split_comment_asm(line)
@@ -14037,22 +14112,35 @@ class Assembler:
                 (nm, v, (w + n) if w >= 0 else w) for (nm, v, w) in self.state.elf.label_refs_seen]
 
     def lineassemble0(self, line):
-        """1 行を処理する外枠。行の前処理と診断の文脈を整える。"""
+        """1 行を処理する外枠。`::` で並べた文は 1 つずつ組む（行番号は同じ。split_statements()）。"""
+        cleaned = line.replace('\n', '').replace('\r', '')
+        stmts = StringUtils.split_statements(cleaned)
+        if len(stmts) < 2:
+            f = self._statement0(stmts[0] if stmts else '', cleaned, None)
+        else:
+            _ind = cleaned[:len(cleaned) - len(cleaned.lstrip(' \t'))]
+            f = True
+            for k, s in enumerate(stmts):
+                f = self._statement0(s, s, _ind if k else None) and f
+        self.state.ln += 1
+        return f
+
+    def _statement0(self, text, shown, indent):
+        """1 文を処理する。shown は -v の一覧に出す綴り。診断の重複の抑止は文ごと。"""
         st = self.state
         st._diag_line_seen.clear()
-        cleaned = line.replace('\n', '').replace('\r', '')
         _show = (st.relax.pas == 2 and st.verbose) or st.relax.pas == 0
         if _show:
             # 外側の行（.include）の一覧が閉じていなければここで改行する（caxx.c の listing_open）。
             if st._listing_open:
                 print("")
-            st.cl = cleaned
+            st.cl = shown
             print("%016x " % st.pc, end='')
             print(f"{st.current_file} {st.ln} {st.cl} //", end='')
             st._listing_open = True
         st.asmtext = None
         st.asmtext_disp = None
-        f = self.lineassemble(cleaned)
+        f = self.lineassemble(text, indent)
         # `.textmode` の -V は、-b に書いたバイト列をそのまま標準出力に出す（.emit の分も）。
         _tb = self.binary_writer.text_bytes
         if _tb:
@@ -14069,7 +14157,6 @@ class Assembler:
             print("")
         if _show:
             st._listing_open = False
-        st.ln += 1
         return f
 
     def register_elfdecls(self, pat):

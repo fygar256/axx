@@ -71,16 +71,16 @@ above.
 
 All three are intended to produce **byte-identical output** for the same input.
 The bundled pattern files, test sources and the `test1` script exist to check
-exactly that for Paxx and Caxx: `test1` assembles all two hundred and forty
+exactly that for Paxx and Caxx: `test1` assembles all two hundred and forty-four
 bundled pattern/source pairs with both and `cmp`s the results, three hundred and
-sixty runs on each side. Besides the `-b` images it compares the translated
+sixty-five runs on each side. Besides the `-b` images it compares the translated
 text of `-V` (the `.textmode` pairs, `exprmiss.axx`, `regress.axx`), the `.echo`
 lines written to standard error (`echo.axx`, `ministr.axx`), the diagnostics of
 the `_err.s` files and of the regression tests, the ELF objects of the
 relocation tests and the `--elfdesc` output. The sixteen core pairs are run
 under `-o`, `-m 3 -f 32 -o`, `-g -o`, `-v` and `-V` as well, so the ELF32 and
 ELF64 objects, the DWARF, the listing and the text output are compared too, for
-three hundred and ninety-seven comparisons in all. Appendix B lists them.
+four hundred and two comparisons in all. Appendix B lists them.
 
 Faxx is not run by `test1`. Where this manual says "both implementations" it
 means Paxx and Caxx, the pair `test1` checks; Faxx follows the same rules,
@@ -5612,6 +5612,35 @@ Comments start with `;`. A comment is dropped, except in text replacement mode
   (section 3.1) and files taken in with `!include` follow the same rule.
   A VLIW bundle can also go on to the next line with a `!!` at the end of the
   line or at the start of the next one, and no `\` (section 4.4).
+- **Statements joined with `::` (multi-statement lines).** One line can hold
+  several statements separated by `::`. `ld a,1 :: ld b,2 :: halt` gives the
+  same bytes as the three statements written on three lines.
+  - The statements are assembled from left to right exactly as if each stood
+    on a line of its own. They all share the line number; the `-v` listing
+    shows one row per statement, and diagnostics are made per statement (the
+    same mistake in two statements of a line is reported twice).
+  - Leading blanks of the second and later statements are dropped, so they can
+    start with a `label:` (`nop :: next: nop :: jp next`).
+  - Only a `::` outside a string `"..."`, a character constant (`':'` and the
+    like) and a `\` escape, and before the `;` comment, separates statements.
+    `.db "a::b"`, `cp ':'::nop` and `; a::b` are not split, nor is `\::`.
+  - Empty statements are dropped (`:: nop ::`, `nop :: :: halt`).
+  - Lines are split after the macro layer has expanded them, and continued
+    lines (a trailing `\`, a VLIW `!!`) after they are joined. A statement can
+    be a bundle (`a !! b !!!! :: c !! d !!!!`). Statements of the macro layer
+    (`!def` and the like) cannot be joined with `::`, but a `::` in a line a
+    macro writes does split it.
+  - A statement that starts with a directive using `::` in its own syntax —
+    `.extern`, `.global` (`.export`), `.type`, `.size`, `.other`, `.comm`
+    (section 5.6) and `label: .equ expr::type` (section 5.1) — runs to the end
+    of the line and is not split at a later `::`. Put such a directive last on
+    the line (`nop :: .extern f::pc32` is two statements; `.extern f::pc32 ::
+    nop` is one `.extern` statement and the `nop` is not assembled).
+  - Under `.textmode` (section 3.18) each statement comes out as a line of its
+    own, and the second and later statements get the indentation of the line
+    as well. The `;` comment goes with the last statement.
+  - Examples are `multistmt.s` (which includes `multistmt_inc.s`),
+    `multistmt_elf.s`, `multistmt_text.s` and `multistmt_err.s`.
 - **Escapes.** Outside a string `"..."` and a character constant `'c'`, `\` is
   the escape character of an assembly line: `\c` stands for the one character
   `c` itself, with whatever special meaning `c` would have taken away.
@@ -5622,6 +5651,7 @@ Comments start with `;`. A comment is dropped, except in text replacement mode
   | `\\` | a literal `\` (matched by `\\` in a pattern) |
   | `\ ` | a literal space: it is not merged with the blanks around it and not skipped by the matcher, so it matches only `\ ` in a pattern |
   | `\!` | a `!` that does not make `!!` / `!!!!` a VLIW separator (section 4.4) |
+  | `\:` | a `:` that does not make `::` a statement separator (`\::` is a literal `::`) |
   | `\c` (any other) | the character `c` (`\l\d \a,\2` is `ld a,2`) |
 
   A `\<TAB>` is a literal tab in the same way. `.passthru` and `.textmode`
@@ -6929,7 +6959,7 @@ The x86_64 pattern file is also maintained separately at
 
 | Pattern file | Size | `::` lines | Source | Notes |
 |---|---|---|---|---|
-| **x86_64.axx** | 4.2 MB | 28,659 | **hello.s**, **bsection.s**, **x86_64_reloc.s**, **x86_64_rex.s**, **x86_64_avx.s**, **x86_64_err.s**, **reloctype.s** | x86_64-v3: segment addressing, AVX/AVX2, BMI1/BMI2, x87, EVEX/AVX-512. From AVX on checked against llvm-mc (see the note after the table) |
+| **x86_64.axx** | 4.2 MB | 28,659 | **hello.s**, **bsection.s**, **x86_64_reloc.s**, **x86_64_rex.s**, **x86_64_avx.s**, **x86_64_err.s**, **reloctype.s**, **multistmt_elf.s** | x86_64-v3: segment addressing, AVX/AVX2, BMI1/BMI2, x87, EVEX/AVX-512. From AVX on checked against llvm-mc (see the note after the table) |
 | **x86_64m.axx** | 1.0 MB | 6,531 (28,791 expanded) | **hello.s**, **x86_64_reloc.s**, **x86_64_rex.s**, **x86_64_avx.s**, **x86_64_err.s** | x86_64-v3 written with macros. Also used by the Brainfuck demo. Expands to the same set of rows as `x86_64.axx` (identical once duplicate rows are dropped) |
 | **aarch64.axx** | 352 KB | 2,112 (9,431 expanded) | **aarch64.s**, **aarch64_reloc.s**, **aarch64_edge.s**, **aarch64_err.s** | AArch64 (A64): data processing, branches, exception generation, hints, barriers, system registers and SYS aliases, loads and stores, LSE atomics, scalar floating point, Advanced SIMD (vector and scalar) including the LD1-LD4 / ST1-ST4 structure accesses, cryptography, and the scalar extensions (PAuth, MTE, MOPS, FCMA, dot product, BFloat16, matrix multiply, LS64), and the GNU-style relocation modifiers `:lo12:`, `:pg_hi21:`, `:abs_g0:`-`:abs_g3:`, `:prel_g0:`-`:prel_g3:` and `:got:` / `:got_lo12:`, which with `-o` are emitted as relocations for the linker to fill in (`R_AARCH64_ADR_PREL_PG_HI21`, `ADD_ABS_LO12_NC`, the `LDST*_ABS_LO12_NC` family, `MOVW_UABS_G*` / `MOVW_PREL_G*`, `ADR_GOT_PAGE` and `LD64_GOT_LO12_NC`) and which with `-b` axx resolves itself, reading the GOT pair as naming the slot. With `-o` it is an AArch64 object without `-m`; a branch, `adr` or literal `ldr` to a local label of the same section is resolved in place, and the data directives (`.byte` `.hword` `.word` `.quad` `.xword` ...) take ABS / PREL relocations (`aarch64_reloc.s`, checked against llvm-mc 19). Also SVE and SVE2 -- arithmetic, shifts, compares, predicates, element counts, permutes, reductions, the whole load/store family (contiguous, replicating, non-fault, first-fault, gather, scatter, prefetch), the widening and narrowing groups, complex arithmetic and the SVE2 cryptography -- SME: streaming mode, the ZA array, and the integer, floating-point and BFloat16 outer products -- and SME2: the predicate-as-counter registers, the ZT0 lookup table, the multi-vector operations on Z registers, accumulation into the ZA array, and the multi-vector loads and stores in both their consecutive and strided forms |
 | **aarch64_logical.axx** | 9.5 KB | 76 (82 expanded) | **aarch64_logical_mini_demo.s** | The macro-layer version of the same AArch64 logical (immediate) group: the rows are generated with `!def`, and the bitmask immediate is encoded in a `binary_list` expression |
@@ -6951,14 +6981,14 @@ The x86_64 pattern file is also maintained separately at
 | **68000.axx** | 59 KB | 457 | **68000.s**, **68000_reloc.s**, **68000_err.s** | Motorola 68000. `-o` writes ELF32 M68K (RELA) without `-m`. An `.extern` with no type is `R_68K_32`; 16 / 8 bit PC relative references within the section are resolved by axx |
 | **6800.axx** | 20 KB | 271 | **6800.s**, **6800_edge.s**, **6800_err.s** | Motorola 6800 |
 | **6502.axx** | 15 KB | 202 | **6502.s**, **6502_edge.s**, **6502_err.s** | MOS 6502 |
-| **z80.axx** | 8.8 KB | 283 | **z80.s**, **z80_err.s**, **import_test.s**, **import_test_err.s**, **listinc.s**, **labelc_err.s**, **dirjunk_err.s** | Zilog Z80 |
+| **z80.axx** | 8.8 KB | 283 | **z80.s**, **z80_err.s**, **import_test.s**, **import_test_err.s**, **listinc.s**, **labelc_err.s**, **dirjunk_err.s**, **multistmt.s**, **multistmt_err.s** | Zilog Z80 |
 | **8051.axx** | 9.1 KB | 111 | **8051.s**, **8051_err.s** | Intel 8051 |
 | **8080.axx** | 6.4 KB | 113 | **8080.s**, **8080_err.s** | Intel 8080 |
 | **8048.axx** | 6.5 KB | 96 | **8048.s**, **8048_edge.s**, **8048_err.s** | Intel 8048 |
 | **4004.axx** | 5.6 KB | 53 | **4004.s**, **4004_edge.s**, **4004_err.s** | Intel 4004 |
 | **test.axx** | 1.1 KB | 40 | **test.s** | Fragments of several ISAs; test only |
 | **8080toz80.axx** | 5.7 KB | 117 | **hello8080.s** | Intel 8080 to Zilog Z80 source translator; `.textmode`, `!L` and `{{.exp()}}` (3.18) at work |
-| **textmode.axx** | 2.0 KB | 13 | **textmode.s** | `.textmode`, `!L`, `{{.exp()}}` and `;` comments (3.18); test only |
+| **textmode.axx** | 2.0 KB | 13 | **textmode.s**, **multistmt_text.s** | `.textmode`, `!L`, `{{.exp()}}` and `;` comments (3.18); test only |
 | **callstr.axx** | 2.0 KB | 12 | **callstr.s** | A string returned by `.call` comes out as text in `.textmode`, and `-V` writes the same bytes as `-b`, `.emit` included (3.18); test only |
 | **expcap.axx** | 2.8 KB | 36 | **expcap.s** | `{{.exp()}}` emits the text of every kind of capture (3.18); test only |
 | **exprmiss.axx** | 1.1 KB | 8 | **exprmiss.s** | A line with no expression or factor where one belongs (empty, `1+`, `-`, `~`, `()`) matches none of `!`, `!!`, `!L` and `!F`/`!D`/`!Q`, and is let through by `.passthru` (3.3); test only |
@@ -7219,6 +7249,13 @@ diagnostics when unreadable values are dropped and their labels stay undefined.
 The `listinc.s` pair compares the `-v` listing, where the line of an `.include`
 and the lines of the included file come out one per line, and the `-o` object,
 whose implicit `.text` reaches the `.org` at the end.
+The `multistmt.s` pair (`z80.axx`) compares statements joined with `::`
+(chapter 5) by the `-b` image and the `-v` listing (one row per statement),
+the `multistmt_elf.s` pair (`x86_64.axx`) the relocations of joined statements
+and the `.extern` / `.equ` that run to the end of the line by the `-o` object,
+the `multistmt_text.s` pair (`textmode.axx`) the line and indentation of each
+statement by the `-V` text, and the `multistmt_err.s` pair (`z80.axx`) the
+diagnostics made per statement on standard error.
 The `aarch64_edge.s` and `riscv64full_edge.s` pairs compare the `-b` image of
 lines at the edges of the ranges, checked against llvm-mc 19, that must assemble
 (the SVE `dup` / `mov` / `mul` / `smax` immediates, `c.lui` with -32 / 0xfffe0 and
@@ -7259,7 +7296,7 @@ The sixteen core pairs (`4004` `z80` `6502` `6800` `6809` `8080` `8048` `8051`
 `68000` `vliw` `epicsketch` `x86_64` `x86_64m` `bf` `8080toz80` `aarch64`) are run
 under `-o` (the ELF of the pattern's machine; x86-64 ELF64 when it has no `.elfmachine`), `-m 3 -f 32 -o` (ELF32), `-g -o` (with DWARF), `-v` (the
 listing) and `-V` (the text output) as well, to exercise the paths `-b` alone
-never compares, for three hundred and ninety-seven comparisons in all.
+never compares, for four hundred and two comparisons in all.
 
 When comparing under `-g`, run both implementations in the same directory: DWARF
 records the working directory in `DW_AT_comp_dir`, so running them in different
@@ -7296,8 +7333,8 @@ reflects where the work has gone, not the limit of what axx can describe.
 | `format_of_exp_imp_file` | Export/import file format |
 | `axx.1.gz` | Man page |
 
-`test1` assembles all two hundred and forty bundled pattern/source pairs with
-Paxx and Caxx and compares the results, three hundred and ninety-seven comparisons
+`test1` assembles all two hundred and forty-four bundled pattern/source pairs with
+Paxx and Caxx and compares the results, four hundred and two comparisons
 in all (Appendix B lists what each pair compares).
 
 ### C.2 External

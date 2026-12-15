@@ -332,6 +332,13 @@ caxx $P/structx64.axx $S/sample.sx -V > b355
 caxx $P/structx64.axx $TS/structx64.sx -V > b356
 caxx $P/x86_64.axx b356 -b b357
 caxx $P/structx64.axx $TS/structx64_err.sx -b b358 2>&1 | grep -v '^raw: wrote ' > b358e
+# `::` で並べた文（マルチステートメント）: バイト列・-v の一覧（文ごとの行）・-o の
+# リロケーション・.textmode の翻訳（文ごとの行と字下げ）・文ごとの診断
+caxx $P/z80.axx $TS/multistmt.s -b b359
+caxx $P/z80.axx $TS/multistmt.s -v > b360
+caxx $P/x86_64.axx $TS/multistmt_elf.s -o b361
+caxx $TP/textmode.axx $TS/multistmt_text.s -V > b362
+caxx $P/z80.axx $TS/multistmt_err.s -b b363 2>&1 | grep -v '^raw: wrote ' > b363e
 
 # 中核 16 組を他のオプションでも突き合わせる。-b だけでは ELF 出力・DWARF・
 # リスティング・テキスト出力の経路が一度も比較されない。
@@ -707,6 +714,13 @@ faxx $P/structx64.axx $S/sample.sx -V > a355
 faxx $P/structx64.axx $TS/structx64.sx -V > a356
 faxx $P/x86_64.axx a356 -b a357
 faxx $P/structx64.axx $TS/structx64_err.sx -b a358 2>&1 | grep -v '^raw: wrote ' > a358e
+# `::` で並べた文（マルチステートメント）: バイト列・-v の一覧（文ごとの行）・-o の
+# リロケーション・.textmode の翻訳（文ごとの行と字下げ）・文ごとの診断
+faxx $P/z80.axx $TS/multistmt.s -b a359
+faxx $P/z80.axx $TS/multistmt.s -v > a360
+faxx $P/x86_64.axx $TS/multistmt_elf.s -o a361
+faxx $TP/textmode.axx $TS/multistmt_text.s -V > a362
+faxx $P/z80.axx $TS/multistmt_err.s -b a363 2>&1 | grep -v '^raw: wrote ' > a363e
 
 faxx $P/4004.axx $S/4004.s -o a31
 faxx $P/z80.axx $S/z80.s -o a32
@@ -1038,6 +1052,11 @@ check a355 b355
 check a356 b356
 check a357 b357
 check a358e b358e
+check a359 b359
+check a360 b360
+check a361 b361
+check a362 b362
+check a363e b363e
 
 if [ $FAIL -eq 0 ]; then
     echo "test all passed"
