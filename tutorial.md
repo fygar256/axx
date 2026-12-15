@@ -314,7 +314,100 @@ LD R1,2a
 
 ---
 
-## 10. ELF のオブジェクトを出す
+## 10. 構造化アセンブリを命令形に落とす
+
+9 章の翻訳を使うと、`if` や `while` のような**構造化構文**を、`cmp` と条件分岐の並びに
+落とす翻訳器も書けます。ここでは x86-64 の `if a == b` … `endif` だけを扱う最小のものを
+作ります。
+
+```
+/* struct.axx -- IF / ENDIF を cmp と条件分岐に落とす最小の翻訳器
+.textmode
+.let n=0
+.let st=[]
+.func s_if(a, b)
+.global n, st
+n = n + 1
+st = st + [n]
+.return "cmp " + a + ", " + b + "\n\tjne _L" + .str(n)
+.endfunc
+.func s_endif()
+.global st
+t = .len(st) - 1
+l = st[t]
+st = st[0:t]
+.return "\n_L" + .str(l) + ":"
+.endfunc
+IF !La \=\= !Lb :: .call s_if(.exp(a),.exp(b))
+ENDIF           :: .call s_endif()
+```
+
+- **`.textmode`** は、パターンに当たらない行をそのまま出し、ソースのコメントと字下げを
+  残します。`inc ebx` のような普通の命令は、手を加えずに通ります。
+- **`!La`** は式を読み、書かれたままの綴りを覚えます。`.exp(a)` がその綴りを返すので、
+  `eax` も `0x10+4` も書いたとおりに出ます。`.textmode` では、`eax` のような未定義の名前も
+  エラーになりません。
+- **`\=\=`** と書くのは、`!La` の式が `==` まで読み進まないように、式をそこで止める
+  ためです（`\` を付けた文字はソースの同じ文字に当たります）。
+- **`.let`** で宣言したグローバルは、行をまたいで値を持ち越します。`if` でラベルの番号を
+  スタック `st` に積み、`endif` で下ろすので、入れ子にできます。
+- `.call` が返した文字列は、そのまま出力のテキストになります。`\n` で区切れば複数の行を
+  出せます。axx のラベルは行頭にしか置けないので、ラベルの前で改行しています。
+
+```
+	if eax == 1		; eax が 1 なら
+	  inc ebx
+	  if ecx == 0
+	    inc edx
+	  endif
+	endif
+	ret
+```
+
+```sh
+$ caxx struct.axx struct.s -V
+	cmp eax, 1
+	jne _L1 ; eax が 1 なら
+	  inc ebx
+	  cmp ecx, 0
+	jne _L2
+	    inc edx
+	  
+_L2:
+	
+_L1:
+	ret
+```
+
+出てきたテキストは、そのまま `patfile/x86_64.axx` でアセンブルできます。
+
+**同梱の `patfile/structx64.axx`** は、これを全部そろえた翻訳器です。
+
+| 構文 | 意味 |
+|---|---|
+| `IF a op b` … `ELSEIF a op b` … `ELSE` … `ENDIF` | 条件分岐 |
+| `WHILE a op b` … `ENDW` | 先に判定するループ |
+| `REPEAT` … `UNTIL a op b` | 後で判定するループ |
+| `BREAK` / `CONTINUE`（`BREAK IF a op b` / `CONTINUE IF a op b`） | ループを抜ける／次の回へ |
+
+`op` は `==` `!=` `<` `<=` `>` `>=` と、符号なしの `u<` `u<=` `u>` `u>=` です。
+`a`・`b` には、レジスタ・即値・ラベル式・`[...]`・`DWORD [...]` などを `x86_64.axx` の
+書き方のまま書けます。対応しない `ENDIF` や、ループの外の `BREAK` はエラーになります。
+
+```sh
+caxx patfile/structx64.axx asmsrc/sample.sx -V > sample.s    # 構造化 → 命令形
+caxx patfile/x86_64.axx sample.s -o sample.o                  # 命令形 → ELF
+ld sample.o -o sample && ./sample ; echo $?                    # 163
+```
+
+`asmsrc/sample.sx` は、1 から 20 のうち 3 の倍数を合計し、15 を超えたら 100 を足して終了
+コードにする Linux のプログラムです（FreeBSD では、リンクの後で `brandelf -t Linux sample`
+を付けると Linuxulator で走ります）。仕組みの詳しい説明は、技術マニュアルの 3.18 節
+「例: 構造化アセンブリから命令形アセンブリへ」にあります。
+
+---
+
+## 11. ELF のオブジェクトを出す
 
 `-o` で、リンカに渡せる ELF の再配置可能オブジェクトを出せます。そのためには、パターン
 ファイルに ELF の機種とリロケーションの型を宣言します。
@@ -343,7 +436,7 @@ $ readelf -r elf.o
 
 ---
 
-## 11. VLIW: 複数の命令を 1 つの束に
+## 12. VLIW: 複数の命令を 1 つの束に
 
 VLIW の機種では、`!!` で結んだ命令を 1 つの束（バンドル）にまとめます。`.vliw` で束の
 ビット数・命令のビット数・テンプレートのビット数・空きを埋める NOP を宣言します。
@@ -370,7 +463,7 @@ SUB !a :: 0x20|(a&15)
 
 ---
 
-## 12. この先
+## 13. この先
 
 | 知りたいこと | 読むもの |
 |---|---|

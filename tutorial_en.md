@@ -330,7 +330,107 @@ The bundled `patfile/8080toz80.axx` translates 8080 source into Z80 source.
 
 ---
 
-## 10. Emitting ELF objects
+## 10. Lowering structured assembly into imperative assembly
+
+The translation of chapter 9 can also lower **structured constructs** such as
+`if` and `while` into a sequence of `cmp` and conditional jumps. Here we build
+the smallest such translator, handling only x86-64 `if a == b` … `endif`.
+
+```
+/* struct.axx -- the smallest translator lowering IF / ENDIF into cmp and a conditional jump
+.textmode
+.let n=0
+.let st=[]
+.func s_if(a, b)
+.global n, st
+n = n + 1
+st = st + [n]
+.return "cmp " + a + ", " + b + "\n\tjne _L" + .str(n)
+.endfunc
+.func s_endif()
+.global st
+t = .len(st) - 1
+l = st[t]
+st = st[0:t]
+.return "\n_L" + .str(l) + ":"
+.endfunc
+IF !La \=\= !Lb :: .call s_if(.exp(a),.exp(b))
+ENDIF           :: .call s_endif()
+```
+
+- **`.textmode`** writes lines that match no pattern as they are, and keeps the
+  source comments and indentation. Ordinary instructions such as `inc ebx` pass
+  through untouched.
+- **`!La`** reads an expression and remembers its spelling as written.
+  `.exp(a)` returns that spelling, so `eax` and `0x10+4` come out as written.
+  Under `.textmode` an undefined name such as `eax` is not an error either.
+- **`\=\=`** is written so that the expression of `!La` stops there instead of
+  reading on into `==` (a character with `\` matches the same character in the
+  source).
+- Globals declared with **`.let`** keep their values from line to line. `if`
+  pushes the label number onto the stack `st` and `endif` pops it, so the
+  constructs nest.
+- The string `.call` returns becomes the output text as it is; separate it with
+  `\n` to write several lines. An axx label can only stand at the start of a
+  line, so a newline comes before the label.
+
+```
+	if eax == 1		; eax が 1 なら
+	  inc ebx
+	  if ecx == 0
+	    inc edx
+	  endif
+	endif
+	ret
+```
+
+```sh
+$ caxx struct.axx struct.s -V
+	cmp eax, 1
+	jne _L1 ; eax が 1 なら
+	  inc ebx
+	  cmp ecx, 0
+	jne _L2
+	    inc edx
+	  
+_L2:
+	
+_L1:
+	ret
+```
+
+(The comment `eax が 1 なら` means "if eax is 1".) The text that comes out
+assembles with `patfile/x86_64.axx` as it is.
+
+**The bundled `patfile/structx64.axx`** is the complete translator.
+
+| Construct | Meaning |
+|---|---|
+| `IF a op b` … `ELSEIF a op b` … `ELSE` … `ENDIF` | Conditional |
+| `WHILE a op b` … `ENDW` | Loop tested at the top |
+| `REPEAT` … `UNTIL a op b` | Loop tested at the bottom |
+| `BREAK` / `CONTINUE` (`BREAK IF a op b` / `CONTINUE IF a op b`) | Leave the loop / go on to the next iteration |
+
+`op` is `==` `!=` `<` `<=` `>` `>=` or the unsigned `u<` `u<=` `u>` `u>=`.
+`a` and `b` can be registers, immediates, label expressions, `[...]`,
+`DWORD [...]` and so on, written as in `x86_64.axx`. An unmatched `ENDIF` or a
+`BREAK` outside a loop is an error.
+
+```sh
+caxx patfile/structx64.axx asmsrc/sample.sx -V > sample.s    # structured -> imperative
+caxx patfile/x86_64.axx sample.s -o sample.o                  # imperative -> ELF
+ld sample.o -o sample && ./sample ; echo $?                    # 163
+```
+
+`asmsrc/sample.sx` is a Linux program that sums the multiples of 3 from 1 to
+20, adds 100 when the sum exceeds 15, and exits with the result (on FreeBSD,
+add `brandelf -t Linux sample` after linking to run it under the Linuxulator).
+The technical manual explains how it works in section 3.18, "Example:
+structured assembly to imperative assembly".
+
+---
+
+## 11. Emitting ELF objects
 
 `-o` emits an ELF relocatable object that a linker accepts. For that, the
 pattern file declares the ELF machine and the relocation types.
@@ -359,7 +459,7 @@ ELF declarations of their machines.
 
 ---
 
-## 11. VLIW: several instructions in one bundle
+## 12. VLIW: several instructions in one bundle
 
 On VLIW machines, instructions joined with `!!` are packed into one bundle.
 `.vliw` declares the bundle bits, the instruction bits, the template bits and
@@ -389,7 +489,7 @@ formats per bundle and look-ahead are declarations too; see
 
 ---
 
-## 12. Where to go next
+## 13. Where to go next
 
 | To learn about | Read |
 |---|---|
