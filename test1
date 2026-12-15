@@ -328,6 +328,10 @@ caxx $TP/vliwunorderr.axx $TS/vliwunord.s -b b351 2>&1 | grep -v '^raw: wrote ' 
 caxx $TP/vliwsubtpl.axx $TS/vliwsubtpl.s -b b352
 caxx $TP/vliwprobebr.axx $TS/vliwprobebr.s -o b353
 caxx $TP/vliwprobeins.axx $TS/vliwprobeins.s -o b354
+caxx $P/structx64.axx $S/sample.sx -V > b355
+caxx $P/structx64.axx $TS/structx64.sx -V > b356
+caxx $P/x86_64.axx b356 -b b357
+caxx $P/structx64.axx $TS/structx64_err.sx -b b358 2>&1 | grep -v '^raw: wrote ' > b358e
 
 # 中核 16 組を他のオプションでも突き合わせる。-b だけでは ELF 出力・DWARF・
 # リスティング・テキスト出力の経路が一度も比較されない。
@@ -699,6 +703,10 @@ paxx $TP/vliwunorderr.axx $TS/vliwunord.s -b a351 2>&1 | grep -v '^raw: wrote ' 
 paxx $TP/vliwsubtpl.axx $TS/vliwsubtpl.s -b a352
 paxx $TP/vliwprobebr.axx $TS/vliwprobebr.s -o a353
 paxx $TP/vliwprobeins.axx $TS/vliwprobeins.s -o a354
+paxx $P/structx64.axx $S/sample.sx -V > a355
+paxx $P/structx64.axx $TS/structx64.sx -V > a356
+paxx $P/x86_64.axx a356 -b a357
+paxx $P/structx64.axx $TS/structx64_err.sx -b a358 2>&1 | grep -v '^raw: wrote ' > a358e
 
 paxx $P/4004.axx $S/4004.s -o a31
 paxx $P/z80.axx $S/z80.s -o a32
@@ -1026,6 +1034,10 @@ check a351e b351e
 check a352 b352
 check a353 b353
 check a354 b354
+check a355 b355
+check a356 b356
+check a357 b357
+check a358e b358e
 
 if [ $FAIL -eq 0 ]; then
     echo "test all passed"

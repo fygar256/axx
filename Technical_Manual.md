@@ -71,16 +71,16 @@ above.
 
 All three are intended to produce **byte-identical output** for the same input.
 The bundled pattern files, test sources and the `test1` script exist to check
-exactly that for Paxx and Caxx: `test1` assembles all two hundred and thirty-seven
+exactly that for Paxx and Caxx: `test1` assembles all two hundred and forty
 bundled pattern/source pairs with both and `cmp`s the results, three hundred and
-fifty-six runs on each side. Besides the `-b` images it compares the translated
+sixty runs on each side. Besides the `-b` images it compares the translated
 text of `-V` (the `.textmode` pairs, `exprmiss.axx`, `regress.axx`), the `.echo`
 lines written to standard error (`echo.axx`, `ministr.axx`), the diagnostics of
 the `_err.s` files and of the regression tests, the ELF objects of the
 relocation tests and the `--elfdesc` output. The sixteen core pairs are run
 under `-o`, `-m 3 -f 32 -o`, `-g -o`, `-v` and `-V` as well, so the ELF32 and
 ELF64 objects, the DWARF, the listing and the text output are compared too, for
-three hundred and ninety-three comparisons in all. Appendix B lists them.
+three hundred and ninety-seven comparisons in all. Appendix B lists them.
 
 Faxx is not run by `test1`. Where this manual says "both implementations" it
 means Paxx and Caxx, the pair `test1` checks; Faxx follows the same rules,
@@ -6993,7 +6993,7 @@ The x86_64 pattern file is also maintained separately at
 | **endsub.axx** | 1.2 KB | 20 | **endsub.s** | closing a `.sub` block with `.endsub` (3.7.2); test only |
 | **intel2att.axx** | 12 KB | 60 (3,437 expanded) | **intel2att.s** | x86-64 Intel to AT&T source translator; `.textmode`, `!Y`, `!L` and macro-layer pattern generation (3.18). The translated text assembles with GNU as |
 | **a64tox64_axx.axx** | 32 KB | 152 (1,903 expanded) | **bf_aarch64.s** | AArch64 to x86_64 source translator whose output `x86_64.axx` assembles; uses the runtimes `a64rt_axx.s` (Linux) and `a64rt_axx_freebsd.s` (FreeBSD) and the declaration file `a64ext.s` (3.18) |
-| **structx64.axx** | 7.6 KB | 29 (83 expanded) | **sample.sx** | x86_64 structured assembly (`IF`, `WHILE`, `REPEAT`, `BREAK`, `CONTINUE`) to imperative assembly translator whose output `x86_64.axx` assembles; keeps the block stack in mini-language globals and writes multi-line strings returned by `.call` (3.18) |
+| **structx64.axx** | 7.6 KB | 29 (83 expanded) | **sample.sx**, **structx64.sx**, **structx64_err.sx** | x86_64 structured assembly (`IF`, `WHILE`, `REPEAT`, `BREAK`, `CONTINUE`) to imperative assembly translator whose output `x86_64.axx` assembles; keeps the block stack in mini-language globals and writes multi-line strings returned by `.call` (3.18). `structx64.sx` lays out every construct, the 10 operators, the operand forms and nesting; `test1` compares the translated text of `-V` and the `-b` image `x86_64.axx` assembles from it. `structx64_err.sx` holds the diagnostics of mismatched blocks (codes 90 to 94) |
 | **epicsketch.axx** | 542 B | 16 | **vliw.s**, **vliwcont.s**, **vliwint.s** | Sketch of an Itanium-style EPIC (`.epic` indexes and templates); test only (formerly `itanium.axx`) |
 | **hexagon.axx** | 526 KB | 6,635 | **hexagon.s**, **hexagon_reloc.s**, **hexagon_err.s**, **hexagon_dup.s**, **hexagon_dup_err.s** | Qualcomm Hexagon V5 to V73 scalar instructions (not HVX): 1,688 instructions, 147 aliases and 21 pseudo instructions, packets with `!!`, parse bits, constant extenders, new-value operands, `:endloop` and explicit duplexes `!!&` through `.vliwsub` with their constant extenders (section 4.9). `-o` gives ELF32 (RELA, `R_HEX_*`). Generated from the LLVM 19 instruction tables, every row checked against llvm-mc 19, linked with ld.lld 19 |
 | **c6000.axx** | 1,398 KB | 6,078 | **c6000.s**, **c6000_reloc.s**, **c6000_op.s**, **c6000_err.s**, **c6000_compact.s**, **c6000_compact_err.s** | TI TMS320C6000 (C674x: the 32-bit instructions of the C62x, C64x, C64x+, C67x and C67x+, and the compact 16-bit instructions of the C64x+): 415 entries and 235 mnemonics, execute packets with `!!`, the p bit, predicates, PREFER ranks, the SPLOOP ii and SPMASK, gas's operators such as `$GOT`, the check for a functional unit used twice, and the header-based fetch packets of `.compact` (section 4.10). `-o` gives ELF32 (RELA, `R_C6000_*`). Generated from the binutils 2.43.1 instruction table, every line checked against tic6x-elf-as 2.43.1, linked with tic6x-elf-ld |
@@ -7148,8 +7148,8 @@ immediate field read the label, and the relocation lands on that field). The thr
 immediate and `MOV` with `[RIP+...]` have their 32 / 16 / 8-bit forms too.
 
 `test1` runs all one hundred and fifty-four pairs through Paxx and Caxx and
-compares the `-b` raw binaries. For the six pairs that use `.textmode`
-(`textmode.axx`, `8080toz80.axx`, `intel2att.axx`, `a64tox64_axx.axx`, `expcap.axx` and `callstr.axx`),
+compares the `-b` raw binaries. For the seven pairs that use `.textmode`
+(`textmode.axx`, `8080toz80.axx`, `intel2att.axx`, `a64tox64_axx.axx`, `expcap.axx`, `callstr.axx` and `structx64.axx`),
 and for `exprmiss.axx`, which looks at lines let through by `.passthru`, it also compares the translated text each
 implementation writes to standard output under `-V`. The `elftype.axx` /
 `elftype.s` and `elfgen.axx` / `elfgen.s` pairs are about relocations and the
@@ -7259,7 +7259,7 @@ The sixteen core pairs (`4004` `z80` `6502` `6800` `6809` `8080` `8048` `8051`
 `68000` `vliw` `epicsketch` `x86_64` `x86_64m` `bf` `8080toz80` `aarch64`) are run
 under `-o` (the ELF of the pattern's machine; x86-64 ELF64 when it has no `.elfmachine`), `-m 3 -f 32 -o` (ELF32), `-g -o` (with DWARF), `-v` (the
 listing) and `-V` (the text output) as well, to exercise the paths `-b` alone
-never compares, for three hundred and ninety-three comparisons in all.
+never compares, for three hundred and ninety-seven comparisons in all.
 
 When comparing under `-g`, run both implementations in the same directory: DWARF
 records the working directory in `DW_AT_comp_dir`, so running them in different
@@ -7296,8 +7296,8 @@ reflects where the work has gone, not the limit of what axx can describe.
 | `format_of_exp_imp_file` | Export/import file format |
 | `axx.1.gz` | Man page |
 
-`test1` assembles all two hundred and thirty-seven bundled pattern/source pairs with
-Paxx and Caxx and compares the results, three hundred and ninety-three comparisons
+`test1` assembles all two hundred and forty bundled pattern/source pairs with
+Paxx and Caxx and compares the results, three hundred and ninety-seven comparisons
 in all (Appendix B lists what each pair compares).
 
 ### C.2 External

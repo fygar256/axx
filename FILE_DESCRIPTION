@@ -1304,6 +1304,19 @@ datadir_err.s                       assembled with datadir.axx: out-of-range
                                     .db and trailing text
 textmode.s                          test assemble file for textmode.axx
 callstr.s                           test assemble file for callstr.axx
+structx64.sx                        test source for patfile/structx64.axx:
+                                    every structured construct, the 10
+                                    comparison operators for IF / ELSEIF /
+                                    WHILE / UNTIL / BREAK IF / CONTINUE IF,
+                                    the operand forms (registers, immediates,
+                                    label expressions, [...], [...]B,
+                                    BYTE / WORD / DWORD [...]), mixed case and
+                                    nested loops. test1 compares the -V text
+                                    and the -b image x86_64.axx assembles
+                                    from it
+structx64_err.sx                    for patfile/structx64.axx: mismatched
+                                    blocks (error codes 90-94); test1
+                                    compares the diagnostics
 expcap.s                            test assemble file for expcap.axx
 exprmiss.s                          test assemble file for exprmiss.axx
 ministr.s                           test assemble file for ministr.axx

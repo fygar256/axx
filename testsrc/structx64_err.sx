@@ -1,0 +1,26 @@
+; structx64.axx の対応の誤り（エラーコード 90〜94）
+	endif
+	endw
+	until eax == 0
+	else
+	elseif eax == 0
+	break
+	continue
+	break if eax == 0
+	continue if eax != 0
+	if eax == 0
+	  endw
+	  until eax == 0
+	else
+	  elseif eax == 1
+	  else
+	endif
+	while eax != 0
+	  endif
+	endw
+	repeat
+	  endw
+	until eax == 0
+	if eax == 0
+	  break
+	endif

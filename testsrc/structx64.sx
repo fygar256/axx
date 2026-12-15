@@ -1,0 +1,139 @@
+; structx64.axx のテスト。構造化構文のすべての形・10 個の比較演算子・
+; オペランドの書き方・入れ子・大文字小文字を試す。訳した結果は
+; x86_64.axx でアセンブルできる（test1 でそれも確かめる）。
+.section .text
+start:
+; --- IF と 10 個の演算子（裏返した分岐） ---
+	if eax == 1
+	  nop
+	endif
+	if eax != 2
+	  nop
+	endif
+	if eax < 3
+	  nop
+	endif
+	if eax <= 4
+	  nop
+	endif
+	if eax > 5
+	  nop
+	endif
+	if eax >= 6
+	  nop
+	endif
+	if eax u< 7
+	  nop
+	endif
+	if eax u<= 8
+	  nop
+	endif
+	if eax u> 9
+	  nop
+	endif
+	if eax u>= 10
+	  nop
+	endif
+; --- ELSEIF を重ね、ELSE で終わる ---
+	IF rax == rbx			; 大文字
+	  inc rcx
+	ELSEIF rax u< rbx
+	  inc rdx
+	ElseIf rax > 100		; 混ぜ書き
+	  inc rsi
+	ELSE
+	  inc rdi
+	ENDIF
+; --- ELSE だけ ---
+	if ecx >= 0
+	  dec ecx
+	else
+	  inc ecx
+	endif
+; --- オペランドの書き方 ---
+	if BYTE [rbx] == 0x41
+	  nop
+	endif
+	if WORD [rbx+8] != 0
+	  nop
+	endif
+	if DWORD [rbx+rcx*4+16] u> 255
+	  nop
+	endif
+	if rax <= [RIP+val]
+	  nop
+	endif
+	if al == [rbx+8]B
+	  nop
+	endif
+	if DWORD [rbx+8]B < 1000
+	  nop
+	endif
+	if rax >= [rsp]
+	  nop
+	endif
+	if ecx == val-start+2*3
+	  nop
+	endif
+; --- WHILE と BREAK / CONTINUE（IF を飛び越す） ---
+	mov ecx, 10
+	while ecx u> 0
+	  dec ecx
+	  if ecx == 5
+	    continue
+	  endif
+	  if ecx == 2
+	    break
+	  endif
+	  break if ecx u< 1
+	  continue if ecx != 3
+	  nop
+	endw
+; --- 条件付きの BREAK / CONTINUE と 10 個の演算子（そのままの分岐） ---
+	while rax != 0
+	  break if rax == 1
+	  break if rax != 2
+	  break if rax < 3
+	  break if rax <= 4
+	  break if rax > 5
+	  break if rax >= 6
+	  continue if rax u< 7
+	  continue if rax u<= 8
+	  continue if rax u> 9
+	  continue if rax u>= 10
+	endw
+; --- REPEAT / UNTIL。CONTINUE は UNTIL の判定へ ---
+	repeat
+	  inc edx
+	  continue if edx == 3
+	  break if edx u>= 100
+	until edx >= 10
+	repeat
+	  nop
+	UNTIL [RIP+val] u<= rcx
+; --- 入れ子。内側のループの BREAK / CONTINUE は内側を指す ---
+	while esi < 4
+	  mov edi, 0
+	  repeat
+	    while edx > 0
+	      dec edx
+	      break if edx == 7
+	    endw
+	    if edi == 2
+	      continue
+	    elseif edi == 9
+	      break
+	    endif
+	    inc edi
+	  until edi >= 5
+	  if esi == 1
+	    if edi != 0
+	      break
+	    endif
+	  endif
+	  inc esi
+	endw
+	ret
+val:
+	.dq 0
+.endsection

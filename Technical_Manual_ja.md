@@ -70,13 +70,13 @@ gforth faxx.fs patfile/z80.axx asmsrc/z80.s -b out.bin
 
 3 つは同じ入力に対して**バイト単位で同一の出力**を生成することを意図しています。
 同梱のパターンファイル、テストソース、`test1` スクリプトは、Paxx と Caxx について
-まさにそれを検証するために存在します。`test1` は同梱の 237 組のパターン/ソースの対を
-両方でアセンブルし（片側 356 回の実行）、結果を `cmp` します。`-b` のイメージのほか、
+まさにそれを検証するために存在します。`test1` は同梱の 240 組のパターン/ソースの対を
+両方でアセンブルし（片側 360 回の実行）、結果を `cmp` します。`-b` のイメージのほか、
 `-V` の翻訳テキスト（`.textmode` の組、`exprmiss.axx`、`regress.axx`）、標準エラーへ
 出た `.echo` の行（`echo.axx`、`ministr.axx`）、`_err.s` と回帰テストの診断、
 リロケーションのテストの ELF オブジェクト、`--elfdesc` の出力も比べます。中核の 16 組は
 `-o`・`-m 3 -f 32 -o`・`-g -o`・`-v`・`-V` でも走らせるので、ELF32/ELF64 の
-オブジェクト、DWARF、リスティング、テキスト出力の経路も比較されます（全 393 組）。
+オブジェクト、DWARF、リスティング、テキスト出力の経路も比較されます（全 397 組）。
 一覧は付録 B にあります。
 
 Faxx は `test1` では走りません。この文書で「両方の実装」と書くときは、`test1` が
@@ -6286,7 +6286,7 @@ x86_64 パターンファイルは
 | **endsub.axx** | 1.2 KB | 20 | **endsub.s** | `.sub` ブロックを `.endsub` で閉じる（3.7.2 節）。テスト専用 |
 | **intel2att.axx** | 12 KB | 60（展開後 3,437） | **intel2att.s** | x86-64 Intel 記法 → AT&T 記法 のソース翻訳器。`.textmode`・`!Y`・`!L`・マクロ層でのパターン生成（3.18 節）。翻訳結果は GNU as に通る |
 | **a64tox64_axx.axx** | 32 KB | 152（展開後 1,903） | **bf_aarch64.s** | AArch64 → x86_64 のソース翻訳器。出力は `x86_64.axx` でアセンブルできる記法。ランタイム `a64rt_axx.s`（Linux）・`a64rt_axx_freebsd.s`（FreeBSD）と宣言 `a64ext.s` を使う（3.18 節） |
-| **structx64.axx** | 7.6 KB | 29（展開後 83） | **sample.sx** | x86_64 の構造化アセンブリ（`IF`・`WHILE`・`REPEAT`・`BREAK`・`CONTINUE`）→ 命令形アセンブリ の翻訳器。出力は `x86_64.axx` でアセンブルできる。ブロックのスタックをミニ言語のグローバルで持ち、`.call` が返す複数行の文字列で出す（3.18 節） |
+| **structx64.axx** | 7.6 KB | 29（展開後 83） | **sample.sx**、**structx64.sx**、**structx64_err.sx** | x86_64 の構造化アセンブリ（`IF`・`WHILE`・`REPEAT`・`BREAK`・`CONTINUE`）→ 命令形アセンブリ の翻訳器。出力は `x86_64.axx` でアセンブルできる。ブロックのスタックをミニ言語のグローバルで持ち、`.call` が返す複数行の文字列で出す（3.18 節）。`structx64.sx` は全構文・10 個の演算子・オペランドの書き方・入れ子を並べ、`test1` は `-V` の翻訳テキストと、それを `x86_64.axx` で組んだ `-b` のイメージを比べる。`structx64_err.sx` は対応の誤り（コード 90〜94）の診断 |
 | **epicsketch.axx** | 542 B | 16 | **vliw.s**、**vliwcont.s**、**vliwint.s** | Itanium 風 EPIC のスケッチ（`.epic` の索引とテンプレート）。テスト専用（以前の `itanium.axx`） |
 | **hexagon.axx** | 526 KB | 6,635 | **hexagon.s**、**hexagon_reloc.s**、**hexagon_err.s**、**hexagon_dup.s**、**hexagon_dup_err.s** | Qualcomm Hexagon V5〜V73 のスカラー命令（HVX を除く）。1,688 命令・別名 147・擬似命令 21、`!!` のパケット・parse bits・定数拡張子・new-value・`:endloop`、`.vliwsub` による明示の duplex `!!&` とその定数拡張子（4.9 節）。`-o` は ELF32（RELA、`R_HEX_*`）。LLVM 19 の命令表から生成し、全行を llvm-mc 19 と照合、ld.lld 19 でリンク |
 | **c6000.axx** | 1,398 KB | 6,078 | **c6000.s**、**c6000_reloc.s**、**c6000_op.s**、**c6000_err.s**、**c6000_compact.s**、**c6000_compact_err.s** | TI TMS320C6000（C674x。C62x・C64x・C64x+・C67x・C67x+ の 32 ビット命令と C64x+ の compact の 16 ビット命令）。415 項目・235 ニーモニック、`!!` の実行パケット・p ビット・述語・PREFER の順位・SPLOOP の ii・SPMASK、gas の `$GOT` などの演算子、機能単位の重複の検査、`.compact` のヘッダ付きフェッチパケット（4.10 節）。`-o` は ELF32（RELA、`R_C6000_*`）。binutils 2.43.1 の命令表から生成し、全行を tic6x-elf-as 2.43.1 と照合、tic6x-elf-ld でリンク |
@@ -6427,7 +6427,7 @@ REX の要る命令（R8〜R15 や SPL〜DIL と組む、REX.W が付くなど�
 `MOV` の RIP 相対は、32 / 16 / 8 ビットの形もあります。
 
 `test1` は 154 組を Paxx と Caxx で実行し、`-b` の生バイナリを比較します。
-`.textmode` を使う 6 組（`textmode.axx` / `8080toz80.axx` / `intel2att.axx` / `a64tox64_axx.axx` / `expcap.axx` / `callstr.axx`）と、
+`.textmode` を使う 7 組（`textmode.axx` / `8080toz80.axx` / `intel2att.axx` / `a64tox64_axx.axx` / `expcap.axx` / `callstr.axx` / `structx64.axx`）と、
 `.passthru` で素通しした行を見る `exprmiss.axx` については、`-V` で
 標準出力へ流した翻訳テキストどうしも比較します。`elftype.axx` / `elftype.s` と
 `elfgen.axx` / `elfgen.s`、型の優先順位を見る `elfprio.axx` / `elfprio.s`、
@@ -6525,7 +6525,7 @@ NOP の命令（4.6 節）を `-b` の像で、`vliwpack.axx` では埋めた後
 `-b` だけでは一度も比較されない経路を通すために、`-o`（ELF64）、`-m 3 -f 32 -o`
 （ELF32）、`-g -o`（DWARF 付き）、`-v`（リスティング）、`-V`（テキスト出力）
 でも走らせて突き合わせます（`-o` の ELF はパターンの機種のもので、`.elfmachine` が無ければ x86-64 の ELF64）。`elfcfi` は ELF32（`-m 3 -f 32`、REL）でも比較します。
-比較は全部で 393 組です。
+比較は全部で 397 組です。
 
 `-g` を比較するときは、両実装を必ず同じディレクトリで走らせてください。DWARF は
 `DW_AT_comp_dir` にカレントディレクトリを埋めるので、別の場所で走らせると中身が
@@ -6560,8 +6560,8 @@ NOP の命令（4.6 節）を `-b` の像で、`vliwpack.axx` では埋めた後
 | `format_of_exp_imp_file` | エクスポート/インポートファイル形式 |
 | `axx.1.gz` | man ページ |
 
-`test1` は同梱の 237 組のパターン/ソースの対を Paxx と Caxx でアセンブルし、結果を比較します
-（比較は全部で 393 組。何を比べるかは付録 B にあります）。
+`test1` は同梱の 240 組のパターン/ソースの対を Paxx と Caxx でアセンブルし、結果を比較します
+（比較は全部で 397 組。何を比べるかは付録 B にあります）。
 
 ### C.2 外部
 
