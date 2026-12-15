@@ -116,7 +116,7 @@ LD A,!n :: n>255;3 :: 0x3e,n
 | 5 | Register out of range. |
 | 6 | Port number out of range. |
 
-自分のメッセージは `.error` で付けられます（8 章）。
+自分のメッセージは `.error` で付けられます（9 章）。
 
 ---
 
@@ -260,7 +260,81 @@ Line 6 Error code 2 Address out of range.:
 
 ---
 
-## 8. 自分のエラーメッセージとミニ言語
+## 8. 1 行に文を並べる: `::`
+
+短い命令が続くところは、`::` で区切って 1 行に並べられます。
+
+```
+; multi.s -- 1 行に文を並べる
+        .org 0x100
+start:  ld a,1 :: ld b,2 :: ld c,3
+loop:   add a,b :: inc b :: jr loop   ; 3 つの文の行
+        out (0x10),a :: ret
+msg:    .db "a::b",0 :: halt
+```
+
+```sh
+$ caxx toy.axx multi.s -v
+0000000000000000 multi.s 1 ; multi.s -- 1 行に文を並べる //
+0000000000000000 multi.s 2         .org 0x100 //
+0000000000000100 multi.s 3 start:  ld a,1  // 0x3e 0x01
+0000000000000102 multi.s 3 ld b,2  // 0x06 0x02
+0000000000000104 multi.s 3 ld c,3 // 0x0e 0x03
+0000000000000106 multi.s 4 loop:   add a,b  // 0x80
+0000000000000107 multi.s 4 inc b  // 0x04
+0000000000000108 multi.s 4 jr loop   ; 3 つの文の行 // 0x18 0xfc
+000000000000010a multi.s 5         out (0x10),a  // 0xd3 0x10
+000000000000010c multi.s 5 ret // 0xc9
+000000000000010d multi.s 6 msg:    .db "a::b",0  // 0x61 0x3a 0x3a 0x62 0x00
+0000000000000112 multi.s 6 halt // 0x76
+```
+
+- 並べた文は、左から順に、1 行ずつ書いたのとまったく同じに組まれます。`-v` の一覧には文ごとに
+  1 行ずつ出ます。行番号はどれも同じです。
+- `"a::b"` のように文字列の中の `::` は区切りになりません。文字定数 `':'` の中、`;` から後ろの
+  コメントの中、`\::` と書いたものも同じです。
+- `;` のコメントは最後の文に付きます。
+
+2 つ目からの文も `ラベル:` で始められます。エラーは文ごとに出ます。
+
+```
+        nop :: here: inc a :: jr here
+        ld a,300 :: ld e,1 :: ld b,256
+```
+
+```sh
+$ caxx toy.axx multi2.s -b multi2.bin
+Line 2 Error code 3 Value out of range.:
+ error - Syntax error.  [multi2.s:2]
+Line 2 Error code 3 Value out of range.:
+ error - one or more errors were reported during assembly; output would be incomplete or wrong.
+         Aborting: no output file written.
+```
+
+2 行目の 3 つの文が、それぞれ自分のエラーを出しています（`ld a,300` と `ld b,256` は値の範囲外、
+`ld e,1` は 7 章と同じ *Syntax error*）。
+
+**気を付けること。** `.equ` の `::型`（12 章の ELF で使うリロケーションの型）のように、`::` を自分の書き方に
+使う指令があります。`ラベル: .equ`・`.extern`・`.global` などで始まる文は行末までがその文になり、
+後ろの `::` では区切られません。これらは行の最後に置きます。
+
+```
+COUNT:  .equ 3 :: ld d,COUNT
+        ld d,COUNT :: halt
+```
+
+```sh
+$ caxx toy.axx multi3.s -b multi3.bin
+ warning - unknown reloctype 'ld d,count' in .EQU for machine 62  [multi3.s:1]
+raw: wrote multi3.bin (3 bytes)
+```
+
+1 行目の `ld d,COUNT` は `.equ` の型の名前として読まれ、組まれません。2 行目のように `.equ` の行を
+別にすれば、ねらいどおりになります。
+
+---
+
+## 9. 自分のエラーメッセージとミニ言語
 
 **`.error`** でコードにメッセージを付けられます。
 
@@ -296,7 +370,7 @@ DATA !n :: n>255;3 :: n,.call parity(n)
 
 ---
 
-## 9. 機械語でなくテキストを出す
+## 10. 機械語でなくテキストを出す
 
 出すバイトの欄に `"..."` を書くと、文字列を出します。`{{ }}` の中は式の値に置き換わります。
 `-V` で、作った文字列を表示します。これで、あるアセンブリ言語を別の書き方に**翻訳**できます。
@@ -314,9 +388,9 @@ LD R1,2a
 
 ---
 
-## 10. 構造化アセンブリを命令形に落とす
+## 11. 構造化アセンブリを命令形に落とす
 
-9 章の翻訳を使うと、`if` や `while` のような**構造化構文**を、`cmp` と条件分岐の並びに
+10 章の翻訳を使うと、`if` や `while` のような**構造化構文**を、`cmp` と条件分岐の並びに
 落とす翻訳器も書けます。ここでは x86-64 の `if a == b` … `endif` だけを扱う最小のものを
 作ります。
 
@@ -407,7 +481,7 @@ ld sample.o -o sample && ./sample ; echo $?                    # 163
 
 ---
 
-## 11. ELF のオブジェクトを出す
+## 12. ELF のオブジェクトを出す
 
 `-o` で、リンカに渡せる ELF の再配置可能オブジェクトを出せます。そのためには、パターン
 ファイルに ELF の機種とリロケーションの型を宣言します。
@@ -436,7 +510,7 @@ $ readelf -r elf.o
 
 ---
 
-## 12. VLIW: 複数の命令を 1 つの束に
+## 13. VLIW: 複数の命令を 1 つの束に
 
 VLIW の機種では、`!!` で結んだ命令を 1 つの束（バンドル）にまとめます。`.vliw` で束の
 ビット数・命令のビット数・テンプレートのビット数・空きを埋める NOP を宣言します。
@@ -463,7 +537,7 @@ SUB !a :: 0x20|(a&15)
 
 ---
 
-## 13. この先
+## 14. この先
 
 | 知りたいこと | 読むもの |
 |---|---|

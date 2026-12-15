@@ -122,7 +122,7 @@ Code 3 is "Value out of range." The main codes are:
 | 5 | Register out of range. |
 | 6 | Port number out of range. |
 
-You can attach your own messages with `.error` (chapter 8).
+You can attach your own messages with `.error` (chapter 9).
 
 ---
 
@@ -274,7 +274,88 @@ Line 6 Error code 2 Address out of range.:
 
 ---
 
-## 8. Your own error messages, and the mini language
+## 8. Several statements on one line: `::`
+
+Where short instructions follow one another, you can put them on one line,
+separated by `::`.
+
+```
+; multi.s -- statements side by side on one line
+        .org 0x100
+start:  ld a,1 :: ld b,2 :: ld c,3
+loop:   add a,b :: inc b :: jr loop   ; a line of three statements
+        out (0x10),a :: ret
+msg:    .db "a::b",0 :: halt
+```
+
+```sh
+$ caxx toy.axx multi.s -v
+0000000000000000 multi.s 1 ; multi.s -- statements side by side on one line //
+0000000000000000 multi.s 2         .org 0x100 //
+0000000000000100 multi.s 3 start:  ld a,1  // 0x3e 0x01
+0000000000000102 multi.s 3 ld b,2  // 0x06 0x02
+0000000000000104 multi.s 3 ld c,3 // 0x0e 0x03
+0000000000000106 multi.s 4 loop:   add a,b  // 0x80
+0000000000000107 multi.s 4 inc b  // 0x04
+0000000000000108 multi.s 4 jr loop   ; a line of three statements // 0x18 0xfc
+000000000000010a multi.s 5         out (0x10),a  // 0xd3 0x10
+000000000000010c multi.s 5 ret // 0xc9
+000000000000010d multi.s 6 msg:    .db "a::b",0  // 0x61 0x3a 0x3a 0x62 0x00
+0000000000000112 multi.s 6 halt // 0x76
+```
+
+- The statements are assembled from left to right exactly as if each were
+  written on a line of its own. The `-v` listing shows one row per statement,
+  all with the same line number.
+- A `::` inside a string, as in `"a::b"`, does not separate statements. Nor
+  does one inside a character constant `':'`, in the comment after `;`, or
+  written as `\::`.
+- The `;` comment goes with the last statement.
+
+The second and later statements can start with a `label:` too. Errors are
+reported per statement.
+
+```
+        nop :: here: inc a :: jr here
+        ld a,300 :: ld e,1 :: ld b,256
+```
+
+```sh
+$ caxx toy.axx multi2.s -b multi2.bin
+Line 2 Error code 3 Value out of range.:
+ error - Syntax error.  [multi2.s:2]
+Line 2 Error code 3 Value out of range.:
+ error - one or more errors were reported during assembly; output would be incomplete or wrong.
+         Aborting: no output file written.
+```
+
+Each of the three statements of line 2 reports its own error (`ld a,300` and
+`ld b,256` are out of range, `ld e,1` is the *Syntax error* of chapter 7).
+
+**Watch out.** Some directives use `::` in their own syntax, like the `::type`
+of `.equ` (a relocation type, used for the ELF output of chapter 12). A
+statement that starts with `label: .equ`, `.extern`, `.global` and the like
+runs to the end of the line and is not split at a later `::`. Put such a
+directive last on the line.
+
+```
+COUNT:  .equ 3 :: ld d,COUNT
+        ld d,COUNT :: halt
+```
+
+```sh
+$ caxx toy.axx multi3.s -b multi3.bin
+ warning - unknown reloctype 'ld d,count' in .EQU for machine 62  [multi3.s:1]
+raw: wrote multi3.bin (3 bytes)
+```
+
+The `ld d,COUNT` of line 1 is read as the type name of the `.equ` and is not
+assembled. Keep the `.equ` on a line of its own, as in line 2, and you get
+what you meant.
+
+---
+
+## 9. Your own error messages, and the mini language
 
 **`.error`** attaches a message to a code.
 
@@ -311,7 +392,7 @@ The mini language has `.if`, `.while`, `.for`, arrays, strings, globals
 
 ---
 
-## 9. Emitting text instead of machine code
+## 10. Emitting text instead of machine code
 
 Writing `"..."` in the bytes field emits a string, with `{{ }}` replaced by
 the value of the expression inside. `-V` shows the text produced. This
@@ -330,9 +411,9 @@ The bundled `patfile/8080toz80.axx` translates 8080 source into Z80 source.
 
 ---
 
-## 10. Lowering structured assembly into imperative assembly
+## 11. Lowering structured assembly into imperative assembly
 
-The translation of chapter 9 can also lower **structured constructs** such as
+The translation of chapter 10 can also lower **structured constructs** such as
 `if` and `while` into a sequence of `cmp` and conditional jumps. Here we build
 the smallest such translator, handling only x86-64 `if a == b` … `endif`.
 
@@ -430,7 +511,7 @@ structured assembly to imperative assembly".
 
 ---
 
-## 11. Emitting ELF objects
+## 12. Emitting ELF objects
 
 `-o` emits an ELF relocatable object that a linker accepts. For that, the
 pattern file declares the ELF machine and the relocation types.
@@ -459,7 +540,7 @@ ELF declarations of their machines.
 
 ---
 
-## 12. VLIW: several instructions in one bundle
+## 13. VLIW: several instructions in one bundle
 
 On VLIW machines, instructions joined with `!!` are packed into one bundle.
 `.vliw` declares the bundle bits, the instruction bits, the template bits and
@@ -489,7 +570,7 @@ formats per bundle and look-ahead are declarations too; see
 
 ---
 
-## 13. Where to go next
+## 14. Where to go next
 
 | To learn about | Read |
 |---|---|
