@@ -5584,6 +5584,46 @@ plus the bundle rules; the whole file agrees with gas), `itanium_reloc.s` (`-o`;
 `.text`, `.data` and the relocations agree with gas) and `itanium_err.s` (lines
 to refuse, under `-b` and `-o`). The generator and the checker are not bundled.
 
+### 4.12 How far the generalization reaches — almost complete
+
+The generalization of axx's VLIW/EPIC handling is **almost complete** (about
+95% completeness).
+
+What differs between VLIW and EPIC machines — the order of the instructions
+and where their fields lie, whether there is a template and where, reordering
+of slots, how empty slots are filled (with NOPs, or packed), nested bundles,
+the position, PC base and type of `-o` relocations, a format per bundle, and
+look-ahead that writes information about a later bundle into an earlier one —
+can all be written as declarations in a pattern file (`.vliw`, `.epic`,
+`.vliwlayout`, `.vliwsub`, `.vliwreloc`, `#>name`). The assembler itself has no
+per-machine branches.
+
+This has been checked against the bundle shapes of real machines:
+
+| Machine | How it is checked |
+|---|---|
+| Intel Itanium (IA-64) | Every instruction checked against ia64-linux-gnu-as 2.43.1, linked with ia64-linux-gnu-ld (section 4.11) |
+| Qualcomm Hexagon (packets, duplex, constant extenders) | Checked against llvm-mc 19, linked with ld.lld 19 (section 4.9) |
+| TI TMS320C6000 (execute packets, compact instructions, header-based fetch packets) | Checked against tic6x-elf-as 2.43.1, linked with tic6x-elf-ld (section 4.10) |
+| NVIDIA Maxwell control words, Xtensa FLIX, trailing constants of Elbrus and R600, TriMedia look-ahead | Bundle shapes reproduced in test pattern files (`testpat/vliw*.axx`) |
+
+**Most of the remaining 5% or so comes from the expressiveness of ELF, not of
+axx.** An ELF relocation can only point to a field as "a byte address
+(`r_offset`) plus a type fixed per machine", so slots that do not lie on whole
+words of the bundle, REL write-back of a field crossing slots, and a field
+scattered to two places by a function cannot be expressed on the ELF side.
+axx reports these as explicit errors instead of writing wrong output. Outside
+ELF (the binary output of `-b` and so on) these shapes are built as they are.
+
+What remains apart from ELF is small: values handled as expressions, such as
+template values, are limited to 256 bits (outer bundles, masks and NOPs go up
+to 8192 bits); axx does not add NOPs to the previous execute packet as C62x and
+C67x do; and machines whose encoding depends on run-time state, such as the
+Mill CPU, are out of scope in principle (section 1.3).
+
+The full breakdown and the list of tests are in chapters 8 and 10 of
+`vliw_epic_generalization_en.md`.
+
 ---
 
 ## 5. Assembly source reference
