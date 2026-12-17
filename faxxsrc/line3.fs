@@ -118,7 +118,7 @@ defer macro-reset-pass ( -- )
 \ a の b..e が空白とタブだけか
 : span-blank? ( a b e -- f ) { a b e }
   true e b ?do a i + c@ spc? 0= if drop false leave then loop ;
-\ 行を `::` で並べた文に割る。割るのは "..."・文字定数 ('c' '\c')・\ のエスケープの外で、`;`
+\ 行を `::` で並べた文に割る。割るのは "..."・文字定数 ('c' '\c' '\xHH')・\ のエスケープの外で、`;`
 \ コメントより前の `::` だけ。文の頭と終わりの位置を sbs・ses (u 2/ 1+ セル) に入れ、中身のある
 \ 文の数を返す。2 つ目からの文は頭の空白を落とす。`::` を書式に使う指令で始まる文は行末まで
 : split-stmts ( a u sbs ses -- n ) { a u sbs ses }
@@ -130,8 +130,7 @@ defer macro-reset-pass ( -- )
     else inq if c 34 = if false to inq then
     else c 34 = if true to inq
     else c 39 = if
-      k 3 + u < if a k 1+ + c@ 92 = a k 3 + + c@ 39 = and else false then if 4 to stp then
-      stp 1 = k 2 + u < and if a k 2 + + c@ 39 = if 3 to stp then then
+      a u k skip-squote k - to stp      \ 文字定数 ('\xHH' も) は一まとまり (split-comment と同じ判定)
     else c 59 = if true to stop
     else c 58 = k 1+ u < and if a k 1+ + c@ 58 = else false then if
       s sbs cnt cells + !  k ses cnt cells + !  cnt 1+ to cnt

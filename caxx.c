@@ -4895,6 +4895,7 @@ static int axx_next_nonspace_is_brace(const char *s, int slen, int idx) {
 /* 空白の連なりを 1 個に潰す。ただし `"..."` と `'c'` の中と、`\` の次の
    1 文字は触らない。照合は空白の数を問わないので先に潰すが、テキスト
    テンプレートが出す文字列は書いたままでなければならない。 */
+static int skip_char_literal(const char *s, int i);
 static void axx_normalize_ws(char *l) {
     int in_str=0, in_ws=0;
     int i=0, w=0;
@@ -4908,14 +4909,9 @@ static void axx_normalize_ws(char *l) {
         if(l[i]=='\\' && l[i+1]){ l[w++]=l[i++]; l[w++]=l[i++]; in_ws=0; continue; }
         if(l[i]=='"'){ in_str=1; in_ws=0; l[w++]=l[i++]; continue; }
         if(l[i]=='\''){
-            int j=i+1;
-            if(l[j]=='\\' && l[j+1] && l[j+2]=='\''){
-                while(i<j+3) l[w++]=l[i++];
-            } else if(l[j] && l[j+1]=='\''){
-                while(i<j+2) l[w++]=l[i++];
-            } else {
-                l[w++]=l[i++];
-            }
+            /* 文字定数（`'\xHH'` も）はそのまま写す（axx.py と同じく skip_squote_literal() の判定）。 */
+            int e = skip_char_literal(l, i);
+            while(i<e) l[w++]=l[i++];
             in_ws=0;
             continue;
         }
@@ -5043,15 +5039,11 @@ static void axx_split_comment_asm2(char **lp, char **cmt_out, int *cut_out, int 
         }
         if(s[i]=='"'){ in_str=!in_str; l[w++]=s[i++]; continue; }
         if(s[i]=='\'' && !in_str){
-            int j=i+1;
-            if(s[j]=='\\' && s[j+1] && s[j+2]=='\''){
-                while(i<j+3) l[w++]=s[i++];
-                continue;
-            } else if(s[j] && s[j+1]=='\''){
-                while(i<j+2) l[w++]=s[i++];
-                continue;
-            }
-            l[w++]=s[i++]; continue;
+            /* 文字定数（`'c'` `'\c'` `'\xHH'`）はそのまま写す。判定は式の評価器と同じ
+               skip_char_literal()（axx.py の _scan_comment_asm() が skip_squote_literal() を使うのと同じ）。 */
+            int e = skip_char_literal(s, i);
+            while(i<e) l[w++]=s[i++];
+            continue;
         }
         if(s[i]==';'&&!in_str){
             if(cut_out) *cut_out = i;
@@ -5151,7 +5143,7 @@ static int axx_stmt_rest_dir(const char *s) {
     return 0;
 }
 
-/* 行を `::` で並べた文に割る。割るのは `"..."`・文字定数（`'c'` `'\c'`）・`\` のエスケープの
+/* 行を `::` で並べた文に割る。割るのは `"..."`・文字定数（`'c'` `'\c'` `'\xHH'`）・`\` のエスケープの
    外で、`;` コメントより前の `::` だけ。各文の頭の位置を b[]、終わりの位置を e[] に入れ、文の
    数を返す（l の中を指すだけで書き換えない）。2 つ目からの文は頭の空白を落とす。コメントは
    最後の文に付く。`::` を書式に使う指令で始まる文は行末まで。中身の無い文は落とす。
@@ -5167,8 +5159,9 @@ static int axx_split_statements(const char *l, int *b, int *e) {
         } else if(c=='"'){
             inq = 1;
         } else if(c=='\''){
-            if(i+3 < n && l[i+1]=='\\' && l[i+3]=='\''){ i += 4; continue; }
-            if(i+2 < n && l[i+2]=='\''){ i += 3; continue; }
+            /* 文字定数（`'\xHH'` も）は一まとまりに飛ばす（axx_split_comment_asm2() と同じ判定）。 */
+            i = skip_char_literal(l, i);
+            continue;
         } else if(c==';'){
             break;
         } else if(c==':' && l[i+1]==':'){

@@ -2522,7 +2522,7 @@ class StringUtils:
     def split_statements(l):
         """行を `::` で並べた文に割る（caxx.c の axx_split_statements() と同じ）。
 
-        割るのは `"..."`・文字定数（`'c'` `'\\c'`）・`\\` のエスケープの外で、`;` コメントより
+        割るのは `"..."`・文字定数（`'c'` `'\\c'` `'\\xHH'`）・`\\` のエスケープの外で、`;` コメントより
         前の `::` だけ。2 つ目からの文は頭の空白を落とす（`label:` で始められる）。コメントは
         最後の文に付く。`::` を書式に使う指令（_STMT_REST_DIRS）で始まる文は行末まで。中身の
         無い文は落とす。`::` が無ければ [l]。
@@ -2546,12 +2546,9 @@ class StringUtils:
             elif ch == '"':
                 in_dquote = True
             elif ch == '\'':
-                if i + 3 < n and l[i + 1] == '\\' and l[i + 3] == '\'':
-                    i += 4
-                    continue
-                if i + 2 < n and l[i + 2] == '\'':
-                    i += 3
-                    continue
+                # 文字定数（`'\\xHH'` も）は一まとまりに飛ばす（_scan_comment_asm() と同じ判定）。
+                i = StringUtils.skip_squote_literal(l, i)
+                continue
             elif ch == ';':
                 break
             elif ch == ':' and l[i + 1:i + 2] == ':':

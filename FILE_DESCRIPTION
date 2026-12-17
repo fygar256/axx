@@ -1465,6 +1465,12 @@ multistmt_text.s                    textmode.axx under -V: one line per joined
                                     last; test1 compares the text
 multistmt_err.s                     z80.axx: diagnostics made per statement
                                     of a joined line; test1 compares them
+charhex.s                           z80.axx: the source character constant
+                                    '\xHH' (manual 6.1): \x is not a source
+                                    escape, the closing ' does not open
+                                    another constant (blanks in a following
+                                    "..." kept, :: still splits); test1
+                                    compares the -b image and the -v listing
 
 -------------------------------------------------------------------------------
 bfsh/: build and run scripts for the brainfuck interpreters

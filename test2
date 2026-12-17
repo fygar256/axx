@@ -339,6 +339,8 @@ caxx $P/z80.axx $TS/multistmt.s -v > b360
 caxx $P/x86_64.axx $TS/multistmt_elf.s -o b361
 caxx $TP/textmode.axx $TS/multistmt_text.s -V > b362
 caxx $P/z80.axx $TS/multistmt_err.s -b b363 2>&1 | grep -v '^raw: wrote ' > b363e
+caxx $P/z80.axx $TS/charhex.s -b b364
+caxx $P/z80.axx $TS/charhex.s -v > b365
 
 # 中核 16 組を他のオプションでも突き合わせる。-b だけでは ELF 出力・DWARF・
 # リスティング・テキスト出力の経路が一度も比較されない。
@@ -721,6 +723,8 @@ faxx $P/z80.axx $TS/multistmt.s -v > a360
 faxx $P/x86_64.axx $TS/multistmt_elf.s -o a361
 faxx $TP/textmode.axx $TS/multistmt_text.s -V > a362
 faxx $P/z80.axx $TS/multistmt_err.s -b a363 2>&1 | grep -v '^raw: wrote ' > a363e
+faxx $P/z80.axx $TS/charhex.s -b a364
+faxx $P/z80.axx $TS/charhex.s -v > a365
 
 faxx $P/4004.axx $S/4004.s -o a31
 faxx $P/z80.axx $S/z80.s -o a32
@@ -1057,6 +1061,8 @@ check a360 b360
 check a361 b361
 check a362 b362
 check a363e b363e
+check a364 b364
+check a365 b365
 
 if [ $FAIL -eq 0 ]; then
     echo "test all passed"
