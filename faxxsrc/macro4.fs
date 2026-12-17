@@ -111,12 +111,28 @@ bind pat-mreset pat-macro-reset
     n 0 ?do tab i tl@ fid write-file throw s\" \n" fid write-file throw loop
     fid close-file throw true
   then ;
+\ -p の結果 (1 つの文字列) を書く。書けないときの報告は mx-out と同じ
+: mx-out-s ( a u da du -- ok ) { a u da du }
+  da du s" -" str=cs da du nip 0= or if a u type true exit then
+  da du w/o create-file if
+    drop mb-reset s"  error - cannot write '" mb+ da du mb+ s" ': [Errno 2] No such file or directory: '" mb+ da du mb+ s" '" mb+ mb-get diag-wf false exit
+  then
+  { fid }
+  a u fid write-file throw
+  fid close-file throw true ;
 : macro-expand-only-impl ( fa fu da du pat? -- ok ) { fa fu da du pat }
   pat if mp-pat else mp-src then mp !
   mm-reset reset-pass-mp
   fa fu file-status nip if
     mb-reset s"  error - cannot open " mb+ pat if s" pattern" else s" source" then mb+ s"  file '" mb+ fa fu mb+
     s" ': [Errno 2] No such file or directory: '" mb+ fa fu mb+ s" '" mb+ mb-get diag-wf false exit
+  then
+  pat if
+    \ -p は .include をたどって 1 つのファイルにする (patfile2.fs の pexp-file)
+    pexp-sb sb-clear  0 pat-depth !
+    fa fu pexp-file
+    mp.hadErr mp@ had-error @ or if false exit then
+    pexp-sb sb$ da du mx-out-s exit
   then
   fa fu load-lines { tab n }
   tab n fa fu mac-expand { t2 n2 }

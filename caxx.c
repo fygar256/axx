@@ -525,15 +525,15 @@ static int u256_is_undef(uint256_t a) { return u256_eq(a, UNDEF_VAL()); }
    未定義の値どうしの算術が、番兵の大きさの違い（axx.py は 2**1024-1）によって
    両実装で別の値になるのを防ぐ。axx.py の _undef() と同じ判定。 */
 #define UNDEF2(a, b) (u256_is_undef(a) || u256_is_undef(b))
+static int g_band_warned;
 /* 値が未定義ラベル由来かを閾値で判定する。 */
 static int u256_is_undef_derived(uint256_t a) {
     if (u256_is_undef(a)) return 1;
     int sign = (int)(a.w[3] >> 63);
     uint256_t av = sign ? u256_neg(a) : a;
     if (av.w[3] != 0) {
-        static int warned = 0;
-        if (!warned) {
-            warned = 1;
+        /* 一度きりの印は出したとき（diag_print()）に立てる。抑えている間は出し直す。 */
+        if (!g_band_warned) {
             axx_diagf(0, 0, " warning - a value whose signed absolute magnitude is >= 2**192 was "
                        "computed and is being treated as UNDEF-derived; this heuristic cannot "
                        "distinguish it from a genuine large 256-bit constant (e.g. an all-ones "
@@ -3599,9 +3599,19 @@ static void diag_seen_clear(AsmState *st){
    まったく同じ行は 2 度目から出さない。式の値はパターンの照合で何度も評価
    されるので、同じ誤りが同じ行で 3 回並ぶことがあった（未定義のラベルなど）。
    axx.py の AssemblerState._diag_print() と同じ規則である。 */
+/* 2**192 以上の帯の警告（u256_is_undef_derived()）は、実際に出したときに一度きりの印を立てる。
+   以前は診断を抑えている最中（パス 1 や照合の試行の途中）に印を立てて捨てていたので、
+   一度も表に出なかった。axx.py の _diag_print()、Faxx の diag-print と同じ。 */
+#define BAND_WARN_PREFIX " warning - a value whose signed absolute magnitude is >= 2**192"
+static int g_band_warned = 0;
+
 static void diag_print(AsmState *st, const char *text){
     size_t n = strlen(text);
     if(n > 0 && text[n-1] == '\n') n--;
+    if(strncmp(text, BAND_WARN_PREFIX, sizeof(BAND_WARN_PREFIX) - 1) == 0){
+        if(g_band_warned) return;
+        g_band_warned = 1;
+    }
     if(st && !memchr(text, '\n', n) && diag_has_loc(text, n)){
         for(int i = 0; i < st->diag_seen_len; i++)
             if(strcmp(st->diag_seen[i], text) == 0) return;
@@ -8690,8 +8700,11 @@ static int dir_vliwp(Assembler *asmb, PatEntry *e){
         return 1;
     }
     if(vi64 < -8192 || vi64 > 8192 || !u256_eq(v2, u256_from_i64(vi64))){
-        axx_diagf(1, 0, " error - .vliw: vliwinstbits %lld is out of range (must be -8192..8192).\n",
-                   (long long)vi64);
+        /* 値そのものを示す（以前は下位 64 ビットを符号付きで読んだので 0xffffffffffffffff が
+           「-1 は範囲外」と出た）。axx.py の vliwp()、Faxx の .vliw の宣言と同じ。 */
+        char vd[96];
+        u256_to_pydec(v2, vd, sizeof(vd));
+        axx_diagf(1, 0, " error - .vliw: vliwinstbits %s is out of range (must be -8192..8192).\n", vd);
         return 1;
     }
     /* 負の命令のビット数は、スロット 0 を下位に置く（fixed だけ）。 */
@@ -12176,13 +12189,14 @@ static char **pat_macro_expand(FILE *f, const char *display, int *nlines, int **
 static void pat_macro_expand_free(char **v, int n);
 static void macro_reset_pass_pattern(void);
 
-/* `.INCLUDE` を処理する。相対パスはそのファイルのある場所から解決し、
-   入れ子の深さと循環を検査する。 */
-static void include_pat(Assembler *asmb, const char *l, const char *base_dir){
+/* `.INCLUDE` の行からファイル名を読み、base_dir から解決して resolved に置く。
+   `.INCLUDE` の行でなければ 0、読めれば 1、名前が無ければ（報告して）-1。
+   include_pat() と pat_expand_file()（-p）が同じ規則で読むため。 */
+static int pat_include_name(const char *l, const char *base_dir, char *resolved, size_t rsz){
     int idx=axx_skipspc(l,0);
     char upper8[16]={0};
     for(int i=0;i<8&&l[idx+i];i++) upper8[i]=axx_upper_char(l[idx+i]);
-    if(strcmp(upper8,".INCLUDE")!=0) return;
+    if(strcmp(upper8,".INCLUDE")!=0) return 0;
     const char *after_kw = l + idx + 8;
     char raw[512]; axx_get_string(after_kw,raw,sizeof(raw));
     if(!raw[0]){
@@ -12198,11 +12212,18 @@ static void include_pat(Assembler *asmb, const char *l, const char *base_dir){
             strncpy(raw, trimmed, sizeof(raw)-1); raw[sizeof(raw)-1]='\0';
         } else {
             axx_diagf(1, 0, " error - .INCLUDE directive has no filename: %s\n", l);
-            return;
+            return -1;
         }
     }
+    axx_resolve_path(base_dir, raw, resolved, rsz);
+    return 1;
+}
+
+/* `.INCLUDE` を処理する。相対パスはそのファイルのある場所から解決し、
+   入れ子の深さと循環を検査する。 */
+static void include_pat(Assembler *asmb, const char *l, const char *base_dir){
     char resolved[1024];
-    axx_resolve_path(base_dir, raw, resolved, sizeof(resolved));
+    if(pat_include_name(l, base_dir, resolved, sizeof(resolved)) != 1) return;
     readpat(asmb, resolved);
 }
 
@@ -14260,12 +14281,50 @@ static void mini_drop_ret(MiniRun *r){
     if(r->has_ret){ mini_val_free(&r->retval); r->has_ret = 0; }
 }
 
+/* 式が利用者の関数を呼ぶか（呼べばその中で変数が書き換わりうる）。 */
+static int mx_has_call(const MExpr *e){
+    if(!e) return 0;
+    if(e->k == MX_CALL) return 1;
+    if(mx_has_call(e->a) || mx_has_call(e->b) || mx_has_call(e->c)) return 1;
+    for(int i = 0; i < e->nitems; i++) if(mx_has_call(e->items[i])) return 1;
+    return 0;
+}
+
+/* `X = X + E`（X は既にある配列、E は関数を呼ばない式で値が配列）を、X を写さずに
+   その場で伸ばして済ませる。配列は値として写る（共有されない）ので結果は同じだが、
+   1 回ごとに X を 2 度丸写しした（読むときと `+` で）ので、`r = r + [i]` で伸ばす
+   ループが要素数の 2 乗で遅くなっていた（65536 要素で数分）。済ませたら 1。
+   当てはまらなければ何もせずに 0 を返し、普通の代入に任せる。 */
+static int mini_append_inplace(MiniRun *r, MStmt *s){
+    const MExpr *e = s->val;
+    if(!e || e->k != MX_BIN || strcmp(e->op, "+") != 0) return 0;
+    if(!e->a || e->a->k != MX_VAR || strcmp(e->a->name, s->name) != 0) return 0;
+    if(mx_has_call(e->b)) return 0;
+    int found;
+    MiniFrame *fr = mini_frame_for(r, s->name, &found);
+    if(!found) return 0;
+    MiniBind *b = mini_find(fr, s->name);
+    if(!b || !b->v.is_arr) return 0;
+    MiniVal bv = mini_eval(r, e->b);
+    if(!bv.is_arr){ mini_val_free(&bv); return 0; }
+    long long nn = (long long)b->v.n + bv.n;
+    if(nn > MINI_MAX_ARRAY){
+        mini_val_free(&bv);
+        mini_fail(&r->c, "array longer than the maximum length %d", MINI_MAX_ARRAY);
+    }
+    if(nn > 0) mini_arr_reserve(&b->v, (int)nn);
+    for(int i = 0; i < bv.n; i++){ b->v.n++; mini_arr_put(&b->v, b->v.n - 1, mini_arr_get(&bv, i)); }
+    mini_val_free(&bv);
+    return 1;
+}
+
 /* 文 1 個を実行する。 */
 static void mini_exec(MiniRun *r, MStmt *s){
     mini_at(r, s);
     mini_tick(r);
     switch(s->k){
     case MS_ASSIGN:
+        if(!s->idx && mini_append_inplace(r, s)) return;
         mini_store(r, s, mini_eval(r, s->val));
         return;
     case MS_EMIT:
@@ -15440,6 +15499,133 @@ static char *map_subst_index(const char *expr, const char *var, int i){
    コメントには後方互換の規則がある。開きだけをコメント行の頭に並べる古い
    書き方のために、すぐ次の行も開きで始まるか、以降どこにも閉じが無いときは
    自分の行を超えて延長しない。 */
+/* パターンファイルの展開した行 exp[li] から注釈を外し、タブと CR を空白にして詰めた行を
+   *linep に作る（*lcap はその大きさ）。注釈の状態は行をまたいで持つ。readpat() と
+   pat_expand_file()（-p）が同じ規則で読むため。 */
+static void pat_prep_line(char **exp, int nexp, int li, const int *rest_has_close,
+                          int *in_block_comment, int *legacy_chain, char **linep, size_t *lcap){
+    size_t need = strlen(exp[li]) + 1;
+    if(need > *lcap){
+        char *nl = realloc(*linep, need);
+        if(!nl){ perror("realloc"); exit(1); }
+        *linep = nl; *lcap = need;
+    }
+    char *line = *linep;
+    memcpy(line, exp[li], need);
+    int was_in_comment = *in_block_comment;
+    axx_remove_comment(line, in_block_comment);
+    if(!*in_block_comment){
+        *legacy_chain = 0;
+    } else if(!was_in_comment){
+        int oi = axx_skipspc(exp[li], 0);
+        int this_is_bare_open = (exp[li][oi]=='/' && exp[li][oi+1]=='*');
+        int treat_as_legacy;
+        if(*legacy_chain && this_is_bare_open){
+            treat_as_legacy = 1;
+        } else {
+            int next_looks_legacy = 0;
+            if(li+1 < nexp){
+                int ni = axx_skipspc(exp[li+1], 0);
+                next_looks_legacy = (exp[li+1][ni]=='/' && exp[li+1][ni+1]=='*');
+            }
+            treat_as_legacy = next_looks_legacy || !rest_has_close[li+1];
+        }
+        if(treat_as_legacy){
+            *in_block_comment = 0;
+            *legacy_chain = this_is_bare_open;
+        } else {
+            *legacy_chain = 0;
+        }
+    }
+    for(char*p=line;*p;p++){ if(*p=='\t') *p=' '; if(*p=='\r') *p=' '; }
+    int l=(int)strlen(line);
+    while(l>0&&(line[l-1]=='\n'||line[l-1]=='\r')) line[--l]=0;
+    axx_reduce_spaces(line);
+}
+
+/* -p の書き出しの行の並び。 */
+typedef struct { char **v; int n, cap; } PexpOut;
+
+static void pexp_push(PexpOut *o, const char *t){
+    if(o->n >= o->cap){
+        o->cap = o->cap ? o->cap * 2 : 256;
+        o->v = realloc(o->v, (size_t)o->cap * sizeof(char *));
+        if(!o->v){ perror("realloc"); exit(1); }
+    }
+    o->v[o->n] = strdup(t);
+    if(!o->v[o->n]){ perror("strdup"); exit(1); }
+    o->n++;
+}
+
+/* -p — パターンファイルを readpat() と同じ規則でたどり、マクロ展開した行を out に積む。
+   `.INCLUDE` の行は、そのファイルを展開した行で置き換える。マクロの定義は読み込みと同じく
+   前のファイルのものが include 先にも効くので、置き換えずに書くと（mips.axx が定義して
+   mips_isa.axx が使う BE() のように）書き出したものだけでは組めなかった。注釈の中と `.func` の
+   本文の中の `.INCLUDE` はたどらない。入れ子の深さと循環の検査も readpat() と同じ。
+   axx.py の _expand_pattern_lines()、Faxx の pexp-file と同じ。 */
+static void pat_expand_file(Assembler *asmb, const char *fn, int depth,
+                            char **chain, PexpOut *out){
+    enum { MAX_PAT_DEPTH = 50, MAX_CHAIN = 64 };
+    if(depth > MAX_PAT_DEPTH){
+        axx_diagf(1, 0, " error - pattern .INCLUDE nesting exceeds %d: '%s'\n",
+                   MAX_PAT_DEPTH, fn);
+        return;
+    }
+    char real[PATH_MAX];
+    if(!realpath(fn, real)){
+        strncpy(real, fn, sizeof(real)-1); real[sizeof(real)-1]='\0';
+    }
+    for(int i = 0; i < depth && i < MAX_CHAIN; i++){
+        if(chain[i] && strcmp(chain[i], real) == 0){
+            axx_diagf(1, 0, " error - circular pattern .INCLUDE detected: '%s' "
+                       "(already in include chain). Skipped.\n", fn);
+            return;
+        }
+    }
+    FILE *f = axx_open_input(fn, "pattern file");
+    if(!f) return;
+    if(depth < MAX_CHAIN) chain[depth] = strdup(real);
+    char this_dir[PATH_MAX];
+    axx_abs_dir_of(fn, this_dir, sizeof(this_dir));
+    if(depth == 0) macro_reset_pass_pattern();
+
+    int nexp = 0;
+    char **exp = pat_macro_expand(f, fn, &nexp, NULL);
+    fclose(f);
+    int *rest_has_close = malloc(sizeof(int) * (size_t)(nexp + 1));
+    if(!rest_has_close){ perror("malloc"); exit(1); }
+    rest_has_close[nexp] = 0;
+    for(int i = nexp - 1; i >= 0; i--)
+        rest_has_close[i] = rest_has_close[i+1] || (strstr(exp[i], "*/") != NULL);
+
+    char *line = NULL; size_t lcap = 0;
+    int in_block_comment = 0, legacy_chain = 0, nfunc = 0;
+    for(int li = 0; li < nexp; li++){
+        pat_prep_line(exp, nexp, li, rest_has_close, &in_block_comment, &legacy_chain,
+                      &line, &lcap);
+        char dk[32];
+        mini_dotkw(line, dk, sizeof(dk));
+        if(nfunc > 0 || strcmp(dk, ".FUNC") == 0){
+            if(strcmp(dk, ".FUNC") == 0) nfunc++;
+            else if(strcmp(dk, ".ENDFUNC") == 0) nfunc--;
+            pexp_push(out, exp[li]);
+            continue;
+        }
+        char resolved[1024];
+        int r = pat_include_name(line + axx_skipspc(line, 0), this_dir, resolved, sizeof(resolved));
+        if(r == 1){
+            pat_expand_file(asmb, resolved, depth + 1, chain, out);
+            continue;
+        }
+        if(r == -1) continue;
+        pexp_push(out, exp[li]);
+    }
+    free(rest_has_close);
+    free(line);
+    pat_macro_expand_free(exp, nexp);
+    if(depth < MAX_CHAIN){ free(chain[depth]); chain[depth] = NULL; }
+}
+
 static void readpat(Assembler *asmb, const char *fn){
     if(!fn||!fn[0]) return;
 
@@ -15501,42 +15687,8 @@ static void readpat(Assembler *asmb, const char *fn){
     MiniFunc *func_stack[64];
     int nfunc_stack = 0;
     for(int li = 0; li < nexp; li++){
-        size_t need = strlen(exp[li]) + 1;
-        if(need > lcap){
-            char *nl = realloc(line, need);
-            if(!nl){ perror("realloc"); exit(1); }
-            line = nl; lcap = need;
-        }
-        memcpy(line, exp[li], need);
-        int was_in_comment = in_block_comment;
-        axx_remove_comment(line, &in_block_comment);
-        if(!in_block_comment){
-            legacy_chain = 0;
-        } else if(!was_in_comment){
-            int oi = axx_skipspc(exp[li], 0);
-            int this_is_bare_open = (exp[li][oi]=='/' && exp[li][oi+1]=='*');
-            int treat_as_legacy;
-            if(legacy_chain && this_is_bare_open){
-                treat_as_legacy = 1;
-            } else {
-                int next_looks_legacy = 0;
-                if(li+1 < nexp){
-                    int ni = axx_skipspc(exp[li+1], 0);
-                    next_looks_legacy = (exp[li+1][ni]=='/' && exp[li+1][ni+1]=='*');
-                }
-                treat_as_legacy = next_looks_legacy || !rest_has_close[li+1];
-            }
-            if(treat_as_legacy){
-                in_block_comment = 0;
-                legacy_chain = this_is_bare_open;
-            } else {
-                legacy_chain = 0;
-            }
-        }
-        for(char*p=line;*p;p++){ if(*p=='\t') *p=' '; if(*p=='\r') *p=' '; }
-        int l=(int)strlen(line);
-        while(l>0&&(line[l-1]=='\n'||line[l-1]=='\r')) line[--l]=0;
-        axx_reduce_spaces(line);
+        pat_prep_line(exp, nexp, li, rest_has_close, &in_block_comment, &legacy_chain,
+                      &line, &lcap);
 
         {
             char dk[32];
@@ -27798,17 +27950,12 @@ int main(int argc, char *argv[]){
             axx_diagf(0, 0, " error - -p/--macro-expand-pattern needs a pattern file.\n");
             exit_code=1; goto cleanup;
         }
-        FILE *pf=fopen(patternfile,"rt");
-        if(!pf){
-            { char eb[2*PATH_MAX + 256]; axx_oserr_str(patternfile, errno, eb, sizeof(eb));
-              axx_diagf(0, 0, " error - cannot open pattern file '%s': %s\n",
-                        patternfile, eb); }
-            exit_code=1; goto cleanup;
-        }
-        macro_reset_pass_pattern();
-        int _pn=0;
-        char **_pv=pat_macro_expand(pf, patternfile, &_pn, NULL);
-        fclose(pf);
+        /* `.INCLUDE` をたどって 1 つのファイルにする（pat_expand_file()）。 */
+        char *_chain[64] = {0};
+        PexpOut _po = {0};
+        pat_expand_file(asmb, patternfile, 0, _chain, &_po);
+        int _pn = _po.n;
+        char **_pv = _po.v;
         if(g_pat_macro.had_error || st->had_error){
             pat_macro_expand_free(_pv,_pn); exit_code=1; goto cleanup;
         }

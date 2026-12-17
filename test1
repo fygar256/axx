@@ -346,7 +346,7 @@ caxx $P/z80.axx $TS/bigexport.s -e b366
 caxx $P/z80.axx $TS/bigexport.s -E b367
 # 徹底デバッグで見つけて直した食い違い（エラー系は標準エラーの診断で比べる）: .vliwsub2 の関数が無いときの
 # 名前、ELF 宣言の数の欄の後ろの文字、.sub の値の並びの後ろの文字、ミニ言語の診断の引用、.vliw の欄の範囲と
-# 最小の負数の表示、長いマスクの後ろの文字（axx.py が止まらなかった。256 ビットで折り返す警告は caxx だけ）、
+# 値そのものの表示、長いマスクの後ろの文字（axx.py が止まらなかった。256 ビットで折り返す警告は caxx だけ）、
 # 1 GiB を超える位置の語（faxx が "output too large" で止まった）。
 caxx $TP/vliwsub2fn_err.axx $TS/vliwsub2.s -b b368 2>&1 | grep -v '^raw: wrote ' > b368e
 caxx $TP/elfdecl_err.axx $TS/elfdecl_err.s -o b369 2>&1 | grep -v '^raw: wrote ' > b369e
@@ -357,6 +357,8 @@ caxx $TP/vliwrange_err.axx $TS/vliwrange_err.s -b b373 2>&1 | grep -v '^raw: wro
 caxx $TP/vliwrange2_err.axx $TS/vliwrange_err.s -b b374 2>&1 | grep -v '^raw: wrote ' > b374e
 caxx $TP/vliwlongj_err.axx $TS/vliwrelbig.s -b b375 2>&1 | grep -v '^raw: wrote ' | grep -v 'overflowed 256 bits' > b375e
 caxx $P/z80.axx $TS/bigorg_err.s -b b376 2>&1 | grep -v '^raw: wrote ' > b376e
+# -p は .include をたどって 1 つのファイルにする（mips.axx のマクロを mips_isa.axx が使う）。
+caxx $P/mips.axx -p b377
 
 # 中核 16 組を他のオプションでも突き合わせる。-b だけでは ELF 出力・DWARF・
 # リスティング・テキスト出力の経路が一度も比較されない。
@@ -752,6 +754,7 @@ paxx $TP/vliwrange_err.axx $TS/vliwrange_err.s -b a373 2>&1 | grep -v '^raw: wro
 paxx $TP/vliwrange2_err.axx $TS/vliwrange_err.s -b a374 2>&1 | grep -v '^raw: wrote ' > a374e
 paxx $TP/vliwlongj_err.axx $TS/vliwrelbig.s -b a375 2>&1 | grep -v '^raw: wrote ' | grep -v 'overflowed 256 bits' > a375e
 paxx $P/z80.axx $TS/bigorg_err.s -b a376 2>&1 | grep -v '^raw: wrote ' > a376e
+paxx $P/mips.axx -p a377
 
 paxx $P/4004.axx $S/4004.s -o a31
 paxx $P/z80.axx $S/z80.s -o a32
@@ -1101,6 +1104,7 @@ check a373e b373e
 check a374e b374e
 check a375e b375e
 check a376e b376e
+check a377 b377
 
 if [ $FAIL -eq 0 ]; then
     echo "test all passed"

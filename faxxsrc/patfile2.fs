@@ -119,7 +119,9 @@ create pathbuf 4096 allot
   buf n ;
 
 create pat-chain-a 64 cells allot  create pat-chain-u 64 cells allot
-: do-include ( sa su -- )                               \ sa su は .include の行 (キーワードから)
+\ .include の行 (sa su はキーワードから) のファイル名を読み、いまのパターンファイルの場所から解決する。
+\ 名前が無ければ報告して false (read-pattern の do-include と -p の pexp-file が同じ規則で読む)
+: include-name ( sa su -- ra ru true | false )
   { sa su }
   sa 8 + su 8 - get-qstr { ra ru }
   ru 0= if
@@ -130,11 +132,12 @@ create pat-chain-a 64 cells allot  create pat-chain-u 64 cells allot
       mb-reset s"  warning - .INCLUDE filename not quoted: '" mb+ ta k mb+ s" '. Please use double quotes." mb+ mb-get diag-w
       ta k to ru to ra
     else
-      mb-reset s"  error - .INCLUDE directive has no filename: " mb+ sa su mb+ mb-get diag-e exit
+      mb-reset s"  error - .INCLUDE directive has no filename: " mb+ sa su mb+ mb-get diag-e false exit
     then
   then
-  ra ru sdup pat-dir-a @ pat-dir-u @ 2swap join-path sdup
-  1 pat-depth +!  read-pattern  -1 pat-depth +! ;
+  ra ru sdup pat-dir-a @ pat-dir-u @ 2swap join-path sdup true ;
+: do-include ( sa su -- )                               \ sa su は .include の行 (キーワードから)
+  include-name if 1 pat-depth +!  read-pattern  -1 pat-depth +! then ;
 
 : word-in? ( a u la lu -- f ) { a u la lu }               \ 空白区切りの語の一覧に a u があるか
   begin lu 0> while
@@ -292,3 +295,63 @@ defer echo-validate ( a u -- )                   \ .echo の引数を検査 (誤
   rc free throw  tab free throw
   oda pat-dir-a !  odu pat-dir-u ! ;
 bind read-pattern-impl read-pattern
+
+\ ---- -p: パターンファイルを read-pattern と同じ規則でたどり、マクロ展開した行を pexp-sb に積む ----
+\ .include の行は、そのファイルを展開した行で置き換える。マクロの定義は読み込みと同じく前のファイルの
+\ ものが include 先にも効くので、置き換えずに書くと (mips.axx が定義して mips_isa.axx が使う BE() の
+\ ように) 書き出したものだけでは組めなかった。注釈の中と .func の本文の中の .include はたどらない。
+\ 入れ子の深さと循環の検査も read-pattern と同じ (axx.py の _expand_pattern_lines()、caxx.c の
+\ pat_expand_file())
+lazy-sb pexp-sb
+variable pexp-nfunc
+defer pexp-file ( fa fu -- )
+: pexp-put ( a u -- ) pexp-sb sb+  10 pexp-sb sb-c ;
+: pexp-line ( a u oa ou -- ) { a u oa ou }
+  a u reduce-spaces { ra ru }
+  ra ru dot-kw { ka ku }
+  pexp-nfunc @ 0> ka ku s" .FUNC" str=cs or if
+    ka ku s" .FUNC" str=cs if 1 pexp-nfunc +! then
+    ka ku s" .ENDFUNC" str=cs if -1 pexp-nfunc +! then
+    oa ou pexp-put exit
+  then
+  ra ru lstrip { sa su }
+  su 8 >= if sa 8 s" .INCLUDE" str=ci else false then
+  if
+    sa su include-name if 1 pat-depth +!  pexp-file  -1 pat-depth +!  0 pexp-nfunc ! then
+    exit
+  then
+  oa ou pexp-put ;
+: pexp-file-impl ( fa fu -- ) { fa fu } 0 0 0 0 0 0 0 0 0 0 0 { tab n li inc legacy was bare treat rc oda odu }
+  fa fu pat-open-ok 0= if exit then
+  pat-dir-a @ to oda  pat-dir-u @ to odu
+  fa fu abs-dir pat-dir-u !  pat-dir-a !
+  fa fu load-lines to n to tab
+  pat-depth @ 0= if pat-macro-reset then
+  0 pexp-nfunc !
+  tab n fa fu pat-macro-expand to n to tab
+  n 1+ cells allocate throw to rc
+  false rc n cells + !
+  n 0 ?do
+    n 1- i - to li
+    tab li tl@ s" */" search nip nip  li 1+ cells rc + @ or  li cells rc + !
+  loop
+  false to inc  false to legacy
+  n 0 ?do
+    i to li
+    inc to was
+    tab li tl@ inc rm-comment to inc
+    inc 0= if false to legacy
+    else was 0= if
+      tab li tl@ starts-open? to bare
+      legacy bare and if true to treat
+      else
+        li 1+ n < if tab li 1+ tl@ starts-open? else false then
+        li 1+ cells rc + @ 0= or to treat
+      then
+      treat if false to inc  bare to legacy else false to legacy then
+    then then
+    tab li tl@ pexp-line
+  loop
+  rc free throw  tab free throw
+  oda pat-dir-a !  odu pat-dir-u ! ;
+bind pexp-file-impl pexp-file

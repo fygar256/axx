@@ -140,6 +140,7 @@ CHECK_OMIT = ''
 _UNDEF_DERIVED_THRESHOLD = 1 << 768
 _UNDEF_SANE_CEILING = 1 << 256
 _undef_ceiling_warned = False
+_UNDEF_CEILING_MSG = " warning - a value larger than 2**256"
 # `*(値, 位置)` のシフトの頭打ちと、`x'bits` の幅の上限。
 _BYTE_EXTRACT_SHIFT_MAX = 1 << 20
 _SEXT_MAX_BITS = 128
@@ -249,15 +250,18 @@ def _g17(f):
 
 
 def _is_undef_derived(v):
-    """値が未定義ラベル由来か（閾値で判定。紛らわしい帯は一度だけ警告）。"""
-    global _undef_ceiling_warned
+    """値が未定義ラベル由来か（閾値で判定。紛らわしい帯は一度だけ警告）。
+
+    一度きりの印（_undef_ceiling_warned）は警告を実際に出したとき（AssemblerState._diag_print()）に
+    立てる。以前は診断を抑えている最中（パス 1 や照合の試行の途中）に立てて捨てていたので、一度も
+    表に出なかった。caxx.c の u256_is_undef_derived()、Faxx の qband-warn と同じ。
+    """
     if v == UNDEF:
         return True
     if isinstance(v, int):
         av = abs(v)
         if _UNDEF_SANE_CEILING <= av < _UNDEF_DERIVED_THRESHOLD and not _undef_ceiling_warned:
-            _undef_ceiling_warned = True
-            diag(" warning - a value larger than 2**256 was computed; the UNDEF-sentinel "
+            diag(_UNDEF_CEILING_MSG + " was computed; the UNDEF-sentinel "
                  "heuristic treats it as a legitimate large value (not undefined-derived) "
                  "and may fail to detect it if it actually originated from an undefined "
                  "label.", set_error=False)
@@ -2259,7 +2263,15 @@ class AssemblerState:
     _DIAG_HAS_LOC = re.compile(r'\[[^\[\]]*:[0-9]+\][ \t]*$')
 
     def _diag_print(self, text):
-        """診断を stderr へ。1 つの行で同じ場所付きの文面は 2 度出さない。caxx.c の diag_print()。"""
+        """診断を stderr へ。1 つの行で同じ場所付きの文面は 2 度出さない。caxx.c の diag_print()。
+
+        値の帯の警告（_is_undef_derived()）は、ここで出したときに一度きりの印を立てる。
+        """
+        global _undef_ceiling_warned
+        if text.startswith(_UNDEF_CEILING_MSG):
+            if _undef_ceiling_warned:
+                return
+            _undef_ceiling_warned = True
         if "\n" not in text and self._DIAG_HAS_LOC.search(text):
             if text in self._diag_line_seen:
                 return
@@ -4989,9 +5001,9 @@ class DirectiveProcessor:
             st.diag(" error - .vliw: vliwbits is out of range (must be -8192..8192).", set_error=True)
             return True
         if not (-8192 <= n <= 8192):
-            # 表示は下位 64 ビットを符号付きで読んだもの。
-            n64 = ((n & 0xFFFFFFFFFFFFFFFF) ^ (1 << 63)) - (1 << 63)
-            st.diag(f" error - .vliw: vliwinstbits {n64} is out of range "
+            # 値そのものを示す（以前は下位 64 ビットを符号付きで読んだので 0xffffffffffffffff が
+            # 「-1 は範囲外」と出た）。caxx.c の dir_vliwp()、Faxx の .vliw の宣言と同じ。
+            st.diag(f" error - .vliw: vliwinstbits {n} is out of range "
                     f"(must be -8192..8192).", set_error=True)
             return True
         # 負の命令のビット数は、スロット 0 を下位に置く（fixed だけ）。
@@ -15896,9 +15908,76 @@ class Assembler:
                 if isdir[row] and i and i[0] else None
                 for row, i in enumerate(pat)]
 
+    def _expand_pattern_lines(self, fn, base_dir, depth, chain, out):
+        """`-p` — パターンファイルを readpat() と同じ規則でたどり、マクロ展開した行を out に積む。
+
+        `.INCLUDE` の行は、そのファイルを展開した行で置き換える。マクロの定義は読み込みと同じく
+        前のファイルのものが include 先にも効くので、置き換えずに書くと（mips.axx が定義して
+        mips_isa.axx が使う BE() のように）書き出したものだけでは組めなかった。注釈の中と `.func` の
+        本文の中の `.INCLUDE` はたどらない。入れ子の深さと循環の検査も readpat() と同じ。
+        caxx.c の pat_expand_file()、Faxx の pexp-file と同じ。
+        """
+        st = self.state
+        if depth > 50:
+            diag(f" error - pattern .INCLUDE nesting exceeds 50: '{fn}'", set_error=True)
+            return
+        if base_dir and not os.path.isabs(fn):
+            fn = os.path.join(base_dir, fn)
+        real = os.path.realpath(fn)
+        if real in chain:
+            diag(f" error - circular pattern .INCLUDE detected: '{fn}' "
+                 f"(already in include chain). Skipped.", set_error=True)
+            return
+        chain = chain | {real}
+        this_dir = os.path.dirname(os.path.abspath(fn))
+        try:
+            with open(fn, "rt", encoding="utf-8", errors="surrogateescape") as f:
+                raw_lines = f.readlines()
+        except OSError as e:
+            st.diag(f" error - cannot open pattern file '{fn}': {e}", set_error=True, force=True)
+            return
+        raw_lines = StringUtils.join_backslash_continuations(raw_lines)
+        expanded = list(self.pat_macro_proc.expand(raw_lines, fn))
+        comments = _PatComments(expanded)
+        nfunc = 0
+        for _li, (text, _mfile, _mln) in enumerate(expanded):
+            l = comments.strip(_li, text)
+            l = StringUtils.reduce_spaces(l.replace('\t', ' ').replace('\r', '').replace('\n', ''))
+            _dk = _dot_kw(l)
+            if nfunc or _dk == '.FUNC':
+                if _dk == '.FUNC':
+                    nfunc += 1
+                elif _dk == '.ENDFUNC':
+                    nfunc -= 1
+                out.append(text)
+                continue
+            idx = StringUtils.skipspc(l, 0)
+            if l[idx:idx + 8].translate(_AUPPER) == ".INCLUDE":
+                name = StringUtils.get_string(l[idx + 8:])
+                if name == "":
+                    raw = l[idx + 8:].strip()
+                    name = StringUtils.get_param_to_spc(raw, 0)[0] if raw else ''
+                    if not name:
+                        diag(f" error - .INCLUDE directive has no filename: {l!r}", set_error=True)
+                        continue
+                    diag(f" warning - .INCLUDE filename not quoted: {name!r}. "
+                         "Please use double quotes.", set_error=False)
+                self._expand_pattern_lines(name, this_dir, depth + 1, chain, out)
+                continue
+            out.append(text)
+
     def _expand_only(self, proc, path, dest, what):
-        """`-P` / `-p` — ファイル（what は 'source' か 'pattern'）をマクロ展開して書き出し、アセンブルせずに終わる。"""
+        """`-P` / `-p` — ファイル（what は 'source' か 'pattern'）をマクロ展開して書き出し、アセンブルせずに終わる。
+
+        `-p` は `.INCLUDE` をたどって 1 つのファイルにする（_expand_pattern_lines()）。
+        """
         proc.reset_pass()
+        if what == 'pattern':
+            lines = []
+            self._expand_pattern_lines(path, None, 0, frozenset(), lines)
+            if proc.had_error or self.state.had_error:
+                return False
+            return self._write_expanded(''.join(t + "\n" for t in lines), dest)
         try:
             with open(path, "rt", encoding="utf-8", errors="surrogateescape") as f:
                 raw = f.readlines()
@@ -15914,6 +15993,10 @@ class Assembler:
         if proc.had_error or self.state.had_error:
             return False
         data = ''.join(text + "\n" for text, _fname, _ln in expanded)
+        return self._write_expanded(data, dest)
+
+    def _write_expanded(self, data, dest):
+        """`-P` / `-p` の結果を dest（`-` か空なら標準出力）へ書く。"""
         if dest in ('-', ''):
             sys.stdout.write(data)
             return True

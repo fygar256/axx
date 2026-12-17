@@ -59,7 +59,16 @@ lazy-sb seen-sb               \ 診断を LF 区切りで並べる
   a u has-loc? if a u exit then
   a u s"   [" sconcat file@ sconcat s" :" sconcat line-no @ n>s sconcat s" ]" sconcat ;
 
+\ 2**192 以上の帯の警告 (qband-warn) は、実際に出したときに一度きりの印を立てる。以前は診断を
+\ 抑えている最中 (パス 1 や照合の試行の途中) に印を立てて捨てていたので、一度も表に出なかった
+\ (caxx.c の diag_print()、axx.py の _diag_print() と同じ)
+variable band-warned  false band-warned !
+: band-msg ( -- a u ) s"  warning - a value whose signed absolute magnitude is >= 2**192" ;
 : diag-print ( a u -- )
+  2dup band-msg starts? if
+    band-warned @ if 2drop exit then
+    true band-warned !
+  then
   2dup 10 has-ch? 0= if
     2dup has-loc? if
       2dup seen-has? if 2drop exit then

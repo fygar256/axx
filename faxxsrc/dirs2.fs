@@ -299,12 +299,12 @@ variable vl-d  variable vl-b  variable vl-over
   nlit nover and if
     mb-reset s"  error - .vliw: the nop value has more than " mb+ VLIW-MAXBITS mb-n s"  bits." mb+ mb-get diag-e exit
   then
-  \ 範囲は値全体で見る (下位 64 ビットだけでは 0xffffffffffffffff が -1 として通る)。表示は下位 64 ビットを
-  \ 符号付きで読んだもの (caxx.c の dir_vliwp()、axx.py の vliwp() と同じ)
+  \ 範囲は値全体で見る (下位 64 ビットだけでは 0xffffffffffffffff が -1 として通る)。表示も値そのもの
+  \ (caxx.c の dir_vliwp()、axx.py の vliwp() と同じ)
   v1 @ { b }  v2 @ { n }  v3 @ { t }
   b -8192 < b 8192 > or b qn v1 q= 0= or if s"  error - .vliw: vliwbits is out of range (must be -8192..8192)." diag-e exit then
   n -8192 < n 8192 > or n qn v2 q= 0= or if
-    mb-reset s"  error - .vliw: vliwinstbits " mb+ n mb-n s"  is out of range (must be -8192..8192)." mb+ mb-get diag-e exit
+    mb-reset s"  error - .vliw: vliwinstbits " mb+ v2 q>dec mb+ s"  is out of range (must be -8192..8192)." mb+ mb-get diag-e exit
   then
   \ 負の命令のビット数は、スロット 0 を下位に置く (fixed だけ)
   n 0< { lowfirst }  n abs to n

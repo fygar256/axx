@@ -6305,11 +6305,19 @@ Above it they part company, each in its own way:
 | bit 255 set | positive, so `>>` shifts in zeros | negative, so `>>` shifts in ones |
 | ≥ `2**256` | kept as-is | wrapped to 256 bits |
 
-Both implementations warn when a value enters the band they cannot judge (Caxx
-warns once for values at or above `2**192`, and once more when a value is
-wrapped past `2**256`). This is a property of the sentinel design, not of any
-one operator: giving Caxx an out-of-band sentinel would mean widening its value
-type beyond 256 bits.
+Both implementations warn when a value enters the band they cannot judge. Caxx
+(and Faxx) warn once when a value at or above `2**192` is judged as possibly
+undefined (*a value whose signed absolute magnitude is >= 2\*\*192 was computed
+and is being treated as UNDEF-derived ...*), and once more when a value is
+wrapped past `2**256`; Paxx warns once when a value from `2**256` up to its
+sentinel is judged (*a value larger than 2\*\*256 was computed ...*). A value
+is judged where it is used as an operand, an address or a pattern variable,
+not where an `.equ` merely holds it, so `y: .equ 2**200` alone draws no
+warning while `ld bc,y` does. The warning comes out on the pass that reports
+diagnostics (it used to be swallowed by the passes that do not, and never
+appeared). This is a property of the sentinel design, not of any one operator:
+giving Caxx an out-of-band sentinel would mean widening its value type beyond
+256 bits.
 
 The sentinel has a different size in each implementation, but **what happens
 after an undefined label has been read is the same in both**, by these rules:
@@ -6517,10 +6525,16 @@ guards are identical.
    sigil (`ADD A,!d`) and appears on nearly every line, so the layer engages
    only when a line would really be taken as a macro statement, contains an
    unescaped `!{...}`, or starts with `}`. A pattern file that uses no macros
-   skips the layer entirely: every bundled pattern file expands to itself
-   byte-for-byte and assembles in the same time as before.
+   skips the layer entirely: every bundled pattern file without `.include`
+   expands to itself byte-for-byte and assembles in the same time as before.
 
-Use `-p` to inspect the generated pattern text without assembling.
+Use `-p` to inspect the generated pattern text without assembling. `-p` follows
+`.include` as reading the pattern file does and writes each included file's
+expanded lines in place of the `.include` line, so its output is one file that
+assembles on its own. A macro defined in one file is seen by the files it
+includes (`mips.axx` defines `BE()` / `N64()` / `R6()` and `mips_isa.axx` uses
+them), so the output used to fail when the `.include` was left as it was. A
+`.include` inside a comment or a `.func` body is not followed, as when reading.
 
 ### 7.5 Compatibility and limits
 
@@ -7139,7 +7153,7 @@ The x86_64 pattern file is also maintained separately at
 | **vliwjunk.axx**, **vliwjunk2.axx**, **vliwjunk3.axx** | 509 B, 282 B, 453 B | 11, 6, 13 | **vliwjunk.s**, **vliwjunk3.s** | Text left after an expression and missing operands in the fields of VLIW declarations (`.vliwlayout` and `.epic`, `.vliw`, `.vliwsub` and `.vliwreloc`; section 4.1); test only |
 | **vliwjunkok.axx** | 548 B | 12 | **vliwjunkok.s** | Blanks in the fields of VLIW declarations (inside and around expressions, empty fields, between `}` and `,` of index sets; section 4.1); test only |
 | **vliwsub2fn_err.axx** | 606 B | 11 | **vliwsub2.s** | `.vliwsub2` naming a function that does not exist: the diagnostic names `.vliwsub2` (section 4.4); test only |
-| **vliwrange_err.axx**, **vliwrange2_err.axx** | 367 B, 332 B | 3, 3 | **vliwrange_err.s** | The number fields of `.vliw` are checked on the whole value (`0xffffffffffffffff` is out of range), and `-2**63` is printed as such (section 4.1); test only |
+| **vliwrange_err.axx**, **vliwrange2_err.axx** | 460 B, 322 B | 3, 3 | **vliwrange_err.s** | The number fields of `.vliw` are checked on the whole value (`0xffffffffffffffff` is out of range), and the diagnostic shows the value itself, not its low 64 bits (section 4.1); test only |
 | **vliwlongj_err.axx** | 1.4 KB | 11 | **vliwrelbig.s** | Text after the long masks of a `.vliwlayout` is reported promptly (section 4.1); test only |
 | **vliwsubtpl.axx** | 740 B | 14 | **vliwsubtpl.s** | `!!#` and `!!!` (the outer bundle's values) read in the template of a nested bundle, and `!!#(1)`, `!!@(1)` and `!!!(1)` in the template of a level-2 nested bundle (section 4.5); test only |
 | **vliwprobebr.axx** | 945 B | 21 | **vliwprobebr.s** | Adjacent untyped references in a nested bundle whose function swaps the bytes of the word (`-o`; two one-byte fields even in the second slot of the outer bundle, section 4.7); test only |

@@ -156,8 +156,8 @@ create p2buf 8 allot
 : u2? ( x t -- f ) qundef? swap qundef? or ;
 : xerr ( a u -- ) diag-e ;
 variable lit-ovf
-variable band-warned
-: qband-warn-impl ( -- ) band-warned @ if exit then  true band-warned !
+\ 一度きりの印 band-warned は diag.fs の diag-print が出したときに立てる (抑えている間は出し直す)
+: qband-warn-impl ( -- ) band-warned @ if exit then
   s"  warning - a value whose signed absolute magnitude is >= 2**192 was computed and is being treated as UNDEF-derived; this heuristic cannot distinguish it from a genuine large 256-bit constant (e.g. an all-ones bitmask) because uint256_t has no headroom beyond 256 bits for a true out-of-band sentinel." diag-w ;
 bind qband-warn-impl qband-warn
 variable wrap-warned

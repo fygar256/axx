@@ -793,8 +793,9 @@ minichar_err.axx, miniif_err.axx    the mini language's diagnostics quote the
                                     minidiag_err.s
 vliwrange_err.axx,                  the .vliw number fields are checked on the
 vliwrange2_err.axx                  whole value (Faxx let 0xffffffffffffffff
-                                    through as -1) and -2**63 is printed as
-                                    such; with vliwrange_err.s
+                                    through as -1), and the diagnostic shows
+                                    the value itself, not its low 64 bits;
+                                    with vliwrange_err.s
 vliwlongj_err.axx                   text after the long masks of a
                                     .vliwlayout (vliwrelbigl.axx plus junk):
                                     axx.py's check of the number fields used
