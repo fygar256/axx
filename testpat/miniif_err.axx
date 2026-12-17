@@ -1,0 +1,6 @@
+/* miniif_err.axx -- 式に書けない語（.if など）の診断は語を引用する（'.if' cannot be used in an expression）。
+/* Faxx だけが引用符を付けていなかった。minidiag_err.s で組む（パターンファイルの誤りで止まる）。
+.func f(a)
+.return .if a
+.endfunc
+NOP :: .call f(1)

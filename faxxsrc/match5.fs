@@ -2,14 +2,20 @@
 
 decimal
 
-: sub-value ( a u -- q ) { a u } 0 { idx }
+\ .sub の値の並びを 1 つの値に (2 つ以上なら先頭を上位に .bits 幅ずつ詰める)。要素の後ろに残った
+\ 文字や欠けた因子は binary_list と同じく誤りにする (axx.py の _sub_value()、caxx.c の pat_sub_value())
+: sub-value ( a u -- q ) { a u } 0 0 { idx el }
   16 QB * ar-alloc { vals }  0 { cnt }
   begin idx u < while
     a idx + c@ 44 = if idx 1+ to idx else
+      idx to el  false expr-missing !
       a u idx expr-pat to idx { v }
+      s" .sub" a el + idx el - pat-missing drop
       cnt 16 < if v vals cnt QB * + q! then
       cnt 1+ to cnt
-      idx u < if a idx + c@ 44 = else false then if idx 1+ to idx else u to idx then
+      idx u < if a idx + c@ 44 = else false then if idx 1+ to idx else
+        s" .sub" s" an element" a u idx s" " pat-trailing drop  u to idx
+      then
     then
   repeat
   cnt 0= if q0 exit then

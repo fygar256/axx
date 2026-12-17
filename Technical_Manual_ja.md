@@ -477,6 +477,10 @@ ELF を書くコードには機種番号で分かれる処理がありません�
 - 1.6 節の式の入れ子の上限は、Faxx では 1,000 段です（`faxxsrc/expr.fs` の
   `EXPR-MAX-DEPTH`）。ほかの 2 つが `expression nesting too deep.` で断る 501〜1,000 段の
   単項 `-` の連なりも、Faxx は受け付けます。
+- 出力の語は 1 語ごとに 1 セルで持つので、Faxx が組める出力は 134,217,728 語
+  （8 ビットの語なら 128 MiB）までです。これを超えて 1 GiB 以下の出力（`.org 0x10000000`
+  の後ろの語など）は `output too large` で止まります。1 GiB を超える出力は、ほかの 2 つと
+  同じく `output size ... exceeds maximum` の誤りです。
 - ファイル名つきの `-P` / `-p` など、2.3 節のほかの規則で上に書いていないものは
   3 つとも同じです。
 
@@ -1351,7 +1355,10 @@ movr2 a,0x33         -> 01 00 02 00 33
 
 2 要素以上の値リストは 1 つの値にパックされます。最初の要素が最上位で、それぞれ
 `.bits` ビットです — したがって `0x01,0x02` は既定幅では `0x0102` です。単一要素は
-その値そのものです。
+その値そのものです。`binary_list`（3.5 節）と同じく、要素の後ろに書けるのは `,` か
+欄の終わりだけです。式の後ろに文字が残る（`0x02,\0x02`）か因子が欠けている（`1+`）
+と、そのエントリを使ったときに誤りになります（*.sub: unexpected text after an
+element: ...* / *.sub: an operand is missing in the expression ...*）。
 
 注意点。
 
@@ -1859,6 +1866,10 @@ SuperH(42) SPARCV9(43) x86-64(62) AArch64(183) RISC-V(243) — のリロケー�
   ですし、8 ビット機でも 3 バイトの欄を持つ ISA はあります（`R_MN10300_24` など）。
 - 宣言はどこに書いても構いません。`.elftype` と同じくパターンファイルを読み
   終えた時点でそろえられるので、使う側より後ろに書いても引けます。
+- 数の欄には定数の式を 1 つ書きます。式の後ろに文字が残る
+  （`.elfmachine::164 junk`、`.elfmachine::0x3e,1`）か因子が欠けている（`1+`）と、
+  範囲外の値と同じく誤りになります（*.elfmachine: value must be an integer in
+  0..65535, got '164 junk'.*）。以前は残りを黙って捨てていました。
 
 **`-m` / `-f` との関係。** `-m` を書かなければ `.elfmachine` の番号が対象に
 なり、`-m` を書けばそちらが勝ちます（同じパターンファイルを別の番号で使い
@@ -6295,7 +6306,7 @@ x86_64 パターンファイルは
 | **68000.axx** | 59 KB | 457 | **68000.s**、**68000_reloc.s**、**68000_err.s** | Motorola 68000。`-o` は `-m` なしで ELF32 M68K（RELA）。型を書かない `.extern` は `R_68K_32`、同じセクションへの 16 / 8 ビットの PC 相対は axx が解決する |
 | **6800.axx** | 20 KB | 271 | **6800.s**、**6800_edge.s**、**6800_err.s** | Motorola 6800 |
 | **6502.axx** | 15 KB | 202 | **6502.s**、**6502_edge.s**、**6502_err.s** | MOS 6502 |
-| **z80.axx** | 8.8 KB | 283 | **z80.s**、**z80_err.s**、**import_test.s**、**import_test_err.s**、**listinc.s**、**labelc_err.s**、**dirjunk_err.s**、**multistmt.s**、**multistmt_err.s**、**charhex.s** | Zilog Z80 |
+| **z80.axx** | 8.8 KB | 283 | **z80.s**、**z80_err.s**、**import_test.s**、**import_test_err.s**、**listinc.s**、**labelc_err.s**、**dirjunk_err.s**、**multistmt.s**、**multistmt_err.s**、**charhex.s**、**bigexport.s**、**bigorg_err.s** | Zilog Z80 |
 | **8051.axx** | 9.1 KB | 111 | **8051.s**、**8051_err.s** | Intel 8051 |
 | **8080.axx** | 6.4 KB | 113 | **8080.s**、**8080_err.s** | Intel 8080 |
 | **8048.axx** | 6.5 KB | 96 | **8048.s**、**8048_edge.s**、**8048_err.s** | Intel 8048 |
@@ -6321,6 +6332,9 @@ x86_64 パターンファイルは
 | **ministr.axx** | 6.4 KB | 27 | **ministr.s** | ミニ言語の文字列・文字列の配列・`.for ... in 配列`（3.15 節）。テスト専用 |
 | **islinked.axx** | 0.5 KB | 11 | **islinked.s** | ミニ言語の `.call` の引数 `.islinked(変数)`（3.15 節）。`-o` の ELF と `-b` で比較。テスト専用 |
 | **regress.axx** | 5.2 KB | 23 | **regress.s**、**regresserr.s**、**regresscr.s**（と `z80.axx` で **regresself.s**） | 差分ファジングで見つけて直した Paxx と Caxx の食い違いの回帰テスト（入れ子の三項、桁の多い数値リテラル、pow の特別な場合、マクロ層の `int()`・`hex()`・書式指定、エラー後の診断、セクションの終わりのラベルを指す `.equ`、未定義を含む `.equ` の値、空白と文字定数の規則、マクロ層のバイト単位の文字列、CR だけの改行、UTF-8 でないバイトの一覧、`-o` で後ろへ戻す `.org`、`error_patterns` の整数での評価、`**` の結果の大きさ、非 ASCII の大文字化、式の後ろの文字と欠けた因子）。テスト専用 |
+| **elfdecl_err.axx** | 595 B | 8 | **elfdecl_err.s** | ELF 宣言の数の欄の式の後ろの文字・欠けた因子と、そこに書いた未定義の名前（3.7.7 節）。テスト専用 |
+| **subval_err.axx** | 402 B | 8 | **subval_err.s** | `.sub` の値の並びの要素の後ろの文字と欠けた因子（3.7.2 節）。テスト専用 |
+| **minichar_err.axx**・**miniif_err.axx** | 313 B・322 B | 4・4 | **minidiag_err.s** | ミニ言語は読めない文字や式に書けない語を Python の `repr()` の形で引用する（3.15 節）。テスト専用 |
 | **elftype.axx** | 1.5 KB | 20 | **elftype.s** | `.elftype` で決めた型名を `.reloc` / `.extern` / `.global` に書く（3.7.6 節）。テスト専用 |
 | **elfgen.axx** | 2.7 KB | 32 | **elfgen.s** | 組み込みの表に無いマシン（EM_MSP430）の ELF 記述（3.7.7 節）。テスト専用 |
 | **elfprio.axx** | 1.7 KB | 21 | **elfprio.s** | リロケーション型の優先順位（既定 < パターンファイル < ソースファイル、3.7.8 節）。テスト専用 |
@@ -6395,6 +6409,9 @@ x86_64 パターンファイルは
 | **vliwunorderr.axx** | 370 B | 9 | **vliwunord.s** | `.unordered` の番号つきの `.vliwlayout` の番号は値で比べる（`1` と `0x1` の二重の定義。3.19 節）。テスト専用 |
 | **vliwjunk.axx**・**vliwjunk2.axx**・**vliwjunk3.axx** | 509 B・282 B・453 B | 11・6・13 | **vliwjunk.s**・**vliwjunk3.s** | VLIW の宣言の欄の式の後ろの文字と欠けた因子（`.vliwlayout`・`.epic`、`.vliw`、`.vliwsub`・`.vliwreloc`。4.1 節）。テスト専用 |
 | **vliwjunkok.axx** | 548 B | 12 | **vliwjunkok.s** | VLIW の宣言の欄の空白（式の中と前後、空の欄、索引の集合の `}` と `,` の間。4.1 節）。テスト専用 |
+| **vliwsub2fn_err.axx** | 606 B | 11 | **vliwsub2.s** | 無い関数を書いた `.vliwsub2` の診断は宣言の名前 `.vliwsub2` を言う（4.4 節）。テスト専用 |
+| **vliwrange_err.axx**・**vliwrange2_err.axx** | 367 B・332 B | 3・3 | **vliwrange_err.s** | `.vliw` の数の欄の範囲は値全体で見る（`0xffffffffffffffff` は範囲外）、`-2**63` はそのまま表示する（4.1 節）。テスト専用 |
+| **vliwlongj_err.axx** | 1.4 KB | 11 | **vliwrelbig.s** | `.vliwlayout` の長いマスクの後ろの文字をすぐに報告する（4.1 節）。テスト専用 |
 | **vliwsubtpl.axx** | 740 B | 14 | **vliwsubtpl.s** | 入れ子のバンドルのテンプレートの式で読む `!!#`・`!!!`（外の束の値）と、2 段目のテンプレートの `!!#(1)`・`!!@(1)`・`!!!(1)`（4.5 節）。テスト専用 |
 | **vliwprobebr.axx** | 945 B | 21 | **vliwprobebr.s** | 関数が語のバイトを入れ替える入れ子のバンドルの、隣り合う型の無い参照（`-o`。外の束の 2 つ目のスロットでも 1 バイトの欄 2 つ。4.7 節）。テスト専用 |
 | **vliwprobeins.axx** | 1043 B | 24 | **vliwprobeins.s** | 関数が語の中にバイトを差し込む入れ子のバンドルの型の欄（`-o`、RELA。差し込んだバイトが欄のビットと偶然同じ値でも、欄のビットの行き先を確かめる。4.7 節）。テスト専用 |
@@ -6542,6 +6559,8 @@ AH / CH / DH / BH がエラーになることを、標準エラーの診断で�
 `charhex.s`（`z80.axx`）はソースの文字定数 `'\xHH'`（6.1 節の表）を `-b` の像と `-v` の一覧で比較します。
 `'\xHH'` の `\x` をソースのエスケープに取らないこと、閉じの `'` を次の文字定数の開きと取り違えず、
 後ろの `"..."` の中の空白を潰さず `::` でも正しく割ることを確かめます。
+`bigexport.s`（`z80.axx`）は `-e` と `-E` のファイルを比較し、絶対値が `2**192` 以上のラベル（実装の
+そろう `2**255` 未満）も書き出すことを確かめます。
 `aarch64_edge.s` と `riscv64full_edge.s` は llvm-mc 19 と照合した範囲の境目で組めるべき行
 （SVE の `dup` / `mov` / `mul` / `smax` の即値、`c.lui` の -32 / 0xfffe0 など）を `-b` の像で、
 `aarch64_err.s` は 4 の倍数でない PC 相対・範囲外の `adrp`・SVE の符号付きバイトの範囲外が

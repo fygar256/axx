@@ -1,0 +1,6 @@
+/* vliwrange_err.axx -- .vliw の数の欄の範囲は値全体で見る（4.1 節）。0xffffffffffffffff は -1 ではなく範囲外
+/* （Faxx だけが下位 64 ビットを -1 と読んで通していた）。表示は下位 64 ビットを符号付きで読んだもの。
+/* vliwrange_err.s で組む。
+.bits::8
+.vliw::64::0xffffffffffffffff::0::0
+N !a :: a

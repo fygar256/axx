@@ -6315,8 +6315,13 @@ static uint256_t label_get_value(AsmState *st, const char *k){
        ただしテキスト置換モードの `!L` の中では未定義ラベルを許すので出さない
        （3.18 節）。 */
     if(should_report_errors(st) && !st->textmode_lcap){
-        axx_diagf(1, 0, " error - Label undefined: '%s'  [%s:%d]\n",
-                   k, st->current_file, (int)st->ln);
+        /* 位置はソースを読んでいるときだけ付ける（パターンファイルの ELF 宣言の式などで
+           `[:0]` にしない。axx.py の get_value()、Faxx の label-value と同じ）。 */
+        if(st->current_file && st->current_file[0])
+            axx_diagf(1, 0, " error - Label undefined: '%s'  [%s:%d]\n",
+                       k, st->current_file, (int)st->ln);
+        else
+            axx_diagf(1, 0, " error - Label undefined: '%s'\n", k);
     }
     return UNDEF_VAL();
 }
@@ -9255,7 +9260,8 @@ static ElfDeclMemo *g_elfdecl_memo = NULL;
 static int g_elfdecl_memo_n = 0, g_elfdecl_memo_cap = 0;
 
 /* 宣言の数値欄を lo..hi の整数として読む。is_u64 なら符号なし 64 ビット。
-   axx.py の _elf_decl_num() と同じ規則である。 */
+   式の後ろに文字が残る（`164 junk`、`0x3e,1`）か因子が欠けている（`1+`）欄も
+   誤りにする（黙って捨てない）。axx.py の _elf_decl_num() と同じ規則である。 */
 static int elf_decl_read(Assembler *asmb, const char *dname, const char *text_in,
                          uint64_t lo, uint64_t hi, int is_u64, uint64_t *out){
     AsmState *st = &asmb->st;
@@ -9290,10 +9296,17 @@ static int elf_decl_read(Assembler *asmb, const char *dname, const char *text_in
     }
     int io;
     st->error_undefined_label = 0;
+    st->expr_missing = 0;
     uint256_t v = expr_expression_pat(asmb, text, 0, &io);
+    int junk = st->expr_missing;
+    st->expr_missing = 0;
+    for(const char *q = text + io; *q && !junk; q++)
+        if(*q != ' ' && *q != '\t') junk = 1;
     int ok;
     uint64_t val = 0;
-    if(is_u64){
+    if(junk){
+        ok = 0;
+    } else if(is_u64){
         uint64_t n = u256_to_u64(v);
         ok = !(st->error_undefined_label || u256_is_undef_derived(v)
                || !u256_eq(v, u256_from_u64(n)) || n < lo || n > hi);
@@ -11950,7 +11963,9 @@ static int pat_find_sub_ref(const char *t, int start, int *end, char *name, size
 }
 
 /* サブ表エントリの値リストを 1 つの値にまとめる。2 要素以上なら最初が
-   最上位になるよう `.bits` 幅ずつ詰める。 */
+   最上位になるよう `.bits` 幅ずつ詰める。要素の後ろに残った文字（`0x02,\\0x02` の
+   `\\0x02`）や欠けた因子（`1+`）は binary_list と同じく誤りにする（黙って捨てない）。
+   読めない要素も 0 として数える。axx.py の _sub_value() と同じ。 */
 static uint256_t pat_sub_value(Assembler *asmb, const char *expr){
     AsmState *st=&asmb->st;
     int bts = st->bts > 0 ? st->bts : 8;
@@ -11961,14 +11976,16 @@ static uint256_t pat_sub_value(Assembler *asmb, const char *expr){
     int idx = 0, slen = (int)strlen(expr);
     while(idx < slen){
         if(expr[idx]==','){ idx++; continue; }
-        int io;
+        int io, el = idx;
+        st->expr_missing = 0;
         uint256_t v = expr_expression_pat(asmb, expr, idx, &io);
-        if(io <= idx) break;
-        idx = io;
+        if(io > idx) idx = io;
+        pat_missing(st, ".sub", expr + el, idx - el);
         if(count==0) first = v;
         acc = u256_or(u256_shl(acc, bts), u256_and(v, mask));
         count++;
         if(idx < slen && expr[idx]==','){ idx++; continue; }
+        pat_trailing(st, ".sub", "an element", expr, idx, NULL);
         break;
     }
     if(count==0) return u256_zero();

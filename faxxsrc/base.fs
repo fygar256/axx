@@ -31,7 +31,9 @@ decimal
     122 of s" Disk quota exceeded" endof
     s" Unknown error" rot
   endcase ;
-: n>s ( n -- a u ) dup >r abs s>d <# #s r> sign #> ;
+\ abs の結果は符号なしとして読む (最小の負数 -2^63 の abs は -2^63 のままなので、s>d で符号を広げると
+\ 2^128 - 2^63 と出てしまう)
+: n>s ( n -- a u ) dup >r abs 0 <# #s r> sign #> ;
 : .en ( n -- ) n>s etype ;
 
 \ ---- 文字クラス ----

@@ -773,6 +773,33 @@ regress.axx                         disagreements between the implementations
                                                 or a missing operand in
                                                 binary_list / error_patterns
                                                 / {{ }}
+vliwsub2fn_err.axx                  .vliwsub2 naming a function that does not
+                                    exist: the diagnostic names .vliwsub2
+                                    (Faxx said .vliwsub); with vliwsub2.s
+elfdecl_err.axx                     text after the expression or a missing
+                                    operand in a number field of an ELF
+                                    declaration is an error (it used to be
+                                    dropped), and an undefined name there is
+                                    reported without the place `[:0]`; with
+                                    elfdecl_err.s
+subval_err.axx                      text after an element or a missing
+                                    operand in a .sub value list is an error,
+                                    as in binary_list (Caxx and the others
+                                    used to read R2::0x02,\0x02 differently);
+                                    with subval_err.s
+minichar_err.axx, miniif_err.axx    the mini language's diagnostics quote the
+                                    character or word as Python's repr() does
+                                    ("'", '.if'); Faxx did not; with
+                                    minidiag_err.s
+vliwrange_err.axx,                  the .vliw number fields are checked on the
+vliwrange2_err.axx                  whole value (Faxx let 0xffffffffffffffff
+                                    through as -1) and -2**63 is printed as
+                                    such; with vliwrange_err.s
+vliwlongj_err.axx                   text after the long masks of a
+                                    .vliwlayout (vliwrelbigl.axx plus junk):
+                                    axx.py's check of the number fields used
+                                    to backtrack without end; with
+                                    vliwrelbig.s
 
 -------------------------------------------------------------------------------
 asmsrc/: assembly sources for the CPU pattern files
@@ -1471,6 +1498,20 @@ charhex.s                           z80.axx: the source character constant
                                     another constant (blanks in a following
                                     "..." kept, :: still splits); test1
                                     compares the -b image and the -v listing
+elfdecl_err.s                       for elfdecl_err.axx (-o; the pattern file
+                                    stops it)
+subval_err.s                        for subval_err.axx
+minidiag_err.s                      for minichar_err.axx and miniif_err.axx
+                                    (the pattern file stops it)
+vliwrange_err.s                     for vliwrange_err.axx and
+                                    vliwrange2_err.axx
+bigorg_err.s                        z80.axx: a word past 1 GiB makes the
+                                    output-size error (Faxx stopped with
+                                    "output too large")
+bigexport.s                         z80.axx: -e / -E write labels whose
+                                    absolute value is 2**192 or more (below
+                                    2**255, where the implementations agree);
+                                    test1 / test2 compare both files
 
 -------------------------------------------------------------------------------
 bfsh/: build and run scripts for the brainfuck interpreters

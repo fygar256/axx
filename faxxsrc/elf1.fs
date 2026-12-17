@@ -98,12 +98,17 @@ variable d-cfi-ra  variable d-cfi-ca  variable d-cfi-da  variable d-cfi-pad
   prev-us any 0= or if 0 false exit then
   neg if v negate else v then true ;
 
-\ 式を評価して lo..hi の整数として読む (メッセージなし)。hi = -1 は 2^64-1
-: elf-eval ( a u lo hi -- n ok ) { a u lo hi }
-  false undef-flag !
-  a u 0 expr-pat drop { v }
+\ 式を評価して lo..hi の整数として読む (メッセージなし)。hi = -1 は 2^64-1。式の後ろに文字が
+\ 残る (`164 junk`、`0x3e,1`) か因子が欠けている (`1+`) 欄も誤りにする (黙って捨てない。
+\ caxx.c の elf_decl_read()、axx.py の _elf_decl_num() と同じ規則)
+: elf-eval-raw ( a u lo hi -- n ok ) { a u lo hi }
+  false undef-flag !  false expr-missing !
+  a u 0 expr-pat { v ix }
+  expr-missing @ a u ix u min /string trim nip 0<> or { junk }
+  false expr-missing !
   undef-flag @ { un }
   false undef-flag !
+  junk if 0 false exit then
   un v qundef-derived? or if 0 false exit then
   v qnbit 64 > if 0 false exit then
   v q-neg? v qnbit 63 > and if 0 false exit then
@@ -119,6 +124,16 @@ variable d-cfi-ra  variable d-cfi-ca  variable d-cfi-da  variable d-cfi-pad
     then
   then
   n true ;
+
+\ 読んだ結果は (綴り, 下限, 上限) ごとに覚え、2 回目からは式を評価しない。式の中で出る警告も
+\ 1 回だけになる (caxx.c の g_elfdecl_memo、axx.py の _elfdecl_cache と同じ)
+2 lazy-om elfdecl-memo
+: elf-eval ( a u lo hi -- n ok ) { a u lo hi }
+  a u s" |" sconcat lo n>s sconcat s" |" sconcat hi n>s sconcat { ka ku }
+  ka ku elfdecl-memo om-find ?dup if dup @ swap cell+ @ exit then
+  a u lo hi elf-eval-raw { n ok }
+  ka ku elfdecl-memo om-put { sl }  n sl !  ok sl cell+ !
+  n ok ;
 
 : u64s ( n -- a u ) 0 <# #s #> ;
 : range-msg ( lo hi -- ) { lo hi }

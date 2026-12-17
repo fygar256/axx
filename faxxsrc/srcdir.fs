@@ -36,6 +36,9 @@ lazy-sb text-bytes
 : wstore ( pos val -- ) { pos val }
   bts @ 0<= if exit then
   pos 0< if exit then
+  \ 1 GiB を超える位置の語はしまわず、出力の終わりだけを進める。書き出すときの大きさの検査が
+  \ caxx.c・axx.py と同じ診断で誤りにする (以前は置き場を広げられずに "output too large" で止まった)
+  pos 1+ bts @ 7 + 8 / * 1073741824 > if pos 1+ omax @ max omax ! exit then
   pos 1+ wgrow
   val wmask and wbuf @ pos cells + !
   1 wset @ pos + c!

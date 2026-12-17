@@ -519,6 +519,11 @@ C version differs from `axx.py` in section 2.3, Faxx sides as follows:
 - The expression nesting limit of section 1.6 is 1,000 in Faxx
   (`EXPR-MAX-DEPTH` in `faxxsrc/expr.fs`), so a chain of 501 to 1,000 unary
   `-` that the other two refuse with `expression nesting too deep.` is accepted.
+- Faxx keeps one cell per output word, so the output it can build is at most
+  134,217,728 words (128 MiB with 8-bit words). An output above that but not
+  above 1 GiB (words after `.org 0x10000000`, for one) stops with `output too
+  large`. An output above 1 GiB is the `output size ... exceeds maximum` error,
+  as in the other two.
 - `-P` / `-p` with a file name, and the other rules of section 2.3 that are not
   listed here, are the same in all three.
 
@@ -1465,7 +1470,11 @@ movr2 a,0x33         -> 01 00 02 00 33
 
 A value list with more than one element is packed into a single value, the
 first element highest, `.bits` bits each — so `0x01,0x02` is `0x0102` at the
-default width. A single element is the value itself.
+default width. A single element is the value itself. As in `binary_list`
+(section 3.5), only `,` or the end of the field may follow an element: text left
+over after an expression (`0x02,\0x02`) or a missing operand (`1+`) is an error
+(*.sub: unexpected text after an element: ...* / *.sub: an operand is missing in
+the expression ...*), reported when the entry is used.
 
 Notes.
 
@@ -2011,6 +2020,11 @@ ELF object should look like.
 - The declarations may be written anywhere. Like `.elftype` they are all
   collected once the pattern file has been read, so a declaration below its
   first use still resolves.
+- A number field holds one constant expression. Text left over after it
+  (`.elfmachine::164 junk`, `.elfmachine::0x3e,1`) or a missing operand (`1+`)
+  makes the field an error (*.elfmachine: value must be an integer in
+  0..65535, got '164 junk'.*), as an out-of-range value does; the rest used to
+  be dropped silently.
 
 **How they relate to `-m` and `-f`.** With no `-m`, the number from
 `.elfmachine` is the target; with `-m`, that wins (so one pattern file can be
@@ -7021,7 +7035,7 @@ The x86_64 pattern file is also maintained separately at
 | **68000.axx** | 59 KB | 457 | **68000.s**, **68000_reloc.s**, **68000_err.s** | Motorola 68000. `-o` writes ELF32 M68K (RELA) without `-m`. An `.extern` with no type is `R_68K_32`; 16 / 8 bit PC relative references within the section are resolved by axx |
 | **6800.axx** | 20 KB | 271 | **6800.s**, **6800_edge.s**, **6800_err.s** | Motorola 6800 |
 | **6502.axx** | 15 KB | 202 | **6502.s**, **6502_edge.s**, **6502_err.s** | MOS 6502 |
-| **z80.axx** | 8.8 KB | 283 | **z80.s**, **z80_err.s**, **import_test.s**, **import_test_err.s**, **listinc.s**, **labelc_err.s**, **dirjunk_err.s**, **multistmt.s**, **multistmt_err.s**, **charhex.s** | Zilog Z80 |
+| **z80.axx** | 8.8 KB | 283 | **z80.s**, **z80_err.s**, **import_test.s**, **import_test_err.s**, **listinc.s**, **labelc_err.s**, **dirjunk_err.s**, **multistmt.s**, **multistmt_err.s**, **charhex.s**, **bigexport.s**, **bigorg_err.s** | Zilog Z80 |
 | **8051.axx** | 9.1 KB | 111 | **8051.s**, **8051_err.s** | Intel 8051 |
 | **8080.axx** | 6.4 KB | 113 | **8080.s**, **8080_err.s** | Intel 8080 |
 | **8048.axx** | 6.5 KB | 96 | **8048.s**, **8048_edge.s**, **8048_err.s** | Intel 8048 |
@@ -7047,6 +7061,9 @@ The x86_64 pattern file is also maintained separately at
 | **ministr.axx** | 6.4 KB | 27 | **ministr.s** | Strings, arrays of strings and `.for ... in <array>` in the mini language (3.15); test only |
 | **islinked.axx** | 0.5 KB | 11 | **islinked.s** | The `.call` argument `.islinked(variable)` of the mini language (3.15), compared in the `-o` ELF and the `-b` image; test only |
 | **regress.axx** | 5.2 KB | 23 | **regress.s**, **regresserr.s**, **regresscr.s** (and **regresself.s** with `z80.axx`) | Regression test for the disagreements between Paxx and Caxx found by differential fuzzing and fixed (nested `?:`, long numeric literals, pow() special cases, the macro layer's `int()`, `hex()` and format specs, the diagnostics after an error, an `.equ` of a label at the end of a section, the value of an `.equ` that contains an undefined label, the rules for white space and character constants, the byte strings of the macro layer, CR line ends, the listing of bytes that are not UTF-8, a `.org` that moves backwards under `-o`, the integer evaluation of `error_patterns`, the size of a `**` result, case folding of non-ASCII letters, text after an expression and missing operands); test only |
+| **elfdecl_err.axx** | 595 B | 8 | **elfdecl_err.s** | Text after the expression or a missing operand in a number field of an ELF declaration, and an undefined name there (section 3.7.7); test only |
+| **subval_err.axx** | 402 B | 8 | **subval_err.s** | Text after an element or a missing operand in a `.sub` value list (section 3.7.2); test only |
+| **minichar_err.axx**, **miniif_err.axx** | 313 B, 322 B | 4, 4 | **minidiag_err.s** | The mini language quotes an unreadable character or a word that cannot be used in an expression as Python's `repr()` does (section 3.15); test only |
 | **elftype.axx** | 1.5 KB | 20 | **elftype.s** | type names defined with `.elftype`, written in `.reloc` / `.extern` / `.global` (3.7.6); test only |
 | **elfgen.axx** | 2.7 KB | 32 | **elfgen.s** | the ELF description of a machine outside the built-in table (EM_MSP430) (3.7.7); test only |
 | **elfprio.axx** | 1.7 KB | 21 | **elfprio.s** | the relocation type priority: default < pattern file < source file (3.7.8); test only |
@@ -7121,6 +7138,9 @@ The x86_64 pattern file is also maintained separately at
 | **vliwunorderr.axx** | 370 B | 9 | **vliwunord.s** | Numbered `.vliwlayout`s under `.unordered` are compared by value (`1` and `0x1` clash; section 3.19); test only |
 | **vliwjunk.axx**, **vliwjunk2.axx**, **vliwjunk3.axx** | 509 B, 282 B, 453 B | 11, 6, 13 | **vliwjunk.s**, **vliwjunk3.s** | Text left after an expression and missing operands in the fields of VLIW declarations (`.vliwlayout` and `.epic`, `.vliw`, `.vliwsub` and `.vliwreloc`; section 4.1); test only |
 | **vliwjunkok.axx** | 548 B | 12 | **vliwjunkok.s** | Blanks in the fields of VLIW declarations (inside and around expressions, empty fields, between `}` and `,` of index sets; section 4.1); test only |
+| **vliwsub2fn_err.axx** | 606 B | 11 | **vliwsub2.s** | `.vliwsub2` naming a function that does not exist: the diagnostic names `.vliwsub2` (section 4.4); test only |
+| **vliwrange_err.axx**, **vliwrange2_err.axx** | 367 B, 332 B | 3, 3 | **vliwrange_err.s** | The number fields of `.vliw` are checked on the whole value (`0xffffffffffffffff` is out of range), and `-2**63` is printed as such (section 4.1); test only |
+| **vliwlongj_err.axx** | 1.4 KB | 11 | **vliwrelbig.s** | Text after the long masks of a `.vliwlayout` is reported promptly (section 4.1); test only |
 | **vliwsubtpl.axx** | 740 B | 14 | **vliwsubtpl.s** | `!!#` and `!!!` (the outer bundle's values) read in the template of a nested bundle, and `!!#(1)`, `!!@(1)` and `!!!(1)` in the template of a level-2 nested bundle (section 4.5); test only |
 | **vliwprobebr.axx** | 945 B | 21 | **vliwprobebr.s** | Adjacent untyped references in a nested bundle whose function swaps the bytes of the word (`-o`; two one-byte fields even in the second slot of the outer bundle, section 4.7); test only |
 | **vliwprobeins.axx** | 1043 B | 24 | **vliwprobeins.s** | A field type in a nested bundle whose function inserts a byte into the word (`-o`, RELA; the destination of the field's bits is checked even when the inserted byte happens to equal them, section 4.7); test only |
@@ -7301,6 +7321,9 @@ The `charhex.s` pair (`z80.axx`) compares the source character constant `'\xHH'`
 taken as a source escape, and the closing `'` must not be read as the opening of
 another character constant, which squeezed the blanks in a following `"..."` and
 kept a `::` from splitting.
+The `bigexport.s` pair (`z80.axx`) compares the `-e` and `-E` files: labels
+whose absolute value is `2**192` or more (below `2**255`, where the
+implementations agree) are written as well.
 The `aarch64_edge.s` and `riscv64full_edge.s` pairs compare the `-b` image of
 lines at the edges of the ranges, checked against llvm-mc 19, that must assemble
 (the SVE `dup` / `mov` / `mul` / `smax` immediates, `c.lui` with -32 / 0xfffe0 and

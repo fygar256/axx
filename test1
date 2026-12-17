@@ -341,6 +341,22 @@ caxx $TP/textmode.axx $TS/multistmt_text.s -V > b362
 caxx $P/z80.axx $TS/multistmt_err.s -b b363 2>&1 | grep -v '^raw: wrote ' > b363e
 caxx $P/z80.axx $TS/charhex.s -b b364
 caxx $P/z80.axx $TS/charhex.s -v > b365
+# -e / -E は絶対値 2**192 以上のラベルも書き出す（faxx だけが落としていた）。
+caxx $P/z80.axx $TS/bigexport.s -e b366
+caxx $P/z80.axx $TS/bigexport.s -E b367
+# 徹底デバッグで見つけて直した食い違い（エラー系は標準エラーの診断で比べる）: .vliwsub2 の関数が無いときの
+# 名前、ELF 宣言の数の欄の後ろの文字、.sub の値の並びの後ろの文字、ミニ言語の診断の引用、.vliw の欄の範囲と
+# 最小の負数の表示、長いマスクの後ろの文字（axx.py が止まらなかった。256 ビットで折り返す警告は caxx だけ）、
+# 1 GiB を超える位置の語（faxx が "output too large" で止まった）。
+caxx $TP/vliwsub2fn_err.axx $TS/vliwsub2.s -b b368 2>&1 | grep -v '^raw: wrote ' > b368e
+caxx $TP/elfdecl_err.axx $TS/elfdecl_err.s -o b369 2>&1 | grep -v '^raw: wrote ' > b369e
+caxx $TP/subval_err.axx $TS/subval_err.s -b b370 2>&1 | grep -v '^raw: wrote ' > b370e
+caxx $TP/minichar_err.axx $TS/minidiag_err.s -b b371 2>&1 | grep -v '^raw: wrote ' > b371e
+caxx $TP/miniif_err.axx $TS/minidiag_err.s -b b372 2>&1 | grep -v '^raw: wrote ' > b372e
+caxx $TP/vliwrange_err.axx $TS/vliwrange_err.s -b b373 2>&1 | grep -v '^raw: wrote ' > b373e
+caxx $TP/vliwrange2_err.axx $TS/vliwrange_err.s -b b374 2>&1 | grep -v '^raw: wrote ' > b374e
+caxx $TP/vliwlongj_err.axx $TS/vliwrelbig.s -b b375 2>&1 | grep -v '^raw: wrote ' | grep -v 'overflowed 256 bits' > b375e
+caxx $P/z80.axx $TS/bigorg_err.s -b b376 2>&1 | grep -v '^raw: wrote ' > b376e
 
 # 中核 16 組を他のオプションでも突き合わせる。-b だけでは ELF 出力・DWARF・
 # リスティング・テキスト出力の経路が一度も比較されない。
@@ -725,6 +741,17 @@ paxx $TP/textmode.axx $TS/multistmt_text.s -V > a362
 paxx $P/z80.axx $TS/multistmt_err.s -b a363 2>&1 | grep -v '^raw: wrote ' > a363e
 paxx $P/z80.axx $TS/charhex.s -b a364
 paxx $P/z80.axx $TS/charhex.s -v > a365
+paxx $P/z80.axx $TS/bigexport.s -e a366
+paxx $P/z80.axx $TS/bigexport.s -E a367
+paxx $TP/vliwsub2fn_err.axx $TS/vliwsub2.s -b a368 2>&1 | grep -v '^raw: wrote ' > a368e
+paxx $TP/elfdecl_err.axx $TS/elfdecl_err.s -o a369 2>&1 | grep -v '^raw: wrote ' > a369e
+paxx $TP/subval_err.axx $TS/subval_err.s -b a370 2>&1 | grep -v '^raw: wrote ' > a370e
+paxx $TP/minichar_err.axx $TS/minidiag_err.s -b a371 2>&1 | grep -v '^raw: wrote ' > a371e
+paxx $TP/miniif_err.axx $TS/minidiag_err.s -b a372 2>&1 | grep -v '^raw: wrote ' > a372e
+paxx $TP/vliwrange_err.axx $TS/vliwrange_err.s -b a373 2>&1 | grep -v '^raw: wrote ' > a373e
+paxx $TP/vliwrange2_err.axx $TS/vliwrange_err.s -b a374 2>&1 | grep -v '^raw: wrote ' > a374e
+paxx $TP/vliwlongj_err.axx $TS/vliwrelbig.s -b a375 2>&1 | grep -v '^raw: wrote ' | grep -v 'overflowed 256 bits' > a375e
+paxx $P/z80.axx $TS/bigorg_err.s -b a376 2>&1 | grep -v '^raw: wrote ' > a376e
 
 paxx $P/4004.axx $S/4004.s -o a31
 paxx $P/z80.axx $S/z80.s -o a32
@@ -1063,6 +1090,17 @@ check a362 b362
 check a363e b363e
 check a364 b364
 check a365 b365
+check a366 b366
+check a367 b367
+check a368e b368e
+check a369e b369e
+check a370e b370e
+check a371e b371e
+check a372e b372e
+check a373e b373e
+check a374e b374e
+check a375e b375e
+check a376e b376e
 
 if [ $FAIL -eq 0 ]; then
     echo "test all passed"

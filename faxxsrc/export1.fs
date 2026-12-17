@@ -30,7 +30,7 @@ lazy-sb ex-sb
     i export-labels om-live? if
       i export-labels om-key { na nu }
       i export-labels om-val { sl }
-      sl qundef-derived? 0= if
+      sl qundef? 0= if
         sl 6 cells + @ if sl else sl bpw qn q* then { addr }
         na nu ex-sb sb+
         elf if

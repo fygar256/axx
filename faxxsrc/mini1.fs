@@ -124,7 +124,7 @@ lazy-sb ms-sb
   c 34 = if a u i mini-lex-str { j } { ba bu } 5 ba bu tk-add j exit then
   a u i op2? if 6 a i + 2 tk-add  i 2 + exit then
   c op1? if 6 a i + 1 tk-add  i 1+ exit then
-  ps-err-head s" unexpected character '" mb+ c mb-c s" '" mb+ mini-throw 0 ;
+  ps-err-head s" unexpected character " mb+ a i + a i + u i - utf8-seq-len repr1 mb+ mini-throw 0 ;
 : mini-lex ( a u fa fu ln -- ) { a u fa fu ln }
   fa ps-fa ! fu ps-fu ! ln ps-ln !
   0 ntok !
@@ -193,7 +193,7 @@ defer xp-or
       s" (" xp-expect-op xp-list { n arr } s" )" xp-expect-op
       E-CALL en-new! { e } na nu e 0 ef s! n e 2 ef ! arr e 3 ef ! e exit
     then
-    ps-err-head da du slower mb+ s"  cannot be used in an expression" mb+ xp-fail
+    ps-err-head da du slower repr1 mb+ s"  cannot be used in an expression" mb+ xp-fail
   then
   k 6 = xp-peek-s s" (" str=cs and if 1 xp-i +! xp-or s" )" xp-expect-op exit then
   k 6 = xp-peek-s s" [" str=cs and if

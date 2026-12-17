@@ -357,7 +357,7 @@ variable vsub-quiet  false vsub-quiet !       \ 真なら関数の誤りの診�
 : vsub-call ( w slot cnt -- ok ) { w sl cn }
   VG-FN vgs VG-FNU vgs @ { fa fu }
   fa fu mfuncs om-find ?dup 0= if
-    mb-reset s"  error - .vliwsub: no function named '" mb+ fa fu mb+ s" '." mb+ mb-get diag-e false exit
+    mb-reset s"  error - " mb+ sb-dname+ s" : no function named '" mb+ fa fu mb+ s" '." mb+ mb-get diag-e false exit
   then
   @ { fn }
   0 mia-top !

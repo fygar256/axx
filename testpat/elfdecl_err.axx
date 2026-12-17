@@ -1,0 +1,11 @@
+/* elfdecl_err.axx -- ELF 宣言の数の欄は式 1 つ。式の後ろに残った文字や欠けた因子は誤りにする（3.7.7 節。以前は
+/* 黙って捨て、`164 junk` を 164、`1+` を 1 として ELF を書いた）。欄の式の未定義の名前の診断には位置を付けない
+/* （パターンファイルを読んでいるときなので。以前の caxx と axx.py は `[:0]` を付けた）。elfdecl_err.s で組む。
+.bits::8
+.elfmachine::164 junk
+.elfclass::32
+.elfrela::1
+.elftype::abs32::1::4+NOSUCH
+.elfwidth::1+::abs32
+.elfheader::flags::0x3e,1
+NOP :: 0x00

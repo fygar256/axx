@@ -428,7 +428,10 @@ def _pat_hoist_scan(pat, isdir):
     return h, fields
 
 
-_VLIW_NUM_RE = re.compile(r"^(?:0[xX][0-9a-fA-F]+|[ \t\r\n\v\f0-9+\-*/%()<>|&^~,])*$")
+# 16 進の数字は最長で取る（(?![0-9a-fA-F])）。そうしないと 0x の後ろの数字を 16 進の並びと 1 文字の
+# [0-9] のどちらでも取れ、長いマスクの後ろに読めない文字があると分け方を指数的に試して止まらない。
+# 受け付ける綴りは変わらない（caxx.c の vliw_num_text() も 0x の後ろの 16 進を貪欲に読む）。
+_VLIW_NUM_RE = re.compile(r"^(?:0[xX][0-9a-fA-F]+(?![0-9a-fA-F])|[ \t\r\n\v\f0-9+\-*/%()<>|&^~,])*$")
 
 
 def _vliwreloc_fields(i):
@@ -3589,8 +3592,10 @@ class LabelManager:
                 return 0
             st.error_undefined_label = True
             if st.should_report_errors() and not st._textmode_lcap:
-                st.diag(f" error - Label undefined: '{k}'"
-                        f"  [{st.current_file or ''}:{st.ln}]", set_error=True)
+                # 位置はソースを読んでいるときだけ付ける（パターンファイルの ELF 宣言の式などで
+                # `[:0]` にしない。caxx.c の label_get_value()、Faxx の label-value と同じ）。
+                loc = f"  [{st.current_file}:{st.ln}]" if st.current_file else ''
+                st.diag(f" error - Label undefined: '{k}'{loc}", set_error=True)
             return UNDEF
         sec = ent[1]
         if st._equ_sections_touched is not None:
@@ -5499,7 +5504,11 @@ class DirectiveProcessor:
         return (f1, f2) if f1 else (f2, '')
 
     def _elf_decl_num(self, dname, field, lo, hi):
-        """ELF 宣言の数値欄を lo..hi の整数として読む（範囲外は None）。結果は綴りごとに覚える。"""
+        """ELF 宣言の数値欄を lo..hi の整数として読む（範囲外は None）。結果は綴りごとに覚える。
+
+        式の後ろに文字が残る（`164 junk`、`0x3e,1`）か因子が欠けている（`1+`）欄も None にする
+        （黙って捨てない）。caxx.c の elf_decl_read() と同じ規則である。
+        """
         st = self.state
         text = field.strip() if field else ''
         if not text:
@@ -5510,12 +5519,15 @@ class DirectiveProcessor:
         v = cache.get(key, _SETSYM_MISS)
         if v is _SETSYM_MISS:
             st.error_undefined_label = False
+            st.expr_missing = False
             v, _idx = self.expr_eval.expression_pat(text, 0)
+            junk = st.expr_missing or text[_idx:].strip(' \t') != ''
+            st.expr_missing = False
             try:
                 v = int(v)
             except (OverflowError, ValueError):
                 v = None
-            if st.error_undefined_label or v is None or v < lo or v > hi:
+            if junk or st.error_undefined_label or v is None or v < lo or v > hi:
                 v = None
             st.error_undefined_label = False
             if len(cache) >= 65536:
@@ -6804,7 +6816,12 @@ class PatternMatcher:
                 yield vt, ((var, ent_val),) + binds
 
     def _sub_value(self, expr_text):
-        """サブ表エントリの値リストを 1 つの値に（2 つ以上なら先頭を上位に `.bits` 幅ずつ詰める）。"""
+        """サブ表エントリの値リストを 1 つの値に（2 つ以上なら先頭を上位に `.bits` 幅ずつ詰める）。
+
+        要素の後ろに残った文字（`0x02,\\0x02` の `\\0x02`）や欠けた因子（`1+`）は binary_list と同じく
+        誤りにする（黙って捨てない）。caxx.c の pat_sub_value() と同じ。
+        """
+        st = self.state
         s = expr_text + chr(0)
         idx = 0
         vals = []
@@ -6812,11 +6829,15 @@ class PatternMatcher:
             if s[idx] == ',':
                 idx += 1
                 continue
+            el = idx
+            st.expr_missing = False
             v, idx = self.expr_eval.expression_pat(s, idx)
+            _pat_missing(st, '.sub', s[el:idx])
             vals.append(v)
             if idx < len(s) and s[idx] == ',':
                 idx += 1
                 continue
+            _pat_trailing(st, '.sub', 'an element', s, idx)
             break
         if len(vals) <= 1:
             return vals[0] if vals else 0
