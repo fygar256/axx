@@ -1,0 +1,16 @@
+/* regress2.axx -- 2026-12-18 の徹底デバッグ（パターンの変異のファジング）で見つけて直した食い違い。regress2_err.s で組む。
+/*  CALLDOT: `.call.call f()` は名前の無い .call として誤り（Faxx だけが空の名前の関数を探していた）。
+/*  BSEND: パターンが `\` で終わる（欄の末尾の空白を落とした `!n \ `）と、止め文字なしとして終端で止まる
+/*         （axx.py は終端を越えて読んで落ち、caxx.c は終端の先を読んでいた）。
+/*  NEG: ミニ言語のグローバルの負の値は式へ符号付きで渡る（axx.py だけが 2**256-2 として読み、#n<0 が偽だった）。
+/*  SETU: 未定義の集合との和の .setsym を通る行が 8 行を超えても落ちない（Faxx は unloop の誤りで落ちた）。
+.bits::8
+.let n=-2
+.func f()
+.return 1
+.endfunc
+.setsym::x::AX,BX,CX
+.setsym::both::x|lo
+CALLDOT :: .call.call f()
+BSEND !n \ :: 0xb0,n
+NEG :: #n>2;7 :: (#n)&0xff,(#n<0),(#n>2)

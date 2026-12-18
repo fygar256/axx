@@ -499,7 +499,8 @@ variable mc-k
   begin j u < if a j + c@ corec? else false then while j 1+ to j repeat
   a k + j k - { na nu }
   a u j skip-sp-from to k
-  na nu nip 0= k u >= or if 0 else a k + c@ 40 <> then if
+  \ 名前が空か行末なら誤り (以前は偽を積んで報告せずに進み、空の名前の関数を探していた)
+  na nu nip 0= k u >= or if true else a k + c@ 40 <> then if
     mb-reset s"  error - '.call' needs 'name(argument, ...)'." mb+ mini-diag u exit
   then
   a u k match-close { e }

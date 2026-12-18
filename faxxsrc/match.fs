@@ -55,8 +55,10 @@ create closes 8 cells allot  variable ncloses
     j 2 + to j
     begin j tcc spc? while j 1+ to j repeat
   repeat
+  \ \ で終わるパターン (欄の末尾の空白を落とした !n \ など) は止め文字なしとして終端で止まる
+  \ (以前は終端の 1 つ先へ進んでいた。caxx.c の pat_var_stopchar()、axx.py の _var_stopchar() と同じ)
   j tcc 92 = if
-    j 1+ tcc { sc }  j 2 + ti +!  sc exit
+    j 1+ tcc { sc }  sc if j 2 + else j 1+ then ti +!  sc exit
   then
   0 ncloses !
   off { k }

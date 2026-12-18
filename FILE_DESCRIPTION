@@ -796,6 +796,25 @@ vliwrange2_err.axx                  whole value (Faxx let 0xffffffffffffffff
                                     through as -1), and the diagnostic shows
                                     the value itself, not its low 64 bits;
                                     with vliwrange_err.s
+textesc.axx                         the escapes of a text template (\n \t \r
+                                    \\ \" and any other character itself) and
+                                    the warning for an unclosed string (the
+                                    Faxx built by ccforth turned most escapes
+                                    into a newline or NUL); with textesc.s
+regress2.axx                        found by fuzzing the pattern files:
+                                    .call.call, a pattern ending in \, a
+                                    negative mini-language global read in an
+                                    expression, a .setsym union with an
+                                    undefined set on many lines; with
+                                    regress2_err.s
+vliwnop_err.axx                     an error in the .vliw NOP expression
+                                    (caxx did not report it); with
+                                    vliwlongn.s
+minithen_err.axx                    '.if' must end with '.then' quotes the
+                                    word (Faxx did not); with minidiag_err.s
+epicidx_err.axx                     .epic index codes are compared as 32-bit
+                                    signed integers; 1<<64 matches no index
+                                    code; with vliwunord.s
 vliwlongj_err.axx                   text after the long masks of a
                                     .vliwlayout (vliwrelbigl.axx plus junk):
                                     axx.py's check of the number fields used
@@ -1504,6 +1523,8 @@ elfdecl_err.s                       for elfdecl_err.axx (-o; the pattern file
 subval_err.s                        for subval_err.axx
 minidiag_err.s                      for minichar_err.axx and miniif_err.axx
                                     (the pattern file stops it)
+textesc.s                           for textesc.axx
+regress2_err.s                      for regress2.axx
 vliwrange_err.s                     for vliwrange_err.axx and
                                     vliwrange2_err.axx
 bigorg_err.s                        z80.axx: a word past 1 GiB makes the

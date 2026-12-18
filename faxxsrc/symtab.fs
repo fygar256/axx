@@ -202,7 +202,7 @@ variable arrgen
   1 { k }
   begin k 1+ toks lst-n < while
     toks k lst-item item-str drop c@ { op }
-    toks k 1+ lst-item item-str set-operand 0= if false unloop exit then { rhs }
+    toks k 1+ lst-item item-str set-operand 0= if false exit then { rhs }
     acc lst-n rhs lst-n + 8 + lst-new { nr }
     op 38 = if                                            \ &
       acc lst-n 0 ?do acc i lst-item rhs lst-has? if acc i lst-item nr lst-add-item then loop

@@ -252,7 +252,7 @@ variable if-d
   i lex-line
   i mini-nest
   ntok @ 0= if true else ntok @ 1- tk-kind 3 <> ntok @ 1- tk-s s" .THEN" str=cs 0= or then if
-    i mini-err i ml-kw slower mb+ s"  must end with '.then'" mb+ mini-throw
+    i mini-err s" '" mb+ i ml-kw slower mb+ s" ' must end with '.then'" mb+ mini-throw
   then
   -1 ntok +!  1 xp-start xp-parse-all ;
 : empty-block ( -- b ) 1 pcells { b } 0 b ! b ;

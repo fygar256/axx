@@ -36,14 +36,14 @@ variable bi-fa variable bi-fu variable bi-ln
   begin u 0> brk 0= and while
     a c@ { c }
     c 95 = if
-      lastus nd 0= or if 0 1 unloop exit then
+      lastus nd 0= or if 0 1 exit then
       true to lastus
       a 1+ to a u 1- to u
     else
       c digc? if c 48 - else c alnc? c 128 < and if c lc 87 - else 0 -1 then then { d }
       d 0< if true to brk else
-        d b >= if 0 1 unloop exit then
-        zonly d 0<> and if 0 1 unloop exit then
+        d b >= if 0 1 exit then
+        zonly d 0<> and if 0 1 exit then
         false to lastus  nd 1+ to nd
         ov 0= if
           lim d - 0 b um/mod nip acc swap u> if true to ov else acc b * d + to acc then

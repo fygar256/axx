@@ -69,7 +69,7 @@ variable av-n
   a c@ 45 = if true to neg 1 to k else a c@ 43 = if 1 to k then then
   k u >= if 0 false exit then
   0 begin k u < while
-    a k + c@ digc? 0= if drop 0 false unloop exit then
+    a k + c@ digc? 0= if drop 0 false exit then
     10 * a k + c@ 48 - + k 1+ to k
   repeat
   neg if negate then true ;

@@ -524,6 +524,11 @@ C version differs from `axx.py` in section 2.3, Faxx sides as follows:
   above 1 GiB (words after `.org 0x10000000`, for one) stops with `output too
   large`. An output above 1 GiB is the `output size ... exceeds maximum` error,
   as in the other two.
+- The mini language keeps its values in a 128 MiB area for each `.call` and
+  does not reclaim them, so a loop that makes values for long enough runs out of
+  it before the limit of 4,000,000 statements. Faxx then reports *mini language
+  ran out of its value memory (134217728 bytes); assuming a runaway loop* where
+  the other two report *mini language ran more than 4000000 statements*.
 - `-P` / `-p` with a file name, and the other rules of section 2.3 that are not
   listed here, are the same in all three.
 
@@ -4675,6 +4680,11 @@ LOD d,[!e]:: :: 0x00,0x01,0,d,e,e>>8::2
   1 and 2, with template `0x8`, OR'd with the stop bit.
 - `!!!!` denotes the stop bit.
 - `AD a,b,c` has index code 1; `LOD d,[!e]` has index code 2.
+- An index code is compared as a 32-bit signed integer. A value outside
+  -2147483648..2147483647 (`1<<32`, `1<<64`, …) matches no index code that is in
+  that range; all such values are alike, in `.epic` and in a pattern's fourth
+  field. (The implementations used to cut the value to their own width, so
+  `1<<64` matched index code 0 in some of them.)
 
 **In EPIC patterns the error field must be written explicitly**, even when
 empty — hence the `:: ::`.
@@ -7075,7 +7085,12 @@ The x86_64 pattern file is also maintained separately at
 | **ministr.axx** | 6.4 KB | 27 | **ministr.s** | Strings, arrays of strings and `.for ... in <array>` in the mini language (3.15); test only |
 | **islinked.axx** | 0.5 KB | 11 | **islinked.s** | The `.call` argument `.islinked(variable)` of the mini language (3.15), compared in the `-o` ELF and the `-b` image; test only |
 | **regress.axx** | 5.2 KB | 23 | **regress.s**, **regresserr.s**, **regresscr.s** (and **regresself.s** with `z80.axx`) | Regression test for the disagreements between Paxx and Caxx found by differential fuzzing and fixed (nested `?:`, long numeric literals, pow() special cases, the macro layer's `int()`, `hex()` and format specs, the diagnostics after an error, an `.equ` of a label at the end of a section, the value of an `.equ` that contains an undefined label, the rules for white space and character constants, the byte strings of the macro layer, CR line ends, the listing of bytes that are not UTF-8, a `.org` that moves backwards under `-o`, the integer evaluation of `error_patterns`, the size of a `**` result, case folding of non-ASCII letters, text after an expression and missing operands); test only |
-| **elfdecl_err.axx** | 595 B | 8 | **elfdecl_err.s** | Text after the expression or a missing operand in a number field of an ELF declaration, and an undefined name there (section 3.7.7); test only |
+| **textesc.axx** | 462 B | 3 | **textesc.s** | The escapes of a text template (`\n` `\t` `\r` `\\` `\"` and any other character itself) and the warning for an unclosed string (section 3.5); test only |
+| **regress2.axx** | 1.0 KB | 10 | **regress2_err.s** | Disagreements found by fuzzing the pattern files: `.call.call`, a pattern that ends in `\`, a negative mini-language global read in an expression, a `.setsym` union with an undefined set; test only |
+| **vliwnop_err.axx** | 426 B | 3 | **vliwlongn.s** | An error in the `.vliw` NOP expression is reported (section 4.1); test only |
+| **minithen_err.axx** | 340 B | 7 | **minidiag_err.s** | The diagnostic of an `.if` that does not end with `.then` quotes the word (section 3.15); test only |
+| **epicidx_err.axx** | 451 B | 6 | **vliwunord.s** | `.epic` index codes are compared as 32-bit signed integers; `1<<64` matches no index code (section 4.2); test only |
+| **elfdecl_err.axx** | 616 B | 9 | **elfdecl_err.s** | Text after the expression or a missing operand in a number field of an ELF declaration, and an undefined name there (section 3.7.7); test only |
 | **subval_err.axx** | 402 B | 8 | **subval_err.s** | Text after an element or a missing operand in a `.sub` value list (section 3.7.2); test only |
 | **minichar_err.axx**, **miniif_err.axx** | 313 B, 322 B | 4, 4 | **minidiag_err.s** | The mini language quotes an unreadable character or a word that cannot be used in an expression as Python's `repr()` does (section 3.15); test only |
 | **elftype.axx** | 1.5 KB | 20 | **elftype.s** | type names defined with `.elftype`, written in `.reloc` / `.extern` / `.global` (3.7.6); test only |

@@ -1957,11 +1957,27 @@ class _VBundle:
         return s // u if little else self.nb - s // u - self.sizes[k]
 
 
+_EPIC_IDX_OUT = -(1 << 31)
+
+
+def _epic_idx(v):
+    """`.epic` と命令の索引の値を 32 ビットの符号付きにそろえる（収まらない値はすべて同じ印）。
+
+    caxx.c の epic_idx_int()、Faxx の epic-idx と同じ（caxx は 32 ビットに切り詰めていたので、2**32 や
+    2**64 が 0 と同じ索引として当たり、実装で食い違っていた）。
+    """
+    try:
+        v = int(v)
+    except (TypeError, ValueError, OverflowError):
+        return _EPIC_IDX_OUT
+    return v if -(1 << 31) <= v < (1 << 31) else _EPIC_IDX_OUT
+
+
 def _epic_match(ent, idxlst, stops):
     """`.epic` の項目 ent が、索引の並び idxlst と途中の停止 stops に当たるか（集合なら含まれるか）。"""
     items = ent[0]
     return (len(items) == len(idxlst) and ent[2] == stops
-            and all(v in it for v, it in zip(idxlst, items)))
+            and all(_epic_idx(v) in {_epic_idx(x) for x in it} for v, it in zip(idxlst, items)))
 
 
 def _epic_order(ent, idxlst):
@@ -1971,7 +1987,7 @@ def _epic_order(ent, idxlst):
     if order is None:
         return list(range(n))
     if order == 'sort':
-        return sorted(range(n), key=lambda k: idxlst[k])
+        return sorted(range(n), key=lambda k: _epic_idx(idxlst[k]))
     slots = [0] * n
     for src, dst in enumerate(order):
         slots[dst] = src
@@ -3913,7 +3929,9 @@ class ExpressionEvaluator:
             k = int(iv)
             v = v[k] if 0 <= k < len(v) else 0
         if isinstance(v, int):
-            return v, idx
+            # ミニ言語は 256 ビットの符号なしの表現で持つので、式へは符号付きで渡す（-2 が
+            # 2**256-2 として読まれ、`#n<0` が偽になっていた）。caxx.c・Faxx と同じ。
+            return _mini_signed(v), idx
         st.diag(f" error - '{label}' is a string and has no numeric value.", set_error=True)
         return 0, idx
 
@@ -5469,12 +5487,16 @@ class DirectiveProcessor:
         v = cache.get(value_field, _SETSYM_MISS)
         if v is _SETSYM_MISS:
             st.error_undefined_label = False
+            st.expr_missing = False
             v, _idx = self.expr_eval.expression_pat(value_field, 0)
+            # 式の後ろの文字や欠けた因子も誤り（ほかの数の欄と同じ。_elf_decl_num()）。
+            junk = st.expr_missing or value_field[_idx:].strip(' \t') != ''
+            st.expr_missing = False
             try:
                 v = int(v)
             except (OverflowError, ValueError):
                 v = None
-            if st.error_undefined_label or v is None or v < 1 or v > 2147483647:
+            if junk or st.error_undefined_label or v is None or v < 1 or v > 2147483647:
                 st.diag(" error - .elftype: type number must be an integer in "
                         f"1..2147483647, got '{value_field}'.", set_error=True)
                 v = None
@@ -6414,7 +6436,11 @@ class PatternMatcher:
             j = StringUtils.skipspc(t, j + 2)
         if j < len(t) and t[j] == '\\':
             j += 1
-            return (t[j] if j < len(t) else chr(0)), j + 1, closes
+            # `\` で終わるパターン（欄の末尾の空白を落とした `!n \ ` など）は止め文字なしとして
+            # 終端で止まる。以前は終端の 1 つ先へ進み、パターンの終わりを越えて読んで落ちた。
+            if j >= len(t) or t[j] == chr(0):
+                return chr(0), j, closes
+            return t[j], j + 1, closes
         return chr(0), StringUtils.skipspc(t, idx_t), []
 
     def _sub_mark(self, m, k, idx_s):

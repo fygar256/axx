@@ -7517,18 +7517,14 @@ static uint256_t expr_factor1(Assembler *asmb, const char *s, int idx, int *idx_
             memcpy(expr_buf, s+start, en);
             expr_buf[en]='\0';
             if(s[idx]!='}'){
-                if(should_report_errors(&asmb->st)){
-                    axx_diagf(1, 0, " error - missing closing '}' in expression: '{%s'\n", expr_buf);
-                }
+                axx_diagf(1, 0, " error - missing closing '}' in expression: '{%s'\n", expr_buf);
                 x=u256_zero();
                 free(expr_buf);
             }
             else {
             idx++;
             if(en==0){
-                if(should_report_errors(&asmb->st)){
-                    axx_diagf(1, 0, " error - qad{}: cannot evaluate expression '%s'; using 0.\n", expr_buf);
-                }
+                axx_diagf(1, 0, " error - qad{}: cannot evaluate expression '%s'; using 0.\n", expr_buf);
                 x=u256_zero();
             }
             else if(strcmp(expr_buf,"inf")==0 || strcmp(expr_buf,"-inf")==0 ||
@@ -7551,9 +7547,7 @@ static uint256_t expr_factor1(Assembler *asmb, const char *s, int idx, int *idx_
                     char fstr[64]; snprintf(fstr,sizeof(fstr),"%.17g",xv);
                     x=ieee754_128_from_str(fstr);
                 } else {
-                    if(should_report_errors(&asmb->st)){
-                        axx_diagf(1, 0, " error - qad{}: cannot evaluate expression '%s'; using 0.\n", expr_buf);
-                    }
+                    axx_diagf(1, 0, " error - qad{}: cannot evaluate expression '%s'; using 0.\n", expr_buf);
                     x=u256_zero();
                 }
             }
@@ -7577,9 +7571,7 @@ static uint256_t expr_factor1(Assembler *asmb, const char *s, int idx, int *idx_
             asmb->st.error_undefined_label = _outer_undef || _inner_undef;
             asmb->st.exp_typ_float=prev_flt;
             if(_inner_undef){
-                if(should_report_errors(&asmb->st)){
-                    axx_diagf(1, 0, " error - enflt{}: expression contains undefined label.\n");
-                }
+                axx_diagf(1, 0, " error - enflt{}: expression contains undefined label.\n");
                 iv = u256_zero();
             }
             x = float_brace_result(asmb, enfloat_bits(u256_to_u64(iv)), "enflt");
@@ -7601,9 +7593,7 @@ static uint256_t expr_factor1(Assembler *asmb, const char *s, int idx, int *idx_
             asmb->st.error_undefined_label = _outer_undef || _inner_undef;
             asmb->st.exp_typ_float=prev_flt;
             if(_inner_undef){
-                if(should_report_errors(&asmb->st)){
-                    axx_diagf(1, 0, " error - endbl{}: expression contains undefined label.\n");
-                }
+                axx_diagf(1, 0, " error - endbl{}: expression contains undefined label.\n");
                 iv = u256_zero();
             }
             x = float_brace_result(asmb, endouble_bits(u256_to_u64(iv)), "endbl");
@@ -7618,9 +7608,7 @@ static uint256_t expr_factor1(Assembler *asmb, const char *s, int idx, int *idx_
         if(f){
             uint64_t bits;
             if(t[0]=='\0'){
-                if(should_report_errors(&asmb->st)){
-                    axx_diagf(1, 0, " error - dbl{}: cannot convert expression to float64; using 0.\n");
-                }
+                axx_diagf(1, 0, " error - dbl{}: cannot convert expression to float64; using 0.\n");
                 bits=0;
             }
             else if(strcmp(t,"nan")==0) bits=0x7ff8000000000000ULL;
@@ -7631,9 +7619,7 @@ static uint256_t expr_factor1(Assembler *asmb, const char *s, int idx, int *idx_
                 if(xeval_eval(asmb, t, &xv) && isfinite(xv)){
                     memcpy(&bits,&xv,8);
                 } else {
-                    if(should_report_errors(&asmb->st)){
-                        axx_diagf(1, 0, " error - dbl{}: cannot convert expression to float64; using 0.\n");
-                    }
+                    axx_diagf(1, 0, " error - dbl{}: cannot convert expression to float64; using 0.\n");
                     bits = 0;
                 }
             }
@@ -7649,9 +7635,7 @@ static uint256_t expr_factor1(Assembler *asmb, const char *s, int idx, int *idx_
         if(f){
             uint32_t bits;
             if(t[0]=='\0'){
-                if(should_report_errors(&asmb->st)){
-                    axx_diagf(1, 0, " error - flt{}: cannot convert expression to float32; using 0.\n");
-                }
+                axx_diagf(1, 0, " error - flt{}: cannot convert expression to float32; using 0.\n");
                 bits=0;
             }
             else if(strcmp(t,"nan")==0) bits=0x7fc00000u;
@@ -7664,9 +7648,7 @@ static uint256_t expr_factor1(Assembler *asmb, const char *s, int idx, int *idx_
                    && (v = (float)xv, isfinite(v))){
                     memcpy(&bits,&v,4);
                 } else {
-                    if(should_report_errors(&asmb->st)){
-                        axx_diagf(1, 0, " error - flt{}: cannot convert expression to float32; using 0.\n");
-                    }
+                    axx_diagf(1, 0, " error - flt{}: cannot convert expression to float32; using 0.\n");
                     bits = 0;
                 }
             }
@@ -7784,17 +7766,13 @@ static uint256_t expr_term0_0(Assembler *asmb, const char *s, int idx, int *idx_
             const int64_t EXP_MAX = 1024;
             const int64_t EXP_RESULT_MAX_BITS = 256;
             if(u256_is_neg256(t)){
-                if(should_report_errors(&asmb->st)){
-                    axx_diagf(1, 0, " error - Negative exponent in ** expression; result set to 0.\n");
-                }
+                axx_diagf(1, 0, " error - Negative exponent in ** expression; result set to 0.\n");
                 x = u256_zero();
                 continue;
             }
             if(u256_nonneg_gt_i64(t, EXP_MAX)){
-                if(should_report_errors(&asmb->st)){
-                    char _ec[96]; u256_to_pydec(t, _ec, sizeof(_ec));
-                    axx_diagf(1, 0, " error - Exponent %s exceeds maximum %lld in ** expression; result set to 0.\n", _ec, (long long)EXP_MAX);
-                }
+                char _ec[96]; u256_to_pydec(t, _ec, sizeof(_ec));
+                axx_diagf(1, 0, " error - Exponent %s exceeds maximum %lld in ** expression; result set to 0.\n", _ec, (long long)EXP_MAX);
                 x = u256_zero();
                 continue;
             }
@@ -7820,9 +7798,7 @@ static uint256_t expr_term0_0(Assembler *asmb, const char *s, int idx, int *idx_
                 }
             }
             if(too_big){
-                if(should_report_errors(&asmb->st)){
-                    axx_diagf(1, 0, " error - ** result would exceed %lld bits (chained exponentiation); result set to 0.\n",(long long)EXP_RESULT_MAX_BITS);
-                }
+                axx_diagf(1, 0, " error - ** result would exceed %lld bits (chained exponentiation); result set to 0.\n",(long long)EXP_RESULT_MAX_BITS);
                 x = u256_zero();
                 continue;
             }
@@ -7858,7 +7834,7 @@ static uint256_t expr_term0(Assembler *asmb, const char *s, int idx, int *idx_ou
                 double b=u256_to_double(t);
                 if(b==0.0){
                     if(asmb->st.fdiv0_defer) asmb->st.fdiv0_seen = 1;
-                    else if(should_report_errors(&asmb->st)){
+                    else {
                         axx_diagf(1, 0, " error - Division by 0 error.\n");
                     }
                     x=double_to_u256(0.0);
@@ -7866,9 +7842,7 @@ static uint256_t expr_term0(Assembler *asmb, const char *s, int idx, int *idx_ou
                 else x=double_to_u256(floor(u256_to_double(x)/b));
             } else {
                 if(u256_is_zero(t)){
-                    if(should_report_errors(&asmb->st)){
-                        axx_diagf(1, 0, " error - Division by 0 error.\n");
-                    }
+                    axx_diagf(1, 0, " error - Division by 0 error.\n");
                     x=u256_zero();
                 }
                 else x=u256_floordiv(x,t);
@@ -7880,7 +7854,7 @@ static uint256_t expr_term0(Assembler *asmb, const char *s, int idx, int *idx_ou
                 double b=u256_to_double(t);
                 if(b==0.0){
                     if(asmb->st.fdiv0_defer) asmb->st.fdiv0_seen = 1;
-                    else if(should_report_errors(&asmb->st)){
+                    else {
                         axx_diagf(1, 0, " error - Division by 0 error.\n");
                     }
                     x=double_to_u256(0.0);
@@ -7888,9 +7862,7 @@ static uint256_t expr_term0(Assembler *asmb, const char *s, int idx, int *idx_ou
                 else x=double_to_u256(u256_to_double(x)/b);
             } else {
                 if(u256_is_zero(t)){
-                    if(should_report_errors(&asmb->st)){
-                        axx_diagf(1, 0, " error - Division by 0 error.\n");
-                    }
+                    axx_diagf(1, 0, " error - Division by 0 error.\n");
                     x=u256_zero();
                 }
                 else x=u256_truncdiv(x,t);
@@ -7902,7 +7874,7 @@ static uint256_t expr_term0(Assembler *asmb, const char *s, int idx, int *idx_ou
                 double b=u256_to_double(t);
                 if(b==0.0){
                     if(asmb->st.fdiv0_defer) asmb->st.fdiv0_seen = 1;
-                    else if(should_report_errors(&asmb->st)){
+                    else {
                         axx_diagf(1, 0, " error - Division by 0 error.\n");
                     }
                     x=double_to_u256(0.0);
@@ -7914,9 +7886,7 @@ static uint256_t expr_term0(Assembler *asmb, const char *s, int idx, int *idx_ou
                 }
             } else {
                 if(u256_is_zero(t)){
-                    if(should_report_errors(&asmb->st)){
-                        axx_diagf(1, 0, " error - Division by 0 error.\n");
-                    }
+                    axx_diagf(1, 0, " error - Division by 0 error.\n");
                     x=u256_zero();
                 }
                 else x=u256_mod(x,t);
@@ -7974,15 +7944,11 @@ static uint256_t expr_term2(Assembler *asmb, const char *s, int idx, int *idx_ou
             uint256_t sop=expr_safe_bitwise_operand(asmb,t,"<<");
             if(u256_is_neg256(sop)){
                 char _sc[96]; u256_to_pydec(sop, _sc, sizeof(_sc));
-                if(should_report_errors(&asmb->st)){
-                    axx_diagf(1, 0, " error - negative shift count (%s) in << expression.\n", _sc);
-                }
+                axx_diagf(1, 0, " error - negative shift count (%s) in << expression.\n", _sc);
                 x=u256_zero(); continue;
             } else if(u256_nonneg_gt_i64(sop,SHIFT_MAX)){
                 char _sc[96]; u256_to_pydec(sop, _sc, sizeof(_sc));
-                if(should_report_errors(&asmb->st)){
-                    axx_diagf(1, 0, " error - shift count %s exceeds maximum %lld in << expression.\n", _sc, (long long)SHIFT_MAX);
-                }
+                axx_diagf(1, 0, " error - shift count %s exceeds maximum %lld in << expression.\n", _sc, (long long)SHIFT_MAX);
                 x=u256_zero(); continue;
             } else {
                 uint256_t _b=expr_safe_bitwise_operand(asmb,x,"<<");
@@ -7998,15 +7964,11 @@ static uint256_t expr_term2(Assembler *asmb, const char *s, int idx, int *idx_ou
             uint256_t sop=expr_safe_bitwise_operand(asmb,t,">>");
             if(u256_is_neg256(sop)){
                 char _sc[96]; u256_to_pydec(sop, _sc, sizeof(_sc));
-                if(should_report_errors(&asmb->st)){
-                    axx_diagf(1, 0, " error - negative shift count (%s) in >> expression.\n", _sc);
-                }
+                axx_diagf(1, 0, " error - negative shift count (%s) in >> expression.\n", _sc);
                 x=u256_zero(); continue;
             } else if(u256_nonneg_gt_i64(sop,SHIFT_MAX)){
                 char _sc[96]; u256_to_pydec(sop, _sc, sizeof(_sc));
-                if(should_report_errors(&asmb->st)){
-                    axx_diagf(1, 0, " error - shift count %s exceeds maximum %lld in >> expression.\n", _sc, (long long)SHIFT_MAX);
-                }
+                axx_diagf(1, 0, " error - shift count %s exceeds maximum %lld in >> expression.\n", _sc, (long long)SHIFT_MAX);
                 x=u256_zero(); continue;
             } else x=expr_bitwise_result(asmb,u256_sar(expr_safe_bitwise_operand(asmb,x,">>"),(int)u256_to_i64(sop)));
         } else break;
@@ -9020,6 +8982,15 @@ static int dir_vliwsub(Assembler *asmb, PatEntry *e){
     return 1;
 }
 
+/* `.epic` と命令の索引の値を 32 ビットの符号付きにそろえる。収まらない値はすべて INT_MIN の印に
+   する（以前は下位 32 ビットに切り詰めたので、2**32 や 2**64 が 0 と同じ索引として当たった）。
+   axx.py の _epic_idx()、Faxx の epic-idx と同じ。 */
+static int epic_idx_int(uint256_t v){
+    int64_t n = u256_to_i64(v);
+    if(!u256_eq(v, u256_from_i64(n)) || n < INT_MIN || n > INT_MAX) return INT_MIN;
+    return (int)n;
+}
+
 /* `.epic` — インデックスコードの組み合わせごとのテンプレートを宣言する。 */
 static int dir_epic(Assembler *asmb, PatEntry *e){
     if(!e) return 0;
@@ -9048,7 +9019,7 @@ static int dir_epic(Assembler *asmb, PatEntry *e){
             idx=j+1;
             while(1){
                 uint256_t v=expr_expression_pat(asmb,s,idx,&io);
-                if(nv<cap) ivals[nv++]=(int)u256_to_i64(v);
+                if(nv<cap) ivals[nv++]=epic_idx_int(v);
                 idx=axx_skipspc(s,io);
                 if(s[idx]==','){ idx++; continue; }
                 if(s[idx]=='}'){ idx++; break; }
@@ -9060,7 +9031,7 @@ static int dir_epic(Assembler *asmb, PatEntry *e){
             if(ni<cap) icnt[ni++]=nv-c0;
         } else {
             uint256_t v=expr_expression_pat(asmb,s,idx,&io);
-            if(ni<cap && nv<cap){ ivals[nv++]=(int)u256_to_i64(v); icnt[ni++]=1; }
+            if(ni<cap && nv<cap){ ivals[nv++]=epic_idx_int(v); icnt[ni++]=1; }
             idx=io;
         }
         j=axx_skipspc(s,idx);
@@ -9425,9 +9396,15 @@ static int elftype_apply(Assembler *asmb, PatEntry *e){
     if(!e->elftype_done){
         int io;
         st->error_undefined_label = 0;
+        st->expr_missing = 0;
         uint256_t v = expr_expression_pat(asmb, val_str, 0, &io);
+        /* 式の後ろの文字や欠けた因子も誤り（ほかの数の欄と同じ。elf_decl_read()）。 */
+        int junk = st->expr_missing;
+        st->expr_missing = 0;
+        for(const char *q = val_str + io; *q && !junk; q++)
+            if(*q != ' ' && *q != '\t') junk = 1;
         int64_t n = u256_to_i64(v);
-        if(st->error_undefined_label || u256_is_undef_derived(v)
+        if(junk || st->error_undefined_label || u256_is_undef_derived(v)
            || n < 1 || n > 2147483647 || !u256_eq(v, u256_from_i64(n))){
             axx_diagf(1, 0, " error - .elftype: type number must be an integer in "
                             "1..2147483647, got '%s'.\n", val_str);
@@ -11347,8 +11324,12 @@ static int pat_var_stopchar(const char *t, int tlen, int idx_t, char *stop,
     }
     if(j < tlen && t[j] == '\\'){
         j++;
-        *stop = (j < tlen) ? t[j] : '\0';
         *nclose = nc;
+        /* `\` で終わるパターン（欄の末尾の空白を落とした `!n \ ` など）は止め文字なしとして
+           終端で止まる。以前は終端の 1 つ先へ進んで、その先を読んでいた。axx.py の
+           _var_stopchar()、Faxx の var-stopchar と同じ。 */
+        if(j >= tlen){ *stop = '\0'; return j; }
+        *stop = t[j];
         return j + 1;
     }
     *stop = '\0';
@@ -18395,7 +18376,7 @@ static int sub_collect(Assembler *asmb, const char *line, int idx, int level, co
         idx = ni;
         if(r){
             ivv_push(objs, &oo);
-            ilst_push(il, nil, cil, ii.len ? (int)u256_to_i64(ii.data[0]) : 0);
+            ilst_push(il, nil, cil, ii.len ? epic_idx_int(ii.data[0]) : 0);
             vars_snap_push(st);
         }
         iv_free(&ii); iv_free(&oo);
@@ -18898,7 +18879,7 @@ static int vliwprocess(Assembler *asmb, const char *line, IntVec *idxs_in, IntVe
 
     int *idxlst=NULL; int nidxlst=0; int capidxlst=0;
     for(int i=0;i<idxs_in->len;i++)
-        ilst_push(&idxlst,&nidxlst,&capidxlst,(int)u256_to_i64(idxs_in->data[i]));
+        ilst_push(&idxlst,&nidxlst,&capidxlst,epic_idx_int(idxs_in->data[i]));
 
     st->vliwstop=0;
     /* 束の途中の停止（`!!!!` の後ろに命令か `!!` が続く）。stopv[k] が 1 ならスロット k の後ろ。 */
@@ -18953,7 +18934,7 @@ static int vliwprocess(Assembler *asmb, const char *line, IntVec *idxs_in, IntVe
             ivv_push(&objs,&new_objl);
             vars_snap_push(st);
             for(int i=0;i<new_idxs.len;i++)
-                ilst_push(&idxlst,&nidxlst,&capidxlst,(int)u256_to_i64(new_idxs.data[i]));
+                ilst_push(&idxlst,&nidxlst,&capidxlst,epic_idx_int(new_idxs.data[i]));
             iv_free(&new_idxs); iv_free(&new_objl);
             continue;
         } else if(idx<slen && line[idx]==VLIW_SUB_CHAR){

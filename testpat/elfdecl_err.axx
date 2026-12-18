@@ -7,5 +7,6 @@
 .elfrela::1
 .elftype::abs32::1::4+NOSUCH
 .elfwidth::1+::abs32
+.elftype::abs16::6:4
 .elfheader::flags::0x3e,1
 NOP :: 0x00

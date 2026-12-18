@@ -80,7 +80,7 @@ variable vnz
   n 0 ?do
     arr i 1+ ia-num { c }
     false { hit }
-    c 0 ?do arr p i + arr-item item-q ib j QB * + q= if true to hit then loop
+    c 0 ?do arr p i + arr-item item-q epic-idx ib j QB * + epic-idx = if true to hit then loop
     p c + to p
     hit 0= if false unloop exit then
   loop
@@ -102,7 +102,7 @@ create vperm VMAXI cells allot
   kind 1 = if
     n 1 ?do
       vperm i cells + @ { t }  i 1- { b }
-      begin b 0>= if ib vperm b cells + @ QB * + q>n ib t QB * + q>n > else false then while
+      begin b 0>= if ib vperm b cells + @ QB * + epic-idx ib t QB * + epic-idx > else false then while
         vperm b cells + @ vperm b 1+ cells + !  b 1- to b
       repeat
       t vperm b 1+ cells + !

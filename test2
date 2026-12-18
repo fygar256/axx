@@ -359,6 +359,14 @@ caxx $TP/vliwlongj_err.axx $TS/vliwrelbig.s -b b375 2>&1 | grep -v '^raw: wrote 
 caxx $P/z80.axx $TS/bigorg_err.s -b b376 2>&1 | grep -v '^raw: wrote ' > b376e
 # -p は .include をたどって 1 つのファイルにする（mips.axx のマクロを mips_isa.axx が使う）。
 caxx $P/mips.axx -p b377
+# パターンの変異のファジング（2 回目）で見つけて直した食い違い: テキストテンプレートのエスケープと閉じない
+# 文字列（faxx）、.call.call・\ で終わるパターン・負のグローバル・未定義の集合の和（regress2）、.vliw の NOP の
+# 式の誤り（caxx）、.then の引用（faxx）、.epic の索引の範囲（caxx・faxx）。
+caxx $TP/textesc.axx $TS/textesc.s -b b378 2>&1 | grep -v '^raw: wrote ' > b378e
+caxx $TP/regress2.axx $TS/regress2_err.s -v > b379 2> b379e
+caxx $TP/vliwnop_err.axx $TS/vliwlongn.s -b b380 2>&1 | grep -v '^raw: wrote ' > b380e
+caxx $TP/minithen_err.axx $TS/minidiag_err.s -b b381 2>&1 | grep -v '^raw: wrote ' > b381e
+caxx $TP/epicidx_err.axx $TS/vliwunord.s -b b382 2>&1 | grep -v '^raw: wrote ' > b382e
 
 # 中核 16 組を他のオプションでも突き合わせる。-b だけでは ELF 出力・DWARF・
 # リスティング・テキスト出力の経路が一度も比較されない。
@@ -755,6 +763,11 @@ faxx $TP/vliwrange2_err.axx $TS/vliwrange_err.s -b a374 2>&1 | grep -v '^raw: wr
 faxx $TP/vliwlongj_err.axx $TS/vliwrelbig.s -b a375 2>&1 | grep -v '^raw: wrote ' | grep -v 'overflowed 256 bits' > a375e
 faxx $P/z80.axx $TS/bigorg_err.s -b a376 2>&1 | grep -v '^raw: wrote ' > a376e
 faxx $P/mips.axx -p a377
+faxx $TP/textesc.axx $TS/textesc.s -b a378 2>&1 | grep -v '^raw: wrote ' > a378e
+faxx $TP/regress2.axx $TS/regress2_err.s -v > a379 2> a379e
+faxx $TP/vliwnop_err.axx $TS/vliwlongn.s -b a380 2>&1 | grep -v '^raw: wrote ' > a380e
+faxx $TP/minithen_err.axx $TS/minidiag_err.s -b a381 2>&1 | grep -v '^raw: wrote ' > a381e
+faxx $TP/epicidx_err.axx $TS/vliwunord.s -b a382 2>&1 | grep -v '^raw: wrote ' > a382e
 
 faxx $P/4004.axx $S/4004.s -o a31
 faxx $P/z80.axx $S/z80.s -o a32
@@ -1105,6 +1118,13 @@ check a374e b374e
 check a375e b375e
 check a376e b376e
 check a377 b377
+check a378 b378
+check a378e b378e
+check a379 b379
+check a379e b379e
+check a380e b380e
+check a381e b381e
+check a382e b382e
 
 if [ $FAIL -eq 0 ]; then
     echo "test all passed"

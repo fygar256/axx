@@ -2,10 +2,11 @@
 
 decimal
 
-: esc-ch ( c -- c' )
-  dup 110 = if drop 10 exit then
-  dup 116 = if drop 9 exit then
-  dup 114 = if drop 13 exit then ;
+\ \n \t \r はそれぞれ 10 9 13、ほかの文字はそのまま。分岐を使わずに計算する: ccforth は
+\ `dup 110 = if drop 10 exit then ;` の形を誤って翻訳し、当たらなかったときに元の文字でなく
+\ 0 を返していた (\= や \\ や \" が改行や NUL になった。gforth では正しく動く)
+: esc-ch ( c -- c' ) { c }
+  c  c 110 = 100 and -  c 116 = 107 and -  c 114 = 101 and - ;
 : close-paren ( a u i -- idx|-1 ) { a u i } 0 { dp }
   begin i u < while
     a i + c@ 40 = if dp 1+ to dp else

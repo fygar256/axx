@@ -33,7 +33,7 @@ bind m-do-include-impl m-do-include
   0 { i }
   begin i 1+ u < while
     a i + 2 s" !{" str=cs if
-      i 0= if true unloop exit then
+      i 0= if true exit then
       a i 1- + c@ 92 <> if true exit then
       i 2 + to i
     else i 1+ to i then

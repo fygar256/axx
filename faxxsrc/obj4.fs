@@ -20,6 +20,15 @@ variable epb-hc
     then
   repeat
   u ;
+\ i0 の `"` で始まる文字列が閉じているか (\ は次の 1 文字を飛ばす。caxx.c・axx.py の binary_list の走査と同じ)
+: qstr-closed? ( a u i0 -- f ) { a u i0 } i0 1+ { k }
+  begin k u < while
+    a k + c@ 92 = k 1+ u < and if k 2 + to k else
+      a k + c@ 34 = if true exit then
+      k 1+ to k
+    then
+  repeat
+  false ;
 : at@@[? ( a u i -- f )
   dup 3 + 2 pick > if drop 2drop false exit then
   nip + 3 s" @@[" str=cs ;
@@ -146,6 +155,11 @@ lazy-sb txtacc  lazy-sb dispacc  variable txt-any
           ta tu emit-template
         then
         a u qs skip-qstr to k
+        \ 閉じていない文字列は警告する (caxx.c の makeobj()、axx.py の _obj_text_elem() と同じ)
+        size-mode @ 0= report? and if a u qs qstr-closed? 0= if
+          mb-reset s"  warning - unterminated string literal in pattern encoding field: " mb+
+          a qs + u qs - repr1 mb+ mb-get diag-w
+        then then
         begin k u < if a k + c@ spc? else false then while k 1+ to k repeat
         k u < if a k + c@ 44 = else false then if k 1+ to k else
           s" binary_list" s" an element" a u k s" " pat-trailing drop  true to stp

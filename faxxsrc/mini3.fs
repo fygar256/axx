@@ -6,6 +6,8 @@ decimal
 134217728 constant MIA-SIZE
 MIA-SIZE lazy mia
 variable mia-top
+\ mi-alloc には手を入れない (中に分岐や語の呼び出しを足すと、ccforth が値を取り違えて文字列の
+\ 連結や繰り返しが欠けた。gforth では正しく動く)。領域の使い過ぎは mi-tick が文ごとに見る
 : mi-alloc ( n -- a ) 7 + -8 and mia-top @ over + MIA-SIZE > abort" mini memory full"
   mia-top @ mia + swap mia-top +! ;
 : mi-str ( a u -- a' u ) { a u } u 1+ mi-alloc { d } a d u move 0 d u + c! d u ;
@@ -457,6 +459,14 @@ bind mi-eval-impl mi-eval
       loop
     then
     rt-head s" mini language ran more than 4000000 statements; assuming a runaway loop" mb+ mini-throw
+  then
+  \ 値の領域は .call ごとに捨てるだけで回収しないので、値を作り続ける長いループは 400 万文より先に
+  \ 領域を使い切る。4 分の 3 を超えたら、落ちずにミニ言語の誤りとして報告する (以前は
+  \ "mini memory full" で止まった)
+  mia-top @ MIA-SIZE 4 / 3 * > if
+    0 mia-top !
+    rt-head s" mini language ran out of its value memory (" mb+ MIA-SIZE mb-n
+    s"  bytes); assuming a runaway loop" mb+ mini-throw
   then ;
 
 : sn-set-pos ( s -- ) sn-pos set-rt ;

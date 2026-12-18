@@ -340,7 +340,14 @@ variable vl-d  variable vl-b  variable vl-over
 variable epc-ia  variable epc-cnts  variable epc-vals  variable epc-ncap
 variable epc-cnt  variable epc-nv  variable epc-stops  variable epc-ok  variable epc-p  variable epc-num
 variable epc-ix
-: ep-val+ ( q -- ) q>n epc-nv @ epc-ncap @ < if epc-vals @ epc-nv @ cells + !  1 epc-nv +! else drop then ;
+\ .epic と命令の索引の値を 32 ビットの符号付きにそろえる (収まらない値はすべて同じ印)。caxx.c の
+\ epic_idx_int()、axx.py の _epic_idx() と同じ
+-2147483648 constant EPIC-IDX-OUT
+: epic-idx ( q -- n ) { q }
+  q q>n { n }  n qn q q= 0= if EPIC-IDX-OUT exit then
+  n -2147483648 < n 2147483647 > or if EPIC-IDX-OUT exit then
+  n ;
+: ep-val+ ( q -- ) epic-idx epc-nv @ epc-ncap @ < if epc-vals @ epc-nv @ cells + !  1 epc-nv +! else drop then ;
 : epc-cnt+ ( c -- ) epc-cnt @ epc-ncap @ < if epc-cnts @ epc-cnt @ cells + !  1 epc-cnt +! else drop then ;
 \ 集合 `{a,b,...}` を読む (j は `{` の位置)
 : epc-set ( sa su j -- idx ) { sa su j }
