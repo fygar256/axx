@@ -210,8 +210,8 @@ VLIW-MAXBITS cells lazy na-buf
   he 2 cells + @ h-rt !  he 3 cells + @ h-fm0 !  he 4 cells + @ h-pairs !
   hi hint-q h-addq q!
   g-na @ g-nu @ lab-find { le }
-  le src-rtype { srt }
-  srt 0>= if g-na @ g-nu @ extern-untyped om-find 0= if srt h-rt ! then then
+  g-na @ g-nu @ le ref-src-rtype { srt }
+  srt 0>= if g-na @ g-nu @ ref-untyped? 0= if srt h-rt ! then then
   h-rt @ field-load 0= if h-rt @ h-forced !  false exit then
   -1 h-forced !
   h-fm0 @ if h-fm0 @ g-fm ! then
@@ -235,12 +235,12 @@ variable d-raw-q 4 cells allot
 
 : data-type0 ( -- )
   0 d-rtype !  false d-guess !
-  g-na @ g-nu @ lab-find src-rtype
+  g-na @ g-nu @ 2dup lab-find ref-src-rtype
   \ 型を書かない .extern で機種の既定の型が無い (0) ものは、型の無い参照として幅で推測する (axx.py と同じ)
-  dup 0= g-na @ g-nu @ extern-untyped om-find 0<> and if drop -1 then { srt }
+  dup 0= g-na @ g-nu @ ref-untyped? and if drop -1 then { srt }
   nbytes ovr@ { ovr }
   h-forced @ 0>= if h-forced @ d-rtype ! exit then
-  srt 0>= ovr 0<> g-na @ g-nu @ extern-untyped om-find 0<> and 0= and if
+  srt 0>= ovr 0<> g-na @ g-nu @ ref-untyped? and 0= and if
     srt mt-bytes@ { ex }
     ex 0< ex nbytes = or if srt d-rtype ! exit then
     ovr if ovr else nbytes mt-wg@ then d-rtype !  ovr 0= d-guess !
@@ -254,8 +254,8 @@ variable d-raw-q 4 cells allot
   g-first @ ddfield? 0= if exit then
   h-forced @ 0>= if exit then
   nbytes ovr@ if exit then
-  g-na @ g-nu @ lab-find src-rtype { srt }
-  srt 0>= g-na @ g-nu @ extern-untyped om-find 0= and if exit then
+  g-na @ g-nu @ 2dup lab-find ref-src-rtype { srt }
+  srt 0>= g-na @ g-nu @ ref-untyped? 0= and if exit then
   nbytes false reloc-same-width ?dup if d-rtype !  false d-guess ! then ;
 
 : emit-data-group ( -- )
@@ -685,8 +685,8 @@ create sr-px 17 cells allot
     false { fld }
     hi 0>= if 2 w0 shint-find 0< if
       hi shint@ 2 cells + @ h-rt !  hi shint@ 3 cells + @ h-fm0 !
-      na nu lab-find src-rtype { srt }
-      srt 0>= if na nu extern-untyped om-find 0= if srt h-rt ! then then
+      na nu 2dup lab-find ref-src-rtype { srt }
+      srt 0>= if na nu ref-untyped? 0= if srt h-rt ! then then
       h-rt @ field-load to fld
     then then
     fld if na nu hi sr-field else na nu ix j ix - sr-plain then

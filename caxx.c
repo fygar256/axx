@@ -3187,6 +3187,9 @@ typedef struct {
        このとき未定義ラベルは値 0 として続けるので、label_get_value() は
        `Label undefined` を出さない（3.18 節）。axx.py の _textmode_lcap と同じ。 */
     int        textmode_lcap;
+    /* パターンが式の変数の直後に `@` を書いている捕捉の中か（ソースの `@@型名` を読まない）。
+       axx.py の ref_sfx_off。 */
+    int        ref_sfx_off;
 
     /* いまの行が `.db` / `.dw` / `.dd` / `.dq` だったか。立っていれば `.eol` の
        改行を足さない（`.ascii` と同じく、データに改行を混ぜない）。行ごとに倒す。
@@ -3316,6 +3319,10 @@ typedef struct {
         uint64_t label_val;
     }          elf_var_to_label[NVARS];
     int        elf_capturing_var;
+    /* ソースの `名前@@型名`（参照ごとの型）。追加だけの表で、文ごとに空にし、試行の巻き戻しは
+       長さで行う。その文のその名前への参照に、ラベルの型より先に効く。axx.py の ElfState.ref_rtypes。 */
+    struct { char *name; int rt; } *ref_rt;
+    int        ref_rt_len, ref_rt_cap;
     struct {
         char   *section;
         int64_t sec_offset;
@@ -4472,6 +4479,73 @@ static void extern_untyped_set(AsmState *st, const char *name, int on){
     st->extern_untyped[st->extern_untyped_len++] = strdup(name);
 }
 
+/* 文の `名前@@型名` の型（無ければ -1）。 */
+static int ref_rt_find(const AsmState *st, const char *name){
+    for(int i = 0; i < st->ref_rt_len; i++)
+        if(strcmp(st->ref_rt[i].name, name) == 0) return st->ref_rt[i].rt;
+    return -1;
+}
+static void ref_rt_push(AsmState *st, const char *name, int rt){
+    if(st->ref_rt_len >= st->ref_rt_cap){
+        st->ref_rt_cap = st->ref_rt_cap ? st->ref_rt_cap * 2 : 8;
+        st->ref_rt = realloc(st->ref_rt, sizeof(st->ref_rt[0]) * (size_t)st->ref_rt_cap);
+        if(!st->ref_rt){ perror("realloc"); exit(1); }
+    }
+    st->ref_rt[st->ref_rt_len].name = strdup(name);
+    st->ref_rt[st->ref_rt_len].rt = rt;
+    st->ref_rt_len++;
+}
+/* 表を長さ mark まで戻す（0 なら空にする）。 */
+static void ref_rt_rollback(AsmState *st, int mark){
+    while(st->ref_rt_len > mark) free(st->ref_rt[--st->ref_rt_len].name);
+}
+/* 参照 nm の型。文の `名前@@型名` が先で、無ければラベルの型（どちらも無ければ -1）。
+   axx.py の _ref_rtype() と同じ。 */
+static int ref_rtype_of(const AsmState *st, const char *nm, const LabelEntry *le){
+    int rt = ref_rt_find(st, nm);
+    if(rt >= 0) return rt;
+    return (le && le->reloc_type_override >= 0) ? le->reloc_type_override : -1;
+}
+/* 参照 nm が型を書かない `.extern` の名前のものか（文の `名前@@型名` があれば違う）。
+   axx.py の _ref_untyped() と同じ。 */
+static int ref_untyped(const AsmState *st, const char *nm){
+    return extern_untyped_has(st, nm) && ref_rt_find(st, nm) < 0;
+}
+
+/* ラベル w の直後の `@@型名`（参照ごとのリロケーション型）を読み、次の位置を返す。
+   `@@` の前後に空白が無く、型名が `-m` の機種の名前表か `.elftype` の名前のときだけ読む。
+   パターンが式の変数の直後に `@` を書いていれば（`!a@@b`・`!v@L`）読まない（その `@` は
+   パターンの文字。pat_at_follows()）。-o の追跡中なら、この文の w への参照の型として覚える。
+   axx.py の ExpressionEvaluator._ref_type_suffix() と同じ。 */
+static int ref_type_suffix(AsmState *st, const char *w, const char *s, int idx){
+    if(st->ref_sfx_off || s[idx] != '@' || s[idx+1] != '@') return idx;
+    int j = idx + 2;
+    while(s[j] && ((s[j] >= 'a' && s[j] <= 'z') || (s[j] >= 'A' && s[j] <= 'Z')
+                   || (s[j] >= '0' && s[j] <= '9') || s[j] == '_')) j++;
+    if(j == idx + 2) return idx;
+    char nm[256];
+    int n = j - (idx + 2);
+    if(n >= (int)sizeof(nm)) return idx;
+    for(int k = 0; k < n; k++){
+        char c = s[idx + 2 + k];
+        nm[k] = (c >= 'A' && c <= 'Z') ? (char)(c + 32) : c;
+    }
+    nm[n] = 0;
+    const ElfMachineInfo *m = elf_machine_effective(st);
+    int rt = elf_reloc_named(st, m, nm);
+    if(rt < 0) return idx;
+    if(st->elf_tracking){
+        int old = ref_rt_find(st, w);
+        if(old >= 0 && old != rt){
+            const char *on = elf_reloc_reverse(st, m, old);
+            axx_diagf(1, 0, " error - '%s' has two relocation types in one statement "
+                      "('@@%s' and '@@%.*s').\n", w, on ? on : "", n, s + idx + 2);
+        } else if(old < 0)
+            ref_rt_push(st, w, rt);
+    }
+    return j;
+}
+
 /* ソースの `.reloctype` がその幅の型を上書きしているか。 */
 static int reloctype_overridden(const AsmState *st, int nbytes){
     int idx = nbytes==1 ? 0 : nbytes==2 ? 1 : nbytes==4 ? 2 : nbytes==8 ? 3 : -1;
@@ -4737,6 +4811,7 @@ static void state_init(AsmState *st) {
     st->vpos = 0; st->vpos_used = 0; st->vposmap = NULL; st->vposmap_n = 0;
     st->textmode = 0;
     st->textmode_lcap = 0;
+    st->ref_sfx_off = 0;
     st->data_dir_line = 0;
     st->sec_frame = 0;
     st->elf_breaks = NULL; st->elf_breaks_len = 0; st->elf_breaks_cap = 0;
@@ -4782,6 +4857,7 @@ static void state_init(AsmState *st) {
         st->elf_var_to_label[_vi].label_val = 0;
     }
     st->elf_capturing_var = -1;
+    st->ref_rt = NULL; st->ref_rt_len = 0; st->ref_rt_cap = 0;
     st->relocations = NULL;
     st->reloc_count = 0;
     st->reloc_cap = 0;
@@ -7737,6 +7813,7 @@ static uint256_t expr_factor1(Assembler *asmb, const char *s, int idx, int *idx_
         if(new_idx!=idx){
             idx=new_idx;
             x=label_get_value(st,w);
+            idx=ref_type_suffix(st,w,s,idx);
             /* 未定義のラベルは番兵のまま残す（浮動小数点にすると毒の判定が
                できなくなる）。行全体の印ではなく、この値そのもので決める。 */
             if(asmb->st.exp_typ_float && !u256_is_undef(x))
@@ -11337,6 +11414,15 @@ static int pat_var_stopchar(const char *t, int tlen, int idx_t, char *stop,
     return axx_skipspc(t, idx_t);
 }
 
+/* パターンの idx_t（式の変数の後ろ）の次の文字が `@` か（空白と `!S{{表}}` の印は飛ばす）。
+   そのときは捕捉する式の中でソースの `@@型名` を読まない。axx.py の PatternMatcher._at_follows()。 */
+static int pat_at_follows(const char *t, int tlen, int idx_t){
+    int j = axx_skipspc(t, idx_t);
+    while(j < tlen && (t[j] == SUB_OPEN_CHAR || t[j] == SUB_CLOSE_CHAR))
+        j = axx_skipspc(t, j + 2);
+    return j < tlen && t[j] == '@';
+}
+
 /* 止め文字の前で閉じる閉じ印を、式を読み終えた位置で閉じる。 */
 static void sub_span_close_all(const char *closes, int nclose, int idx_s){
     for(int i = 0; i < nclose; i++) sub_span_mark(SUB_CLOSE_CHAR, closes[i], idx_s);
@@ -11601,8 +11687,11 @@ static int pat_match(Assembler *asmb, const char *s_orig, const char *t_orig){
                 st->expr_missing = 0;
                 int _lcap_prior = st->textmode_lcap;
                 if(st->textmode) st->textmode_lcap = 1;
+                int _sfx_prior_l = st->ref_sfx_off;
+                st->ref_sfx_off = pat_at_follows(t, tlen, idx_t);
                 uint256_t v = expr_expression_esc(asmb,s,idx_s,stopchar,&idx_s);
                 st->textmode_lcap = _lcap_prior;
+                st->ref_sfx_off = _sfx_prior_l;
                 int _cap_undef_l = st->error_undefined_label;
                 st->elf_capturing_var = -1;
                 sub_span_close_all(closes, nclose, idx_s);
@@ -11676,7 +11765,10 @@ static int pat_match(Assembler *asmb, const char *s_orig, const char *t_orig){
                 st->error_undefined_label = 0;
                 int _cap_start = idx_s;
                 st->expr_missing = 0;
+                int _sfx_prior_f = st->ref_sfx_off;
+                st->ref_sfx_off = pat_at_follows(t, tlen, idx_t);
                 uint256_t v=expr_factor(asmb,s,idx_s,&idx_s);
+                st->ref_sfx_off = _sfx_prior_f;
                 int _cap_this_undef = st->error_undefined_label;
                 st->error_undefined_label = _cap_prior_eul || _cap_this_undef;
                 st->elf_capturing_var = -1;
@@ -11697,7 +11789,10 @@ static int pat_match(Assembler *asmb, const char *s_orig, const char *t_orig){
                 st->error_undefined_label = 0;
                 int _cap_start2 = idx_s;
                 st->expr_missing = 0;
+                int _sfx_prior_e = st->ref_sfx_off;
+                st->ref_sfx_off = pat_at_follows(t, tlen, idx_t);
                 uint256_t v=expr_expression_esc(asmb,s,idx_s,stopchar,&idx_s);
+                st->ref_sfx_off = _sfx_prior_e;
                 int _cap_this_undef2 = st->error_undefined_label;
                 st->error_undefined_label = _cap_prior_eul2 || _cap_this_undef2;
                 st->elf_capturing_var = -1;
@@ -11910,6 +12005,7 @@ static int pat_match0_brackets(Assembler *asmb, const char *s, const char *t_ori
         int mark_v   = vars_mark();
         int mark_v2l = v2l_mark();
         int saved_elf_refs_len = asmb->st.elf_refs_len;
+        int saved_rrt = asmb->st.ref_rt_len;
 
         if(pat_match(asmb,s,lt)){
             found=1;
@@ -11918,6 +12014,7 @@ static int pat_match0_brackets(Assembler *asmb, const char *s, const char *t_ori
             for(int ri2=saved_elf_refs_len; ri2<asmb->st.elf_refs_len; ri2++)
                 free(asmb->st.elf_refs[ri2].name);
             asmb->st.elf_refs_len = saved_elf_refs_len;
+            ref_rt_rollback(&asmb->st, saved_rrt);
             v2l_rollback(&asmb->st, mark_v2l);
         }
         free(lt);
@@ -12002,6 +12099,7 @@ static int pat_match0_subs(Assembler *asmb, const char *s, const char *t,
         int mark_v   = vars_mark();
         int mark_v2l = v2l_mark();
         int saved_elf_refs_len = asmb->st.elf_refs_len;
+        int saved_rrt = asmb->st.ref_rt_len;
         if(pat_match0_brackets(asmb, s, t)){
             int spans[SUB_MAX_DEPTH][2];
             memcpy(spans, g_sub_span, sizeof(spans));
@@ -12017,6 +12115,7 @@ static int pat_match0_subs(Assembler *asmb, const char *s, const char *t,
         for(int ri=saved_elf_refs_len; ri<asmb->st.elf_refs_len; ri++)
             free(asmb->st.elf_refs[ri].name);
         asmb->st.elf_refs_len = saved_elf_refs_len;
+        ref_rt_rollback(&asmb->st, saved_rrt);
         v2l_rollback(&asmb->st, mark_v2l);
         return 0;
     }
@@ -17422,6 +17521,7 @@ static void vliw_track_slot(AsmState *st, int base, int full){
     if(full){
         for(int ri=0;ri<st->elf_refs_len;ri++) free(st->elf_refs[ri].name);
         st->elf_refs_len=0;
+        ref_rt_rollback(st, 0);
         elf_subf_clear(st);
         st->elf_breaks_len = 0;
         st->elf_dfields_len = 0;
@@ -17968,7 +18068,8 @@ static int sub_relocs(Assembler *asmb, int level, const VliwSub *d, const int *p
         if(rs[gi].rtype > 0 && lname[0] != '+' && lname[0] != '-'){
             rtype = rs[gi].rtype;
             LabelEntry *le = lmap_find(&st->labels, lname);
-            if(le && le->reloc_type_override >= 0 && !extern_untyped_has(st, lname)) rtype = le->reloc_type_override;
+            int src = ref_rtype_of(st, lname, le);
+            if(src >= 0 && !ref_untyped(st, lname)) rtype = src;
             fd = insn_reloc_field_decl(st, rtype);
             if(fd && rs[gi].fmask){ fdo = *fd; fdo.mask = rs[gi].fmask; fd = &fdo; }
         }
@@ -20652,6 +20753,8 @@ typedef struct {
     struct { char *name; uint64_t val; int word_idx;
              int rtype; int64_t addend; uint64_t fmask; int pair; } *refs;
     int       refs_len;
+    struct { char *name; int rt; } *rrt;     /* 試行で増えた `名前@@型名` */
+    int       rrt_len;
     struct { int set; char *label_name; uint64_t label_val; } vtl[NVARS];
     SymMap    symbols;
     ChkList  *check_constraints[NVARS];
@@ -20693,6 +20796,8 @@ static void best_free(BestMatch *b){
     if(!b->valid){ memset(b, 0, sizeof(*b)); return; }
     for(int i=0;i<b->refs_len;i++) free(b->refs[i].name);
     free(b->refs);
+    for(int i=0;i<b->rrt_len;i++) free(b->rrt[i].name);
+    free(b->rrt);
     for(int i=0;i<g_nvars;i++) free(b->vtl[i].label_name);
     smap_free(&b->symbols);
     for(int i=0;i<g_nvars;i++) chk_unref(b->check_constraints[i]);
@@ -20711,7 +20816,7 @@ static int score_less(int e1,int s1,int l1, int e2,int s2,int l2){
 }
 
 static void best_capture(AsmState *st, BestMatch *b, PatEntry *pat, int pln,
-                         int saved_refs_len){
+                         int saved_refs_len, int saved_rrt_len){
     best_free(b);
     b->valid      = 1;
     b->score_expr = st->match_score_expr;
@@ -20736,6 +20841,16 @@ static void best_capture(AsmState *st, BestMatch *b, PatEntry *pat, int pln,
             b->refs[i].addend   = st->elf_refs[saved_refs_len+i].addend;
             b->refs[i].fmask    = st->elf_refs[saved_refs_len+i].fmask;
             b->refs[i].pair     = st->elf_refs[saved_refs_len+i].pair;
+        }
+    }
+    b->rrt_len = st->ref_rt_len - saved_rrt_len;
+    b->rrt = NULL;
+    if(b->rrt_len > 0){
+        b->rrt = malloc((size_t)b->rrt_len * sizeof(b->rrt[0]));
+        if(!b->rrt){ perror("malloc"); exit(1); }
+        for(int i=0;i<b->rrt_len;i++){
+            b->rrt[i].name = strdup(st->ref_rt[saved_rrt_len+i].name);
+            b->rrt[i].rt   = st->ref_rt[saved_rrt_len+i].rt;
         }
     }
     for(int i=0;i<g_nvars;i++){
@@ -20806,7 +20921,7 @@ static void vliw_pre_dyn(Assembler *asmb){
     AsmState *st = &asmb->st;
     BestMatch snap, vs;
     best_init(&snap); best_init(&vs);
-    best_capture(st, &snap, NULL, 0, st->elf_refs_len);
+    best_capture(st, &snap, NULL, 0, st->elf_refs_len, st->ref_rt_len);
     for(int r = 0; r < st->pat.len; r++){
         PatEntry *e = &st->pat.data[r];
         if(!e->is_dir) continue;
@@ -20814,7 +20929,7 @@ static void vliw_pre_dyn(Assembler *asmb){
         vars_clear_all(st);
         pat_dir_exec(asmb, e);
     }
-    best_capture(st, &vs, NULL, 0, st->elf_refs_len);
+    best_capture(st, &vs, NULL, 0, st->elf_refs_len, st->ref_rt_len);
     best_restore_dirstate(st, &snap);
     st->vliwbits         = vs.vliwbits;
     st->vliwinstbits     = vs.vliwinstbits;
@@ -21356,6 +21471,7 @@ static int lineassemble2_impl(Assembler *asmb, const char *line, int idx,
         int mark_v   = vars_mark();
         int mark_v2l = v2l_mark();
         int saved_refs_len = st->elf_refs_len;
+        int saved_rrt = st->ref_rt_len;
         /* 選ばれなかった試行の綴りは置き場から下ろす。 */
         int captext_len_try = st->captext_len;
 
@@ -21376,7 +21492,7 @@ static int lineassemble2_impl(Assembler *asmb, const char *line, int idx,
                score_less(st->match_score_expr, st->match_score_sym,
                           st->match_score_lit,
                           best.score_expr, best.score_sym, best.score_lit)){
-                best_capture(st, &best, i, pln, saved_refs_len);
+                best_capture(st, &best, i, pln, saved_refs_len, saved_rrt);
                 best.diags       = _cand_diags;
                 best.diag_seterr = _cand_seterr;
                 best.diags_len   = _cand_ndiag;
@@ -21391,11 +21507,13 @@ static int lineassemble2_impl(Assembler *asmb, const char *line, int idx,
             for(int ri2=saved_refs_len; ri2<st->elf_refs_len; ri2++)
                 free(st->elf_refs[ri2].name);
             st->elf_refs_len = saved_refs_len;
+            ref_rt_rollback(st, saved_rrt);
             v2l_rollback(st, mark_v2l);
             st->error_undefined_label=0;
 
         } else {
             vars_rollback(st, mark_v);
+            ref_rt_rollback(st, saved_rrt);
             v2l_rollback(st, mark_v2l);
             st->error_undefined_label=0;
             st->captext_len = captext_len_try;
@@ -21415,6 +21533,8 @@ static int lineassemble2_impl(Assembler *asmb, const char *line, int idx,
                                best.refs[ri2].val, best.refs[ri2].word_idx,
                                best.refs[ri2].rtype, best.refs[ri2].addend,
                                best.refs[ri2].fmask, best.refs[ri2].pair);
+        for(int ri2=0; ri2<best.rrt_len; ri2++)
+            ref_rt_push(st, best.rrt[ri2].name, best.rrt[ri2].rt);
         for(int vi=0;vi<g_nvars;vi++){
             free(st->elf_var_to_label[vi].label_name);
             st->elf_var_to_label[vi].set        = best.vtl[vi].set;
@@ -21689,10 +21809,10 @@ static void line_relocations(AsmState *st, IntVec *objlp){
                                         && strcmp(_ple->section, sec_name) == 0;
                             if(!_same && _widx < objl.len){
                                 int _prt = 0;
-                                if(_ple && _ple->reloc_type_override >= 0
-                                   && !extern_untyped_has(st, _pname)){
-                                    int _ex = elf_machine_reloc_bytes(_mtbl_rm, _ple->reloc_type_override);
-                                    if(_ex == 0 || _ex == _nbytes) _prt = _ple->reloc_type_override;
+                                int _psrc = ref_rtype_of(st, _pname, _ple);
+                                if(_psrc >= 0 && !ref_untyped(st, _pname)){
+                                    int _ex = elf_machine_reloc_bytes(_mtbl_rm, _psrc);
+                                    if(_ex == 0 || _ex == _nbytes) _prt = _psrc;
                                 }
                                 /* その幅の `.elfdiff` があれば足す型・引く型の対にし、
                                    引く項はこの欄に置くアンカーにする（llvm-mc が
@@ -21792,10 +21912,10 @@ static void line_relocations(AsmState *st, IntVec *objlp){
                         if(_mw >= 0 && _widx < objl.len){
                             LabelEntry *_lle = lmap_find(&st->labels, _tn[_pl]);
                             int _prt = 0;
-                            if(_lle && _lle->reloc_type_override >= 0
-                               && !extern_untyped_has(st, _tn[_pl])){
-                                int _ex = elf_machine_reloc_bytes(_mtbl_rm, _lle->reloc_type_override);
-                                if(_ex == 0 || _ex == _nbytes) _prt = _lle->reloc_type_override;
+                            int _lsrc = ref_rtype_of(st, _tn[_pl], _lle);
+                            if(_lsrc >= 0 && !ref_untyped(st, _tn[_pl])){
+                                int _ex = elf_machine_reloc_bytes(_mtbl_rm, _lsrc);
+                                if(_ex == 0 || _ex == _nbytes) _prt = _lsrc;
                             }
                             if(_prt == 0) _prt = elf_reloc_data_pcrel(st, _mtbl_rm, _nbytes);
                             if(_prt == 0){
@@ -21946,15 +22066,14 @@ static void line_relocations(AsmState *st, IntVec *objlp){
             }
 
             LabelEntry *_le_rt = lmap_find(&st->labels, _lname);
-            int _src_rtype = (_le_rt && _le_rt->reloc_type_override >= 0)
-                           ? _le_rt->reloc_type_override : -1;
+            int _src_rtype = ref_rtype_of(st, _lname, _le_rt);
             /* 型を書かない `.extern` で機種の既定の型が無い（0）ものは、型の無い参照として幅で推測する
                （以前は型 0 を使ってリロケーションを黙って落としていた。axx.py の _LineRelocs._guess()）。 */
-            if(_src_rtype == 0 && extern_untyped_has(st, _lname)) _src_rtype = -1;
+            if(_src_rtype == 0 && ref_untyped(st, _lname)) _src_rtype = -1;
 
             int _forced_rtype = 0;
             if(_valid[_gi].rtype > 0){
-                int _hint_rtype = (_src_rtype >= 0 && !extern_untyped_has(st, _lname))
+                int _hint_rtype = (_src_rtype >= 0 && !ref_untyped(st, _lname))
                                 ? _src_rtype : _valid[_gi].rtype;
                 const ElfFieldInfo *_fdecl = insn_reloc_field_decl(st, _hint_rtype);
                 /* `.reloc` の第 4 欄があれば、その行の欄のマスクはそれ。 */
@@ -22152,7 +22271,7 @@ static void line_relocations(AsmState *st, IntVec *objlp){
             if(_forced_rtype > 0){
                 _rtype = _forced_rtype;
             } else {
-                if(_src_rtype >= 0 && !(_rt_src_ovr && extern_untyped_has(st, _lname))){
+                if(_src_rtype >= 0 && !(_rt_src_ovr && ref_untyped(st, _lname))){
                     int _rt_ov = _src_rtype;
                     int _expected = elf_machine_reloc_bytes(_mtbl_rm, _rt_ov);
                     if(_expected == 0 || _expected == _nbytes)
@@ -22170,7 +22289,7 @@ static void line_relocations(AsmState *st, IntVec *objlp){
                `.extern` の既定の型を含む）は同じ幅の絶対型にする。`.reloctype` と
                型を書いたラベルはそのまま。axx.py の lineassemble() と同じ規則。 */
             if(elf_is_data_field(st, _widx) && _forced_rtype <= 0 && !_rt_src_ovr
-               && (_src_rtype < 0 || extern_untyped_has(st, _lname))){
+               && (_src_rtype < 0 || ref_untyped(st, _lname))){
                 int _dabs = elf_reloc_same_width(_mtbl_rm, _nbytes, 0);
                 if(_dabs > 0){
                     _rtype = _dabs;
@@ -22454,6 +22573,7 @@ static int lineassemble_rest(Assembler *asmb, char *processed){
         st->elf_tracking=1;
         for(int ri=0;ri<st->elf_refs_len;ri++) free(st->elf_refs[ri].name);
         st->elf_refs_len=0;
+        ref_rt_rollback(st, 0);
         elf_subf_clear(st);
         st->elf_current_word_idx = -1;
         st->elf_breaks_len = 0;

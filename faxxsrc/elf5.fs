@@ -25,6 +25,41 @@ variable nrefs
 : ref-widx ( e -- w ) 2 cells + @ ;
 : ref-q ( e -- q ) 4 cells + ;
 
+\ ---- 文の `名前@@型名` (参照ごとの型。axx.py の ElfState.ref_rtypes) ----
+\ 追加だけの表で、行の頭で空にし、試行の巻き戻しは個数で行う。その文のその名前への参照に、
+\ ラベルの型より先に効く
+4096 constant MAXRRT
+create rrt-a MAXRRT cells allot  create rrt-u MAXRRT cells allot  create rrt-t MAXRRT cells allot
+variable nrrt  0 nrrt !
+: rrt-find ( a u -- rt|-1 ) { a u } -1 { r }
+  nrrt @ 0 ?do i cells rrt-a + @ i cells rrt-u + @ a u str=cs if i cells rrt-t + @ to r leave then loop r ;
+: rrt-push ( a u rt -- ) { a u rt }
+  nrrt @ MAXRRT >= if exit then
+  a u intern nrrt @ cells rrt-u + !  nrrt @ cells rrt-a + !
+  rt nrrt @ cells rrt-t + !  1 nrrt +! ;
+: rts-c? ( c -- f ) dup 95 = over digc? or over 65 91 within or swap 97 123 within or ;
+\ ラベル (a u) の直後の `@@型名` を読む。`@@` の前後に空白が無く、型名が -m の機種の名前表か
+\ .elftype の名前のときだけ。パターンが式の変数の直後に `@` を書いていれば (`!a@@b`・`!v@L`) 読まない
+\ (その `@` はパターンの文字。match2.fs の at-follows?)。-o の追跡中なら、この文のその名前への参照の型として覚える
+\ (axx.py の ExpressionEvaluator._ref_type_suffix() と同じ)
+: ref-type-suffix-impl ( a u -- ) { wa wu }
+  ref-sfx-off @ cur 64 <> or 1 ch 64 <> or if exit then
+  2 { j }
+  begin j ch rts-c? while j 1+ to j repeat
+  j 2 = if exit then
+  ex-a @ ep @ + 2 + j 2 - { na nu }
+  na nu reloc-named { rt }
+  rt 0< if exit then
+  j adv
+  trk-on @ 0= if exit then
+  wa wu rrt-find { old }
+  old 0>= old rt <> and if
+    mb-reset s"  error - '" mb+ wa wu mb+ s" ' has two relocation types in one statement ('@@" mb+
+    old mt-rev@ mb+ s" ' and '@@" mb+ na nu mb+ s" ')." mb+ mb-get diag-e exit
+  then
+  old 0< if wa wu rt rrt-push then ;
+bind ref-type-suffix-impl ref-type-suffix
+
 \ ---- 入れ子のバンドルの語の中の型の欄 (axx.py の ElfState.sub_fields) ----
 \ [0]=語のワード位置 [1]=name-a [2]=name-u [3]=型 [4]=語の中のマスク [5]=語のバイト数 [6..9]=加数 q
 \ [10..26]=追加の再配置 (pairs と同じ形: 個数、型と語の頭からの位置の対) [27..30]=語の中のマスク (q)
@@ -330,7 +365,7 @@ bind v2l-finish elf-cap-finish
 : trk-line-begin ( -- )
   pass @ 2 = o-obj-u @ 0<> and if
     true trk-on !  0 nrefs !  -1 trk-widx !  -1 trk-cap !  0 nhints !  v2l-clear  0 ndbreaks !  0 nddfields !
-    0 nsubf !
+    0 nsubf !  0 nrrt !
   then ;
 : trk-line-end ( -- ) false trk-on ! ;
 bind trk-line-begin elf-line-begin
@@ -340,7 +375,7 @@ bind trk-line-end elf-line-end
 \ full なら行の頭と同じに、積んだ参照も捨てる (axx.py の VLIWProcessor._track_slot() と同じ)。
 : trk-slot-begin ( base full -- ) { base full }
   pass @ 2 = o-obj-u @ 0<> and 0= if exit then
-  full if 0 nrefs !  0 nhints !  0 ndbreaks !  0 nddfields !  0 nsubf ! then
+  full if 0 nrefs !  0 nhints !  0 ndbreaks !  0 nddfields !  0 nsubf !  0 nrrt ! then
   true trk-on !  -1 trk-widx !  -1 trk-cap !  v2l-clear  base trk-base !
   \ 前のスロットの欄と、同じラベルを読むこのスロットの欄を 1 つにまとめない
   base if base dbreak+ then ;
@@ -391,13 +426,14 @@ bind vliw-hook-impl vliw-hook
 16 constant TFRAMES
 create fr-nrefs TFRAMES cells allot
 create fr-nhints TFRAMES cells allot
+create fr-nrrt TFRAMES cells allot
 create fr-kind TFRAMES NVARS * cells allot
 create fr-ptr  TFRAMES NVARS * cells allot
 variable nfr
 : trk-push-i ( -- )
   trk-on @ 0= if exit then
   nfr @ TFRAMES >= if exit then
-  nrefs @ nfr @ cells fr-nrefs + !  nhints @ nfr @ cells fr-nhints + !
+  nrefs @ nfr @ cells fr-nrefs + !  nhints @ nfr @ cells fr-nhints + !  nrrt @ nfr @ cells fr-nrrt + !
   v2l-kind nfr @ NVARS * cells fr-kind + NVARS cells move
   v2l-ptr nfr @ NVARS * cells fr-ptr + NVARS cells move
   1 nfr +! ;
@@ -406,7 +442,7 @@ bind trk-push-i trk-push
   trk-on @ 0= if exit then
   nfr @ 0= if exit then
   nfr @ 1- { f }
-  f cells fr-nrefs + @ nrefs !  f cells fr-nhints + @ nhints !
+  f cells fr-nrefs + @ nrefs !  f cells fr-nhints + @ nhints !  f cells fr-nrrt + @ nrrt !
   f NVARS * cells fr-kind + v2l-kind NVARS cells move
   f NVARS * cells fr-ptr + v2l-ptr NVARS cells move ;
 bind trk-top-restore-i trk-top-restore
@@ -421,18 +457,26 @@ MAXH QB * lazy best-hintq
 variable best-nhints  variable best-base-h
 create best-kind NVARS cells allot
 create best-ptr  NVARS cells allot
-variable cand-nr  variable cand-nh
+variable cand-nr  variable cand-nh  variable cand-nrr
+create best-rrt-a MAXRRT cells allot  create best-rrt-u MAXRRT cells allot  create best-rrt-t MAXRRT cells allot
+variable best-nrrt  variable best-base-rr
 create cand-kind NVARS cells allot
 create cand-ptr  NVARS cells allot
 : trk-cand-begin-i ( -- )
   trk-on @ 0= if exit then
-  nrefs @ cand-nr !  nhints @ cand-nh !
+  nrefs @ cand-nr !  nhints @ cand-nh !  nrrt @ cand-nrr !
   v2l-kind cand-kind NVARS cells move  v2l-ptr cand-ptr NVARS cells move ;
 bind trk-cand-begin-i trk-cand-begin
 : trk-cand-best-i ( -- )
   trk-on @ 0= if exit then
   cand-nr @ best-base-r !  nrefs @ cand-nr @ - best-nrefs !
   best-nrefs @ 0 > if cand-nr @ ref@ best-refs best-nrefs @ REFSZ * move then
+  cand-nrr @ best-base-rr !  nrrt @ cand-nrr @ - best-nrrt !
+  best-nrrt @ 0> if
+    cand-nrr @ cells rrt-a + best-rrt-a best-nrrt @ cells move
+    cand-nrr @ cells rrt-u + best-rrt-u best-nrrt @ cells move
+    cand-nrr @ cells rrt-t + best-rrt-t best-nrrt @ cells move
+  then
   cand-nh @ best-base-h !  nhints @ cand-nh @ - best-nhints !
   best-nhints @ 0> if
     cand-nh @ hint@ best-hints best-nhints @ HSZ * move
@@ -442,13 +486,20 @@ bind trk-cand-begin-i trk-cand-begin
 bind trk-cand-best-i trk-cand-best
 : trk-cand-restore-i ( -- )
   trk-on @ 0= if exit then
-  cand-nr @ nrefs !  cand-nh @ nhints !
+  cand-nr @ nrefs !  cand-nh @ nhints !  cand-nrr @ nrrt !
   cand-kind v2l-kind NVARS cells move  cand-ptr v2l-ptr NVARS cells move ;
 bind trk-cand-restore-i trk-cand-restore
 : trk-best-install-i ( -- )
   trk-on @ 0= if exit then
   best-base-r @ nrefs !
   best-nrefs @ 0> if best-refs nrefs @ ref@ best-nrefs @ REFSZ * move  best-nrefs @ nrefs +! then
+  best-base-rr @ nrrt !
+  best-nrrt @ 0> if
+    best-rrt-a nrrt @ cells rrt-a + best-nrrt @ cells move
+    best-rrt-u nrrt @ cells rrt-u + best-nrrt @ cells move
+    best-rrt-t nrrt @ cells rrt-t + best-nrrt @ cells move
+    best-nrrt @ nrrt +!
+  then
   best-base-h @ nhints !
   best-nhints @ 0> if
     best-hints nhints @ hint@ best-nhints @ HSZ * move

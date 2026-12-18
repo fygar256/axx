@@ -1414,6 +1414,19 @@ def _lbl_rtype(le):
     return le[4] if len(le) > 4 else None
 
 
+def _ref_rtype(st, nm, le):
+    """参照 nm の型。文の `名前@@型名` が先で、無ければラベルの型（どちらも無ければ None）。"""
+    rt = st.elf.ref_rtypes.get(nm)
+    if rt is not None:
+        return rt
+    return _lbl_rtype(le) if le else None
+
+
+def _ref_untyped(st, nm):
+    """参照 nm が型を書かない `.extern` の名前のものか（文の `名前@@型名` があれば違う）。"""
+    return nm in st.extern_untyped and nm not in st.elf.ref_rtypes
+
+
 def _sym_attr(state, name):
     """シンボルの属性を読む（無ければ既定。表は増やさない）。"""
     return state.sym_attrs.get(name, _SYM_ATTR_DEFAULT)
@@ -2076,6 +2089,9 @@ class ElfState:
         self.line_map: list = []
 
         self.reloctype_override: dict = {}
+        # ソースの `名前@@型名`（参照ごとの型）。名前 → 型。文ごとに空にし、その文のその名前への
+        # 参照に、ラベルの型（`.global`・`.extern` の `::型名`）より先に効く。
+        self.ref_rtypes: dict = {}
 
 
 class RelaxationState:
@@ -2179,6 +2195,8 @@ class AssemblerState:
         self.tpl_opvars = None
         # `.textmode` の `!L` を読む間は未定義ラベルを 0 として続ける。caxx.c の textmode_lcap。
         self._textmode_lcap = False
+        # パターンが式の変数の直後に `@` を書いている捕捉の中か（ソースの `@@型名` を読まない）。
+        self.ref_sfx_off = False
         # いまの行が `.db` などか（`.eol` の改行を足さない）。
         self._data_dir_line = False
         # -o の追跡で、`.db` などの 2 つ目以降の値が始まる出力ワードと、値が始まる出力ワード。
@@ -4151,8 +4169,37 @@ class ExpressionEvaluator:
             if idx != idx_new:
                 idx = idx_new
                 x = self.label_manager.get_value(w)
+                idx = self._ref_type_suffix(w, s, idx)
 
         return x, StringUtils.skipspc(s, idx)
+
+    def _ref_type_suffix(self, w, s, idx):
+        """ラベル w の直後の `@@型名`（参照ごとのリロケーション型）を読み、次の位置を返す。
+
+        `@@` の前後に空白が無く、型名が `-m` の機種の名前表か `.elftype` の名前のときだけ読む。
+        パターンが式の変数の直後に `@` を書いていれば（`!a@@b`・`!v@L`）読まない（その `@` は
+        パターンの文字。PatternMatcher._at_follows()）。-o の追跡中なら、この文の w への参照の型として覚える。
+        caxx.c の ref_type_suffix() と同じ。
+        """
+        if self.state.ref_sfx_off or s[idx:idx + 2] != '@@':
+            return idx
+        j = idx + 2
+        while j < len(s) and s[j] in _WORD_CHARS:
+            j += 1
+        st = self.state
+        rt = _reloc_named(st, elf_machine_table(st), s[idx + 2:j]) if j > idx + 2 else None
+        if rt is None:
+            return idx
+        e = st.elf
+        if e.tracking:
+            old = e.ref_rtypes.get(w)
+            if old is not None and old != rt:
+                st.diag(f" error - '{w}' has two relocation types in one statement "
+                        f"('@@{_reloc_reverse(st, elf_machine_table(st), old)}' and "
+                        f"'@@{s[idx + 2:j]}').", set_error=True)
+            else:
+                e.ref_rtypes[w] = rt
+        return j
 
     def _patvar_read(self, ch):
         """パターン変数 ch を読む（浮動小数点の印・未定義ラベルの報告・-o の参照の記録も）。"""
@@ -6542,11 +6589,14 @@ class PatternMatcher:
         lcap_prior = st._textmode_lcap
         if st.textmode:
             st._textmode_lcap = True
+        sfx_prior = st.ref_sfx_off
+        st.ref_sfx_off = self._at_follows(t, idx_t)
         try:
             v, idx_s = ev.expression_esc(s, idx_s, stopchar)
         finally:
             st.elf.capturing_var = None
             st._textmode_lcap = lcap_prior
+            st.ref_sfx_off = sfx_prior
         cap_undef = st.error_undefined_label
         for k in closes:
             self._sub_mark(SUB_CLOSE, k, idx_s)
@@ -6567,6 +6617,18 @@ class PatternMatcher:
             return False, idx_s, idx_t
         return True, self._skip_stop(s, idx_s, stopchar), idx_t
 
+    @staticmethod
+    def _at_follows(t, idx_t):
+        """パターンの idx_t（式の変数の後ろ）の次の文字が `@` か（空白と `!S{{表}}` の印は飛ばす）。
+
+        そのときは捕捉する式の中でソースの `@@型名` を読まない（`!a@@b`・`!v@L` の `@` はパターンの文字）。
+        caxx.c の pat_at_follows() と同じ。
+        """
+        j = StringUtils.skipspc(t, idx_t)
+        while j + 1 < len(t) and t[j] in (SUB_OPEN, SUB_CLOSE):
+            j = StringUtils.skipspc(t, j + 2)
+        return t[j:j + 1] == '@'
+
     def _cap_expr(self, s, t, idx_s, idx_t, a, factor_only):
         """`!x`（止め文字までの式）と `!!x`（因子 1 個）。"""
         st = self.state
@@ -6580,6 +6642,8 @@ class PatternMatcher:
         st.error_undefined_label = False
         cap_start = idx_s
         st.expr_missing = False
+        sfx_prior = st.ref_sfx_off
+        st.ref_sfx_off = self._at_follows(t, idx_t)
         try:
             if factor_only:
                 v, idx_s = ev.factor(s, idx_s)
@@ -6587,6 +6651,7 @@ class PatternMatcher:
                 v, idx_s = ev.expression_esc(s, idx_s, stopchar)
         finally:
             st.elf.capturing_var = None
+            st.ref_sfx_off = sfx_prior
         for k in closes:
             self._sub_mark(SUB_CLOSE, k, idx_s)
         _elf_v2l_finish(st, a, s[cap_start:idx_s], ev.loc_counter_value)
@@ -6890,14 +6955,15 @@ class PatternMatcher:
         st = self.state
         e = st.elf
         return (dict(st.vars), dict(st.vars_undef), dict(st.vars_float), dict(st.vars_text),
-                len(e.label_refs_seen), dict(e.var_to_label), dict(e.insn_reloc_hint))
+                len(e.label_refs_seen), dict(e.var_to_label), dict(e.insn_reloc_hint),
+                dict(e.ref_rtypes))
 
     def _try_restore(self, saved):
         """失敗した試行のぶんを巻き戻す（当たらなかった選択肢が出力に化けないように）。"""
         st = self.state
         e = st.elf
         st.vars, st.vars_undef, st.vars_float, st.vars_text, n, e.var_to_label, \
-            e.insn_reloc_hint = saved
+            e.insn_reloc_hint, e.ref_rtypes = saved
         del e.label_refs_seen[n:]
 
     def match0(self, s, t):
@@ -9573,6 +9639,7 @@ class VLIWProcessor:
         if full:
             e.label_refs_seen = []
             e.insn_reloc_hint = {}
+            e.ref_rtypes = {}
             e.sub_fields = []
             st._elf_field_breaks = set()
             st._elf_data_fields = set()
@@ -12547,9 +12614,9 @@ class _LineRelocs:
                 and not _sym_attr(st, nm)[_SA_WEAK])
 
     def _src_type(self, le, nm, nbytes):
-        """ラベルに付いた型（幅が合うときだけ。型を書かない .extern は除く）。"""
-        src = _lbl_rtype(le) if le else None
-        if src is not None and nm not in self.st.extern_untyped:
+        """参照の型（文の `名前@@型名` かラベルの型。幅が合うときだけ。型を書かない .extern は除く）。"""
+        src = _ref_rtype(self.st, nm, le)
+        if src is not None and not _ref_untyped(self.st, nm):
             ex = self.mach['reloc_bytes'].get(src)
             if ex is None or ex == nbytes:
                 return src
@@ -12574,11 +12641,11 @@ class _LineRelocs:
 
         _hint = st.elf.insn_reloc_hint.get(first_widx)
         lentry = st.labels.get(lname)
-        _src_rtype = _lbl_rtype(lentry) if lentry else None
+        _src_rtype = _ref_rtype(st, lname, lentry)
         _forced_rtype = None
         if _hint is not None:
             _hint_rtype, _hint_addend, _hint_fmask, _hint_pair = _hint
-            if _src_rtype is not None and lname not in st.extern_untyped:
+            if _src_rtype is not None and not _ref_untyped(st, lname):
                 _hint_rtype = _src_rtype
             _fdecl = insn_reloc_field_decl(st, _hint_rtype)
             # `.reloc` の第 4 欄があれば、その行の欄のマスクはそれ。
@@ -12826,7 +12893,7 @@ class _LineRelocs:
         objl = self.objl
         # 型を書かない `.extern` で機種の既定の型が無い（0）ものは、型の無い参照として幅で推測する
         # （以前は型 0 を使ってリロケーションを黙って落としていた。caxx.c の lineassemble() と同じ）。
-        if src_rtype == 0 and lname in st.extern_untyped:
+        if src_rtype == 0 and _ref_untyped(st, lname):
             src_rtype = None
         rtype = 0
         _rtype_is_default_guess = False
@@ -12836,7 +12903,7 @@ class _LineRelocs:
         if forced_rtype is not None:
             rtype = forced_rtype
         elif (src_rtype is not None
-              and not (_rt_src_ovr is not None and lname in st.extern_untyped)):
+              and not (_rt_src_ovr is not None and _ref_untyped(st, lname))):
             expected = mach['reloc_bytes'].get(src_rtype)
             if expected is None or expected == num_bytes:
                 rtype = src_rtype
@@ -12850,7 +12917,7 @@ class _LineRelocs:
         # 4 バイトの推測は rel32 向けの PC 相対のため）。caxx.c の lineassemble() と同じ。
         if (first_widx in st._elf_data_fields
                 and forced_rtype is None and _rt_src_ovr is None
-                and (src_rtype is None or lname in st.extern_untyped)):
+                and (src_rtype is None or _ref_untyped(st, lname))):
             _dabs = _reloc_same_width(mach, num_bytes, False)
             if _dabs is not None:
                 rtype = _dabs
@@ -13471,8 +13538,8 @@ class Assembler:
             if hint is not None and ('d', wi) not in hints:
                 rtype = hint[0]
                 le = st.labels.get(lname)
-                src = _lbl_rtype(le) if le else None
-                if src is not None and lname not in st.extern_untyped:
+                src = _ref_rtype(st, lname, le)
+                if src is not None and not _ref_untyped(st, lname):
                     rtype = src
                 fdecl = insn_reloc_field_decl(st, rtype)
                 if fdecl is not None and hint[2]:
@@ -13891,6 +13958,7 @@ class Assembler:
                         'refs':  st.elf.label_refs_seen[saved[4]:],
                         'v2l':   dict(st.elf.var_to_label),
                         'hint':  dict(st.elf.insn_reloc_hint),
+                        'rrt':   dict(st.elf.ref_rtypes),
                         'dir':   self._snap_dirstate(),
                         'error_undefined_label': st.error_undefined_label,
                         'diags': _cand_diags,
@@ -13922,6 +13990,7 @@ class Assembler:
         st.elf.label_refs_seen.extend(best['refs'])
         st.elf.var_to_label = dict(best['v2l'])
         st.elf.insn_reloc_hint = dict(best['hint'])
+        st.elf.ref_rtypes = dict(best['rrt'])
         st.error_undefined_label = best['error_undefined_label']
         st.diag_replay(best['diags'])
         st.expcaps = CAPS_ASM
@@ -14061,6 +14130,7 @@ class Assembler:
             e.var_to_label = {}
             e.capturing_var = None
             e.insn_reloc_hint = {}
+            e.ref_rtypes = {}
             e.sub_fields = []
             st._elf_field_breaks = set()
             st._elf_data_fields = set()

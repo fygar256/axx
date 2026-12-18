@@ -71,16 +71,16 @@ above.
 
 All three are intended to produce **byte-identical output** for the same input.
 The bundled pattern files, test sources and the `test1` script exist to check
-exactly that for Paxx and Caxx: `test1` assembles all two hundred and sixty
-bundled pattern/source pairs with both and `cmp`s the results, three hundred and
-eighty-seven runs on each side. Besides the `-b` images it compares the translated
+exactly that for Paxx and Caxx: `test1` assembles all two hundred and
+sixty-three bundled pattern/source pairs with both and `cmp`s the results, three
+hundred and ninety-one runs on each side. Besides the `-b` images it compares the translated
 text of `-V` (the `.textmode` pairs, `exprmiss.axx`, `regress.axx`), the `.echo`
 lines written to standard error (`echo.axx`, `ministr.axx`), the diagnostics of
 the `_err.s` files and of the regression tests, the ELF objects of the
 relocation tests and the `--elfdesc` output. The sixteen core pairs are run
 under `-o`, `-m 3 -f 32 -o`, `-g -o`, `-v` and `-V` as well, so the ELF32 and
 ELF64 objects, the DWARF, the listing and the text output are compared too, for
-four hundred and twenty-six comparisons in all. Appendix B lists them.
+four hundred and thirty comparisons in all. Appendix B lists them.
 
 Faxx is not run by `test1`. Where this manual says "both implementations" it
 means Paxx and Caxx, the pair `test1` checks; Faxx follows the same rules,
@@ -6047,7 +6047,8 @@ ld b,9
   relocation type used for references to that name. The name is one from the
   name table of the machine selected with `-m` (section 8.3) or one defined with
   `.elftype` in the pattern file (section 3.7.6). An unrecognised name is
-  warned about and ignored. Write the declaration before the references.
+  warned about and ignored. Write the declaration before the references. To
+  type a single reference, write `name@@type` in the expression (section 5.6.2).
 - `.extern` declares that a name is resolved elsewhere. A relocation type may
   be attached to an individual name with `:`. The default type used when no name
   is written is fixed per machine, and `.elfextern` in the pattern file
@@ -6165,6 +6166,64 @@ func_end:
 ```
 
 The bundled `elfsym.axx` / `elfsym.s` are a worked example.
+
+#### 5.6.2 Per-reference relocation types (`name@@type`)
+
+In a source expression, `@@type` written right after a label name sets the
+relocation type of that reference (the counterpart of GNU as's `puts@PLT`):
+
+```
+        .extern puts
+        .section .text
+start:  call puts               ; the .extern default (plt32 on x86-64)
+        call puts@@pc32         ; R_X86_64_PC32 for this reference only
+        call puts               ; the next statement is back to plt32
+        lea  rdi,[rip+msg@@plt32]
+        .section .data
+msg:    .db  1
+        .dq  start@@abs64
+```
+
+- The type name is, as with `::type` on `.global` / `.extern` (section 5.6), a
+  name from the name table of the machine selected with `-m` (section 8.3) or
+  one defined with `.elftype` in the pattern file (section 3.7.6). Case does
+  not matter.
+- The type applies to the references to that name in that statement (each of
+  the statements joined with `::` on its own). It beats `::type` on `.global` /
+  `.extern`, the type a pattern's `.reloc` decides, the default type of an
+  untyped `.extern`, and `.reloctype`. In a field with no `.reloc`, a type whose
+  width differs from the field's falls back to the guess from the width, as
+  `::type` on `.extern` does.
+- Two different types on one name in one statement are an error (*'puts' has
+  two relocation types in one statement*). Two names of one type number
+  (`pc32` and `rel32` on x86-64) are not.
+- `@@` is read as a type only when there is no blank between the label name,
+  `@@` and the type name, and the name after it is a type name. Otherwise the
+  `@@` stays in the source text for the pattern match (`puts @@plt32`, or
+  `puts@@nosuch` with a name that is not a type, is a syntax error unless a
+  pattern matches it).
+- **Telling it from a pattern's `@`.** Where a pattern writes `@` right after
+  an expression variable (`LDX !a@@!b`, or PowerPC's `!v@L` and `!d@HA(ra)`,
+  the "mnemonic label @ symbol" form), the expression that variable captures
+  does not read `@@type`. The `@` is matched as a pattern character and the
+  name after it means what the pattern makes of it (a label or a symbol).
+  `name@@type` sets a type only where the pattern writes no `@` after the
+  expression.
+- The type affects only the relocations of `-o`. The `-b` output and the
+  others are the same as without `@@type`.
+
+```
+/* refrtype.axx (includes x86_64.axx) */
+LDX !a@@!b :: 0x90,@@[4,*(a,%%)],@@[4,*(b,%%)]
+```
+
+```
+        ldx start@@pc32         ; the pattern's @@: pc32 is a label, not a type
+        call ext@@pc32          ; the call pattern has no @, so type pc32
+```
+
+The bundled `refrtype.s` and `refrtype_err.s` (`x86_64.axx`) and
+`refrtype.axx` / `refrtypep.s` are worked examples.
 
 ### 5.7 Include
 
@@ -6692,6 +6751,7 @@ Diagnostics raised by the assembler itself:
 | A label is defined more than once | *label 'name' is already defined.* |
 | A line cannot be parsed | *Syntax error* (let through instead when `.passthru` is on — section 3.16) |
 | A referenced label is never defined | *Label undefined* |
+| One name given two different `@@type` in one statement (5.6.2) | *'name' has two relocation types in one statement ('@@type' and '@@type').* |
 | Malformed assembler or pattern line | *Illegal syntax in assemble line or pattern line.* |
 | An EPIC template is not set | *No vliw instruction-set defined.* |
 | A malformed VLIW pattern file | reported during interpretation |
@@ -7037,7 +7097,7 @@ The x86_64 pattern file is also maintained separately at
 
 | Pattern file | Size | `::` lines | Source | Notes |
 |---|---|---|---|---|
-| **x86_64.axx** | 4.2 MB | 28,659 | **hello.s**, **bsection.s**, **x86_64_reloc.s**, **x86_64_rex.s**, **x86_64_avx.s**, **x86_64_err.s**, **reloctype.s**, **multistmt_elf.s** | x86_64-v3: segment addressing, AVX/AVX2, BMI1/BMI2, x87, EVEX/AVX-512. From AVX on checked against llvm-mc (see the note after the table) |
+| **x86_64.axx** | 4.2 MB | 28,659 | **hello.s**, **bsection.s**, **x86_64_reloc.s**, **x86_64_rex.s**, **x86_64_avx.s**, **x86_64_err.s**, **reloctype.s**, **multistmt_elf.s**, **refrtype.s**, **refrtype_err.s** | x86_64-v3: segment addressing, AVX/AVX2, BMI1/BMI2, x87, EVEX/AVX-512. From AVX on checked against llvm-mc (see the note after the table) |
 | **x86_64m.axx** | 1.0 MB | 6,531 (28,791 expanded) | **hello.s**, **x86_64_reloc.s**, **x86_64_rex.s**, **x86_64_avx.s**, **x86_64_err.s** | x86_64-v3 written with macros. Also used by the Brainfuck demo. Expands to the same set of rows as `x86_64.axx` (identical once duplicate rows are dropped) |
 | **aarch64.axx** | 352 KB | 2,112 (9,431 expanded) | **aarch64.s**, **aarch64_reloc.s**, **aarch64_edge.s**, **aarch64_err.s** | AArch64 (A64): data processing, branches, exception generation, hints, barriers, system registers and SYS aliases, loads and stores, LSE atomics, scalar floating point, Advanced SIMD (vector and scalar) including the LD1-LD4 / ST1-ST4 structure accesses, cryptography, and the scalar extensions (PAuth, MTE, MOPS, FCMA, dot product, BFloat16, matrix multiply, LS64), and the GNU-style relocation modifiers `:lo12:`, `:pg_hi21:`, `:abs_g0:`-`:abs_g3:`, `:prel_g0:`-`:prel_g3:` and `:got:` / `:got_lo12:`, which with `-o` are emitted as relocations for the linker to fill in (`R_AARCH64_ADR_PREL_PG_HI21`, `ADD_ABS_LO12_NC`, the `LDST*_ABS_LO12_NC` family, `MOVW_UABS_G*` / `MOVW_PREL_G*`, `ADR_GOT_PAGE` and `LD64_GOT_LO12_NC`) and which with `-b` axx resolves itself, reading the GOT pair as naming the slot. With `-o` it is an AArch64 object without `-m`; a branch, `adr` or literal `ldr` to a local label of the same section is resolved in place, and the data directives (`.byte` `.hword` `.word` `.quad` `.xword` ...) take ABS / PREL relocations (`aarch64_reloc.s`, checked against llvm-mc 19). Also SVE and SVE2 -- arithmetic, shifts, compares, predicates, element counts, permutes, reductions, the whole load/store family (contiguous, replicating, non-fault, first-fault, gather, scatter, prefetch), the widening and narrowing groups, complex arithmetic and the SVE2 cryptography -- SME: streaming mode, the ZA array, and the integer, floating-point and BFloat16 outer products -- and SME2: the predicate-as-counter registers, the ZT0 lookup table, the multi-vector operations on Z registers, accumulation into the ZA array, and the multi-vector loads and stores in both their consecutive and strided forms |
 | **aarch64_logical.axx** | 9.5 KB | 76 (82 expanded) | **aarch64_logical_mini_demo.s** | The macro-layer version of the same AArch64 logical (immediate) group: the rows are generated with `!def`, and the bitmask immediate is encoded in a `binary_list` expression |
@@ -7086,6 +7146,7 @@ The x86_64 pattern file is also maintained separately at
 | **islinked.axx** | 0.5 KB | 11 | **islinked.s** | The `.call` argument `.islinked(variable)` of the mini language (3.15), compared in the `-o` ELF and the `-b` image; test only |
 | **regress.axx** | 5.2 KB | 23 | **regress.s**, **regresserr.s**, **regresscr.s** (and **regresself.s** with `z80.axx`) | Regression test for the disagreements between Paxx and Caxx found by differential fuzzing and fixed (nested `?:`, long numeric literals, pow() special cases, the macro layer's `int()`, `hex()` and format specs, the diagnostics after an error, an `.equ` of a label at the end of a section, the value of an `.equ` that contains an undefined label, the rules for white space and character constants, the byte strings of the macro layer, CR line ends, the listing of bytes that are not UTF-8, a `.org` that moves backwards under `-o`, the integer evaluation of `error_patterns`, the size of a `**` result, case folding of non-ASCII letters, text after an expression and missing operands); test only |
 | **textesc.axx** | 462 B | 3 | **textesc.s** | The escapes of a text template (`\n` `\t` `\r` `\\` `\"` and any other character itself) and the warning for an unclosed string (section 3.5); test only |
+| **refrtype.axx** | 532 B | 7 | **refrtypep.s** | Per-reference relocation types `name@@type` and how they are told from a pattern's `@` (5.6.2); includes `x86_64.axx` and adds patterns with `@` right after an expression variable; test only |
 | **regress2.axx** | 1.0 KB | 10 | **regress2_err.s** | Disagreements found by fuzzing the pattern files: `.call.call`, a pattern that ends in `\`, a negative mini-language global read in an expression, a `.setsym` union with an undefined set; test only |
 | **vliwnop_err.axx** | 426 B | 3 | **vliwlongn.s** | An error in the `.vliw` NOP expression is reported (section 4.1); test only |
 | **minithen_err.axx** | 340 B | 7 | **minidiag_err.s** | The diagnostic of an `.if` that does not end with `.then` quotes the word (section 3.15); test only |
@@ -7345,6 +7406,12 @@ and the `.extern` / `.equ` that run to the end of the line by the `-o` object,
 the `multistmt_text.s` pair (`textmode.axx`) the line and indentation of each
 statement by the `-V` text, and the `multistmt_err.s` pair (`z80.axx`) the
 diagnostics made per statement on standard error.
+The `refrtype.s` pair (`x86_64.axx`) compares the per-reference relocation types
+`name@@type` (5.6.2) by the `-o` object and the `-b` image, the `refrtypep.s`
+pair (`refrtype.axx`) checks by the `-o` object that an `@` a pattern writes
+right after an expression variable stays a pattern character, and the
+`refrtype_err.s` pair (`x86_64.axx`) compares the diagnostics for two types in
+one statement and for an `@@` that is not a type on standard error.
 The `charhex.s` pair (`z80.axx`) compares the source character constant `'\xHH'`
 (the table in 6.1) by the `-b` image and the `-v` listing: the `\x` must not be
 taken as a source escape, and the closing `'` must not be read as the opening of
@@ -7393,7 +7460,7 @@ The sixteen core pairs (`4004` `z80` `6502` `6800` `6809` `8080` `8048` `8051`
 `68000` `vliw` `epicsketch` `x86_64` `x86_64m` `bf` `8080toz80` `aarch64`) are run
 under `-o` (the ELF of the pattern's machine; x86-64 ELF64 when it has no `.elfmachine`), `-m 3 -f 32 -o` (ELF32), `-g -o` (with DWARF), `-v` (the
 listing) and `-V` (the text output) as well, to exercise the paths `-b` alone
-never compares, for four hundred and twenty-six comparisons in all.
+never compares, for four hundred and thirty comparisons in all.
 
 When comparing under `-g`, run both implementations in the same directory: DWARF
 records the working directory in `DW_AT_comp_dir`, so running them in different
@@ -7430,8 +7497,8 @@ reflects where the work has gone, not the limit of what axx can describe.
 | `format_of_exp_imp_file` | Export/import file format |
 | `axx.1.gz` | Man page |
 
-`test1` assembles all two hundred and sixty bundled pattern/source pairs with
-Paxx and Caxx and compares the results, four hundred and twenty-six comparisons
+`test1` assembles all two hundred and sixty-three bundled pattern/source pairs
+with Paxx and Caxx and compares the results, four hundred and thirty comparisons
 in all (Appendix B lists what each pair compares).
 
 ### C.2 External

@@ -81,11 +81,15 @@ defer loc-counter ( -- q )                     \ $$
 defer sec-rel-pc ( q -- q' )                   \ $. をセクション相対にする
 defer elf-note-var ( slot q -- )               \ -o の追跡 (変数の読み)
 defer gl-num-get ( a u -- q true | false )     \ パターンファイルの式の #名前 でミニ言語のグローバル (mini4.fs で束ねる)
+defer ref-type-suffix ( a u -- )               \ ラベルの直後の @@型名 (elf5.fs で束ねる)
 : label-get-value-nn12 ( a u -- q ) 2drop q0 ; bind label-get-value-nn12 label-get-value
 : sym-num-get-nn13 ( a u -- q true | false ) 2drop false ; bind sym-num-get-nn13 sym-num-get
 : arr-len-nn14 ( a u -- n ) 2drop -1 ; bind arr-len-nn14 arr-len
 : arr-item-num-nn15 ( a u i -- q kind ) drop 2drop q0 0 ; bind arr-item-num-nn15 arr-item-num
 : gl-num-get-nn81 ( a u -- q true | false ) 2drop false ; bind gl-num-get-nn81 gl-num-get
+: ref-type-suffix-nn82 ( a u -- ) 2drop ; bind ref-type-suffix-nn82 ref-type-suffix
+variable sfx-a  variable sfx-u                 \ ref-type-suffix に渡すラベルの名前 (ccforth では 2>r を使わない)
+variable ref-sfx-off  false ref-sfx-off !      \ パターンが式の変数の直後に @ を書いている捕捉の中か (@@型名 を読まない)
 \ #>名前・#>(k)名前 の先読み (axx.py の _LookAhead)。la-nn は #> が読むグローバルの数、la-count はこのパスで数えた
 \ 行の数、la-line は組んでいる行の番号。読むのは mini4.fs の gl-ahead-term-impl (ep は # の位置)
 variable la-nn  0 la-nn !  variable la-count  0 la-count !  variable la-line  -1 la-line !
@@ -427,7 +431,7 @@ defer expr
   then
   cur lwc? if
     labword dup 0> if
-      label-get-value
+      2dup sfx-u ! sfx-a !  label-get-value  sfx-a @ sfx-u @ ref-type-suffix
       exp-float @ if dup qundef? 0= if qi>dq then then
       fin exit
     then

@@ -74,8 +74,18 @@ defer cap-float ( kind -- ok )                 \ !F !D !Q (kind = 文字)
   then
   false ;
 
+\ パターンの ti の次の文字が @ か (空白と !S{{表}} の印は飛ばす)。そのときは捕捉する式の中でソースの
+\ @@型名 を読まない (axx.py の PatternMatcher._at_follows()、caxx.c の pat_at_follows() と同じ)
+: at-follows? ( -- f ) 0 { j }
+  begin j tcc spc? while j 1+ to j repeat
+  begin j tcc dup SUB-OPEN = swap SUB-CLOSE = or while
+    j 2 + to j
+    begin j tcc spc? while j 1+ to j repeat
+  repeat
+  j tcc 64 = ;
+
 \ !x !Lx !!x の捕捉。kind: 0 式 / 1 因子 / 2 !L (式。テキスト置換モードでは未定義を 0 にする)
-: cap-expr ( kind -- ok ) { kind } 0 0 0 0 0 0 0 0 0 { n na stop sl pr st cu v lp }
+: cap-expr ( kind -- ok ) { kind } 0 0 0 0 0 0 0 0 0 0 { n na stop sl pr st cu v lp sfo }
   0 vname-at to n
   n 0= if false exit then
   mt-a @ ti @ + to na
@@ -87,9 +97,10 @@ defer cap-float ( kind -- ok )                 \ !F !D !Q (kind = 文字)
   sl trk-cap !
   textmode-lcap @ to lp
   kind 2 = textmode @ 0<> and if true textmode-lcap ! then
+  ref-sfx-off @ to sfo  at-follows? ref-sfx-off !
   kind 1 <> if ms-a @ ms-u @ si @ stop expr-esc else ms-a @ ms-u @ si @ factor-at then
   si !  to v
-  lp textmode-lcap !
+  lp textmode-lcap !  sfo ref-sfx-off !
   -1 trk-cap !
   ncloses @ 0 ?do SUB-CLOSE i cells closes + @ sub-mark loop
   sl ms-a @ st + si @ st - elf-cap-finish

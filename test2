@@ -372,6 +372,12 @@ caxx $TP/epicidx_err.axx $TS/vliwunord.s -b b382 2>&1 | grep -v '^raw: wrote ' >
 caxx $P/z80.axx $TS -b b383 2> b383e
 caxx $P/z80.axx $TS -P 2> b384e
 caxx $P/z80.axx $S/z80.s -o $TS 2> b385e
+# 参照ごとのリロケーションタイプ `名前@@型名`（5.6.2 節）。-b は `@@型名` を書かないときと同じ。
+# パターンが式の変数の直後に `@` を書いていれば、その `@` はパターンの文字（refrtypep.s）。
+caxx $P/x86_64.axx $TS/refrtype.s -o b386
+caxx $P/x86_64.axx $TS/refrtype.s -b b387
+caxx $TP/refrtype.axx $TS/refrtypep.s -o b388
+caxx $P/x86_64.axx $TS/refrtype_err.s -o b389 2> b389e
 
 # 中核 16 組を他のオプションでも突き合わせる。-b だけでは ELF 出力・DWARF・
 # リスティング・テキスト出力の経路が一度も比較されない。
@@ -776,6 +782,10 @@ faxx $TP/epicidx_err.axx $TS/vliwunord.s -b a382 2>&1 | grep -v '^raw: wrote ' >
 faxx $P/z80.axx $TS -b a383 2> a383e
 faxx $P/z80.axx $TS -P 2> a384e
 faxx $P/z80.axx $S/z80.s -o $TS 2> a385e
+faxx $P/x86_64.axx $TS/refrtype.s -o a386
+faxx $P/x86_64.axx $TS/refrtype.s -b a387
+faxx $TP/refrtype.axx $TS/refrtypep.s -o a388
+faxx $P/x86_64.axx $TS/refrtype_err.s -o a389 2> a389e
 
 faxx $P/4004.axx $S/4004.s -o a31
 faxx $P/z80.axx $S/z80.s -o a32
@@ -1136,6 +1146,10 @@ check a382e b382e
 check a383e b383e
 check a384e b384e
 check a385e b385e
+check a386 b386
+check a387 b387
+check a388 b388
+check a389e b389e
 
 if [ $FAIL -eq 0 ]; then
     echo "test all passed"
