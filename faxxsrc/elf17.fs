@@ -283,10 +283,10 @@ variable L-eh-fl variable L-eh-ty variable L-eh-al variable L-eh-es
   bb-new { out }
   out wr-emit-body
   out wr-shdrs
-  o-obj-a @ o-obj-u @ w/o create-file if
-    drop
-    mb-reset s"  error - cannot create ELF output file '" mb+ o-obj-a @ o-obj-u @ mb+ s" ': [Errno 2] No such file or directory: '" mb+
-    o-obj-a @ o-obj-u @ mb+ s" '" mb+ mb-get diag-e exit
+  o-obj-a @ o-obj-u @ w/o create-file ?dup if
+    { ior } drop
+    mb-reset s"  error - cannot create ELF output file '" mb+ o-obj-a @ o-obj-u @ mb+ s" ': " mb+
+    o-obj-a @ o-obj-u @ 2dup ior io-errno mb-oserr mb-get diag-e exit
   then
   { fid }
   out sb$ fid write-file throw

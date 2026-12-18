@@ -42,9 +42,8 @@ lazy-sb ex-sb
       then
     then
   loop ;
-: ex-errno ( ior -- n ) dup -512 <= if 512 + negate else drop 2 then ;
 : ex-open-err ( pa pu ior -- ) { pa pu ior }
-  ior ex-errno { en }
+  pa pu ior io-errno { en }
   mb-reset s"  error - cannot write '" mb+ pa pu mb+ s" ': [Errno " mb+ en mb-n s" ] " mb+ en errno-text mb+
   s" : '" mb+ pa pu mb+ s" '" mb+ mb-get diag-e ;
 : write-export ( pa pu elf -- ok ) { pa pu elf }

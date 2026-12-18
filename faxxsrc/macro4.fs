@@ -16,8 +16,9 @@ decimal
   pa pu abspath sdup { ra ru }
   ra ru inc-find if fa fu ln mfail-pos s" circular '!include' of " mb+ na nu repr1 mb+ mfail then
   mp.incn mp@ MACRO-MAX-INC >= if fa fu ln mfail-pos s" '!include' nested deeper than 64" mb+ mfail then
-  pa pu file-status nip if
-    fa fu ln mfail-pos s" cannot '!include' " mb+ na nu repr1 mb+ s" : [Errno 2] No such file or directory: " mb+ pa pu repr1 mb+ mfail
+  pa pu in-bad? if
+    pa pu in-errno { en }
+    fa fu ln mfail-pos s" cannot '!include' " mb+ na nu repr1 mb+ s" : [Errno " mb+ en mb-n s" ] " mb+ en errno-text mb+ s" : " mb+ pa pu repr1 mb+ mfail
   then
   pa pu hdup load-lines { tab n }
   pl-tab @ pl-n @ { stab sn }
@@ -104,8 +105,8 @@ bind pat-mreset pat-macro-reset
   to-stdout if
     n 0 ?do tab i tl@ type 10 emit loop true
   else
-    da du w/o create-file if
-      drop mb-reset s"  error - cannot write '" mb+ da du mb+ s" ': [Errno 2] No such file or directory: '" mb+ da du mb+ s" '" mb+ mb-get diag-wf false exit
+    da du w/o create-file ?dup if
+      { ior } drop mb-reset s"  error - cannot write '" mb+ da du mb+ s" ': " mb+ da du 2dup ior io-errno mb-oserr mb-get diag-wf false exit
     then
     { fid }
     n 0 ?do tab i tl@ fid write-file throw s\" \n" fid write-file throw loop
@@ -114,8 +115,8 @@ bind pat-mreset pat-macro-reset
 \ -p の結果 (1 つの文字列) を書く。書けないときの報告は mx-out と同じ
 : mx-out-s ( a u da du -- ok ) { a u da du }
   da du s" -" str=cs da du nip 0= or if a u type true exit then
-  da du w/o create-file if
-    drop mb-reset s"  error - cannot write '" mb+ da du mb+ s" ': [Errno 2] No such file or directory: '" mb+ da du mb+ s" '" mb+ mb-get diag-wf false exit
+  da du w/o create-file ?dup if
+    { ior } drop mb-reset s"  error - cannot write '" mb+ da du mb+ s" ': " mb+ da du 2dup ior io-errno mb-oserr mb-get diag-wf false exit
   then
   { fid }
   a u fid write-file throw
@@ -123,9 +124,9 @@ bind pat-mreset pat-macro-reset
 : macro-expand-only-impl ( fa fu da du pat? -- ok ) { fa fu da du pat }
   pat if mp-pat else mp-src then mp !
   mm-reset reset-pass-mp
-  fa fu file-status nip if
+  fa fu in-bad? if
     mb-reset s"  error - cannot open " mb+ pat if s" pattern" else s" source" then mb+ s"  file '" mb+ fa fu mb+
-    s" ': [Errno 2] No such file or directory: '" mb+ fa fu mb+ s" '" mb+ mb-get diag-wf false exit
+    s" ': " mb+ fa fu fa fu in-errno mb-oserr mb-get diag-wf false exit
   then
   pat if
     \ -p は .include をたどって 1 つのファイルにする (patfile2.fs の pexp-file)

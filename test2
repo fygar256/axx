@@ -367,6 +367,11 @@ caxx $TP/regress2.axx $TS/regress2_err.s -v > b379 2> b379e
 caxx $TP/vliwnop_err.axx $TS/vliwlongn.s -b b380 2>&1 | grep -v '^raw: wrote ' > b380e
 caxx $TP/minithen_err.axx $TS/minidiag_err.s -b b381 2>&1 | grep -v '^raw: wrote ' > b381e
 caxx $TP/epicidx_err.axx $TS/vliwunord.s -b b382 2>&1 | grep -v '^raw: wrote ' > b382e
+# 入力や出力にディレクトリを渡したときの診断（[Errno 21] Is a directory）。faxx は入力のディレクトリを
+# 黙って空のファイルとして読み、出力の誤りの番号もいつも 2 だった。caxx は -P のディレクトリを黙って通した。
+caxx $P/z80.axx $TS -b b383 2> b383e
+caxx $P/z80.axx $TS -P 2> b384e
+caxx $P/z80.axx $S/z80.s -o $TS 2> b385e
 
 # 中核 16 組を他のオプションでも突き合わせる。-b だけでは ELF 出力・DWARF・
 # リスティング・テキスト出力の経路が一度も比較されない。
@@ -768,6 +773,9 @@ faxx $TP/regress2.axx $TS/regress2_err.s -v > a379 2> a379e
 faxx $TP/vliwnop_err.axx $TS/vliwlongn.s -b a380 2>&1 | grep -v '^raw: wrote ' > a380e
 faxx $TP/minithen_err.axx $TS/minidiag_err.s -b a381 2>&1 | grep -v '^raw: wrote ' > a381e
 faxx $TP/epicidx_err.axx $TS/vliwunord.s -b a382 2>&1 | grep -v '^raw: wrote ' > a382e
+faxx $P/z80.axx $TS -b a383 2> a383e
+faxx $P/z80.axx $TS -P 2> a384e
+faxx $P/z80.axx $S/z80.s -o $TS 2> a385e
 
 faxx $P/4004.axx $S/4004.s -o a31
 faxx $P/z80.axx $S/z80.s -o a32
@@ -1125,6 +1133,9 @@ check a379e b379e
 check a380e b380e
 check a381e b381e
 check a382e b382e
+check a383e b383e
+check a384e b384e
+check a385e b385e
 
 if [ $FAIL -eq 0 ]; then
     echo "test all passed"

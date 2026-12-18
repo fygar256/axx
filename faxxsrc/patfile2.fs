@@ -242,8 +242,9 @@ defer echo-validate ( a u -- )                   \ .echo の引数を検査 (誤
     then
   loop
   fa fu r/o open-file { fid ior }
+  ior 0= if fa fu path-dir? if fid close-file drop  -533 to ior then then
   ior 0<> if
-    ior -512 <= if ior 512 + negate else 2 then { en }
+    fa fu ior io-errno { en }
     mb-reset s"  error - cannot open pattern file '" mb+ fa fu mb+ s" ': [Errno " mb+ en mb-n s" ] " mb+ en errno-text mb+
     s" : '" mb+ fa fu mb+ s" '" mb+ mb-get diag-e false exit
   then

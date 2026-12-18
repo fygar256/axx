@@ -207,6 +207,27 @@ variable mb-u
 : mb-reset ( -- ) 0 mb-u ! ;
 : mb+ ( a u -- ) dup mb-u @ + 8191 > if 2drop exit then dup >r mbuf mb-u @ + swap move r> mb-u +! ;
 : mb-n ( n -- ) n>s mb+ ;
+\ パスがディレクトリか。`パス/.` が開けるのはディレクトリのときだけ (ccforth の read-file はディレクトリを
+\ 読んでも誤りにならず、その ior は errno を持たないので、この形で見る)
+: path-dir? ( a u -- f ) { a u }
+  u 3 + allocate throw { b }
+  a b u move  s" /." b u + swap move
+  b u 2 + r/o open-file { fid ior }
+  ior 0= if fid close-file drop then
+  b free drop
+  ior 0= ;
+\ 入力のファイルが読めない (無いかディレクトリ) か
+: in-bad? ( a u -- f ) 2dup file-status nip 0<> -rot path-dir? or ;
+\ ファイル操作の誤りの番号。gforth の ior (-512 - errno) はそのまま読み、ccforth のように番号を持たない
+\ ior なら、パスがディレクトリなら 21 (EISDIR)、ほかは 2 (ENOENT) とみなす
+: io-errno ( a u ior -- n ) { a u ior }
+  ior -512 <= if ior 512 + negate exit then
+  a u path-dir? 19 and 2 + ;
+\ 読めない入力の番号 (ディレクトリなら 21、ほかは 2)
+: in-errno ( a u -- n ) path-dir? 19 and 2 + ;
+\ `[Errno n] 説明: 'パス'` を mb に足す (Python の OSError と同じ綴り)
+: mb-oserr ( a u n -- ) { a u n }
+  s" [Errno " mb+ n mb-n s" ] " mb+ n errno-text mb+ s" : '" mb+ a u mb+ s" '" mb+ ;
 : mb-c ( c -- ) mbuf mb-u @ + c! 1 mb-u +! ;
 : mb-get ( -- a u ) mbuf mb-u @ ;
 

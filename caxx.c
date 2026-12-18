@@ -27960,9 +27960,14 @@ int main(int argc, char *argv[]){
             axx_diagf(0, 0, " error - -P/--macro-expand needs a source file.\n");
             exit_code=1; goto cleanup;
         }
-        FILE *mf=fopen(sourcefile,"rt");
+        /* ディレクトリは fopen では開けてしまう（読むと空）ので、先に見て誤りにする（axx.py と同じ）。 */
+        struct stat _msb;
+        int _merr = 0;
+        FILE *mf = NULL;
+        if(stat(sourcefile, &_msb) == 0 && S_ISDIR(_msb.st_mode)) _merr = EISDIR;
+        else { mf = fopen(sourcefile, "rt"); if(!mf) _merr = errno; }
         if(!mf){
-            { char eb[2*PATH_MAX + 256]; axx_oserr_str(sourcefile, errno, eb, sizeof(eb));
+            { char eb[2*PATH_MAX + 256]; axx_oserr_str(sourcefile, _merr, eb, sizeof(eb));
               axx_diagf(0, 0, " error - cannot open source file '%s': %s\n",
                         sourcefile, eb); }
             exit_code=1; goto cleanup;

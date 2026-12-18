@@ -334,8 +334,8 @@ defer asm-file-hook ( -- )
     stdin-cached @ 0= if slurp-stdin stdin-cache-u ! stdin-cache-a ! true stdin-cached ! then
     stdin-cache-a @ stdin-cache-u @
   else
-    fa fu file-status nip if
-      mb-reset s"  error - cannot open source file '" mb+ fa fu mb+ s" ': [Errno 2] No such file or directory: '" mb+ fa fu mb+ s" '" mb+ mb-get diag-e
+    fa fu in-bad? if
+      mb-reset s"  error - cannot open source file '" mb+ fa fu mb+ s" ': " mb+ fa fu fa fu in-errno mb-oserr mb-get diag-e
       0 0 false exit
     then
     fa fu slurp-file

@@ -257,8 +257,8 @@ create tf-a 8 cells allot   create tf-u 8 cells allot
   0 sl 6 cells + !  1 sl 7 cells + !  rt sl 8 cells + ! ;
 
 : import-file ( a u -- ok ) { fa fu }
-  fa fu file-status nip if
-    mb-reset s"  error - cannot open import file '" mb+ fa fu mb+ s" ': [Errno 2] No such file or directory: '" mb+ fa fu mb+ s" '" mb+ mb-get diag-e false exit
+  fa fu in-bad? if
+    mb-reset s"  error - cannot open import file '" mb+ fa fu mb+ s" ': " mb+ fa fu fa fu in-errno mb-oserr mb-get diag-e false exit
   then
   fa fu load-lines { tab n }
   0 imp-sec-n !
@@ -536,9 +536,10 @@ variable fl-pos
       loop
     then
   loop
-  out-file-a @ out-file-u @ w/o create-file if
-    drop data free throw
-    mb-reset s"  error - cannot write '" mb+ out-file-a @ out-file-u @ mb+ s" ': [Errno 2] No such file or directory: '" mb+ out-file-a @ out-file-u @ mb+ s" '" mb+ mb-get diag-e exit
+  out-file-a @ out-file-u @ w/o create-file ?dup if
+    { ior } drop data free throw
+    mb-reset s"  error - cannot write '" mb+ out-file-a @ out-file-u @ mb+ s" ': " mb+
+    out-file-a @ out-file-u @ 2dup ior io-errno mb-oserr mb-get diag-e exit
   then
   { fid }
   data total fid write-file throw
