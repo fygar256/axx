@@ -113,9 +113,9 @@ create vbr-mtmp MBQ allot
   ns e 12 cells + ! ;
 
 : src-rtype ( sl -- rt|-1 ) ?dup if lab-rtype else -1 then ;
-\ 参照 (a u) の型。文の `名前@@型名` が先で、無ければラベル sl の型 (axx.py の _ref_rtype())
+\ 参照 (a u) の型。文の `名前@型名` が先で、無ければラベル sl の型 (axx.py の _ref_rtype())
 : ref-src-rtype ( a u sl -- rt|-1 ) { a u sl } a u rrt-find { r } r 0< if sl src-rtype to r then r ;
-\ 型を書かない .extern の名前への参照か。文の `名前@@型名` があれば違う (axx.py の _ref_untyped())
+\ 型を書かない .extern の名前への参照か。文の `名前@型名` があれば違う (axx.py の _ref_untyped())
 : ref-untyped? ( a u -- f ) { a u } a u extern-untyped om-find 0<> a u rrt-find 0< and ;
 
 : sec-is-cur? ( sl -- f ) lab-sec e-sa @ e-su @ str=cs ;

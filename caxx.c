@@ -3187,7 +3187,7 @@ typedef struct {
        このとき未定義ラベルは値 0 として続けるので、label_get_value() は
        `Label undefined` を出さない（3.18 節）。axx.py の _textmode_lcap と同じ。 */
     int        textmode_lcap;
-    /* パターンが式の変数の直後に `@` を書いている捕捉の中か（ソースの `@@型名` を読まない）。
+    /* パターンが式の変数の直後に `@` を書いている捕捉の中か（ソースの `@型名` を読まない）。
        axx.py の ref_sfx_off。 */
     int        ref_sfx_off;
 
@@ -3319,7 +3319,7 @@ typedef struct {
         uint64_t label_val;
     }          elf_var_to_label[NVARS];
     int        elf_capturing_var;
-    /* ソースの `名前@@型名`（参照ごとの型）。追加だけの表で、文ごとに空にし、試行の巻き戻しは
+    /* ソースの `名前@型名`（参照ごとの型）。追加だけの表で、文ごとに空にし、試行の巻き戻しは
        長さで行う。その文のその名前への参照に、ラベルの型より先に効く。axx.py の ElfState.ref_rtypes。 */
     struct { char *name; int rt; } *ref_rt;
     int        ref_rt_len, ref_rt_cap;
@@ -4479,7 +4479,7 @@ static void extern_untyped_set(AsmState *st, const char *name, int on){
     st->extern_untyped[st->extern_untyped_len++] = strdup(name);
 }
 
-/* 文の `名前@@型名` の型（無ければ -1）。 */
+/* 文の `名前@型名` の型（無ければ -1）。 */
 static int ref_rt_find(const AsmState *st, const char *name){
     for(int i = 0; i < st->ref_rt_len; i++)
         if(strcmp(st->ref_rt[i].name, name) == 0) return st->ref_rt[i].rt;
@@ -4499,35 +4499,35 @@ static void ref_rt_push(AsmState *st, const char *name, int rt){
 static void ref_rt_rollback(AsmState *st, int mark){
     while(st->ref_rt_len > mark) free(st->ref_rt[--st->ref_rt_len].name);
 }
-/* 参照 nm の型。文の `名前@@型名` が先で、無ければラベルの型（どちらも無ければ -1）。
+/* 参照 nm の型。文の `名前@型名` が先で、無ければラベルの型（どちらも無ければ -1）。
    axx.py の _ref_rtype() と同じ。 */
 static int ref_rtype_of(const AsmState *st, const char *nm, const LabelEntry *le){
     int rt = ref_rt_find(st, nm);
     if(rt >= 0) return rt;
     return (le && le->reloc_type_override >= 0) ? le->reloc_type_override : -1;
 }
-/* 参照 nm が型を書かない `.extern` の名前のものか（文の `名前@@型名` があれば違う）。
+/* 参照 nm が型を書かない `.extern` の名前のものか（文の `名前@型名` があれば違う）。
    axx.py の _ref_untyped() と同じ。 */
 static int ref_untyped(const AsmState *st, const char *nm){
     return extern_untyped_has(st, nm) && ref_rt_find(st, nm) < 0;
 }
 
-/* ラベル w の直後の `@@型名`（参照ごとのリロケーション型）を読み、次の位置を返す。
-   `@@` の前後に空白が無く、型名が `-m` の機種の名前表か `.elftype` の名前のときだけ読む。
-   パターンが式の変数の直後に `@` を書いていれば（`!a@@b`・`!v@L`）読まない（その `@` は
+/* ラベル w の直後の `@型名`（参照ごとのリロケーション型）を読み、次の位置を返す。
+   `@` の前後に空白が無く、型名が `-m` の機種の名前表か `.elftype` の名前のときだけ読む。
+   パターンが式の変数の直後に `@` を書いていれば（`!a@!b`・`!v@L`）読まない（その `@` は
    パターンの文字。pat_at_follows()）。-o の追跡中なら、この文の w への参照の型として覚える。
    axx.py の ExpressionEvaluator._ref_type_suffix() と同じ。 */
 static int ref_type_suffix(AsmState *st, const char *w, const char *s, int idx){
-    if(st->ref_sfx_off || s[idx] != '@' || s[idx+1] != '@') return idx;
-    int j = idx + 2;
+    if(st->ref_sfx_off || s[idx] != '@') return idx;
+    int j = idx + 1;
     while(s[j] && ((s[j] >= 'a' && s[j] <= 'z') || (s[j] >= 'A' && s[j] <= 'Z')
                    || (s[j] >= '0' && s[j] <= '9') || s[j] == '_')) j++;
-    if(j == idx + 2) return idx;
+    if(j == idx + 1) return idx;
     char nm[256];
-    int n = j - (idx + 2);
+    int n = j - (idx + 1);
     if(n >= (int)sizeof(nm)) return idx;
     for(int k = 0; k < n; k++){
-        char c = s[idx + 2 + k];
+        char c = s[idx + 1 + k];
         nm[k] = (c >= 'A' && c <= 'Z') ? (char)(c + 32) : c;
     }
     nm[n] = 0;
@@ -4539,7 +4539,7 @@ static int ref_type_suffix(AsmState *st, const char *w, const char *s, int idx){
         if(old >= 0 && old != rt){
             const char *on = elf_reloc_reverse(st, m, old);
             axx_diagf(1, 0, " error - '%s' has two relocation types in one statement "
-                      "('@@%s' and '@@%.*s').\n", w, on ? on : "", n, s + idx + 2);
+                      "('@%s' and '@%.*s').\n", w, on ? on : "", n, s + idx + 1);
         } else if(old < 0)
             ref_rt_push(st, w, rt);
     }
@@ -11415,7 +11415,7 @@ static int pat_var_stopchar(const char *t, int tlen, int idx_t, char *stop,
 }
 
 /* パターンの idx_t（式の変数の後ろ）の次の文字が `@` か（空白と `!S{{表}}` の印は飛ばす）。
-   そのときは捕捉する式の中でソースの `@@型名` を読まない。axx.py の PatternMatcher._at_follows()。 */
+   そのときは捕捉する式の中でソースの `@型名` を読まない。axx.py の PatternMatcher._at_follows()。 */
 static int pat_at_follows(const char *t, int tlen, int idx_t){
     int j = axx_skipspc(t, idx_t);
     while(j < tlen && (t[j] == SUB_OPEN_CHAR || t[j] == SUB_CLOSE_CHAR))
@@ -20753,7 +20753,7 @@ typedef struct {
     struct { char *name; uint64_t val; int word_idx;
              int rtype; int64_t addend; uint64_t fmask; int pair; } *refs;
     int       refs_len;
-    struct { char *name; int rt; } *rrt;     /* 試行で増えた `名前@@型名` */
+    struct { char *name; int rt; } *rrt;     /* 試行で増えた `名前@型名` */
     int       rrt_len;
     struct { int set; char *label_name; uint64_t label_val; } vtl[NVARS];
     SymMap    symbols;

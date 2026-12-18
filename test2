@@ -372,7 +372,7 @@ caxx $TP/epicidx_err.axx $TS/vliwunord.s -b b382 2>&1 | grep -v '^raw: wrote ' >
 caxx $P/z80.axx $TS -b b383 2> b383e
 caxx $P/z80.axx $TS -P 2> b384e
 caxx $P/z80.axx $S/z80.s -o $TS 2> b385e
-# 参照ごとのリロケーションタイプ `名前@@型名`（5.6.2 節）。-b は `@@型名` を書かないときと同じ。
+# 参照ごとのリロケーションタイプ `名前@型名`（5.6.2 節）。-b は `@型名` を書かないときと同じ。
 # パターンが式の変数の直後に `@` を書いていれば、その `@` はパターンの文字（refrtypep.s）。
 caxx $P/x86_64.axx $TS/refrtype.s -o b386
 caxx $P/x86_64.axx $TS/refrtype.s -b b387

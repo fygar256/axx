@@ -1415,7 +1415,7 @@ def _lbl_rtype(le):
 
 
 def _ref_rtype(st, nm, le):
-    """参照 nm の型。文の `名前@@型名` が先で、無ければラベルの型（どちらも無ければ None）。"""
+    """参照 nm の型。文の `名前@型名` が先で、無ければラベルの型（どちらも無ければ None）。"""
     rt = st.elf.ref_rtypes.get(nm)
     if rt is not None:
         return rt
@@ -1423,7 +1423,7 @@ def _ref_rtype(st, nm, le):
 
 
 def _ref_untyped(st, nm):
-    """参照 nm が型を書かない `.extern` の名前のものか（文の `名前@@型名` があれば違う）。"""
+    """参照 nm が型を書かない `.extern` の名前のものか（文の `名前@型名` があれば違う）。"""
     return nm in st.extern_untyped and nm not in st.elf.ref_rtypes
 
 
@@ -2089,7 +2089,7 @@ class ElfState:
         self.line_map: list = []
 
         self.reloctype_override: dict = {}
-        # ソースの `名前@@型名`（参照ごとの型）。名前 → 型。文ごとに空にし、その文のその名前への
+        # ソースの `名前@型名`（参照ごとの型）。名前 → 型。文ごとに空にし、その文のその名前への
         # 参照に、ラベルの型（`.global`・`.extern` の `::型名`）より先に効く。
         self.ref_rtypes: dict = {}
 
@@ -2195,7 +2195,7 @@ class AssemblerState:
         self.tpl_opvars = None
         # `.textmode` の `!L` を読む間は未定義ラベルを 0 として続ける。caxx.c の textmode_lcap。
         self._textmode_lcap = False
-        # パターンが式の変数の直後に `@` を書いている捕捉の中か（ソースの `@@型名` を読まない）。
+        # パターンが式の変数の直後に `@` を書いている捕捉の中か（ソースの `@型名` を読まない）。
         self.ref_sfx_off = False
         # いまの行が `.db` などか（`.eol` の改行を足さない）。
         self._data_dir_line = False
@@ -4174,20 +4174,20 @@ class ExpressionEvaluator:
         return x, StringUtils.skipspc(s, idx)
 
     def _ref_type_suffix(self, w, s, idx):
-        """ラベル w の直後の `@@型名`（参照ごとのリロケーション型）を読み、次の位置を返す。
+        """ラベル w の直後の `@型名`（参照ごとのリロケーション型）を読み、次の位置を返す。
 
-        `@@` の前後に空白が無く、型名が `-m` の機種の名前表か `.elftype` の名前のときだけ読む。
-        パターンが式の変数の直後に `@` を書いていれば（`!a@@b`・`!v@L`）読まない（その `@` は
+        `@` の前後に空白が無く、型名が `-m` の機種の名前表か `.elftype` の名前のときだけ読む。
+        パターンが式の変数の直後に `@` を書いていれば（`!a@!b`・`!v@L`）読まない（その `@` は
         パターンの文字。PatternMatcher._at_follows()）。-o の追跡中なら、この文の w への参照の型として覚える。
         caxx.c の ref_type_suffix() と同じ。
         """
-        if self.state.ref_sfx_off or s[idx:idx + 2] != '@@':
+        if self.state.ref_sfx_off or s[idx:idx + 1] != '@':
             return idx
-        j = idx + 2
+        j = idx + 1
         while j < len(s) and s[j] in _WORD_CHARS:
             j += 1
         st = self.state
-        rt = _reloc_named(st, elf_machine_table(st), s[idx + 2:j]) if j > idx + 2 else None
+        rt = _reloc_named(st, elf_machine_table(st), s[idx + 1:j]) if j > idx + 1 else None
         if rt is None:
             return idx
         e = st.elf
@@ -4195,8 +4195,8 @@ class ExpressionEvaluator:
             old = e.ref_rtypes.get(w)
             if old is not None and old != rt:
                 st.diag(f" error - '{w}' has two relocation types in one statement "
-                        f"('@@{_reloc_reverse(st, elf_machine_table(st), old)}' and "
-                        f"'@@{s[idx + 2:j]}').", set_error=True)
+                        f"('@{_reloc_reverse(st, elf_machine_table(st), old)}' and "
+                        f"'@{s[idx + 1:j]}').", set_error=True)
             else:
                 e.ref_rtypes[w] = rt
         return j
@@ -6621,7 +6621,7 @@ class PatternMatcher:
     def _at_follows(t, idx_t):
         """パターンの idx_t（式の変数の後ろ）の次の文字が `@` か（空白と `!S{{表}}` の印は飛ばす）。
 
-        そのときは捕捉する式の中でソースの `@@型名` を読まない（`!a@@b`・`!v@L` の `@` はパターンの文字）。
+        そのときは捕捉する式の中でソースの `@型名` を読まない（`!a@!b`・`!v@L` の `@` はパターンの文字）。
         caxx.c の pat_at_follows() と同じ。
         """
         j = StringUtils.skipspc(t, idx_t)
@@ -12614,7 +12614,7 @@ class _LineRelocs:
                 and not _sym_attr(st, nm)[_SA_WEAK])
 
     def _src_type(self, le, nm, nbytes):
-        """参照の型（文の `名前@@型名` かラベルの型。幅が合うときだけ。型を書かない .extern は除く）。"""
+        """参照の型（文の `名前@型名` かラベルの型。幅が合うときだけ。型を書かない .extern は除く）。"""
         src = _ref_rtype(self.st, nm, le)
         if src is not None and not _ref_untyped(self.st, nm):
             ex = self.mach['reloc_bytes'].get(src)

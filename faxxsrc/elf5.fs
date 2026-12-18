@@ -25,7 +25,7 @@ variable nrefs
 : ref-widx ( e -- w ) 2 cells + @ ;
 : ref-q ( e -- q ) 4 cells + ;
 
-\ ---- 文の `名前@@型名` (参照ごとの型。axx.py の ElfState.ref_rtypes) ----
+\ ---- 文の `名前@型名` (参照ごとの型。axx.py の ElfState.ref_rtypes) ----
 \ 追加だけの表で、行の頭で空にし、試行の巻き戻しは個数で行う。その文のその名前への参照に、
 \ ラベルの型より先に効く
 4096 constant MAXRRT
@@ -38,24 +38,24 @@ variable nrrt  0 nrrt !
   a u intern nrrt @ cells rrt-u + !  nrrt @ cells rrt-a + !
   rt nrrt @ cells rrt-t + !  1 nrrt +! ;
 : rts-c? ( c -- f ) dup 95 = over digc? or over 65 91 within or swap 97 123 within or ;
-\ ラベル (a u) の直後の `@@型名` を読む。`@@` の前後に空白が無く、型名が -m の機種の名前表か
-\ .elftype の名前のときだけ。パターンが式の変数の直後に `@` を書いていれば (`!a@@b`・`!v@L`) 読まない
+\ ラベル (a u) の直後の `@型名` を読む。`@` の前後に空白が無く、型名が -m の機種の名前表か
+\ .elftype の名前のときだけ。パターンが式の変数の直後に `@` を書いていれば (`!a@!b`・`!v@L`) 読まない
 \ (その `@` はパターンの文字。match2.fs の at-follows?)。-o の追跡中なら、この文のその名前への参照の型として覚える
 \ (axx.py の ExpressionEvaluator._ref_type_suffix() と同じ)
 : ref-type-suffix-impl ( a u -- ) { wa wu }
-  ref-sfx-off @ cur 64 <> or 1 ch 64 <> or if exit then
-  2 { j }
+  ref-sfx-off @ cur 64 <> or if exit then
+  1 { j }
   begin j ch rts-c? while j 1+ to j repeat
-  j 2 = if exit then
-  ex-a @ ep @ + 2 + j 2 - { na nu }
+  j 1 = if exit then
+  ex-a @ ep @ + 1+ j 1- { na nu }
   na nu reloc-named { rt }
   rt 0< if exit then
   j adv
   trk-on @ 0= if exit then
   wa wu rrt-find { old }
   old 0>= old rt <> and if
-    mb-reset s"  error - '" mb+ wa wu mb+ s" ' has two relocation types in one statement ('@@" mb+
-    old mt-rev@ mb+ s" ' and '@@" mb+ na nu mb+ s" ')." mb+ mb-get diag-e exit
+    mb-reset s"  error - '" mb+ wa wu mb+ s" ' has two relocation types in one statement ('@" mb+
+    old mt-rev@ mb+ s" ' and '@" mb+ na nu mb+ s" ')." mb+ mb-get diag-e exit
   then
   old 0< if wa wu rt rrt-push then ;
 bind ref-type-suffix-impl ref-type-suffix

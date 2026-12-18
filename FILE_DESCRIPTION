@@ -821,9 +821,9 @@ vliwlongj_err.axx                   text after the long masks of a
                                     to backtrack without end; with
                                     vliwrelbig.s
 refrtype.axx                        x86_64.axx plus patterns with @ right
-                                    after an expression variable (LDX !a@@!b,
+                                    after an expression variable (LDX !a@!b,
                                     LDL !v@L): there the @ is a pattern
-                                    character and name@@type is not read
+                                    character and name@type is not read
                                     (manual 5.6.2); with refrtypep.s
 
 -------------------------------------------------------------------------------
@@ -1540,15 +1540,15 @@ bigexport.s                         z80.axx: -e / -E write labels whose
                                     2**255, where the implementations agree);
                                     test1 / test2 compare both files
 refrtype.s                          x86_64.axx: per-reference relocation types
-                                    name@@type (manual 5.6.2) beat the .extern
+                                    name@type (manual 5.6.2) beat the .extern
                                     type for one statement only; test1
                                     compares the -o object and the -b image
-refrtypep.s                         for refrtype.axx: ldx start@@pc32 takes
-                                    the pattern's @@ (pc32 is a label), call
-                                    ext@@pc32 a type; test1 compares the
+refrtypep.s                         for refrtype.axx: ldx start@pc32 takes
+                                    the pattern's @ (pc32 is a label), call
+                                    ext@pc32 a type; test1 compares the
                                     object
 refrtype_err.s                      x86_64.axx: two types on one name in one
-                                    statement, and an @@ that is not a type
+                                    statement, and an @ that is not a type
                                     (a blank, or not a type name); test1
                                     compares the diagnostics
 

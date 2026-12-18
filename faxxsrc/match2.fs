@@ -75,7 +75,7 @@ defer cap-float ( kind -- ok )                 \ !F !D !Q (kind = 文字)
   false ;
 
 \ パターンの ti の次の文字が @ か (空白と !S{{表}} の印は飛ばす)。そのときは捕捉する式の中でソースの
-\ @@型名 を読まない (axx.py の PatternMatcher._at_follows()、caxx.c の pat_at_follows() と同じ)
+\ @型名 を読まない (axx.py の PatternMatcher._at_follows()、caxx.c の pat_at_follows() と同じ)
 : at-follows? ( -- f ) 0 { j }
   begin j tcc spc? while j 1+ to j repeat
   begin j tcc dup SUB-OPEN = swap SUB-CLOSE = or while

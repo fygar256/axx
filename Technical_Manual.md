@@ -6048,7 +6048,7 @@ ld b,9
   name table of the machine selected with `-m` (section 8.3) or one defined with
   `.elftype` in the pattern file (section 3.7.6). An unrecognised name is
   warned about and ignored. Write the declaration before the references. To
-  type a single reference, write `name@@type` in the expression (section 5.6.2).
+  type a single reference, write `name@type` in the expression (section 5.6.2).
 - `.extern` declares that a name is resolved elsewhere. A relocation type may
   be attached to an individual name with `:`. The default type used when no name
   is written is fixed per machine, and `.elfextern` in the pattern file
@@ -6167,21 +6167,21 @@ func_end:
 
 The bundled `elfsym.axx` / `elfsym.s` are a worked example.
 
-#### 5.6.2 Per-reference relocation types (`name@@type`)
+#### 5.6.2 Per-reference relocation types (`name@type`)
 
-In a source expression, `@@type` written right after a label name sets the
+In a source expression, `@type` written right after a label name sets the
 relocation type of that reference (the counterpart of GNU as's `puts@PLT`):
 
 ```
         .extern puts
         .section .text
 start:  call puts               ; the .extern default (plt32 on x86-64)
-        call puts@@pc32         ; R_X86_64_PC32 for this reference only
+        call puts@pc32          ; R_X86_64_PC32 for this reference only
         call puts               ; the next statement is back to plt32
-        lea  rdi,[rip+msg@@plt32]
+        lea  rdi,[rip+msg@plt32]
         .section .data
 msg:    .db  1
-        .dq  start@@abs64
+        .dq  start@abs64
 ```
 
 - The type name is, as with `::type` on `.global` / `.extern` (section 5.6), a
@@ -6197,29 +6197,29 @@ msg:    .db  1
 - Two different types on one name in one statement are an error (*'puts' has
   two relocation types in one statement*). Two names of one type number
   (`pc32` and `rel32` on x86-64) are not.
-- `@@` is read as a type only when there is no blank between the label name,
-  `@@` and the type name, and the name after it is a type name. Otherwise the
-  `@@` stays in the source text for the pattern match (`puts @@plt32`, or
-  `puts@@nosuch` with a name that is not a type, is a syntax error unless a
+- `@` is read as a type only when there is no blank between the label name,
+  `@` and the type name, and the name after it is a type name. Otherwise the
+  `@` stays in the source text for the pattern match (`puts @plt32`, or
+  `puts@nosuch` with a name that is not a type, is a syntax error unless a
   pattern matches it).
 - **Telling it from a pattern's `@`.** Where a pattern writes `@` right after
-  an expression variable (`LDX !a@@!b`, or PowerPC's `!v@L` and `!d@HA(ra)`,
+  an expression variable (`LDX !a@!b`, or PowerPC's `!v@L` and `!d@HA(ra)`,
   the "mnemonic label @ symbol" form), the expression that variable captures
-  does not read `@@type`. The `@` is matched as a pattern character and the
+  does not read `@type`. The `@` is matched as a pattern character and the
   name after it means what the pattern makes of it (a label or a symbol).
-  `name@@type` sets a type only where the pattern writes no `@` after the
+  `name@type` sets a type only where the pattern writes no `@` after the
   expression.
 - The type affects only the relocations of `-o`. The `-b` output and the
-  others are the same as without `@@type`.
+  others are the same as without `@type`.
 
 ```
 /* refrtype.axx (includes x86_64.axx) */
-LDX !a@@!b :: 0x90,@@[4,*(a,%%)],@@[4,*(b,%%)]
+LDX !a@!b :: 0x90,@@[4,*(a,%%)],@@[4,*(b,%%)]
 ```
 
 ```
-        ldx start@@pc32         ; the pattern's @@: pc32 is a label, not a type
-        call ext@@pc32          ; the call pattern has no @, so type pc32
+        ldx start@pc32          ; the pattern's @: pc32 is a label, not a type
+        call ext@pc32           ; the call pattern has no @, so type pc32
 ```
 
 The bundled `refrtype.s` and `refrtype_err.s` (`x86_64.axx`) and
@@ -6751,7 +6751,7 @@ Diagnostics raised by the assembler itself:
 | A label is defined more than once | *label 'name' is already defined.* |
 | A line cannot be parsed | *Syntax error* (let through instead when `.passthru` is on — section 3.16) |
 | A referenced label is never defined | *Label undefined* |
-| One name given two different `@@type` in one statement (5.6.2) | *'name' has two relocation types in one statement ('@@type' and '@@type').* |
+| One name given two different `@type` in one statement (5.6.2) | *'name' has two relocation types in one statement ('@type' and '@type').* |
 | Malformed assembler or pattern line | *Illegal syntax in assemble line or pattern line.* |
 | An EPIC template is not set | *No vliw instruction-set defined.* |
 | A malformed VLIW pattern file | reported during interpretation |
@@ -7146,7 +7146,7 @@ The x86_64 pattern file is also maintained separately at
 | **islinked.axx** | 0.5 KB | 11 | **islinked.s** | The `.call` argument `.islinked(variable)` of the mini language (3.15), compared in the `-o` ELF and the `-b` image; test only |
 | **regress.axx** | 5.2 KB | 23 | **regress.s**, **regresserr.s**, **regresscr.s** (and **regresself.s** with `z80.axx`) | Regression test for the disagreements between Paxx and Caxx found by differential fuzzing and fixed (nested `?:`, long numeric literals, pow() special cases, the macro layer's `int()`, `hex()` and format specs, the diagnostics after an error, an `.equ` of a label at the end of a section, the value of an `.equ` that contains an undefined label, the rules for white space and character constants, the byte strings of the macro layer, CR line ends, the listing of bytes that are not UTF-8, a `.org` that moves backwards under `-o`, the integer evaluation of `error_patterns`, the size of a `**` result, case folding of non-ASCII letters, text after an expression and missing operands); test only |
 | **textesc.axx** | 462 B | 3 | **textesc.s** | The escapes of a text template (`\n` `\t` `\r` `\\` `\"` and any other character itself) and the warning for an unclosed string (section 3.5); test only |
-| **refrtype.axx** | 532 B | 7 | **refrtypep.s** | Per-reference relocation types `name@@type` and how they are told from a pattern's `@` (5.6.2); includes `x86_64.axx` and adds patterns with `@` right after an expression variable; test only |
+| **refrtype.axx** | 528 B | 7 | **refrtypep.s** | Per-reference relocation types `name@type` and how they are told from a pattern's `@` (5.6.2); includes `x86_64.axx` and adds patterns with `@` right after an expression variable; test only |
 | **regress2.axx** | 1.0 KB | 10 | **regress2_err.s** | Disagreements found by fuzzing the pattern files: `.call.call`, a pattern that ends in `\`, a negative mini-language global read in an expression, a `.setsym` union with an undefined set; test only |
 | **vliwnop_err.axx** | 426 B | 3 | **vliwlongn.s** | An error in the `.vliw` NOP expression is reported (section 4.1); test only |
 | **minithen_err.axx** | 340 B | 7 | **minidiag_err.s** | The diagnostic of an `.if` that does not end with `.then` quotes the word (section 3.15); test only |
@@ -7407,11 +7407,11 @@ the `multistmt_text.s` pair (`textmode.axx`) the line and indentation of each
 statement by the `-V` text, and the `multistmt_err.s` pair (`z80.axx`) the
 diagnostics made per statement on standard error.
 The `refrtype.s` pair (`x86_64.axx`) compares the per-reference relocation types
-`name@@type` (5.6.2) by the `-o` object and the `-b` image, the `refrtypep.s`
+`name@type` (5.6.2) by the `-o` object and the `-b` image, the `refrtypep.s`
 pair (`refrtype.axx`) checks by the `-o` object that an `@` a pattern writes
 right after an expression variable stays a pattern character, and the
 `refrtype_err.s` pair (`x86_64.axx`) compares the diagnostics for two types in
-one statement and for an `@@` that is not a type on standard error.
+one statement and for an `@` that is not a type on standard error.
 The `charhex.s` pair (`z80.axx`) compares the source character constant `'\xHH'`
 (the table in 6.1) by the `-b` image and the `-v` listing: the `\x` must not be
 taken as a source escape, and the closing `'` must not be read as the opening of
