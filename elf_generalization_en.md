@@ -476,9 +476,15 @@ number; anything else is an error.
 
 ### 2.13 `pcguess=` / `builtin=`
 
-`pcguess=1` turns on the absolute-to-PC-relative swap of section 1.3 (the
-built-in m68k table sets it). `builtin=0` builds the description from the
-pattern file's declarations alone, with no built-in table as the base.
+`pcguess=1` turns on the absolute-to-PC-relative swap of section 1.3. Any
+machine may declare it. The default is 0; among the built-in tables only m68k's
+has it set to 1, because on the 68000 the displacement of `bra.w` and ordinary
+16-bit data are both 2-byte fields, and the field width alone cannot tell an
+absolute reference from a PC-relative one. That default is the only difference:
+there is no special processing for m68k (`pcguess=0` turns it off).
+
+`builtin=0` builds the description from the pattern file's declarations alone,
+with no built-in table as the base.
 
 ### 2.14 CFI — `.elfcfi` and `.cfi_*`
 
@@ -714,7 +720,8 @@ PowerPC64 (21), s390x (22), ARM (40), SuperH (42), SPARCV9 (43), x86-64 (62),
 AArch64 (183) and RISC-V (243). A table's entries are exactly the entries of the
 effective table of section 1.1, all of which can be declared. The AArch64
 instruction fields are held in the form of `mask=`, and the m68k guess in
-the form of `pcguess=`.
+the form of `pcguess=1` (section 2.13). Both are what any other machine can
+declare.
 
 `--elfdesc` prints the description in effect (the `-m` machine's table with the
 declarations laid over it) to standard output as the declarations of
