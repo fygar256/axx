@@ -230,14 +230,14 @@ case-insensitive. An unknown name or an attribute in the wrong place is an error
 (*.elftype: unknown or misplaced attribute 'frob'.*). For the same item the later one
 wins.
 
-**The former declarations.** The older declarations, one item to a line, can no
-longer be written. The names in the right-hand columns above, `.elfcfiinit` /
-`.elfcfireg` (now `.elfcfi::init` / `.elfcfi::reg`), the numeric PC-relative
-field of `.elftype` (`::1`, now `pc`) and the bare values of `.elfsection`
-(`::6::1`, now `flags=6 type=1`) are errors that name the form to write.
+**Former names.** The names in the right-hand columns above, and `.elfcfiinit` /
+`.elfcfireg` (now `.elfcfi::init` / `.elfcfi::reg`), are errors as unknown
+directives. Only attributes may follow the width of `.elftype` and the name of
+`.elfsection`; a bare number there (`::1`) is the same error as an unknown attribute.
 
 ```
- error - .elfmachine: this form is no longer accepted; write '.elf::machine=' instead.
+ error - .elfmachine: unknown directive.
+ error - .elftype: unknown or misplaced attribute '1'.
 ```
 
 Common rules:
@@ -247,6 +247,8 @@ Common rules:
   what you write is replaced.
 - Wherever `<type>` is written, an `.elftype` name, a built-in name, or a type
   number (decimal or `0x` hex) may be used. Names are case-insensitive.
+  The number is in 0..2147483647; any other number is an unknown
+  type.
 - Declarations may go anywhere; they are gathered once the pattern file has been
   read.
 - Numeric fields may be constant expressions.

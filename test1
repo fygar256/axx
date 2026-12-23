@@ -355,7 +355,7 @@ caxx $TP/minichar_err.axx $TS/minidiag_err.s -b b371 2>&1 | grep -v '^raw: wrote
 caxx $TP/miniif_err.axx $TS/minidiag_err.s -b b372 2>&1 | grep -v '^raw: wrote ' > b372e
 caxx $TP/vliwrange_err.axx $TS/vliwrange_err.s -b b373 2>&1 | grep -v '^raw: wrote ' > b373e
 caxx $TP/vliwrange2_err.axx $TS/vliwrange_err.s -b b374 2>&1 | grep -v '^raw: wrote ' > b374e
-caxx $TP/vliwlongj_err.axx $TS/vliwrelbig.s -b b375 2>&1 | grep -v '^raw: wrote ' | grep -v 'overflowed 256 bits' > b375e
+caxx $TP/vliwlongj_err.axx $TS/vliwrelbig.s -b b375 2>&1 | grep -v '^raw: wrote ' > b375e
 caxx $P/z80.axx $TS/bigorg_err.s -b b376 2>&1 | grep -v '^raw: wrote ' > b376e
 # -p は .include をたどって 1 つのファイルにする（mips.axx のマクロを mips_isa.axx が使う）。
 caxx $P/mips.axx -p b377
@@ -385,8 +385,10 @@ caxx $TP/elfattr.axx --elfdesc > b391
 caxx $TP/elfpair.axx $TS/elfpair.s -o b392
 caxx $TP/elfattr_err.axx $TS/elfattr_err.s -o b393 2> b393e
 caxx $TP/elfextra.axx --elfdesc > b394
-# もう書けない ELF 宣言（前の 1 項目ずつの書き方）の誤り。
+# 知らない ELF 宣言（前の名前）と、性質でない余った欄の誤り。
 caxx $TP/elfold_err.axx $TS/elfattr_err.s -o b395 2> b395e
+# 型番号の綴り（範囲の外の数、数の形でない綴り）と、同じ誤りの .elftype の並び。
+caxx $TP/elftnum_err.axx $TS/elfattr_err.s -o b396 2> b396e
 
 # 中核 16 組を他のオプションでも突き合わせる。-b だけでは ELF 出力・DWARF・
 # リスティング・テキスト出力の経路が一度も比較されない。
@@ -780,7 +782,7 @@ paxx $TP/minichar_err.axx $TS/minidiag_err.s -b a371 2>&1 | grep -v '^raw: wrote
 paxx $TP/miniif_err.axx $TS/minidiag_err.s -b a372 2>&1 | grep -v '^raw: wrote ' > a372e
 paxx $TP/vliwrange_err.axx $TS/vliwrange_err.s -b a373 2>&1 | grep -v '^raw: wrote ' > a373e
 paxx $TP/vliwrange2_err.axx $TS/vliwrange_err.s -b a374 2>&1 | grep -v '^raw: wrote ' > a374e
-paxx $TP/vliwlongj_err.axx $TS/vliwrelbig.s -b a375 2>&1 | grep -v '^raw: wrote ' | grep -v 'overflowed 256 bits' > a375e
+paxx $TP/vliwlongj_err.axx $TS/vliwrelbig.s -b a375 2>&1 | grep -v '^raw: wrote ' > a375e
 paxx $P/z80.axx $TS/bigorg_err.s -b a376 2>&1 | grep -v '^raw: wrote ' > a376e
 paxx $P/mips.axx -p a377
 paxx $TP/textesc.axx $TS/textesc.s -b a378 2>&1 | grep -v '^raw: wrote ' > a378e
@@ -801,6 +803,7 @@ paxx $TP/elfattr.axx $TS/elfpair.s -o a392
 paxx $TP/elfattr_err.axx $TS/elfattr_err.s -o a393 2> a393e
 paxx $TP/elfextra.axx --elfdesc > a394
 paxx $TP/elfold_err.axx $TS/elfattr_err.s -o a395 2> a395e
+paxx $TP/elftnum_err.axx $TS/elfattr_err.s -o a396 2> a396e
 
 paxx $P/4004.axx $S/4004.s -o a31
 paxx $P/z80.axx $S/z80.s -o a32
@@ -1171,6 +1174,7 @@ check a392 b392
 check a393e b393e
 check a394 b394
 check a395e b395e
+check a396e b396e
 
 if [ $FAIL -eq 0 ]; then
     echo "test all passed"

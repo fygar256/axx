@@ -72,15 +72,15 @@ above.
 All three are intended to produce **byte-identical output** for the same input.
 The bundled pattern files, test sources and the `test1` script exist to check
 exactly that for Paxx and Caxx: `test1` assembles all two hundred and
-sixty-seven bundled pattern/source pairs with both and `cmp`s the results, three
-hundred and ninety-seven runs on each side. Besides the `-b` images it compares the translated
+sixty-eight bundled pattern/source pairs with both and `cmp`s the results, three
+hundred and ninety-eight runs on each side. Besides the `-b` images it compares the translated
 text of `-V` (the `.textmode` pairs, `exprmiss.axx`, `regress.axx`), the `.echo`
 lines written to standard error (`echo.axx`, `ministr.axx`), the diagnostics of
 the `_err.s` files and of the regression tests, the ELF objects of the
 relocation tests and the `--elfdesc` output. The sixteen core pairs are run
 under `-o`, `-m 3 -f 32 -o`, `-g -o`, `-v` and `-V` as well, so the ELF32 and
 ELF64 objects, the DWARF, the listing and the text output are compared too, for
-four hundred and thirty-six comparisons in all. Appendix B lists them.
+four hundred and thirty-seven comparisons in all. Appendix B lists them.
 
 Faxx is not run by `test1`. Where this manual says "both implementations" it
 means Paxx and Caxx, the pair `test1` checks; Faxx follows the same rules,
@@ -2043,14 +2043,14 @@ case-insensitive. An unknown name or an attribute in the wrong place is an error
 (*.elftype: unknown or misplaced attribute 'frob'.*). For the same item the later one
 wins.
 
-**The former declarations.** The older declarations, one item to a line, can no
-longer be written. The names in the right-hand columns above, `.elfcfiinit` /
-`.elfcfireg` (now `.elfcfi::init` / `.elfcfi::reg`), the numeric PC-relative
-field of `.elftype` (`::1`, now `pc`) and the bare values of `.elfsection`
-(`::6::1`, now `flags=6 type=1`) are errors that name the form to write.
+**Former names.** The names in the right-hand columns above, and `.elfcfiinit` /
+`.elfcfireg` (now `.elfcfi::init` / `.elfcfi::reg`), are errors as unknown
+directives. Only attributes may follow the width of `.elftype` and the name of
+`.elfsection`; a bare number there (`::1`) is the same error as an unknown attribute.
 
 ```
- error - .elfmachine: this form is no longer accepted; write '.elf::machine=' instead.
+ error - .elfmachine: unknown directive.
+ error - .elftype: unknown or misplaced attribute '1'.
 ```
 
 - Every declaration is a difference *laid over* the built-in table selected with
@@ -2060,6 +2060,8 @@ field of `.elftype` (`::1`, now `pc`) and the bare values of `.elfsection`
 - Wherever `<type>` is written, an `.elftype` name, a built-in name, or a type
   number (decimal or `0x` hex) is accepted. Names are matched without regard to
   case.
+  The number is in 0..2147483647; any other number is an unknown
+  type.
 - The width of `data<n>=` is any of 1 to 8. A reference whose source wrote no
   `::<type name>` looks up this table by the byte width of its field. Widths
   that are not powers of two are accepted because on a machine whose word is not
@@ -7167,7 +7169,8 @@ The x86_64 pattern file is also maintained separately at
 | **epicidx_err.axx** | 451 B | 6 | **vliwunord.s** | `.epic` index codes are compared as 32-bit signed integers; `1<<64` matches no index code (section 4.2); test only |
 | **elfattr.axx** | 2.2 KB | 28 | **elfpair.s** | ELF declarations with several attributes on a line (section 3.7.7): the description of `elfpair.axx`, which writes one item to a line, giving the same `.o`; includes `riscv64.axx`; test only |
 | **elfattr_err.axx** | 609 B | 12 | **elfattr_err.s** | Unknown or misplaced attributes and bad values in the ELF declarations (section 3.7.7); test only |
-| **elfold_err.axx** | 925 B | 31 | **elfattr_err.s** | The former ELF declarations, which can no longer be written: each is an error that names the form to write (section 3.7.7); test only |
+| **elfold_err.axx** | 916 B | 33 | **elfattr_err.s** | Unknown ELF directives (the former names) and left-over fields that are not attributes (section 3.7.7); test only |
+| **elftnum_err.axx** | 743 B | 12 | **elfattr_err.s** | Spellings of a type number (numbers out of range, spellings that are not numbers) and `.elftype` rows with the same error (section 3.7.7); test only |
 | **elfextra.axx** | 481 B | 8 | -- | Two or more companion relocations on one type (section 3.7.7), seen with `--elfdesc`; test only |
 | **elfdecl_err.axx** | 612 B | 9 | **elfdecl_err.s** | Text after the expression or a missing operand in a number field of an ELF declaration, and an undefined name there (section 3.7.7); test only |
 | **subval_err.axx** | 402 B | 8 | **subval_err.s** | Text after an element or a missing operand in a `.sub` value list (section 3.7.2); test only |
@@ -7427,8 +7430,8 @@ diagnostics made per statement on standard error.
 The `elfpair.s` pairs with `elfattr.axx` compare ELF declarations with
 several attributes on a line (section 3.7.7) by the `-o` object, by `--elfdesc`, and against the object of
 `elfpair.axx`, which writes the same description one item to a line; the
-`elfattr_err.s` pairs compare the diagnostics of errors in the declarations (`elfattr_err.axx`) and
-of the former declarations (`elfold_err.axx`). `elfextra.axx` compares two or more
+`elfattr_err.s` pairs compare the diagnostics of errors in the declarations (`elfattr_err.axx`),
+of unknown directives (`elfold_err.axx`) and of the spellings of a type number (`elftnum_err.axx`). `elfextra.axx` compares two or more
 companion relocations on one type by `--elfdesc`.
 The `refrtype.s` pair (`x86_64.axx`) compares the per-reference relocation types
 `name@type` (5.6.2) by the `-o` object and the `-b` image, the `refrtypep.s`
@@ -7484,7 +7487,7 @@ The sixteen core pairs (`4004` `z80` `6502` `6800` `6809` `8080` `8048` `8051`
 `68000` `vliw` `epicsketch` `x86_64` `x86_64m` `bf` `8080toz80` `aarch64`) are run
 under `-o` (the ELF of the pattern's machine; x86-64 ELF64 when it has no `.elf::machine=`), `-m 3 -f 32 -o` (ELF32), `-g -o` (with DWARF), `-v` (the
 listing) and `-V` (the text output) as well, to exercise the paths `-b` alone
-never compares, for four hundred and thirty-six comparisons in all.
+never compares, for four hundred and thirty-seven comparisons in all.
 
 When comparing under `-g`, run both implementations in the same directory: DWARF
 records the working directory in `DW_AT_comp_dir`, so running them in different
@@ -7521,8 +7524,8 @@ reflects where the work has gone, not the limit of what axx can describe.
 | `format_of_exp_imp_file` | Export/import file format |
 | `axx.1.gz` | Man page |
 
-`test1` assembles all two hundred and sixty-seven bundled pattern/source pairs
-with Paxx and Caxx and compares the results, four hundred and thirty-six comparisons
+`test1` assembles all two hundred and sixty-eight bundled pattern/source pairs
+with Paxx and Caxx and compares the results, four hundred and thirty-seven comparisons
 in all (Appendix B lists what each pair compares).
 
 ### C.2 External

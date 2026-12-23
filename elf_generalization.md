@@ -209,13 +209,13 @@ ELF の記述は 5 つの宣言で書けます。1 つの型の性質は、そ�
 `name="My CPU"` のように `"` で囲みます。名前の大小は区別しません。知らない名前や置き場所の違う
 性質は誤りです（*.elftype: unknown or misplaced attribute 'frob'.*）。同じ項目は後に書いた方が勝ちます。
 
-**前の書き方。** 1 項目を 1 行に書く前の宣言は使えません。上の表の右の欄の名前と
-`.elfcfiinit` / `.elfcfireg`（いまは `.elfcfi::init` / `.elfcfi::reg`）、`.elftype` の PC 相対の
-数の欄（`::1`。いまは `pc`）、`.elfsection` の値だけの並び（`::6::1`。いまは `flags=6 type=1`）は、
-代わりの書き方を示すエラーになります。
+**前の名前。** 上の表の右の欄の名前と `.elfcfiinit` / `.elfcfireg`（いまは `.elfcfi::init` /
+`.elfcfi::reg`）は、知らない宣言としてエラーになります。`.elftype` の幅の後ろと `.elfsection` の
+名前の後ろに書けるのは性質だけで、数だけの欄（`::1`）は知らない性質と同じエラーです。
 
 ```
- error - .elfmachine: this form is no longer accepted; write '.elf::machine=' instead.
+ error - .elfmachine: unknown directive.
+ error - .elftype: unknown or misplaced attribute '1'.
 ```
 
 共通の決まり:
@@ -224,6 +224,7 @@ ELF の記述は 5 つの宣言で書けます。1 つの型の性質は、そ�
   を除く）。表にある機種なら、書いた分だけが差し替わります。
 - `<型>` のところには、`.elftype` で決めた名前・組み込みの名前・型番号（10 進、
   `0x` 付き 16 進）のどれでも書けます。名前の大小は区別しません。
+  型番号は 0〜2147483647 です。範囲の外の数は知らない型として扱います。
 - 宣言はどこに書いても構いません。パターンファイルを読み終えた時点でそろえられ
   ます。
 - 数の欄は定数式で書けます。

@@ -1,5 +1,5 @@
-/* elfold_err.axx -- もう書けない ELF 宣言（マニュアル 3.7.7 節）。前の 1 項目ずつの宣言と、`.elftype` の PC 相対の */
-/* 数の欄、`.elfsection` の数だけの並びは、代わりの書き方を示す誤りになる。elfattr_err.s を -o で組む。 */
+/* elfold_err.axx -- 知らない ELF 宣言（前の名前）と、`.elftype` の幅の後ろ・`.elfsection` の名前の後ろの */
+/* 性質でない欄の誤り（マニュアル 3.7.7 節）。elfattr_err.s を -o で組む。 */
 .bits::8
 .elfmachine::62
 .elfclass::64
@@ -27,6 +27,8 @@
 .elftype::t2::5::4::0::mask=1
 .elfsection::.a::6
 .elfsection::.b::6::1::align=4
+.elfsection::.d:: ::1
+.elftype::t5::5::4::::9
 /* こちらは今の書き方 */
 .elftype::t3::5::4::pc
 .elftype::t4::5

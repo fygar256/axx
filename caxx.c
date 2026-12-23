@@ -551,9 +551,16 @@ static int u256_in_undef_band(uint256_t a){
     uint256_t av = sign ? u256_neg(a) : a;
     return av.w[3] != 0;
 }
-/* 256bit を超えて桁が落ちたことを一度だけ警告する。 */
+/* 256bit を超えて桁が落ちたことを一度だけ警告する。g_wrap_hold の間は出さずに g_wrap_op に
+   預かる（式が誤りなら値は使わないので、vliw_expr() が捨てる）。 */
+static int g_wrap_hold = 0;
+static const char *g_wrap_op = NULL;
 static void warn_u256_wrap(const char *op){
     static int warned = 0;
+    if(g_wrap_hold){
+        if(!g_wrap_op) g_wrap_op = op;
+        return;
+    }
     if(warned) return;
     warned = 1;
     axx_diagf(0, 1, " warning - a value overflowed 256 bits in '%s' and was wrapped; "
@@ -2709,43 +2716,25 @@ static void elf_expand_type(PatVec *v, char **f, int n, const ElfAttrs *at){
     }
 }
 
-/* もう書けない宣言なら代わりの書き方を返す（無ければ NULL）。これらの名前は、まとめ書きを開いた
-   内部の行にだけ使う。axx.py の _ELF_REMOVED と同じ表である。 */
-static const char *elf_removed(const char *d){
-    static const char *const t[][2] = {
-        { ".elfmachine", ".elf::machine=" },
-        { ".elfclass", ".elf::class=" },
-        { ".elfrela", ".elf::rela=" },
-        { ".elfwidth", ".elf::data=" },
-        { ".elfextern", ".elf::extern=" },
-        { ".elfdwarf", ".elf::dwarf=" },
-        { ".elfheader", ".elf::flags=" },
-        { ".elfpcguess", ".elf::pcguess=" },
-        { ".elfrelax", ".elf::relax=" },
-        { ".elfbuiltin", ".elf::builtin=" },
-        { ".elfrinfo", ".elf::rinfo=" },
-        { ".elfunit", ".elf::unit=" },
-        { ".elffield", ".elftype::<type>::mask=" },
-        { ".elfanchor", ".elftype::<type>::anchor" },
-        { ".elfresolve", ".elftype::<type>::resolve" },
-        { ".elfextra", ".elftype::<type>::extra=" },
-        { ".elfdiff", ".elftype::<type>::diff=" },
-        { ".elfencode", ".elftype::<type>::encode=" },
-        { ".elfunaligned", ".elftype::<type>::unaligned=" },
-        { ".elflink", ".elfsection::<name>::link=" },
-        { ".elfcfiinit", ".elfcfi::init::" },
-        { ".elfcfireg", ".elfcfi::reg::" },
+/* 1 項目 1 行に開いた内部の行の名前か。パターンファイルに書くと、知らない宣言として誤りになる。
+   axx.py の _ELF_INTERNAL と同じ表である。 */
+static int elf_internal_name(const char *d){
+    static const char *const t[] = {
+        ".elfmachine", ".elfclass", ".elfrela", ".elfwidth", ".elfextern", ".elfdwarf",
+        ".elfheader", ".elfpcguess", ".elfrelax", ".elfbuiltin", ".elfrinfo", ".elfunit",
+        ".elffield", ".elfanchor", ".elfresolve", ".elfextra", ".elfdiff", ".elfencode",
+        ".elfunaligned", ".elflink", ".elfcfiinit", ".elfcfireg",
     };
-    for(size_t i = 0; i < sizeof(t)/sizeof(t[0]); i++) if(strcmp(d, t[i][0])==0) return t[i][1];
-    return NULL;
+    for(size_t i = 0; i < sizeof(t)/sizeof(t[0]); i++) if(strcmp(d, t[i])==0) return 1;
+    return 0;
 }
 
-/* 最後の行を外し、書き方の誤りの行に取り替える。 */
-static void elf_put_removed(PatVec *v, const char *d, const char *hint){
+/* 最後の行を外し、誤りの行に取り替える（tok: 知らない性質の綴り。NULL なら知らない宣言）。 */
+static void elf_put_bad(PatVec *v, const char *tok){
     PatEntry *e = &v->data[--v->len];
     char *f[PAT_FIELDS];
     for(int i=0;i<PAT_FIELDS;i++) f[i] = e->f[i];
-    elf_put(v, ".elf", d, hint, "1", NULL, NULL);
+    elf_put(v, ".elf", f[0], tok, tok ? NULL : "1", NULL, NULL);
     for(int i=0;i<PAT_FIELDS;i++) free(f[i]);
 }
 
@@ -2757,12 +2746,7 @@ static void elf_expand_row(PatVec *v){
     int kind = strcmp(d, ".elf")==0 ? 0 : strcmp(d, ".elftype")==0 ? 1
              : strcmp(d, ".elfsection")==0 ? 2 : strcmp(d, ".elfcfi")==0 ? 3 : -1;
     if(kind < 0){
-        const char *h = elf_removed(d);
-        if(h){
-            char *nm = elf_dupn(d, strlen(d));
-            elf_put_removed(v, nm, h);
-            free(nm);
-        }
+        if(elf_internal_name(d)) elf_put_bad(v, NULL);
         return;
     }
     int n = 1, sub = 0;                      /* n: 性質の並びが始まる欄 */
@@ -2781,13 +2765,17 @@ static void elf_expand_row(PatVec *v){
             while(*q==' ' || *q=='\t') q++;
             if((*q >= 'a' && *q <= 'z') || (*q >= 'A' && *q <= 'Z')) break;
         }
-        /* 数の欄だけの書き方（`.elftype` の PC 相対の欄、`.elfsection` の値の並び）も、もう書けない。 */
-        for(int k = (kind == 1) ? 4 : 2; k < n && k < (kind == 1 ? 5 : PAT_FIELDS); k++)
-            if(e->f[k][strspn(e->f[k], " \t")]){
-                if(kind == 1) elf_put_removed(v, ".elftype", "pc");
-                else elf_put_removed(v, ".elfsection", "flags= type= align= entsize=");
-                return;
-            }
+        /* `.elftype` の幅の後ろと `.elfsection` の名前の後ろは性質だけ。ほかの欄は誤り。 */
+        for(int k = (kind == 1) ? 4 : 2; k < n; k++){
+            const char *q = e->f[k] + strspn(e->f[k], " \t");
+            size_t l = strlen(q);
+            while(l && (q[l-1]==' ' || q[l-1]=='\t')) l--;
+            if(!l) continue;
+            char *tok = elf_dupn(q, l);
+            elf_put_bad(v, tok);
+            free(tok);
+            return;
+        }
         if(n == PAT_FIELDS) return;
     }
     char *f[PAT_FIELDS];
@@ -4294,6 +4282,39 @@ typedef struct {
 
 static ElfMachEff g_elf_mach_eff;
 
+/* 型番号の綴りを読む。Python の整数リテラルの形（符号、0x 0o 0b、数字の間の '_'。0 で始まる
+   10 進は 0 だけ）で 0..2147483647。それ以外は -1。axx.py の _elf_decl_type() と同じ規則である。 */
+static int elf_type_number(const char *s){
+    int neg = 0, base = 10, any = 0, us = 0, lead0 = 0;
+    long long v = 0;
+    if(*s == '+' || *s == '-') neg = (*s++ == '-');
+    if(s[0] == '0'){
+        int c = s[1] | 32;
+        base = c == 'x' ? 16 : c == 'o' ? 8 : c == 'b' ? 2 : 10;
+        if(base != 10){
+            s += 2;
+            if(*s == '_') s++;
+        } else lead0 = 1;
+    }
+    for(; *s; s++){
+        int d;
+        if(*s == '_'){
+            if(!any || us) return -1;
+            us = 1;
+            continue;
+        }
+        if(*s >= '0' && *s <= '9') d = *s - '0';
+        else if((*s | 32) >= 'a' && (*s | 32) <= 'f') d = (*s | 32) - 'a' + 10;
+        else return -1;
+        if(d >= base) return -1;
+        v = v * base + d;
+        if(v > 2147483647LL) v = 2147483648LL;   /* あふれさせない（範囲外のまま） */
+        any = 1; us = 0;
+    }
+    if(!any || us || (lead0 && v) || (neg && v) || v > 2147483647LL) return -1;
+    return (int)v;
+}
+
 /* 宣言に書かれた型の綴りを番号にする。 */
 static int elf_decl_type_in(const ElfNamedReloc *named, const char *text){
     if(!text) return -1;
@@ -4304,9 +4325,8 @@ static int elf_decl_type_in(const ElfNamedReloc *named, const char *text){
     }
     buf[n] = '\0';
     if(!buf[0]) return -1;
-    char *endp = NULL;
-    long v = strtol(buf, &endp, 0);
-    if(endp && *endp == '\0' && endp != buf) return (int)v;
+    int v = elf_type_number(buf);
+    if(v >= 0) return v;
     for(int i=0; named[i].name; i++)
         if(strcasecmp(named[i].name, buf)==0) return named[i].rtype;
     return -1;
@@ -8910,10 +8930,14 @@ static uint256_t vliw_expr(Assembler *asmb, const char *what, const char *after,
                            const char *allowed, int *io, int *bad){
     AsmState *st = &asmb->st;
     st->expr_missing = 0;
+    g_wrap_hold = 1;
+    g_wrap_op = NULL;
     uint256_t v = expr_expression_pat(asmb, text, k, io);
+    g_wrap_hold = 0;
     *bad = 0;
-    if(!text[axx_skipspc(text, k)]) return v;
-    *bad = pat_missing(st, what, text + k, *io - k) || pat_trailing(st, what, after, text, *io, allowed);
+    if(text[axx_skipspc(text, k)])
+        *bad = pat_missing(st, what, text + k, *io - k) || pat_trailing(st, what, after, text, *io, allowed);
+    if(g_wrap_op && !*bad) warn_u256_wrap(g_wrap_op);
     return v;
 }
 
@@ -9793,7 +9817,7 @@ static int elftype_apply(Assembler *asmb, PatEntry *e){
 static int dir_elf(Assembler *asmb, PatEntry *e){
     (void)asmb;
     if(!e || strcmp(e->f[0], ".elf") != 0) return 0;
-    if(e->f[3][0]) axx_diagf(1, 0, " error - %s: this form is no longer accepted; write '%s' instead.\n", e->f[1], e->f[2]);
+    if(e->f[3][0]) axx_diagf(1, 0, " error - %s: unknown directive.\n", e->f[1]);
     else axx_diagf(1, 0, " error - %s: unknown or misplaced attribute '%s'.\n", e->f[1], e->f[2]);
     return 1;
 }

@@ -1093,14 +1093,20 @@ _ELF_MACHINE_GENERIC = dict(
 
 
 def _elf_decl_type(state, named, text):
-    """型の綴りを型番号に（数値 → `.elftype` → 組み込みの順。無ければ None）。"""
+    """型の綴りを型番号に（数値 → `.elftype` → 組み込みの順。無ければ None）。
+
+    数は Python の整数リテラルの形（ASCII）で 0..2147483647。ほかの数は型番号にならない。
+    """
     s = (text or '').replace(' ', '').replace('\t', '')
     if not s:
         return None
-    try:
-        return int(s, 0)
-    except ValueError:
-        pass
+    if s.isascii():
+        try:
+            v = int(s, 0)
+        except ValueError:
+            v = -1
+        if 0 <= v <= 2147483647:
+            return v
     key = s.translate(_ALOWER)
     rt = state.elftypes.get(key)
     return named.get(key) if rt is None else rt
@@ -5544,14 +5550,14 @@ class DirectiveProcessor:
             except (OverflowError, ValueError):
                 v = None
             if junk or st.error_undefined_label or v is None or v < 1 or v > 2147483647:
-                st.diag(" error - .elftype: type number must be an integer in "
-                        f"1..2147483647, got '{value_field}'.", set_error=True)
                 v = None
             st.error_undefined_label = False
             if len(cache) >= 65536:
                 cache.clear()
             cache[value_field] = v
         if v is None:
+            st.diag(" error - .elftype: type number must be an integer in "
+                    f"1..2147483647, got '{value_field}'.", set_error=True)
             return True
         e = st.elf
         w = pc = None
@@ -5638,8 +5644,7 @@ class DirectiveProcessor:
     def elf_processing(self, i):
         """読み込みで開けなかった性質の行（_elf_expand_row()）。caxx.c の dir_elf()。"""
         if i[3]:
-            self.state.diag(f" error - {i[1]}: this form is no longer accepted; write '{i[2]}' instead.",
-                            set_error=True)
+            self.state.diag(f" error - {i[1]}: unknown directive.", set_error=True)
         else:
             self.state.diag(f" error - {i[1]}: unknown or misplaced attribute '{i[2]}'.", set_error=True)
         return True
@@ -6354,17 +6359,12 @@ _ELF_PLAIN_KEYS = ('class', 'rela', 'builtin', 'pcguess', 'relax', 'unit', 'rinf
 _ELF_HDR_KEYS = ('type', 'flags', 'version', 'entry', 'osabi', 'abiversion')
 
 
-# もう書けない宣言と、代わりの書き方。これらの名前は、まとめ書きを開いた内部の行にだけ使う。
-_ELF_REMOVED = {
-    '.elfmachine': '.elf::machine=', '.elfclass': '.elf::class=', '.elfrela': '.elf::rela=',
-    '.elfwidth': '.elf::data=', '.elfextern': '.elf::extern=', '.elfdwarf': '.elf::dwarf=',
-    '.elfheader': '.elf::flags=', '.elfpcguess': '.elf::pcguess=', '.elfrelax': '.elf::relax=',
-    '.elfbuiltin': '.elf::builtin=', '.elfrinfo': '.elf::rinfo=', '.elfunit': '.elf::unit=',
-    '.elffield': '.elftype::<type>::mask=', '.elfanchor': '.elftype::<type>::anchor',
-    '.elfresolve': '.elftype::<type>::resolve', '.elfextra': '.elftype::<type>::extra=',
-    '.elfdiff': '.elftype::<type>::diff=', '.elfencode': '.elftype::<type>::encode=',
-    '.elfunaligned': '.elftype::<type>::unaligned=', '.elflink': '.elfsection::<name>::link=',
-    '.elfcfiinit': '.elfcfi::init::', '.elfcfireg': '.elfcfi::reg::'}
+# 1 項目 1 行に開いた内部の行の名前。パターンファイルに書くと、知らない宣言として誤りになる。
+_ELF_INTERNAL = frozenset((
+    '.elfmachine', '.elfclass', '.elfrela', '.elfwidth', '.elfextern', '.elfdwarf', '.elfheader',
+    '.elfpcguess', '.elfrelax', '.elfbuiltin', '.elfrinfo', '.elfunit', '.elffield', '.elfanchor',
+    '.elfresolve', '.elfextra', '.elfdiff', '.elfencode', '.elfunaligned', '.elflink',
+    '.elfcfiinit', '.elfcfireg'))
 
 
 def _elf_attrs(fields):
@@ -6412,9 +6412,8 @@ def _elf_expand_row(row):
     def put(*f):
         out.append((list(f) + [''] * 6)[:6])
 
-    old = _ELF_REMOVED.get(row[0])
-    if old:
-        put('.elf', row[0], old, '1')
+    if row[0] in _ELF_INTERNAL:
+        put('.elf', row[0], '', '1')
         return out
     kind = _ELF_COMPACT[row[0]]
     if kind == 0:
@@ -6469,13 +6468,12 @@ def _elf_expand_row(row):
         return out
 
     n = _elf_attr_field(row)
-    # 数の欄だけの書き方（`.elftype` の PC 相対の欄、`.elfsection` の値の並び）も、もう書けない。
-    if ty and kind == 1 and n > 4 and row[4].strip(' \t'):
-        put('.elf', '.elftype', 'pc', '1')
-        return out
-    if ty and kind == 2 and any(f.strip(' \t') for f in row[2:n]):
-        put('.elf', '.elfsection', 'flags= type= align= entsize=', '1')
-        return out
+    # `.elftype` の幅の後ろと `.elfsection` の名前の後ろは性質だけ。ほかの欄は誤り。
+    if ty:
+        bad = [t for t in (f.strip(' \t') for f in row[4 if kind == 1 else 2:n]) if t]
+        if bad:
+            put('.elf', row[0], bad[0])
+            return out
     if n == 6 or not ty:
         return [row]
     attrs = _elf_attrs(row[n:])
@@ -7372,7 +7370,7 @@ class PatternFileReader:
                      f"(extra fields ignored): {l[6:]!r}", set_error=False)
             # 2 欄なら 2 つ目は binary_list（第 3 欄）。
             row = [l[0], '', l[1], '', '', ''] if len(l) == 2 else (l + [''] * 6)[:6]
-            if row[0] in _ELF_COMPACT or row[0] in _ELF_REMOVED:
+            if row[0] in _ELF_COMPACT or row[0] in _ELF_INTERNAL:
                 w.extend(_elf_expand_row(row))
             else:
                 w.append(row)

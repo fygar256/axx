@@ -158,6 +158,46 @@ variable d-cfi-ra  variable d-cfi-ca  variable d-cfi-da  variable d-cfi-pad
 : rf-nb? ( row k -- a u f ) rf 2dup nonblank? ;
 : dir-fail ( a u -- ) diag-e ;
 
+\ 型番号の綴り (_elf_decl_type): Python の整数リテラルの形で 0..2147483647
+: rt-digit ( c -- d ) { c }
+  c digc? if c 48 - exit then
+  c lc 97 >= c lc 102 <= and if c lc 87 - exit then
+  100 ;
+: rt-num ( a u -- n true | false ) { a u }
+  0 { k }  false { neg }  10 { base }  false { lead0 }
+  u if a c@ 45 = if true to neg 1 to k then a c@ 43 = if 1 to k then then
+  k u >= if false exit then
+  a k + c@ 48 = if
+    k 1+ u < if a k 1+ + c@ lc else 0 then { px }
+    px 120 = if 16 to base then
+    px 111 = if 8 to base then
+    px 98 = if 2 to base then
+    base 10 = if true to lead0 then
+    base 10 <> if
+      k 2 + to k
+      k u < if a k + c@ 95 = if k 1+ to k then then
+    then
+  then
+  0 { v }  false { us }  false { any }
+  begin k u < while
+    a k + c@ { c }
+    c 95 = if
+      any 0= us or if false exit then
+      true to us
+    then
+    c 95 <> if
+      c rt-digit { d }
+      d base >= if false exit then
+      v base * d + 2147483648 min to v
+      true to any  false to us
+    then
+    k 1+ to k
+  repeat
+  any 0= us or if false exit then
+  v 0<> lead0 neg or and if false exit then
+  v 2147483647 > if false exit then
+  v true ;
+
 \ 型の綴りを型番号へ (_elf_decl_type): 数ならそのまま、名前なら .elftype、次に表
 defer mt-named-find ( a u -- rt true | false )
 : mt-named-find-nn6 2drop false ; bind mt-named-find-nn6 mt-named-find
@@ -165,7 +205,7 @@ defer mt-named-find ( a u -- rt true | false )
 : decl-type ( a u -- rt true | false ) { a u }
   a u strip-spaces2 to u to a
   u 0= if false exit then
-  a u parse-int0 if true exit then drop
+  a u rt-num if true exit then
   a u slower { ka ku }
   ka ku elftypes om-find ?dup if @ true exit then
   ka ku mt-named-find ;
@@ -173,7 +213,7 @@ defer mt-named-find ( a u -- rt true | false )
 \ ---- 読み込みで開けなかった性質の行 (elfexp.fs) ----
 : de-elf ( row -- ) { r }
   r 3 rf nip if
-    mb-reset s"  error - " mb+ r 1 rf mb+ s" : this form is no longer accepted; write '" mb+ r 2 rf mb+ s" ' instead." mb+ mb-get diag-e exit
+    mb-reset s"  error - " mb+ r 1 rf mb+ s" : unknown directive." mb+ mb-get diag-e exit
   then
   mb-reset s"  error - " mb+ r 1 rf mb+ s" : unknown or misplaced attribute '" mb+ r 2 rf mb+ s" '." mb+ mb-get diag-e ;
 

@@ -777,11 +777,13 @@ elfattr.axx                         ELF declarations with several attributes
 elfattr_err.axx                     unknown or misplaced attributes and bad
                                     values in ELF declarations; with
                                     elfattr_err.s
-elfold_err.axx                      the former ELF declarations (one item to a
-                                    line, .elfmachine and the rest), which can
-                                    no longer be written: each error names the
-                                    form to write (manual 3.7.7); with
+elfold_err.axx                      unknown ELF directives (the former names)
+                                    and left-over fields that are not
+                                    attributes (manual 3.7.7); with
                                     elfattr_err.s
+elftnum_err.axx                     spellings of a relocation type number:
+                                    out of range or not a number (manual
+                                    3.7.7); with elfattr_err.s
 elfextra.axx                        two or more companion relocations on one
                                     type; test1 compares --elfdesc (no source)
 elfdecl_err.axx                     text after the expression or a missing
@@ -1531,8 +1533,9 @@ charhex.s                           z80.axx: the source character constant
                                     another constant (blanks in a following
                                     "..." kept, :: still splits); test1
                                     compares the -b image and the -v listing
-elfattr_err.s                       for elfattr_err.axx and elfold_err.axx
-                                    (-o; the pattern file stops it)
+elfattr_err.s                       for elfattr_err.axx, elfold_err.axx and
+                                    elftnum_err.axx (-o; the pattern file
+                                    stops it)
 elfdecl_err.s                       for elfdecl_err.axx (-o; the pattern file
                                     stops it)
 subval_err.s                        for subval_err.axx

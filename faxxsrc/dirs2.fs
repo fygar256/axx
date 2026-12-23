@@ -84,14 +84,18 @@ bind tok-excerpt-impl tok-excerpt
 \ VLIW の宣言の欄の式を a u の k から読む (axx.py の _vexpr()、caxx.c の vliw_expr())。式の後ろに文字が残るか
 \ (pa pu のどれかで始まるなら構わない)、因子が欠けていれば誤り (黙って捨てない)。空の欄は検査しない
 variable vx-i  variable vx-k
-: vexpr ( wa wu fa fu a u k pa pu -- q idx bad ) { wa wu fa fu a u k pa pu }
+: vexpr1 ( wa wu fa fu a u k pa pu -- q idx bad ) { wa wu fa fu a u k pa pu }
   false expr-missing !
+  true wrap-hold !  0 wrap-op cell+ !
   a u k expr-pat vx-i !
+  false wrap-hold !
   k vx-k !
   begin vx-k @ u < if a vx-k @ + c@ dup 32 = swap 9 = or else false then while 1 vx-k +! repeat
   vx-k @ u >= if vx-i @ false exit then
   wa wu a k + vx-i @ k - pat-missing if vx-i @ true exit then
   wa wu fa fu a u vx-i @ pa pu pat-trailing vx-i @ swap ;
+: vexpr ( wa wu fa fu a u k pa pu -- q idx bad )
+  vexpr1 dup 0= if wrap-op cell+ @ if wrap-op @ wrap-op cell+ @ warn-wrap then then ;
 
 lazy-sb gs-b
 : hex-run ( a u k maxn -- val k' n ) { a u k mx } 0 0 { v n }
