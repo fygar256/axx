@@ -12,7 +12,7 @@
 ; 3. Label differences: across sections (or with an external symbol)
 ;    an ADD/SUB pair; inside one section a constant.
 ; 4. A branch, jump or call to a local label of the same section is
-;    resolved here with no relocation (.elfresolve, .elfencode).
+;    resolved here with no relocation (resolve, encode=).
 ;
 ; The relocation entries are those llvm-mc 19 (no relax) writes, apart
 ; from the name of the local symbol (.Lanchor<n> for .Lpcrel_hi<n> /

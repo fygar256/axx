@@ -4,8 +4,8 @@
 .elf::machine=62 class=64
 .elftype::ta::8::4
 .elftype::td::6::4
-.elfextra::ta::td
-.elfextra::td::td::1
-.elfextra::ta::ta
+.elftype::ta::extra=td
+.elftype::td::extra=td,1
+.elftype::ta::extra=ta
 .elftype::tc::9::4::extra=ta,1 extra=td extra=ta extra=tc,1 extra=abs32
 NOP :: 0

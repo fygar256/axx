@@ -9,7 +9,7 @@
 ;    constant part as the addend (GNU as: .quad / .long / .short ext-.).
 ;    A label of the same section gives a constant and no relocation.
 ; 3. A branch to a local label of the same section is resolved here with
-;    no relocation (.elfresolve), as GNU as and llvm-mc do.
+;    no relocation (resolve), as GNU as and llvm-mc do.
  .extern ext
  .section .text
 code0:

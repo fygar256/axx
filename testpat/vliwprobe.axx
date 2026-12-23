@@ -2,14 +2,14 @@
 /* スロット 1（下位）を、関数 sw が入れ替えて出す（スロット 0 を先に）。axx は語のビットを 1 つずつ変えて sw を呼び、
 /* 欄の行き先を調べてリロケーションをそこへ付ける。J の欄は型 f12、L は型の無い 4 バイト。RELA。vliwprobe.s で組む。
 .bits::8
-.elfmachine::164::HEXAGON
-.elfclass::32
-.elfrela::1
+.elf::machine=164 name=HEXAGON
+.elf::class=32
+.elf::rela=1
 .elftype::abs32::6::4
 .elftype::f12::40::4
-.elffield::f12::0x0fff
-.elfwidth::4::abs32
-.elfextern::abs32
+.elftype::f12::mask=0x0fff
+.elf::data4=abs32
+.elf::extern=abs32
 .vliw::256::64::0::0::var
 .vliwsub::64::32::0::0xffffffff00000000,0xffffffff::sw
 .epic::{1,2},{1,2}::0

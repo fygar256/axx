@@ -7,27 +7,27 @@
 /* instructions, and this file adds what a linker that relaxes code
 /* needs from an object:
 /*
-/*   .elfextra::<type>::<companion>[::<symbol>]
+/*   .elftype::<type>::extra=<companion>[,<symbol>]
 /*        every relocation of <type> gets <companion> at the same
 /*        offset with addend 0; <symbol> 0 (default) writes symbol
 /*        index 0, 1 the same symbol. A `call` gets R_RISCV_RELAX,
 /*        as GNU as and llvm-mc write it.
-/*   .elfdiff::<width>::<add type>::<subtract type>
+/*   .elf::diff<width>=<add type>,<subtract type>
 /*        a <width>-byte field holding a sum and difference of labels
 /*        (a-b, a-b+c-d+4, -(a-b)) gets the add type against each
 /*        added label (the first one carries the constant) and the
 /*        subtract type against each subtracted one. Under RELA the
 /*        field itself is written as 0, because these types add to
 /*        and subtract from what is in it.
-/*   .elfdiff::<type>::<add type>::<subtract type>
+/*   .elftype::<type>::diff=<add type>,<subtract type>
 /*        the same for a field `.reloc` gives <type>: a ULEB128 or the
 /*        6-bit field of DW_CFA_advance_loc.
-/*   .elfcfi / .elfcfiinit / .elfcfireg
+/*   .elfcfi / .elfcfi::init / .elfcfi::reg
 /*        call frame information; the advances of the .eh_frame use
-/*        the .elfdiff::4 pair, so they shrink with relaxed code.
+/*        the diff4= pair, so they shrink with relaxed code.
 /*   .elfgroup::<name>::<signature>::<flags>::<member>[,<member>...]
 /*        a section group (SHT_GROUP); flags 1 is GRP_COMDAT.
-/*   .elflink::<section>::<sh_link>[::<sh_info>]
+/*   .elfsection::<section>::link=<sh_link> [info=<sh_info>]
 /*        the sh_link / sh_info of a section, by section name or
 /*        number.
 /*
@@ -48,14 +48,14 @@
 .elftype::relax::51            /* R_RISCV_RELAX                     */
 
 /* --- a call may be relaxed: R_RISCV_RELAX rides along -------------- */
-.elfextra::call::relax
+.elftype::call::extra=relax
 
 /* --- label differences in data ------------------------------------ */
 /* The linker may shrink code here, so even a difference inside one   */
-/* section stays an ADD/SUB pair (riscv64.axx says .elfrelax::0).     */
-.elfdiff::4::add32::sub32
-.elfdiff::8::add64::sub64
-.elfrelax::1
+/* section stays an ADD/SUB pair (riscv64.axx says .elf::relax=0).    */
+.elf::diff4=add32,sub32
+.elf::diff8=add64,sub64
+.elf::relax=1
 
 /* --- typed differences: a ULEB128 field and a 6-bit field ---------- */
 /* A difference in a field `.reloc` types gets the pair declared for  */
@@ -66,9 +66,9 @@
 .elftype::sub6::52::1          /* R_RISCV_SUB6                      */
 .elftype::set_uleb128::60      /* R_RISCV_SET_ULEB128               */
 .elftype::sub_uleb128::61      /* R_RISCV_SUB_ULEB128               */
-.elffield::set6::0x3f
-.elfdiff::set6::set6::sub6
-.elfdiff::set_uleb128::set_uleb128::sub_uleb128
+.elftype::set6::mask=0x3f
+.elftype::set6::diff=set6,sub6
+.elftype::set_uleb128::diff=set_uleb128,sub_uleb128
 
 .func uleb(v)
 a = []
@@ -93,17 +93,17 @@ ADV6 !v :: 0x40|(v&0x3f)
 .clrreloc::v
 
 /* --- call frame information (manual 3.7.11) ------------------------ */
-/* With .elfdiff::4 declared, the function length and every advance  */
+/* With diff4= declared, the function length and every advance       */
 /* of the CFI are written as ADD32/SUB32 pairs on local symbols, so   */
 /* they stay right when the linker relaxes the code.                  */
-.elftype::pcrel32::57::4::1    /* R_RISCV_32_PCREL: the FDE address */
+.elftype::pcrel32::57::4::pc   /* R_RISCV_32_PCREL: the FDE address */
 .elfcfi::1::1::-8              /* RA = x1, code 1, data -8          */
-.elfcfiinit::def_cfa sp, 0
-.elfcfireg::ra::1
-.elfcfireg::sp::2
+.elfcfi::init::def_cfa sp, 0
+.elfcfi::reg::ra=1
+.elfcfi::reg::sp=2
 
 /* --- a COMDAT group and a link-order section ------------------------ */
-.elfsection::.text.foo::0x6            /* ALLOC+EXECINSTR             */
+.elfsection::.text.foo::flags=0x6      /* ALLOC+EXECINSTR             */
 .elfgroup::.group::foo::1::.text.foo   /* GRP_COMDAT, signature foo   */
-.elfsection::.meta::0x82               /* ALLOC+LINK_ORDER            */
-.elflink::.meta::.text                 /* sh_link -> .text            */
+.elfsection::.meta::flags=0x82         /* ALLOC+LINK_ORDER            */
+.elfsection::.meta::link=.text         /* sh_link -> .text            */

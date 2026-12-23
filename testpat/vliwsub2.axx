@@ -5,14 +5,14 @@
 /* 出す。S は型の欄（.reloc の f4、命令の下位 4 ビット）で、-o では 2 段を通して語の中のマスクに直す。
 /* 型の番号はテスト用。vliwsub2.s・vliwsub2_err.s で組む。
 .bits::8
-.elfmachine::164::HEXAGON
-.elfclass::32
-.elfrela::1
+.elf::machine=164 name=HEXAGON
+.elf::class=32
+.elf::rela=1
 .elftype::abs32::6::4
 .elftype::f4::31::1
-.elffield::f4::0xf
-.elfwidth::4::abs32
-.elfextern::abs32
+.elftype::f4::mask=0xf
+.elf::data4=abs32
+.elf::extern=abs32
 .vliw::128::32::0::0::var
 .vliwsub::32::14::0xf0000000::0x0fffc000,0x00003fff
 .vliwsub2::14::6::0x3000::0x0fc0,0x003f

@@ -9,10 +9,10 @@
 /*        the CIE fields: the return address column, the code and data
 /*        alignment factors, and the alignment CIEs and FDEs are padded
 /*        to (default: the pointer size)
-/*   .elfcfiinit::<instruction>
+/*   .elfcfi::init::<instruction>
 /*        one initial instruction of the CIE, written like a .cfi_
 /*        directive without the prefix ("def_cfa 7, 8"); in order
-/*   .elfcfireg::<name>::<DWARF number>
+/*   .elfcfi::reg::<name>=<DWARF number>
 /*        a register name the .cfi_ directives may use
 /*
 /* The FDE address is written with the machine's 4-byte PC-relative
@@ -26,18 +26,18 @@
 .bits::8
 
 .elfcfi::16::1::-8                     /* RA = rip (16), code 1, data -8 */
-.elfcfiinit::def_cfa rsp, 8            /* CFA = rsp + 8                   */
-.elfcfiinit::offset rip, -8            /* rip saved at CFA - 8            */
-.elfcfireg::rax::0
-.elfcfireg::rdx::1
-.elfcfireg::rcx::2
-.elfcfireg::rbx::3
-.elfcfireg::rsi::4
-.elfcfireg::rdi::5
-.elfcfireg::rbp::6
-.elfcfireg::rsp::7
-.elfcfireg::rip::16
-.elfsection::.eh_frame::0x2::0x70000001   /* SHT_X86_64_UNWIND        */
+.elfcfi::init::def_cfa rsp, 8          /* CFA = rsp + 8                   */
+.elfcfi::init::offset rip, -8          /* rip saved at CFA - 8            */
+.elfcfi::reg::rax=0
+.elfcfi::reg::rdx=1
+.elfcfi::reg::rcx=2
+.elfcfi::reg::rbx=3
+.elfcfi::reg::rsi=4
+.elfcfi::reg::rdi=5
+.elfcfi::reg::rbp=6
+.elfcfi::reg::rsp=7
+.elfcfi::reg::rip=16
+.elfsection::.eh_frame::flags=0x2 type=0x70000001 /* SHT_X86_64_UNWIND */
 
 PUSH RBP :: 0x55
 PUSH RBX :: 0x53

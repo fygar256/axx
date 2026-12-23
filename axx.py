@@ -5637,13 +5637,17 @@ class DirectiveProcessor:
 
     def elf_processing(self, i):
         """読み込みで開けなかった性質の行（_elf_expand_row()）。caxx.c の dir_elf()。"""
-        self.state.diag(f" error - {i[1]}: unknown or misplaced attribute '{i[2]}'.", set_error=True)
+        if i[3]:
+            self.state.diag(f" error - {i[1]}: this form is no longer accepted; write '{i[2]}' instead.",
+                            set_error=True)
+        else:
+            self.state.diag(f" error - {i[1]}: unknown or misplaced attribute '{i[2]}'.", set_error=True)
         return True
 
     def elfmachine_processing(self, i):
         """`.elfmachine` — e_machine の既定値（`-m` より弱い）。"""
         num, nm = self._elf_decl_fields(i)
-        v = self._elf_decl_num('.elfmachine', num, 0, 65535)
+        v = self._elf_decl_num('.elf::machine', num, 0, 65535)
         if v is None:
             return True
         self._elf_decl_set('decl_machine', v)
@@ -5660,7 +5664,7 @@ class DirectiveProcessor:
         if text in ('32', '64'):
             self._elf_decl_set('decl_class', 1 if text == '32' else 2)
         else:
-            self.state.diag(f" error - .elfclass: value must be 32 or 64, got '{text}'.",
+            self.state.diag(f" error - .elf::class: value must be 32 or 64, got '{text}'.",
                             set_error=True)
         return True
 
@@ -5670,19 +5674,19 @@ class DirectiveProcessor:
         if text in ('1', 'rela', '0', 'rel'):
             self._elf_decl_set('decl_rela', 1 if text in ('1', 'rela') else 0)
         else:
-            self.state.diag(f" error - .elfrela: value must be 1/rela or 0/rel, "
+            self.state.diag(f" error - .elf::rela: value must be 1/rela or 0/rel, "
                             f"got '{text}'.", set_error=True)
         return True
 
     def elfwidth_processing(self, i):
         """`.elfwidth` — 欄の幅（2 のべき乗でなくてよい）から型を推測する対応。"""
         wf, tf = self._elf_decl_fields(i)
-        w = self._elf_decl_num('.elfwidth', wf, 1, 8)
+        w = self._elf_decl_num('.elf::data', wf, 1, 8)
         if w is None:
             return True
         t = tf.strip()
         if not t:
-            self.state.diag(" error - .elfwidth: relocation type is not specified.", set_error=True)
+            self.state.diag(" error - .elf::data: relocation type is not specified.", set_error=True)
             return True
         e = self.state.elf
         if e.decl_width.get(w) != t:
@@ -5692,11 +5696,11 @@ class DirectiveProcessor:
 
     def elfextern_processing(self, i):
         """`.elfextern` — 外部シンボル参照に使う既定の型。"""
-        return self._elf_decl_type_text(i, '.elfextern', 'decl_extern')
+        return self._elf_decl_type_text(i, '.elf::extern', 'decl_extern')
 
     def elfdwarf_processing(self, i):
         """`.elfdwarf` — DWARF セクション内の絶対参照に使う型。"""
-        return self._elf_decl_type_text(i, '.elfdwarf', 'decl_dwarf')
+        return self._elf_decl_type_text(i, '.elf::dwarf', 'decl_dwarf')
 
     _ELF_HDR_FIELDS = {
         'type':       (0, 0xFFFF),
@@ -5750,10 +5754,10 @@ class DirectiveProcessor:
         fld = ff.replace(' ', '').replace('\t', '').translate(_ALOWER)
         rng = DirectiveProcessor._ELF_HDR_FIELDS.get(fld)
         if rng is None:
-            self.state.diag(f" error - .elfheader: unknown field '{fld}' (type, flags, "
+            self.state.diag(f" error - .elf: unknown field '{fld}' (type, flags, "
                             f"version, entry, osabi, abiversion).", set_error=True)
             return True
-        v = self._elf_decl_num('.elfheader', vf, rng[0], rng[1])
+        v = self._elf_decl_num('.elf::' + fld, vf, rng[0], rng[1])
         if v is not None:
             self._elf_decl_put(self.state.elf.decl_hdr, fld, v)
         return True
@@ -5767,41 +5771,41 @@ class DirectiveProcessor:
         tf, mf = self._elf_decl_fields(i)
         t = tf.strip()
         if not t:
-            self.state.diag(" error - .elffield: relocation type is not specified.", set_error=True)
+            self.state.diag(" error - .elftype::mask: relocation type is not specified.", set_error=True)
             return True
-        m = self._elf_decl_num('.elffield', mf, 1, 0xFFFFFFFFFFFFFFFF)
+        m = self._elf_decl_num('.elftype::mask', mf, 1, 0xFFFFFFFFFFFFFFFF)
         if m is None:
             return True
-        ok, off = self._opt_num('.elffield', i, 3, 0, 255)
+        ok, off = self._opt_num('.elftype::offset', i, 3, 0, 255)
         if not ok:
             return True
-        ok, sh = self._opt_num('.elffield', i, 4, 0, 63)
+        ok, sh = self._opt_num('.elftype::shift', i, 4, 0, 63)
         if not ok:
             return True
-        ok, bias = self._opt_num('.elffield', i, 5, -0x7FFFFFFF, 0x7FFFFFFF)
+        ok, bias = self._opt_num('.elftype::bias', i, 5, -0x7FFFFFFF, 0x7FFFFFFF)
         if ok:
             self._elf_decl_put(self.state.elf.decl_field, t, (m, off, sh, bias))
         return True
 
     def elfpcguess_processing(self, i):
         """`.elfpcguess` — 幅から推定した絶対型を、値がラベルと違えば PC 相対型にするか。caxx.c の dir_elfpcguess()。"""
-        return self._elf_decl_flag(i, '.elfpcguess', 'decl_pcguess')
+        return self._elf_decl_flag(i, '.elf::pcguess', 'decl_pcguess')
 
     def elfanchor_processing(self, i):
         """`.elfanchor` — `.reloc` の追加の再配置のうち行のアンカーを指す型。caxx.c の dir_elfanchor()。"""
-        return self._elf_decl_typelist(i, '.elfanchor', self.state.elf.decl_anchor)
+        return self._elf_decl_typelist(i, '.elftype::anchor', self.state.elf.decl_anchor)
 
     def elfresolve_processing(self, i):
         """`.elfresolve` — 同じセクションの局所ラベルへのこの型の PC 相対の欄は axx が解く。caxx.c の dir_elfresolve()。"""
-        return self._elf_decl_typelist(i, '.elfresolve', self.state.elf.decl_resolve)
+        return self._elf_decl_typelist(i, '.elftype::resolve', self.state.elf.decl_resolve)
 
     def elfrelax_processing(self, i):
         """`.elfrelax` — リンカがコードを縮める機種か（無ければ `.elfdiff` の有無）。caxx.c の dir_elfrelax()。"""
-        return self._elf_decl_flag(i, '.elfrelax', 'decl_relax')
+        return self._elf_decl_flag(i, '.elf::relax', 'decl_relax')
 
     def elfbuiltin_processing(self, i):
         """`.elfbuiltin` — 組み込みのマシン表を土台にするか（0 なら宣言だけ）。caxx.c の dir_elfbuiltin()。"""
-        return self._elf_decl_flag(i, '.elfbuiltin', 'decl_builtin')
+        return self._elf_decl_flag(i, '.elf::builtin', 'decl_builtin')
 
     def elfextra_processing(self, i):
         """`.elfextra::<型>::<添える型>[::<シンボル>]` — 同じ位置へもう 1 つ添える。caxx.c の dir_elfextra()。
@@ -5810,9 +5814,9 @@ class DirectiveProcessor:
         """
         t, c = self._fld(i, 1), self._fld(i, 2)
         if not t or not c:
-            self.state.diag(" error - .elfextra: two relocation types are required.", set_error=True)
+            self.state.diag(" error - .elftype::extra: two relocation types are required.", set_error=True)
             return True
-        ok, sym = self._opt_num('.elfextra', i, 3, 0, 1)
+        ok, sym = self._opt_num('.elftype::extra', i, 3, 0, 1)
         if not ok:
             return True
         e = self.state.elf
@@ -5831,11 +5835,12 @@ class DirectiveProcessor:
         e = self.state.elf
         typed = bool(f1) and not _PLAIN_NUM_RE.match(f1)
         if not typed:
-            f1 = self._elf_decl_num('.elfdiff', f1, 1, 8)
+            f1 = self._elf_decl_num('.elf::diff', f1, 1, 8)
             if f1 is None:
                 return True
         if not a or not b:
-            self.state.diag(" error - .elfdiff: an add type and a subtract type are required.",
+            self.state.diag(f" error - {'.elftype' if typed else '.elf'}::diff: an add type and a "
+                            f"subtract type are required.",
                             set_error=True)
             return True
         self._elf_decl_put(e.decl_diff_t if typed else e.decl_diff, f1, (a, b))
@@ -5845,7 +5850,7 @@ class DirectiveProcessor:
         """`.elfunaligned::<型>::<代わりの型>` — 幅の倍数でない位置のデータの欄の型。caxx.c の dir_elfunaligned()。"""
         t, u = self._fld(i, 1), self._fld(i, 2)
         if not t or not u:
-            self.state.diag(" error - .elfunaligned: a relocation type and its unaligned type "
+            self.state.diag(" error - .elftype::unaligned: a relocation type and its unaligned type "
                             "are required.", set_error=True)
         else:
             self._elf_decl_put(self.state.elf.decl_unaligned, t, u)
@@ -5859,10 +5864,10 @@ class DirectiveProcessor:
         """
         t, f, r = self._fld(i, 1), self._fld(i, 2), self._fld(i, 3)
         if not t or not f:
-            self.state.diag(" error - .elfencode: a relocation type and a function name are required.",
+            self.state.diag(" error - .elftype::encode: a relocation type and a function name are required.",
                             set_error=True)
         elif r not in ('', '0', '1'):
-            self.state.diag(" error - .elfencode: the third field must be 0 or 1.", set_error=True)
+            self.state.diag(" error - .elftype::encode: the value after the comma must be 0 or 1.", set_error=True)
         else:
             self._elf_decl_put(self.state.elf.decl_encode, t, f)
             self._elf_decl_put(self.state.elf.decl_encode_rng, t, r == '1')
@@ -5872,7 +5877,7 @@ class DirectiveProcessor:
         """`.elfrinfo` — r_info を組む関数（シンボル番号, 型番号）→ r_info。caxx.c の dir_elfrinfo()。"""
         f = self._elf_decl_fields(i)[0].strip()
         if not f:
-            self.state.diag(" error - .elfrinfo: a function name is required.", set_error=True)
+            self.state.diag(" error - .elf::rinfo: a function name is required.", set_error=True)
         else:
             self._elf_decl_set('decl_rinfo', f)
         return True
@@ -5883,7 +5888,7 @@ class DirectiveProcessor:
         if text in ('byte', 'word'):
             self._elf_decl_set('decl_unit', text)
         else:
-            self.state.diag(f" error - .elfunit: value must be byte or word, got '{text}'.",
+            self.state.diag(f" error - .elf::unit: value must be byte or word, got '{text}'.",
                             set_error=True)
         return True
 
@@ -5891,7 +5896,7 @@ class DirectiveProcessor:
         """`.elflink::<セクション>::<sh_link>[::<sh_info>]`（値は名前か数）。caxx.c の dir_elflink()。"""
         nm = self._fld(i, 1)
         if not nm:
-            self.state.diag(" error - .elflink: section name is not specified.", set_error=True)
+            self.state.diag(" error - .elfsection::link: section name is not specified.", set_error=True)
         else:
             self._elf_decl_put(self.state.elf.decl_link, nm.translate(_ALOWER),
                                (self._fld(i, 2), self._fld(i, 3)))
@@ -5926,7 +5931,7 @@ class DirectiveProcessor:
         """`.elfcfiinit` — CIE の初期命令を 1 つ足す（`def_cfa 7, 8` など）。caxx.c の dir_elfcfiinit()。"""
         t = ' '.join(self._elf_decl_fields(i)[0].split())
         if not t:
-            self.state.diag(" error - .elfcfiinit: an instruction is required.", set_error=True)
+            self.state.diag(" error - .elfcfi::init: an instruction is required.", set_error=True)
         else:
             self._elf_decl_put(self.state.elf.decl_cfiinit, t, True)
         return True
@@ -5935,9 +5940,9 @@ class DirectiveProcessor:
         """`.elfcfireg` — CFI の指令に書くレジスタ名と DWARF の番号。caxx.c の dir_elfcfireg()。"""
         nm = self._fld(i, 1).translate(_ALOWER)
         if not nm:
-            self.state.diag(" error - .elfcfireg: a register name is required.", set_error=True)
+            self.state.diag(" error - .elfcfi::reg: a register name is required.", set_error=True)
             return True
-        v = self._elf_decl_num('.elfcfireg', i[2] if len(i) > 2 else '', 0, 0xFFFF)
+        v = self._elf_decl_num('.elfcfi::reg', i[2] if len(i) > 2 else '', 0, 0xFFFF)
         if v is not None:
             self._elf_decl_put(self.state.elf.decl_cfireg, nm, v)
         return True
@@ -6019,7 +6024,7 @@ class DirectiveProcessor:
         if len(i) > 3 and i[3].strip():
             if insn_reloc_field_decl(st, rtype) is None:
                 st.diag(f" error - .reloc: a field mask needs a type declared with "
-                        f".elffield ('{type_field}').", set_error=True)
+                        f"mask= ('{type_field}').", set_error=True)
                 return True
             fmask = self._elf_decl_num('.reloc', i[3], 1, 0xFFFFFFFFFFFFFFFF)
             if fmask is None:
@@ -6044,7 +6049,7 @@ class DirectiveProcessor:
                     return True
                 if insn_reloc_field_decl(st, prt) is None:
                     st.diag(f" error - .reloc: an extra relocation needs a type declared "
-                            f"with .elffield ('{pn}').", set_error=True)
+                            f"with mask= ('{pn}').", set_error=True)
                     return True
                 poff = self._elf_decl_num('.reloc', po, 0, 255)
                 if poff is None:
@@ -6349,6 +6354,19 @@ _ELF_PLAIN_KEYS = ('class', 'rela', 'builtin', 'pcguess', 'relax', 'unit', 'rinf
 _ELF_HDR_KEYS = ('type', 'flags', 'version', 'entry', 'osabi', 'abiversion')
 
 
+# もう書けない宣言と、代わりの書き方。これらの名前は、まとめ書きを開いた内部の行にだけ使う。
+_ELF_REMOVED = {
+    '.elfmachine': '.elf::machine=', '.elfclass': '.elf::class=', '.elfrela': '.elf::rela=',
+    '.elfwidth': '.elf::data=', '.elfextern': '.elf::extern=', '.elfdwarf': '.elf::dwarf=',
+    '.elfheader': '.elf::flags=', '.elfpcguess': '.elf::pcguess=', '.elfrelax': '.elf::relax=',
+    '.elfbuiltin': '.elf::builtin=', '.elfrinfo': '.elf::rinfo=', '.elfunit': '.elf::unit=',
+    '.elffield': '.elftype::<type>::mask=', '.elfanchor': '.elftype::<type>::anchor',
+    '.elfresolve': '.elftype::<type>::resolve', '.elfextra': '.elftype::<type>::extra=',
+    '.elfdiff': '.elftype::<type>::diff=', '.elfencode': '.elftype::<type>::encode=',
+    '.elfunaligned': '.elftype::<type>::unaligned=', '.elflink': '.elfsection::<name>::link=',
+    '.elfcfiinit': '.elfcfi::init::', '.elfcfireg': '.elfcfi::reg::'}
+
+
 def _elf_attrs(fields):
     """空白で区切った `名前` / `名前=値` の並びを [(綴り, 名前, 値か None)] にする。
 
@@ -6394,6 +6412,10 @@ def _elf_expand_row(row):
     def put(*f):
         out.append((list(f) + [''] * 6)[:6])
 
+    old = _ELF_REMOVED.get(row[0])
+    if old:
+        put('.elf', row[0], old, '1')
+        return out
     kind = _ELF_COMPACT[row[0]]
     if kind == 0:
         attrs = _elf_attrs(row[1:])
@@ -6447,6 +6469,13 @@ def _elf_expand_row(row):
         return out
 
     n = _elf_attr_field(row)
+    # 数の欄だけの書き方（`.elftype` の PC 相対の欄、`.elfsection` の値の並び）も、もう書けない。
+    if ty and kind == 1 and n > 4 and row[4].strip(' \t'):
+        put('.elf', '.elftype', 'pc', '1')
+        return out
+    if ty and kind == 2 and any(f.strip(' \t') for f in row[2:n]):
+        put('.elf', '.elfsection', 'flags= type= align= entsize=', '1')
+        return out
     if n == 6 or not ty:
         return [row]
     attrs = _elf_attrs(row[n:])
@@ -7343,7 +7372,7 @@ class PatternFileReader:
                      f"(extra fields ignored): {l[6:]!r}", set_error=False)
             # 2 欄なら 2 つ目は binary_list（第 3 欄）。
             row = [l[0], '', l[1], '', '', ''] if len(l) == 2 else (l + [''] * 6)[:6]
-            if row[0] in _ELF_COMPACT:
+            if row[0] in _ELF_COMPACT or row[0] in _ELF_REMOVED:
                 w.extend(_elf_expand_row(row))
             else:
                 w.append(row)
@@ -12905,7 +12934,7 @@ class _LineRelocs:
             _dpair = mach['diff'].get(num_bytes)
         if _dpair is None:
             if st.debug:
-                st.diag(f" warning - no .elfdiff pair for the difference "
+                st.diag(f" warning - no diff= pair for the difference "
                         f"'{_dexpr}'; relocation omitted.", set_error=False)
             return
         if _drt is not None:
@@ -12997,7 +13026,7 @@ class _LineRelocs:
                 if nest is not None:
                     def _rfn(iv):
                         if _renc is not None:
-                            r = self.asm._elf_call_func('.elfencode', _renc, [iv, _val])
+                            r = self.asm._elf_call_func('.elftype::encode', _renc, [iv, _val])
                             return iv if r is None else int(r)
                         return (iv & ~_fmask) | _field_deposit(_fmask, _sv)
                     _nest_apply(objl, _fw, nest, self.bts, self.little, _rfn)
@@ -13006,7 +13035,7 @@ class _LineRelocs:
                 for _k in range(_insn_words):
                     _iv |= (int(objl[_fw + _k]) & self.wm) << self._wsh(_k, _insn_words)
                 if _renc is not None:
-                    _rnv = self.asm._elf_call_func('.elfencode', _renc, [_iv, _val])
+                    _rnv = self.asm._elf_call_func('.elftype::encode', _renc, [_iv, _val])
                     if _rnv is not None:
                         _iv = int(_rnv)
                 else:
@@ -13137,7 +13166,7 @@ class _LineRelocs:
                 and rtype in mach['resolve'] and self._local_here(lname)):
             return
 
-        # 加数はワードで求めてから単位（.elfunit）に直す。
+        # 加数はワードで求めてから単位（.elf::unit）に直す。
         if rtype in self.pc_rel:
             # 束の中では PC は `.vliwreloc` の PC の基点（bundle ならバンドルの頭。リンカもそこから数える）。
             _P_at = st.pc + self._pcw(first_widx)
@@ -13727,7 +13756,7 @@ class Assembler:
                 if k is None or (ks and k != ks[-1] + 1):
                     return _err(f"the relocation to '{lname}' inside a nested bundle ({dname}) "
                                 f"must take whole bytes of the bundle word, or a field type "
-                                f"(.reloc with .elffield).")
+                                f"(.reloc with mask=).")
                 ks.append(k)
                 used |= m
             for q, k in enumerate(ks):
@@ -13753,7 +13782,7 @@ class Assembler:
             used |= m
             for prt, xb in xs:
                 if prt in mach.get('anchor', ()):
-                    return _err(f"an extra relocation of .reloc with an .elfanchor type cannot be "
+                    return _err(f"an extra relocation of .reloc with an anchor type cannot be "
                                 f"used inside a nested bundle of the second or deeper level ({dname}).")
                 pfd = insn_reloc_field_decl(st, prt)
                 p0 = d0 + xb // bpw
@@ -13865,7 +13894,7 @@ class Assembler:
             o = next(iter(tgt)) if len(tgt) == 1 else None
             if o is None or any(dest[sh + i] != (o, i) for i in range(u)):
                 st.diag(f" error - VLIW: the function '{fn}' of {dname} must move a relocated byte of the bundle "
-                        f"word to one word of its output, or use a field type (.reloc with .elffield).",
+                        f"word to one word of its output, or use a field type (.reloc with mask=).",
                         set_error=True)
                 return False
             moved[pos] = base0 + o
@@ -14562,21 +14591,21 @@ class Assembler:
         e = st.elf
         tbl = elf_machine_table(st)
         named = tbl['named']
-        checks = [('.elfwidth', e.decl_width[w]) for w in sorted(e.decl_width)]
-        checks += [(dn, t) for dn, t in (('.elfextern', e.decl_extern), ('.elfdwarf', e.decl_dwarf)) if t]
-        checks += [('.elffield', t) for t in e.decl_field]
-        checks += [('.elfextra', tt) for t, comps in e.decl_extra.items() for tt in (t,) + tuple(comps)]
-        checks += [('.elfdiff', tt) for w in sorted(e.decl_diff) for tt in e.decl_diff[w]]
-        checks += [('.elfdiff', tt) for t, pair in e.decl_diff_t.items() for tt in (t,) + pair]
-        checks += [('.elfunaligned', tt) for t, u in e.decl_unaligned.items() for tt in (t, u)]
-        checks += [('.elfencode', t) for t in e.decl_encode]
+        checks = [('.elf::data', e.decl_width[w]) for w in sorted(e.decl_width)]
+        checks += [(dn, t) for dn, t in (('.elf::extern', e.decl_extern), ('.elf::dwarf', e.decl_dwarf)) if t]
+        checks += [('.elftype::mask', t) for t in e.decl_field]
+        checks += [('.elftype::extra', tt) for t, comps in e.decl_extra.items() for tt in (t,) + tuple(comps)]
+        checks += [('.elf::diff', tt) for w in sorted(e.decl_diff) for tt in e.decl_diff[w]]
+        checks += [('.elftype::diff', tt) for t, pair in e.decl_diff_t.items() for tt in (t,) + pair]
+        checks += [('.elftype::unaligned', tt) for t, u in e.decl_unaligned.items() for tt in (t, u)]
+        checks += [('.elftype::encode', t) for t in e.decl_encode]
         for dname, t in checks:
             if _elf_decl_type(st, named, t) is None:
                 st.diag(f" warning - {dname}: unknown relocation type '{t}' "
                         f"for {tbl['name']}; ignored.", set_error=False)
-        fchk = [('.elfencode', fn) for fn in e.decl_encode.values()]
+        fchk = [('.elftype::encode', fn) for fn in e.decl_encode.values()]
         if e.decl_rinfo:
-            fchk.append(('.elfrinfo', e.decl_rinfo))
+            fchk.append(('.elf::rinfo', e.decl_rinfo))
         for dname, fn in fchk:
             f = st.func_defs.get(fn)
             if f is None:
@@ -14805,7 +14834,7 @@ class Assembler:
         _eff_class_dw = self.state.elf.elf_class or _native_dw
         if not _mach_tbl_dw['dwarf_abs']:
             self.state.diag(f" warning - DWARF debug info (-g) needs an absolute "
-                 f"relocation type for machine {machine}; declare it with .elfdwarf. "
+                 f"relocation type for machine {machine}; declare it with .elf::dwarf. "
                  f"Skipping debug sections.", set_error=False)
             return [], []
 
@@ -15133,7 +15162,7 @@ class Assembler:
                     break
                 vals.append(r)
             if not ok:
-                self.state.diag(f" error - .elfcfiinit: cannot use '{t}'.", set_error=True)
+                self.state.diag(f" error - .elfcfi::init: cannot use '{t}'.", set_error=True)
                 return b'', []
             init_ops.append((op, tuple(vals)))
 
@@ -15281,7 +15310,7 @@ class Assembler:
         """r_info を組む。`.elfrinfo` があればその関数、無ければ ELF の決まりの形。"""
         fn = elf_machine_table(self.state)['rinfo']
         if fn:
-            v = self._elf_call_func('.elfrinfo', fn, [sym, rtype])
+            v = self._elf_call_func('.elf::rinfo', fn, [sym, rtype])
             v = 0 if v is None else v
             return v & (0xFFFFFFFFFFFFFFFF if is_elf64 else 0xFFFFFFFF)
         if is_elf64:
@@ -15471,7 +15500,7 @@ class Assembler:
                         # 入れ子のバンドルの中の欄: 語から命令の窓を取り出して書く。
                         def _wfn(iv, _m=_fmask.mask, _sh=(_fd[2] if _fd else 0), _a=addend, _e=_enc):
                             if _e is not None:
-                                return self._elf_call_func('.elfencode', _e, [iv, _a])
+                                return self._elf_call_func('.elftype::encode', _e, [iv, _a])
                             return (iv & ~_m) | _field_deposit(_m, _a >> _sh)
                         # 語の頭は、いちばん外の段の位置（リロケーションの位置から語の頭までのバイト）だけ前。
                         _nb0 = _fmask.levels[0][2]
@@ -15494,7 +15523,7 @@ class Assembler:
                             continue
                         _iv = _rd_field(patched, off, _nw)
                         if _enc is not None:
-                            _iv = self._elf_call_func('.elfencode', _enc, [_iv, addend])
+                            _iv = self._elf_call_func('.elftype::encode', _enc, [_iv, addend])
                             if _iv is None:
                                 continue
                         else:
@@ -15897,7 +15926,7 @@ class Assembler:
         for dname in w.dbg_prog_shndx:
             if dname.translate(_ALOWER) == tl:
                 return w.dbg_prog_shndx[dname]
-        self.state.diag(f" warning - .elflink: {what} of '{sname}': no section "
+        self.state.diag(f" warning - .elfsection::link: {what} of '{sname}': no section "
                         f"named '{t}'; written as 0.", set_error=False)
         return 0
 
@@ -16054,7 +16083,7 @@ class Assembler:
                         choices=(32, 64), metavar='{32,64}',
                         help='ELF class for -o output: 64 for ELF64/ELFCLASS64, '
                              '32 for ELF32/ELFCLASS32. Default: the pattern '
-                             'file\'s .elfclass, or the conventional class of '
+                             'file\'s .elf::class=, or the conventional class of '
                              'the -m machine (ELF64 if that is unknown too). '
                              'Independent of -m/--machine; a value that does not '
                              'match the machine\'s conventional class (e.g. '
@@ -16064,13 +16093,13 @@ class Assembler:
         ap.add_argument('-m', dest='elf_machine', type=int, default=None,
                         metavar='MACHINE',
                         help='ELF e_machine value (default: the pattern file\'s '
-                             '.elfmachine, else 62=EM_X86_64). axx carries '
+                             '.elf::machine=, else 62=EM_X86_64). axx carries '
                              'built-in relocation numbering for 3=i386, 4=M68K, '
                              '20=PowerPC, 21=PowerPC64, 22=s390x, 40=ARM, '
                              '42=SuperH, 43=SPARCV9, 62=x86-64, 183=AArch64, '
                              '243=RISC-V. Any other number is accepted too, but '
                              'then the relocation types must come from the '
-                             'pattern file (.elftype / .elfwidth / .elfextern, '
+                             'pattern file (.elftype / .elf data= / extern=, '
                              'manual 3.7.7); references whose type is unknown '
                              'get no relocation entry rather than a guessed one.')
         ap.add_argument('-v', '--verbose', dest='verbose', action='store_true',
@@ -16343,7 +16372,7 @@ class Assembler:
                 st.diag(f" warning - -m/--machine value {args.elf_machine} is not one of "
                         f"the machines axx has built-in relocation numbering for ({_known}); "
                         f"relocation types must come from the pattern file (.elftype / "
-                        f".elfwidth / .elfextern). References whose type is not declared get "
+                        f".elf data= / extern=). References whose type is not declared get "
                         f"no relocation entry, rather than a guessed (and wrong) one.",
                         set_error=False, force=True)
 

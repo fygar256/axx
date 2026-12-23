@@ -176,7 +176,7 @@ on the line of that type.
 | `.elftype::<name>::<number>[::<width>][::<attribute> ...]` | a relocation type and all its attributes |
 | `.elfsection::<name>::<name=value> ...` | the attributes of a section header |
 | `.elfgroup::<name>::<signature>::<flags>::<member>[,...]` | a section group |
-| `.elfcfi::...`, `.elfcfi::init::<instruction>`, `.elfcfi::reg::<register=number> ...` | the CIE fields of the CFI, its initial instructions, register names |
+| `.elfcfi::<RA column>::<code align>::<data align>[::<padding>]`, `.elfcfi::init::<instruction>`, `.elfcfi::reg::<register=number> ...` | the CIE fields of the CFI, its initial instructions, register names |
 
 ```
 .elf::machine=21 name=PowerPC64 class=64 pcguess=1 data=,addr16,addr32,addr64
@@ -189,10 +189,10 @@ on the line of that type.
 
 **The names of `.elf`.** Put any number on a line, over any number of lines.
 
-| Name | What it writes | Single-item declaration |
+| Name | What it writes | Former name (an error) |
 |---|---|---|
 | `machine=` `name=` | the `e_machine` number and the name used in diagnostics (`name=` goes on the line of `machine=`) | `.elfmachine` |
-| `class=` `rela=` | `32` / `64`, `1` / `0` | `.elfclass` `.elfrela` |
+| `class=` `rela=` | `32` / `64`, `1` (`rela`) / `0` (`rel`) | `.elfclass` `.elfrela` |
 | `data=<1>,<2>,<4>,<8>` | the default types of data 1, 2, 4 and 8 bytes wide; an empty item changes nothing, `0` means "no type" | `.elfwidth` |
 | `data<n>=` | the default type for width n (1-8) | `.elfwidth::<n>` |
 | `extern=` `dwarf=` | the type of `.extern` with no type name, the absolute type of `-g` | `.elfextern` `.elfdwarf` |
@@ -206,7 +206,7 @@ of the class's width (4 bytes for 32, 8 for 64), that type is also the default o
 
 **The attributes of `.elftype`.**
 
-| Attribute | What it writes | Single-item declaration |
+| Attribute | What it writes | Former name (an error) |
 |---|---|---|
 | `pc` | the type is PC-relative | a 1 in the fifth field of `.elftype` |
 | `mask=` `offset=` `shift=` `bias=` | the field within the instruction (the last three go with `mask=`; 0 when left out) | `.elffield` |
@@ -221,49 +221,24 @@ of the class's width (4 bytes for 32, 8 for 64), that type is also the default o
 the built-in table or of an earlier line
 (`.elftype::call26::mask=0x3ffffff shift=2 resolve`; `pc` needs a line with the number).
 
-**The names of `.elfsection`** are `flags=` `type=` `align=` `entsize=`, and
-`link=` `info=` for what `.elflink` writes.
+**The names of `.elfsection`** are `flags=` `type=` `align=` `entsize=`
+`link=` `info=` (the last two were `.elflink`).
 
 **Spelling.** Items are separated by blanks, with no blank around `=` or inside a
 value; a value with blanks is quoted, as in `name="My CPU"`. Names are
 case-insensitive. An unknown name or an attribute in the wrong place is an error
-(*.elftype: unknown or misplaced attribute 'frob'.*).
+(*.elftype: unknown or misplaced attribute 'frob'.*). For the same item the later one
+wins.
 
-**One item at a time.** While the pattern file is read, these lines are opened
-into the single-item declarations of the table below. The meaning is exactly the
-same; the declarations below may still be written as they are, and the two may be
-mixed. For the same item the later one wins. The rest of the text
-and the examples use the compact names; the headings give the single-item
-declaration in parentheses.
+**The former declarations.** The older declarations, one item to a line, can no
+longer be written. The names in the right-hand columns above, `.elfcfiinit` /
+`.elfcfireg` (now `.elfcfi::init` / `.elfcfi::reg`), the numeric PC-relative
+field of `.elftype` (`::1`, now `pc`) and the bare values of `.elfsection`
+(`::6::1`, now `flags=6 type=1`) are errors that name the form to write.
 
-| Declaration | What it sets |
-|---|---|
-| `.elfmachine::<number>[::<name>]` | the `e_machine` number (and the name used in diagnostics) |
-| `.elfclass::<32>` / `<64>` | the ELF class |
-| `.elfrela::<1>` / `<0>` | RELA (1, `rela`) or REL (0, `rel`) |
-| `.elftype::<name>::<number>[::<width>[::<pc-relative>]]` | a relocation type |
-| `.elfwidth::<bytes>::<type>` | the default type for a reference of that width |
-| `.elfextern::<type>` | the default type for `.extern` with no type name |
-| `.elfdwarf::<type>` | the absolute type the `-g` DWARF output uses |
-| `.elfpcguess::<0>` / `<1>` | whether a width-guessed absolute type may become PC-relative |
-| `.elfunaligned::<type>::<unaligned type>` | the type used instead when a data field is not aligned to its width |
-| `.elfheader::<field>::<value>` | a field of the ELF header |
-| `.elfsection::<name>::<sh_flags>[::<sh_type>[::<align>[::<entsize>]]]` | the attributes of a section header |
-| `.elflink::<section>::<sh_link>[::<sh_info>]` | the `sh_link` / `sh_info` of a section |
-| `.elfgroup::<name>::<signature>::<flags>::<member>[,...]` | a section group |
-| `.elffield::<type>::<mask>[::<offset>[::<shift>[::<bias>]]]` | an instruction-field type |
-| `.elfresolve::<type>` | a PC-relative field of this type that refers to a local label of the same section is resolved by axx, with no relocation |
-| `.elfanchor::<type>` | an extra relocation of this type names a local symbol on the row's first relocation |
-| `.elfencode::<type>::<function>` | the function that writes a REL addend back |
-| `.elfextra::<type>::<companion>[::<symbol>]` | a relocation added at the same offset |
-| `.elfdiff::<width or type>::<add type>::<subtract type>` | sums and differences of labels as add/subtract relocations |
-| `.elfrelax::<0>` / `<1>` | whether the linker may shrink code |
-| `.elfrinfo::<function>` | the function that lays out `r_info` |
-| `.elfunit::<byte>` / `<word>` | the unit of addends and symbol values |
-| `.elfbuiltin::<0>` / `<1>` | whether the built-in table is the base |
-| `.elfcfi::<RA column>::<code align>::<data align>[::<padding>]` | the CIE fields of the CFI |
-| `.elfcfiinit::<instruction>` | an initial instruction of the CIE |
-| `.elfcfireg::<name>::<DWARF number>` | a register name for the CFI directives |
+```
+ error - .elfmachine: this form is no longer accepted; write '.elf::machine=' instead.
+```
 
 Common rules:
 
@@ -290,7 +265,7 @@ instruction-field types. Numbers run from 1 to 2147483647. A composite type
 (three types in one entry, as on MIPS64) is a number with the three bytes packed
 in (section 2.12).
 
-### 2.2 `data=` / `extern=` / `dwarf=` (`.elfwidth` / `.elfextern` / `.elfdwarf`)
+### 2.2 `data=` / `extern=` / `dwarf=`
 
 ```
 .elf::data=abs8,abs16,abs32 extern=abs16 dwarf=abs32
@@ -302,7 +277,7 @@ in (section 2.12).
 ISAs have 3-byte fields (`R_MN10300_24`). A type of 0 means "this width has no
 type", and such references get no relocation.
 
-### 2.3 ELF header fields (`.elfheader`)
+### 2.3 ELF header fields
 
 ```
 .elf::flags=0x2a abiversion=1
@@ -340,7 +315,7 @@ bits, the MIPS ISA and so on).
 - `entsize=` is `sh_entsize`. An `SHF_MERGE` (0x10) section requires it so
   that the linker knows the element width (1 for a string table).
 
-### 2.5 `link=` / `info=` — `sh_link` and `sh_info` (`.elflink`)
+### 2.5 `link=` / `info=` — `sh_link` and `sh_info`
 
 ```
 .elfsection::.meta::flags=0x82 link=.text  /* ALLOC+LINK_ORDER, sh_link -> .text */
@@ -368,7 +343,7 @@ axx fills in the `sh_link` / `sh_info` of `.rela.*` and `.symtab` itself.
 - A member that is not in the output is skipped with a warning; a group with no
   member left is not written.
 
-### 2.7 `mask=` — instruction-field types (`.elffield`)
+### 2.7 `mask=` — instruction-field types
 
 ```
 .elftype::<type>::mask=<mask> [offset=<offset>] [shift=<shift>] [bias=<bias>]
@@ -412,7 +387,7 @@ BL !t :: .call w4(0x48000001|((t-$$)&0x3fffffc))
 The built-in AArch64 table holds `call26`, `adrp`, the `:lo12:` types and the
 like in this form.
 
-### 2.8 `encode=` — write-back functions (`.elfencode`)
+### 2.8 `encode=` — write-back functions
 
 ```
 .elftype::<type>::encode=<function>
@@ -433,7 +408,7 @@ is declared too, and is not called under RELA.
 .endfunc
 ```
 
-### 2.9 `extra=` — companion relocations (`.elfextra`)
+### 2.9 `extra=` — companion relocations
 
 ```
 .elftype::<type>::extra=<companion>[,<symbol>]
@@ -443,7 +418,7 @@ Every relocation of `<type>` is followed at the same offset by `<companion>`
 with addend 0. With `<symbol>` 0 (the default) its symbol index is 0; with 1 it
 is the same symbol. RISC-V's `R_RISCV_RELAX` is one.
 
-### 2.10 `diff=` — sums and differences of labels (`.elfdiff`)
+### 2.10 `diff=` — sums and differences of labels
 
 ```
 .elf::diff<width>=<add type>,<subtract type>
@@ -467,7 +442,7 @@ negated, of the first subtract type when no label is added).
   needs the relocations. A sum and difference of a width with no declaration gets
   no relocation.
 
-### 2.11 `unit=` — the unit (`.elfunit`)
+### 2.11 `unit=` — the unit
 
 | `.elf::unit=` | Addends | `st_value` / `st_size` |
 |---|---|---|
@@ -477,7 +452,7 @@ negated, of the first subtract type when no label is added).
 `r_offset` and `sh_size` are always bytes. On a machine with 8-bit words the two
 give the same values.
 
-### 2.12 `rinfo=` — the layout of `r_info` (`.elfrinfo`)
+### 2.12 `rinfo=` — the layout of `r_info`
 
 ```
 .elf::rinfo=<function>
@@ -497,13 +472,13 @@ byte:
 The functions of `encode=` and `rinfo=` take two arguments and return a
 number; anything else is an error.
 
-### 2.13 `pcguess=` / `builtin=` (`.elfpcguess` / `.elfbuiltin`)
+### 2.13 `pcguess=` / `builtin=`
 
 `pcguess=1` turns on the absolute-to-PC-relative swap of section 1.3 (the
 built-in m68k table sets it). `builtin=0` builds the description from the
 pattern file's declarations alone, with no built-in table as the base.
 
-### 2.14 CFI — `.elfcfi` and `.cfi_*` (`.elfcfiinit` / `.elfcfireg`)
+### 2.14 CFI — `.elfcfi` and `.cfi_*`
 
 An `.eh_frame` is built from the source's `.cfi_*` directives (written as for GNU
 as). What depends on the machine is declared in the pattern file.
@@ -534,7 +509,7 @@ as). What depends on the machine is declared in the pattern file.
   `window_save`, `negate_ra_state`, `escape`, `personality`, `lsda`, and
   `sections` (ignored).
 
-### 2.15 `relax=` (`.elfrelax`) — whether the linker shrinks code
+### 2.15 `relax=` — whether the linker shrinks code
 
 ```
 .elf::relax=<0> / <1>
@@ -561,7 +536,7 @@ dword ext-dat      ->  R_RISCV_ADD32 ext   R_RISCV_SUB32 dat
 `riscv64.axx` and `riscv64full.axx` declare 0 (they write no `R_RISCV_RELAX`);
 `elfpair.axx`, which does, declares 1. `--elfdesc` writes it only when declared.
 
-### 2.16 `resolve` (`.elfresolve`) — branches resolved in place
+### 2.16 `resolve` — branches resolved in place
 
 ```
 .elftype::<type>::resolve
@@ -603,7 +578,7 @@ start: nop
 RVC_JUMP), and `aarch64.axx` JUMP26, CALL26, CONDBR19, TSTBR14, LD_PREL_LO19 and
 ADR_PREL_LO21 — the same ones llvm-mc 19 resolves.
 
-### 2.17 `anchor` (`.elfanchor`) — a relocation that points at the instruction
+### 2.17 `anchor` — a relocation that points at the instruction
 
 ```
 .elftype::<type>::anchor
@@ -633,7 +608,7 @@ relocations point at it. Only extra relocations are affected: a row that `.reloc
 types `pcrel_lo12_i` directly (`%pcrel_lo(label)`) still names its label. Each
 type must have a `mask=`, and an offset is 0-255.
 
-### 2.18 `unaligned=` (`.elfunaligned`) — types for unaligned data
+### 2.18 `unaligned=` — types for unaligned data
 
 ```
 .elftype::<type>::unaligned=<unaligned type>
@@ -740,7 +715,7 @@ instruction fields are held in the form of `mask=`, and the m68k guess in
 the form of `pcguess=`.
 
 `--elfdesc` prints the description in effect (the `-m` machine's table with the
-declarations laid over it) to standard output in the compact form of
+declarations laid over it) to standard output as the declarations of
 section 2, headed by `.elf::builtin=0`, and stops.
 
 ```
@@ -801,9 +776,8 @@ image at fixed addresses is what `-b` writes.
 
 ## 8. Examples
 
-The declarations are in the compact form of section 2. The bundled test files
-(`elfgen.axx` and the others) write the same descriptions one item at a time and
-give the same `.o`.
+The bundled test files (`elfgen.axx` and the others) write the same descriptions
+one item to a line and give the same `.o`.
 
 ### 8.1 EM_MSP430 (105) — a machine with no table
 

@@ -1,7 +1,7 @@
 ; ===================================================================
 ; elfword.s -- test source for elfword.axx (16-bit words, manual 3.7.10)
 ;
-; With .elfunit::word the addends and symbol values are word counts:
+; With .elf::unit=word the addends and symbol values are word counts:
 ;
 ;   j   f+3      offset 2   jmp12  f + 3
 ;   j   mid      offset 4   jmp12  mid + 0

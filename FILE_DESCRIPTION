@@ -67,22 +67,16 @@ MINI.md                             mini language reference (Japanese)
 mini_en.md                          mini language reference (English)
 elf_generalization.md               the generalization of the ELF output, for
                                     writing a linkable .o for any CPU: how -o
-                                    builds it, the machine half declared in
-                                    the pattern file (the compact .elf and
-                                    .elftype lines, and .elfmachine / .elfclass
-                                    / .elfrela / .elftype / .elfwidth /
-                                    .elffield / .elfencode / .elfextra /
-                                    .elfdiff / .elfrelax / .elfresolve /
-                                    .elfanchor / .elfunaligned / .elfrinfo /
-                                    .elfunit / .elfgroup / .elfcfi and the
-                                    rest), the symbol half declared in the
-                                    source (.type / .size / .weak / .hidden /
-                                    .protected / .internal / .other / .comm,
-                                    .cfi_*), the relocation type priority, the
-                                    built-in tables and --elfdesc, and worked
-                                    examples for MSP430, PowerPC64, ARM,
-                                    RISC-V, MIPS, x86-64 and a 16-bit-word
-                                    machine (Japanese)
+                                    builds it, the machine half declared in the
+                                    pattern file (.elf, .elftype, .elfsection,
+                                    .elfgroup and .elfcfi), the symbol half
+                                    declared in the source (.type / .size /
+                                    .weak / .hidden / .protected / .internal /
+                                    .other / .comm, .cfi_*), the relocation
+                                    type priority, the built-in tables and
+                                    --elfdesc, and worked examples for MSP430,
+                                    PowerPC64, ARM, RISC-V, MIPS, x86-64 and a
+                                    16-bit-word machine (Japanese)
 elf_generalization_en.md            the same (English)
 vliw_epic_generalization.md         the generalization of VLIW and EPIC
                                     bundles: the steps that build a bundle,
@@ -168,7 +162,7 @@ aarch64_logical_mini.axx            the same group, encoding the bitmask
                                     of one binary_list expression
 ppc64.axx                           PowerPC64, big-endian (ELFv1): sets the
                                     byte order and the ELF description
-                                    (.elftype / .elffield / .elfsection), then
+                                    (.elf / .elftype / .elfsection), then
                                     includes ppc64_isa.axx
 ppc64le.axx                         the same for little-endian PowerPC64
                                     (ELFv2)
@@ -186,8 +180,8 @@ riscv64.axx                         RV64I, the base integer subset: U / I / S /
                                     has no built-in numbers for: the built-in
                                     EM_RISCV table holds only the data types,
                                     so CALL_PLT, BRANCH, JAL, HI20, LO12_I / S
-                                    and the PCREL pair come from .elftype /
-                                    .elffield / .reloc (manual 3.7.5-3.7.7)
+                                    and the PCREL pair come from .elftype
+                                    and .reloc (manual 3.7.5-3.7.7)
 riscv64full.axx                     RISC-V RV64, the whole ISA: I, M, A, F, D,
                                     Q, Zfh, Zfa, C (Zca Zcd Zcb Zcmp Zcmt
                                     Zcmop), Zba Zbb Zbc Zbs, Zbk* and the
@@ -272,7 +266,7 @@ c6000.axx                           TI TMS320C6000 (C674x: the 32-bit
                                     the check for a functional unit used
                                     twice in a packet; ELF32 objects with -o
                                     (R_C6000_*, local branches resolved in
-                                    place with .elfencode ::1), every line
+                                    place with encode=<function>,1), every line
                                     checked against tic6x-elf-as 2.43.1 and
                                     linked with tic6x-elf-ld
 itanium.axx                         Intel Itanium (IA-64): all the instructions
@@ -529,7 +523,7 @@ vliwlate.axx                        vliwsub.axx with the VLIW declarations
 vliwmany.axx                        a .vliwlayout of twenty 1-bit slots (more
                                     than 16)
 vliwsubw.axx                        -o fields inside nested bundles: a 128-bit
-                                    word, .elfencode and .elfresolve types, an
+                                    word, encode= and resolve types, an
                                     extra relocation of a second-level nested
                                     bundle
 vliwsubwr.axx                       the REL version of vliwsubw.axx
@@ -664,10 +658,9 @@ elftype.axx                         .elftype: a relocation type name defined
                                     in the pattern file, written in .reloc and
                                     in the source's .extern / .global (manual
                                     3.7.6)
-elfgen.axx                          the ELF description directives
-                                    .elfmachine / .elfclass / .elfrela /
-                                    .elfwidth / .elfextern / .elfdwarf /
-                                    .elfheader: the whole ELF machine
+elfgen.axx                          the .elf items machine= / class= / rela= /
+                                    data<n>= / extern= / dwarf= / flags= /
+                                    abiversion=: the whole ELF machine
                                     description of EM_MSP430, a machine axx
                                     has no built-in table for (manual 3.7.7)
 elfprio.axx                         the relocation type priority: the default
@@ -678,29 +671,29 @@ elfprio.axx                         the relocation type priority: the default
 elfpair.axx                         relocations that come in pairs or with a
                                     companion, section groups and sh_link, on
                                     RISC-V (riscv64.axx is included):
-                                    .elfextra adds R_RISCV_RELAX to every
-                                    call, .elfdiff writes sums and differences
+                                    extra= adds R_RISCV_RELAX to every
+                                    call, diff= writes sums and differences
                                     of labels as ADD / SUB pairs (also a
                                     ULEB128 and a 6-bit field, and the
                                     advances of a relaxed .eh_frame),
                                     .elfgroup makes a COMDAT group and
-                                    .elflink sets the sh_link of a link-order
+                                    link= sets the sh_link of a link-order
                                     section (manual 3.7.10)
 elfcfi.axx                          call frame information: the source's
                                     .cfi_* directives become an .eh_frame;
-                                    .elfcfi / .elfcfiinit / .elfcfireg
+                                    .elfcfi and its init and reg lines
                                     describe the CIE and the DWARF register
                                     numbers (x86-64, manual 3.7.11)
-elfmips.axx                         .elfencode: MIPS32 (REL) whose R_MIPS_HI16
+elfmips.axx                         encode=: MIPS32 (REL) whose R_MIPS_HI16
                                     field is written back by a mini-language
                                     function ((addend+0x8000)>>16), with
                                     R_MIPS_26 and R_MIPS_LO16 through
-                                    .elffield (manual 3.7.10)
-elfmips64.axx                       .elfrinfo: MIPS64 (n64, little-endian),
+                                    mask= (manual 3.7.10)
+elfmips64.axx                       rinfo=: MIPS64 (n64, little-endian),
                                     whose r_info puts the type in the top
                                     byte; a mini-language function lays it out
                                     (manual 3.7.10)
-elfword.axx                         .elfunit: a toy machine with 16-bit words
+elfword.axx                         unit=: a toy machine with 16-bit words
                                     whose addends and symbol values are
                                     counted in words (manual 3.7.10)
 elfsec.axx                          .elfsection: the sh_flags, sh_type and
@@ -715,15 +708,15 @@ elfsym.axx                          the pieces that make the output a linkable
                                     .hidden / .protected / .internal / .other
                                     / .comm, manual 5.6.1), a relocation field
                                     width that is not a power of two
-                                    (.elfwidth::3) and a section element size
-                                    (the fifth field of .elfsection). the
+                                    (data3=) and a section element size
+                                    (entsize= of .elfsection). the
                                     machine is EM_MN10300, which axx has no
                                     built-in table for
 elfrel.axx                          a REL machine whose relocations live in
                                     instruction fields: ARM (EM_ARM) described
-                                    with .elfbuiltin::0, so no built-in table
-                                    is used, and the shift and bias fields of
-                                    .elffield that put the addend back into
+                                    with builtin=0, so no built-in table
+                                    is used, and the shift= and bias= of
+                                    mask= types that put the addend back into
                                     the instruction (manual 3.7.7, 3.7.9)
 
 -------------------------------------------------------------------------------
@@ -777,13 +770,18 @@ regress.axx                         disagreements between the implementations
 vliwsub2fn_err.axx                  .vliwsub2 naming a function that does not
                                     exist: the diagnostic names .vliwsub2
                                     (Faxx said .vliwsub); with vliwsub2.s
-elfattr.axx                         the compact ELF declarations: .elf, and
-                                    .elftype / .elfsection / .elfcfi lines
-                                    carrying attributes (manual 3.7.7); the
+elfattr.axx                         ELF declarations with several attributes
+                                    on a line (manual 3.7.7); the
                                     description of elfpair.axx, giving the
                                     same .o from elfpair.s
 elfattr_err.axx                     unknown or misplaced attributes and bad
-                                    values in them; with elfattr_err.s
+                                    values in ELF declarations; with
+                                    elfattr_err.s
+elfold_err.axx                      the former ELF declarations (one item to a
+                                    line, .elfmachine and the rest), which can
+                                    no longer be written: each error names the
+                                    form to write (manual 3.7.7); with
+                                    elfattr_err.s
 elfextra.axx                        two or more companion relocations on one
                                     type; test1 compares --elfdesc (no source)
 elfdecl_err.axx                     text after the expression or a missing
@@ -1084,7 +1082,7 @@ x86_64_reloc.s                      relocations of x86_64.axx / x86_64m.axx
                                     from [RIP+sym] for 32 / 16 / 8 bits
                                     (PLT32 / PC32 / PC8 / ABS32 / ABS32S,
                                     resolved in place for a local label of the
-                                    same section via .elfresolve), checked
+                                    same section via resolve), checked
                                     against llvm-mc 19 and ld.lld 19
 x86_64_err.s                        for x86_64.axx / x86_64m.axx: immediates
                                     out of range (8 / 16 / 32 bits, signed
@@ -1094,7 +1092,7 @@ aarch64_reloc.s                     relocations of aarch64.axx for -o: every
                                     instruction relocation against an external
                                     symbol, branches / adr / literal ldr to a
                                     local label resolved in place
-                                    (.elfresolve, .elfencode), and data (ABS*,
+                                    (resolve, encode=), and data (ABS*,
                                     PREL*), checked against llvm-mc 19 and
                                     ld.lld 19
 aarch64_edge.s                      checked against llvm-mc 19: SVE dup / mov
@@ -1110,11 +1108,11 @@ ppc64_reloc2.s                      the relocations ppc64_reloc_test.s does
                                     with addends whose bits 2-3 are set (the
                                     mask field of .reloc) and data written as
                                     label-$$ (REL64 / REL32 / REL16,
-                                    .elfpcguess)
+                                    pcguess=)
 riscv64_reloc2.s                    data relocations of riscv64.axx for -o:
                                     label-$$ and label differences across
-                                    sections as ADD / SUB pairs (.elfpcguess,
-                                    .elfrelax::0), checked against llvm-mc
+                                    sections as ADD / SUB pairs (pcguess=,
+                                    relax=0), checked against llvm-mc
 riscv64full_reloc.s                 every relocation riscv64full.axx declares,
                                     against external symbols, for -o:
                                     axx riscv64full.axx riscv64full_reloc.s
@@ -1147,7 +1145,7 @@ sparc_reloc2.s                      the relocations sparc_reloc.s does not
                                     reach, for -o: set / setx of a label (the
                                     fixed form, .islabel), calls and branches
                                     to a local label resolved in place
-                                    (.elfresolve) and PC-relative data
+                                    (resolve) and PC-relative data
                                     (R_SPARC_DISP*), checked against llvm-mc
                                     19 and ld.lld 19
 sparc_err.s                         data directives whose value does not fit
@@ -1311,7 +1309,7 @@ vliwmany.s                          for vliwmany.axx: bundles of four and of
                                     twenty instructions
 vliwsubw.s                          for vliwsubw.axx, vliwsubwr.axx and
                                     vliwsubwq.axx: fields
-                                    in a 128-bit nested word, .elfencode with
+                                    in a 128-bit nested word, encode= with
                                     an external symbol and a local label, an
                                     extra relocation of a second level
 vliwwidth.s                         for vliwwidth.axx: instructions of 2 and 1
@@ -1533,8 +1531,8 @@ charhex.s                           z80.axx: the source character constant
                                     another constant (blanks in a following
                                     "..." kept, :: still splits); test1
                                     compares the -b image and the -v listing
-elfattr_err.s                       for elfattr_err.axx (-o; the pattern file
-                                    stops it)
+elfattr_err.s                       for elfattr_err.axx and elfold_err.axx
+                                    (-o; the pattern file stops it)
 elfdecl_err.s                       for elfdecl_err.axx (-o; the pattern file
                                     stops it)
 subval_err.s                        for subval_err.axx
@@ -1728,7 +1726,7 @@ elf10.fs - elf17.fs                 writing the ELF object: line table,
                                     symbol table, CFI (.eh_frame), r_info,
                                     DWARF (-g), REL addends written back,
                                     header, name tables, layout and the file
-elfexp.fs                           opens the compact ELF declarations (.elf
+elfexp.fs                           opens the ELF declarations (.elf
                                     and lines carrying attributes) into
                                     single-item ones while loading
 elfmach.fs                          the built-in ELF machine table, generated

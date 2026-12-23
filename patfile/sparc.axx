@@ -144,7 +144,7 @@
 /*   - a local label is named by its own symbol in a relocation, where
 /*     llvm-mc uses the section symbol plus an offset; both link the
 /*     same. (A call or branch to a local label of the same section is
-/*     resolved, as by llvm-mc; see .elfresolve below.)
+/*     resolved, as by llvm-mc; see `resolve` below.)
 /*
 /* Not covered: the TLS call / add annotations (add ...,
 /* %tgd_add(sym) and the like), the SPARC T4 / M7 crypto and VIS 4

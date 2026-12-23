@@ -8,7 +8,7 @@
 ; label difference across sections, or with an external symbol, is an
 ; ADD/SUB pair too; one inside a section is a constant. A branch, jump or
 ; call to a local label of the same section is resolved here with no
-; relocation (.elfresolve, .elfencode). The entries are
+; relocation (resolve, encode=). The entries are
 ; those llvm-mc 19 (no relax) writes, and the linked image (ld.lld) is
 ; identical.
 ; ===================================================================

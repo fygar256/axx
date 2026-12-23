@@ -24,10 +24,10 @@
 .bits::8
 
 /*             name        sh_flags  sh_type  align                   */
-.elfsection::.vectors::0x6           /* ALLOC|EXECINSTR, PROGBITS, 16 */
-.elfsection::.noinit::0x3::8         /* ALLOC|WRITE, NOBITS, 16       */
-.elfsection::.note.axx::0::7         /* no flags, NOTE, 4             */
-.elfsection::.vectors2::0x6::1::2    /* align written out: 2          */
+.elfsection::.vectors::flags=0x6     /* ALLOC|EXECINSTR, PROGBITS, 16 */
+.elfsection::.noinit::flags=0x3 type=8 /* ALLOC|WRITE, NOBITS, 16     */
+.elfsection::.note.axx::flags=0 type=7 /* no flags, NOTE, 4           */
+.elfsection::.vectors2::flags=0x6 type=1 align=2 /* align written out: 2 */
 
 DB !t :: t
 NOP :: 0x90

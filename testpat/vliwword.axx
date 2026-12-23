@@ -4,13 +4,13 @@
 /* にでき、P・F はどちらも 1 ワード。F の欄は型 f4（1 ワードの下位 4 ビット）で、-o では語の頭に付く。
 /* vliwword.s で組む。
 .bits::16
-.elfmachine::164::HEXAGON
-.elfclass::32
-.elfrela::1
+.elf::machine=164 name=HEXAGON
+.elf::class=32
+.elf::rela=1
 .elftype::abs32::6::4
 .elftype::f4::30::2
-.elffield::f4::0xf
-.elfwidth::4::abs32
+.elftype::f4::mask=0xf
+.elf::data4=abs32
 .vliw::64::16::0::0x1111
 .vliwsub::16::8::0xf000::0x0ff0,0x000f
 .epic::{1,2},{1,2}::0x5::sort

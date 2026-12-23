@@ -1,14 +1,14 @@
 /* vliwprobeerr.axx -- 関数が欄のビットを動かすときの -o の誤り（4.7 節）。関数 dup は語の下位バイトを 2 か所に出す
 /* （ビットの行き先が 1 つでない）。vliwprobe.s で組む。vliwprobeerr2.axx は型の無い欄のバイトをまたぐ形。
 .bits::8
-.elfmachine::164::HEXAGON
-.elfclass::32
-.elfrela::1
+.elf::machine=164 name=HEXAGON
+.elf::class=32
+.elf::rela=1
 .elftype::abs32::6::4
 .elftype::f12::40::4
-.elffield::f12::0x0fff
-.elfwidth::4::abs32
-.elfextern::abs32
+.elftype::f12::mask=0x0fff
+.elf::data4=abs32
+.elf::extern=abs32
 .vliw::256::64::0::0::var
 .vliwsub::64::32::0::0xffffffff00000000,0xffffffff::dup
 .epic::{1,2},{1,2}::0

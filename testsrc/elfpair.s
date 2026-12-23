@@ -3,7 +3,7 @@
 ;
 ; What to expect from `readelf -r -g -S`:
 ;
-;   call ext / call foo   R_RISCV_CALL_PLT + R_RISCV_RELAX (.elfextra)
+;   call ext / call foo   R_RISCV_CALL_PLT + R_RISCV_RELAX (extra=)
 ;   dword lend-_start     R_RISCV_ADD32 lend + 0, R_RISCV_SUB32 _start
 ;   dword ext-_start+4    R_RISCV_ADD32 ext + 4,  R_RISCV_SUB32 _start
 ;   quad  foo-d0          R_RISCV_ADD64 foo + 0,  R_RISCV_SUB64 d0

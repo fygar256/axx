@@ -5,7 +5,7 @@ decimal
 \ ---- r_info ----
 : elf-r-info ( sym rt -- v ) { sym rt }
   mt-rinfo-u @ if
-    s" .elfrinfo" mt-rinfo-a @ mt-rinfo-u @ sym qn rt qn elf-call-func 0= if 0 then
+    s" .elf::rinfo" mt-rinfo-a @ mt-rinfo-u @ sym qn rt qn elf-call-func 0= if 0 then
     w-64 @ 0= if 4294967295 and then
     exit
   then
@@ -69,7 +69,7 @@ variable dw-ok
   mach-table
   mt-dwarf@ 0= if
     mb-reset s"  warning - DWARF debug info (-g) needs an absolute relocation type for machine " mb+ elf-machine @ mb-n
-    s" ; declare it with .elfdwarf. Skipping debug sections." mb+ mb-get diag-w false exit
+    s" ; declare it with .elf::dwarf. Skipping debug sections." mb+ mb-get diag-w false exit
   then
   mt-dwarf@ dw-abs !
   w-64 @ if 8 else 4 then dw-asz !

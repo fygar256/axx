@@ -1,7 +1,7 @@
 ; ===================================================================
 ; elfmips64.s -- test source for elfmips64.axx (MIPS64, manual 3.7.10)
 ;
-; Every r_info is laid out by the pattern file's .elfrinfo function;
+; Every r_info is laid out by the pattern file's .elf::rinfo= function;
 ; `readelf -r` shows the three types of each entry:
 ;
 ;   lui    2,%hi(ext)        R_MIPS_HI16/R_MIPS_NONE/R_MIPS_NONE

@@ -9,7 +9,7 @@
 /*
 /*   sym | type3 << 40 | type2 << 48 | type << 56
 /*
-/*   .elfrinfo::<function>
+/*   .elf::rinfo=<function>
 /*        the function gets (symbol index, type number) and returns
 /*        r_info. A composite type (type, type2, type3 in one entry)
 /*        is a type number with the three bytes packed in, declared
@@ -24,26 +24,26 @@
 
 .bits::8                       /* little-endian, the default          */
 
-.elfbuiltin::0
-.elfmachine::8::MIPS
-.elfclass::64
-.elfrela::1
-.elfheader::flags::0x60000001  /* mips64, noreorder                   */
+.elf::builtin=0
+.elf::machine=8 name=MIPS
+.elf::class=64
+.elf::rela=1
+.elf::flags=0x60000001         /* mips64, noreorder                   */
 
 /*     name     number width        type  [type2  [type3]]            */
 .elftype::r32::2::4            /* R_MIPS_32                           */
 .elftype::hi16::5::4           /* R_MIPS_HI16                         */
 .elftype::lo16::6::4           /* R_MIPS_LO16                         */
 .elftype::r64::18::8           /* R_MIPS_64                           */
-.elffield::hi16::0xffff
-.elffield::lo16::0xffff
-.elfwidth::8::r64
-.elfwidth::4::r32
-.elfextern::r64
-.elfdwarf::r64
+.elftype::hi16::mask=0xffff
+.elftype::lo16::mask=0xffff
+.elf::data8=r64
+.elf::data4=r32
+.elf::extern=r64
+.elf::dwarf=r64
 
 /* --- r_info: type in the top byte, then type2, type3 --------------- */
-.elfrinfo::rinfo64
+.elf::rinfo=rinfo64
 .func rinfo64(sym, t)
 .return sym | (((t >> 16) & 0xff) << 40) | (((t >> 8) & 0xff) << 48) | ((t & 0xff) << 56)
 .endfunc

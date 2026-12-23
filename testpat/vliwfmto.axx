@@ -2,14 +2,14 @@
 /* 3（32 ビットの束）を選び、入れ子の束は形式 4 のマスクにする。位置は既定の決め方（束の番地＋スロットの番号、
 /* 入れ子は語の頭）。型の番号はテスト用。vliwfmto.s で組む。
 .bits::little::8
-.elfmachine::164::HEXAGON
-.elfclass::32
-.elfrela::1
+.elf::machine=164 name=HEXAGON
+.elf::class=32
+.elf::rela=1
 .elftype::abs32::6::4
 .elftype::f12::40::4
-.elffield::f12::0x0fff
-.elfwidth::4::abs32
-.elfextern::abs32
+.elftype::f12::mask=0x0fff
+.elf::data4=abs32
+.elf::extern=abs32
 .vliw::64::32::0::0
 .vliwlayout::0xf::0xfffffff0,0xffffffff00000000::1
 .vliwlayout::0xf::0xfffffff0::3::32

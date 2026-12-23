@@ -1,27 +1,27 @@
-/* vliwsubw.axx -- 入れ子のバンドルの中の -o の欄（4.7 節）: 64 ビットを超える語、.elfencode の型、2 段目の入れ子の
+/* vliwsubw.axx -- 入れ子のバンドルの中の -o の欄（4.7 節）: 64 ビットを超える語、encode= の型、2 段目の入れ子の
 /* 追加の再配置。var のパケットの 1 スロットを 128 ビットの 1 段目の入れ子（テンプレートは 127-124、スロット 0 は
 /* 32 ビットで 123-92、スロット 1 は 16 ビットで 15-0）にする。スロット 0 には 2 段目の入れ子（16 ビットの語に
 /* 8 ビットの命令 2 つ。関数 g2 が語の前に 2 バイトを足して 4 バイトにする）を、スロット 1 には F・E を置く。
-/* F の欄は f8（命令の 1 バイト目）、E の欄は .elfencode の型 e8（PC 相対。関数 enc が値の上下 4 ビットを
-/* 入れ替えて詰める。同じセクションのラベルは .elfresolve で axx が解決する）。H の欄 h8 は .elffield の
+/* F の欄は f8（命令の 1 バイト目）、E の欄は encode= の型 e8（PC 相対。関数 enc が値の上下 4 ビットを
+/* 入れ替えて詰める。同じセクションのラベルは resolve で axx が解決する）。H の欄 h8 は mask= の
 /* オフセットが 2 で、追加の再配置 x8@0 は 2 段目の語の 2 バイト前（g2 が足したバイト）に付く。
 /* vliwsubw.s で組む。REL 版は vliwsubwr.axx。
 .bits::8
-.elfmachine::164::HEXAGON
-.elfclass::32
-.elfrela::1
+.elf::machine=164 name=HEXAGON
+.elf::class=32
+.elf::rela=1
 .elftype::abs32::6::4
 .elftype::f8::8::1
-.elffield::f8::0xff
-.elftype::e8::15::1::1
-.elffield::e8::0xff
-.elfencode::e8::enc
-.elfresolve::e8
+.elftype::f8::mask=0xff
+.elftype::e8::15::1::pc
+.elftype::e8::mask=0xff
+.elftype::e8::encode=enc
+.elftype::e8::resolve
 .elftype::h8::30::1
-.elffield::h8::0xff::2
+.elftype::h8::mask=0xff offset=2
 .elftype::x8::28::1
-.elffield::x8::0xff
-.elfwidth::4::abs32
+.elftype::x8::mask=0xff
+.elf::data4=abs32
 .vliw::256::128::0::0::var
 .vliwsub::128::32::0xf0000000000000000000000000000000::0x0ffffffff0000000000000000000000,0xffff
 .vliwsub2::16::8::0::0xff00,0x00ff::g2

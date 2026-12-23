@@ -3,13 +3,13 @@
 /* 命令。命令はスロットの境目に合わせて置き、空きは NOP のバイト（0xabc の下位）をスロットの幅で埋める。
 /* F は型の欄 f8 のリロケーション（-o。位置は束の番地＋スロットの番号）。vliwwidth.s・vliwwidth_err.s で組む。
 .bits::big
-.elfmachine::164::HEXAGON
-.elfclass::32
-.elfrela::1
+.elf::machine=164 name=HEXAGON
+.elf::class=32
+.elf::rela=1
 .elftype::abs32::6::4
 .elftype::f8::8::1
-.elffield::f8::0xff
-.elfwidth::4::abs32
+.elftype::f8::mask=0xff
+.elf::data4=abs32
 .vliw::32::12::0::0xabc
 .vliwlayout::0xf0000000::0x0fff0000,0x0000ff00,0x000000ff
 .epic::1,2,2::0x1

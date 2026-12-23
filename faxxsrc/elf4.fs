@@ -41,44 +41,44 @@ decimal
   o-obj-u @ 0= if exit then
   mach-table
   d-width sort-om-num { wa wn }
-  wn 0 ?do wa i cells + @ d-width om-val dstr@ s" .elfwidth" chk-type loop
+  wn 0 ?do wa i cells + @ d-width om-val dstr@ s" .elf::data" chk-type loop
   wa free throw
-  d-extern-u @ if d-extern-a @ d-extern-u @ s" .elfextern" chk-type then
-  d-dwarf-u @ if d-dwarf-a @ d-dwarf-u @ s" .elfdwarf" chk-type then
-  d-field om-used 0 ?do i d-field om-live? if i d-field om-key s" .elffield" chk-type then loop
+  d-extern-u @ if d-extern-a @ d-extern-u @ s" .elf::extern" chk-type then
+  d-dwarf-u @ if d-dwarf-a @ d-dwarf-u @ s" .elf::dwarf" chk-type then
+  d-field om-used 0 ?do i d-field om-live? if i d-field om-key s" .elftype::mask" chk-type then loop
   d-extra om-used 0 ?do
     i d-extra om-live? if
-      i d-extra om-key s" .elfextra" chk-type
+      i d-extra om-key s" .elftype::extra" chk-type
       i d-extra om-val @ { co }
-      co om-used 0 ?do i co om-live? if i co om-key s" .elfextra" chk-type then loop
+      co om-used 0 ?do i co om-live? if i co om-key s" .elftype::extra" chk-type then loop
     then
   loop
   d-diff sort-om-num { da dn }
   dn 0 ?do
     da i cells + @ d-diff om-val { sl }
-    sl dstr@ s" .elfdiff" chk-type  sl 2 cells + dstr@ s" .elfdiff" chk-type
+    sl dstr@ s" .elf::diff" chk-type  sl 2 cells + dstr@ s" .elf::diff" chk-type
   loop
   da free throw
   d-diff-t om-used 0 ?do
     i d-diff-t om-live? if
-      i d-diff-t om-key s" .elfdiff" chk-type
+      i d-diff-t om-key s" .elftype::diff" chk-type
       i d-diff-t om-val { sl }
-      sl dstr@ s" .elfdiff" chk-type  sl 2 cells + dstr@ s" .elfdiff" chk-type
+      sl dstr@ s" .elftype::diff" chk-type  sl 2 cells + dstr@ s" .elftype::diff" chk-type
     then
   loop
   d-unaligned om-used 0 ?do
     i d-unaligned om-live? if
-      i d-unaligned om-key s" .elfunaligned" chk-type
-      i d-unaligned om-val dstr@ s" .elfunaligned" chk-type
+      i d-unaligned om-key s" .elftype::unaligned" chk-type
+      i d-unaligned om-val dstr@ s" .elftype::unaligned" chk-type
     then
   loop
   d-encode om-used 0 ?do
-    i d-encode om-live? if i d-encode om-key s" .elfencode" chk-type then
+    i d-encode om-live? if i d-encode om-key s" .elftype::encode" chk-type then
   loop
   d-encode om-used 0 ?do
-    i d-encode om-live? if s" .elfencode" i d-encode om-val dstr@ chk-fn then
+    i d-encode om-live? if s" .elftype::encode" i d-encode om-val dstr@ chk-fn then
   loop
-  d-rinfo-u @ if s" .elfrinfo" d-rinfo-a @ d-rinfo-u @ chk-fn then ;
+  d-rinfo-u @ if s" .elf::rinfo" d-rinfo-a @ d-rinfo-u @ chk-fn then ;
 
 : register-elfdecls-impl ( -- )
   nrows @ 0 ?do
@@ -254,7 +254,7 @@ bind elf-desc-impl elf-desc-out
     known-sb sb-clear base-list
     mb-reset s"  warning - -m/--machine value " mb+ o-machine @ mb-n
     s"  is not one of the machines axx has built-in relocation numbering for (" mb+ known-sb sb$ mb+
-    s" ); relocation types must come from the pattern file (.elftype / .elfwidth / .elfextern). References whose type is not declared get no relocation entry, rather than a guessed (and wrong) one." mb+
+    s" ); relocation types must come from the pattern file (.elftype / .elf data= / extern=). References whose type is not declared get no relocation entry, rather than a guessed (and wrong) one." mb+
     mb-get diag-wf
   then
   true ;

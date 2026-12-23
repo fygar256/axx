@@ -637,8 +637,8 @@ while it writes the `-o` ELF (Technical Manual section 3.7.10).
 
 | Declaration | Arguments | Return value |
 |---|---|---|
-| `.elfencode::<type>::<function>` | (the field's value, the addend) | the new field written back under REL |
-| `.elfrinfo::<function>` | (symbol index, type number) | the `r_info` of a relocation entry |
+| `.elftype::<type>::encode=<function>` | (the field's value, the addend) | the new field written back under REL |
+| `.elf::rinfo=<function>` | (symbol index, type number) | the `r_info` of a relocation entry |
 
 - Two arguments, and a number (not an array or a string) returned; anything else is an
   error.
@@ -647,7 +647,7 @@ while it writes the `-o` ELF (Technical Manual section 3.7.10).
 - `.emit` produces no output words here; only the return value is used.
 
 ```
-.elfencode::hi16::hi16enc
+.elftype::hi16::encode=hi16enc
 .func hi16enc(f, a)
 .return (f & 0xffff0000) | (((a + 0x8000) >> 16) & 0xffff)
 .endfunc

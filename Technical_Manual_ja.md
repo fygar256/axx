@@ -70,13 +70,13 @@ gforth faxx.fs patfile/z80.axx asmsrc/z80.s -b out.bin
 
 3 つは同じ入力に対して**バイト単位で同一の出力**を生成することを意図しています。
 同梱のパターンファイル、テストソース、`test1` スクリプトは、Paxx と Caxx について
-まさにそれを検証するために存在します。`test1` は同梱の 266 組のパターン/ソースの対を
-両方でアセンブルし（片側 396 回の実行）、結果を `cmp` します。`-b` のイメージのほか、
+まさにそれを検証するために存在します。`test1` は同梱の 267 組のパターン/ソースの対を
+両方でアセンブルし（片側 397 回の実行）、結果を `cmp` します。`-b` のイメージのほか、
 `-V` の翻訳テキスト（`.textmode` の組、`exprmiss.axx`、`regress.axx`）、標準エラーへ
 出た `.echo` の行（`echo.axx`、`ministr.axx`）、`_err.s` と回帰テストの診断、
 リロケーションのテストの ELF オブジェクト、`--elfdesc` の出力も比べます。中核の 16 組は
 `-o`・`-m 3 -f 32 -o`・`-g -o`・`-v`・`-V` でも走らせるので、ELF32/ELF64 の
-オブジェクト、DWARF、リスティング、テキスト出力の経路も比較されます（全 435 組）。
+オブジェクト、DWARF、リスティング、テキスト出力の経路も比較されます（全 436 組）。
 一覧は付録 B にあります。
 
 Faxx は `test1` では走りません。この文書で「両方の実装」と書くときは、`test1` が
@@ -1729,7 +1729,7 @@ la  $t1,ext+0x12348   ->  3c09 0001  R_MIPS_HI16  ext   （o32、REL: 丸めた�
 dla $t0,ext           ->  R_MIPS_HIGHEST / HIGHER / HI16 / LO16  ext + 0   （n64、語 0 4 12 20）
 ```
 
-**`anchor` — 命令そのものを指すリロケーション（`.elfanchor`）。** `.elftype` の行に `anchor` を付けた
+**`anchor` — 命令そのものを指すリロケーション。** `.elftype` の行に `anchor` を付けた
 型の追加の再配置は、シンボルではなく、その行の最初のリロケーションの位置に axx が
 置く局所シンボルを指し、加数は型の補正だけです。RISC-V の `auipc` の対がこれです。
 2 つ目の命令の `%pcrel_lo` は、`%pcrel_hi` を持つ `auipc` を指します。そのため、
@@ -1837,7 +1837,7 @@ ELF の記述は 5 つの宣言で書けます。1 つの型の性質は、そ�
 | `.elftype::<名前>::<番号>[::<幅>][::<性質> ...]` | リロケーション型と、その性質の全部 |
 | `.elfsection::<名前>::<名前=値> ...` | セクションヘッダの属性 |
 | `.elfgroup::<名前>::<署名>::<フラグ>::<メンバー>[,...]` | セクショングループ |
-| `.elfcfi::...`、`.elfcfi::init::<命令>`、`.elfcfi::reg::<レジスタ=番号> ...` | CFI の CIE の欄、初期命令、レジスタ名 |
+| `.elfcfi::<戻り番地の列>::<コード整列>::<データ整列>[::<詰め>]`、`.elfcfi::init::<命令>`、`.elfcfi::reg::<レジスタ=番号> ...` | CFI の CIE の欄、初期命令、レジスタ名 |
 
 ```
 .elf::machine=21 name=PowerPC64 class=64 pcguess=1 data=,addr16,addr32,addr64
@@ -1850,10 +1850,10 @@ ELF の記述は 5 つの宣言で書けます。1 つの型の性質は、そ�
 
 **`.elf` の名前。** 1 行にいくつ並べても、何行に分けても構いません。
 
-| 名前 | 書くもの | 1 項目の宣言 |
+| 名前 | 書くもの | 前の名前（エラー） |
 |---|---|---|
 | `machine=` `name=` | `e_machine` の番号と、診断に出す名前（`name=` は `machine=` と同じ行に書く） | `.elfmachine` |
-| `class=` `rela=` | `32` / `64`、`1` / `0` | `.elfclass` `.elfrela` |
+| `class=` `rela=` | `32` / `64`、`1`（`rela`）/ `0`（`rel`） | `.elfclass` `.elfrela` |
 | `data=<1>,<2>,<4>,<8>` | 幅 1・2・4・8 バイトのデータの既定の型。空の項目は何も変えず、`0` は「型が無い」 | `.elfwidth` |
 | `data<n>=` | 幅 n（1〜8）の既定の型 | `.elfwidth::<n>` |
 | `extern=` `dwarf=` | 型名の無い `.extern` の型、`-g` の絶対参照の型 | `.elfextern` `.elfdwarf` |
@@ -1866,7 +1866,7 @@ ELF の記述は 5 つの宣言で書けます。1 つの型の性質は、そ�
 
 **`.elftype` の性質。**
 
-| 性質 | 書くもの | 1 項目の宣言 |
+| 性質 | 書くもの | 前の名前（エラー） |
 |---|---|---|
 | `pc` | PC 相対の型 | `.elftype` の第 5 欄の 1 |
 | `mask=` `offset=` `shift=` `bias=` | 命令語の中の欄（後の 3 つは `mask=` と一緒に書く。省略時 0） | `.elffield` |
@@ -1880,45 +1880,20 @@ ELF の記述は 5 つの宣言で書けます。1 つの型の性質は、そ�
 番号を書かずに `.elftype::<型>::<性質> ...` とすると、組み込みの表や前の行にある型へ性質だけを
 足します（`.elftype::call26::mask=0x3ffffff shift=2 resolve`。`pc` は番号のある行にだけ書けます）。
 
-**`.elfsection` の名前**は `flags=` `type=` `align=` `entsize=` と、`.elflink` にあたる `link=` `info=` です。
+**`.elfsection` の名前**は `flags=` `type=` `align=` `entsize=` `link=` `info=` です（前の `.elflink` は `link=` `info=`）。
 
 **書き方の決まり。** 並びは空白で区切り、`=` の前後と値の中に空白は置きません。空白のある値は
 `name="My CPU"` のように `"` で囲みます。名前の大小は区別しません。知らない名前や置き場所の違う
-性質は誤りです（*.elftype: unknown or misplaced attribute 'frob'.*）。
+性質は誤りです（*.elftype: unknown or misplaced attribute 'frob'.*）。同じ項目は後に書いた方が勝ちます。
 
-**1 項目ずつの宣言。** まとめ書きは、パターンファイルを読むときに下の表の 1 項目 1 行の宣言へ
-開かれます。意味はまったく同じで、下の表の宣言もそのまま書け、混ぜても構いません。同じ項目は
-後に書いた方が勝ちます。この先の説明と例はまとめ書きの名前で
-書き、項目の見出しの括弧に 1 項目の宣言の名前を添えます。
+**前の書き方。** 1 項目を 1 行に書く前の宣言は使えません。上の表の右の欄の名前と
+`.elfcfiinit` / `.elfcfireg`（いまは `.elfcfi::init` / `.elfcfi::reg`）、`.elftype` の PC 相対の
+数の欄（`::1`。いまは `pc`）、`.elfsection` の値だけの並び（`::6::1`。いまは `flags=6 type=1`）は、
+代わりの書き方を示すエラーになります。
 
-| 宣言 | 決めるもの |
-|---|---|
-| `.elfmachine::<番号>[::<名前>]` | `e_machine` の番号（と診断に出す名前） |
-| `.elfclass::<32>` / `<64>` | ELF クラス（ELF32 / ELF64） |
-| `.elfrela::<1>` / `<0>` | RELA（1、`rela` とも書けます）か REL（0、`rel`）か |
-| `.elftype::<名前>::<番号>[::<幅>[::<PC相対>]]` | リロケーション型（3.7.6 節） |
-| `.elfwidth::<バイト幅>::<型>` | その幅の参照に使う既定の型 |
-| `.elfextern::<型>` | `.extern` が型名を書かなかったときの既定の型 |
-| `.elfdwarf::<型>` | `-g` の DWARF が書く絶対アドレス参照の型 |
-| `.elfheader::<欄名>::<値>` | ELF ヘッダの欄 |
-| `.elfsection::<名前>::<sh_flags>[::<sh_type>[::<整列>[::<要素長>]]]` | セクションヘッダの属性 |
-| `.elffield::<型>::<マスク>[::<オフセット>[::<シフト>[::<補正>]]]` | 命令フィールド型のリロケーション（下の「命令フィールド型」） |
-| `.elfpcguess::<0>` / `<1>` | 幅から推定した絶対型を PC 相対型に取り替えるか（3.7.9 節） |
-| `.elfrelax::<0>` / `<1>` | リンカがコードを縮めうるか。セクションの中のラベル差をリロケーションで残すかが決まる（3.7.10 節） |
-| `.elfanchor::<型>` | `.reloc` の追加の再配置のうちこの型のものは、行の最初のリロケーションに置く局所シンボルを指す（3.7.5 節） |
-| `.elfresolve::<型>` | この PC 相対の型の欄が同じセクションの局所ラベルを指すなら、axx が解決してリロケーションを出さない（下記） |
-| `.elfunaligned::<型>::<代わりの型>` | データの欄のセクションの中の位置が欄の幅の倍数でなければ、この型の代わりに使う型（3.7.9 節） |
-| `.elfbuiltin::<0>` / `<1>` | 組み込みの表を土台にするか（3.7.9 節） |
-| `.elfextra::<型>::<添える型>[::<シンボル>]` | 同じ位置に添えるリロケーション（3.7.10 節） |
-| `.elfdiff::<幅または型>::<足す型>::<引く型>` | ラベルの和と差を足す型と引く型の組で出す（3.7.10 節） |
-| `.elfcfi::<戻り番地の列>::<コード整列>::<データ整列>[::<詰め>]` | CFI（`.eh_frame`）の CIE の欄（3.7.11 節） |
-| `.elfcfiinit::<命令>` | CIE の初期命令（3.7.11 節） |
-| `.elfcfireg::<名前>::<DWARF 番号>` | CFI の指令に書くレジスタ名（3.7.11 節） |
-| `.elfencode::<型>::<関数>[::<0\|1>]` | REL で加数を欄へ書き戻す関数（3.7.10 節） |
-| `.elfrinfo::<関数>` | `r_info` を組む関数（3.7.10 節） |
-| `.elfunit::<byte>` / `<word>` | 加数とシンボル値の単位（3.7.10 節） |
-| `.elfgroup::<名前>::<署名>::<フラグ>::<メンバー>[,...]` | セクショングループ（3.7.10 節） |
-| `.elflink::<セクション>::<sh_link>[::<sh_info>]` | セクションの `sh_link` / `sh_info`（3.7.10 節） |
+```
+ error - .elfmachine: this form is no longer accepted; write '.elf::machine=' instead.
+```
 
 - どの宣言も、`-m` で選んだ組み込みの表に**重ねる**差分です。組み込みの表に
   ある機種なら、書いた分だけが差し替わります（例えば x86-64 に `.elftype` で
@@ -1933,9 +1908,9 @@ ELF の記述は 5 つの宣言で書けます。1 つの型の性質は、そ�
 - 宣言はどこに書いても構いません。`.elftype` と同じくパターンファイルを読み
   終えた時点でそろえられるので、使う側より後ろに書いても引けます。
 - 数の欄には定数の式を 1 つ書きます。式の後ろに文字が残る
-  （`machine=0x3e,1` や、1 項目の宣言の `.elfmachine::164 junk`）か因子が欠けている（`1+`）と、
-  範囲外の値と同じく誤りになります（*.elfmachine: value must be an integer in
-  0..65535, got '164 junk'.*。まとめ書きの誤りも、開いた先の 1 項目の宣言の名前で出ます）。以前は残りを黙って捨てていました。
+  （`machine=0x3e,1` や `machine="164 junk"`）か因子が欠けている（`1+`）と、範囲外の値と
+  同じく誤りになります（*.elf::machine: value must be an integer in 0..65535, got '164 junk'.*）。
+  以前は残りを黙って捨てていました。
 
 **`-m` / `-f` との関係。** `-m` を書かなければ `machine=` の番号が対象に
 なり、`-m` を書けばそちらが勝ちます（同じパターンファイルを別の番号で使い
@@ -1948,7 +1923,7 @@ ELF の記述は 5 つの宣言で書けます。1 つの型の性質は、そ�
 警告が出ます。`-g` の DWARF も、`dwarf=`（または組み込みの表）で絶対参照の
 型が分かるときだけ出ます。
 
-**ELF ヘッダの欄（`.elfheader`）。** `.elf::flags=0x2a abiversion=1` のように書きます。
+**ELF ヘッダの欄。** `.elf::flags=0x2a abiversion=1` のように書きます。
 
 | `.elf` の名前 | ELF ヘッダの欄 | 既定値 | 範囲 |
 |---|---|---|---|
@@ -2013,7 +1988,7 @@ ELF の記述は 5 つの宣言で書けます。1 つの型の性質は、そ�
 実例は同梱の `elfsec.axx` / `elfsec.s` です。`elfsec.s` は整列が正しいこと
 を確かめられるよう、`readelf -n` が読める形の note を書いています。
 
-**その場で解決する — `resolve`（`.elfresolve`）。**
+**その場で解決する — `resolve`。**
 
 ```
 .elftype::<型>::resolve
@@ -2084,7 +2059,7 @@ JMP !t :: 0x00,0x3c,t,t>>8
 
 実例は同梱の `elfgen.axx` / `elfgen.s` です。
 
-**命令フィールド型 — `mask=`（`.elffield`）。**
+**命令フィールド型 — `mask=`。**
 
 ```
 .elftype::<型>::mask=<マスク> [offset=<オフセット>] [shift=<シフト>] [bias=<補正>]
@@ -2221,11 +2196,11 @@ axx が 11 機種ぶん持っている組み込みの表（2.2 節）は、パ�
 | 命令フィールド型（AArch64） | `.elftype` の `mask=` |
 | 絶対型→PC 相対型の推定（m68k） | `.elf::pcguess=` |
 
-**`.elf::builtin=<0|1>`（`.elfbuiltin`）。** 0 と書くと、`-m` の番号に組み込みの表があっても
+**`.elf::builtin=<0|1>`。** 0 と書くと、`-m` の番号に組み込みの表があっても
 使わず、パターンファイルの宣言だけで記述を組みます。既定の 1 では、表に宣言を
 重ねます（3.7.7 節）。表の型がまぎれ込まない、閉じた記述を書くときに使います。
 
-**`.elf::pcguess=<0|1>`（`.elfpcguess`）。** 1 なら、`.reloc` が型を付けていない欄の参照を、次の
+**`.elf::pcguess=<0|1>`。** 1 なら、`.reloc` が型を付けていない欄の参照を、次の
 2 つの方法で PC 相対と見分けます。
 
 - **綴りで。** オペランドが「ラベル − `$$` + 定数」と書かれていれば（`.long ext-$$`、
@@ -2254,7 +2229,7 @@ axx が 11 機種ぶん持っている組み込みの表（2.2 節）は、パ�
 どちらの場合も PC 相対型はデータの型です。`mask=` を持つ型（命令の欄。RISC-V の
 `R_RISCV_BRANCH` も PC 相対で幅 4 です）は選びません。
 
-**`.elftype::<型>::unaligned=<代わりの型>`（`.elfunaligned`）。** `.reloc` が型を付けていない欄（データ）で、
+**`.elftype::<型>::unaligned=<代わりの型>`。** `.reloc` が型を付けていない欄（データ）で、
 決まった型がこの型で、欄のセクションの中の位置が欄の幅の倍数でなければ、代わりの型に
 します。境界に合わない位置用の型を持つ機種のためのもので、`sparc.axx` は `r64` / `r32` /
 `r16` に `R_SPARC_UA64` / `UA32` / `UA16` を当てています（llvm-mc と同じ）。型を欄の幅から
@@ -2279,7 +2254,7 @@ axx が 11 機種ぶん持っている組み込みの表（2.2 節）は、パ�
 `R_MIPS_PC32`（と n64 の組み合わせ型 `R_MIPS_PC32` / `R_MIPS_64`）のために 1 にしています。
 
 **`--elfdesc`。** いま有効な記述 — `-m` の機種の組み込みの表に、パターンファイルの
-宣言を重ねたもの — を、`.elf::builtin=0` で始まる 3.7.7 節のまとめ書きの宣言の並びとして標準出力へ
+宣言を重ねたもの — を、`.elf::builtin=0` で始まる 3.7.7 節の宣言の並びとして標準出力へ
 書き出し、アセンブルせずに終わります。ソースファイルは要りません。
 
 ```
@@ -2330,7 +2305,7 @@ $ axx any.axx -m 183 --elfdesc
 | `.elfgroup::<名前>::<署名>::<フラグ>::<メンバー>[,<メンバー>...]` | セクショングループ（`SHT_GROUP`） |
 | `.elfsection::<セクション>::link=<sh_link> [info=<sh_info>]` | セクションヘッダの `sh_link` と `sh_info` |
 
-**`extra=` — 添えるリロケーション（`.elfextra`）。** `<型>` のリロケーションを出すたびに、
+**`extra=` — 添えるリロケーション。** `<型>` のリロケーションを出すたびに、
 同じ `r_offset` へ `<添える型>` を加数 0 で続けて出します。`<シンボル>` が 0
 （既定）なら添えるほうのシンボル番号は 0、1 なら元と同じシンボルです。RISC-V の
 `call` に付く `R_RISCV_RELAX` がこれで、リンカはこの印を見て `auipc`+`jalr` を
@@ -2341,7 +2316,7 @@ $ axx any.axx -m 183 --elfdesc
 .elftype::call::extra=relax  /* call ext -> R_RISCV_CALL_PLT ext, R_RISCV_RELAX */
 ```
 
-**`diff=` — ラベルの和と差（`.elfdiff`）。** `dword a-b` のように、欄の値がラベルの
+**`diff=` — ラベルの和と差。** `dword a-b` のように、欄の値がラベルの
 足し引きでできている参照には、`.elf` の `diff<幅>=` がその幅の欄に
 
 - 足されるラベルそれぞれへの `<足す型>`
@@ -2391,7 +2366,7 @@ ULEB !v :: .call uleb(v)               /* 長さの変わる欄 */
 添え物は、同じ `r_offset` に 2 つ以上の項目を作ります。REL では、加数を欄へ書き
 戻すのはその位置の最初の項目だけです（後の項目の加数 0 で消さないため）。
 
-**`encode=` — 書き戻し関数（`.elfencode`）。** REL では加数を欄に書き戻します。欄が
+**`encode=` — 書き戻し関数。** REL では加数を欄に書き戻します。欄が
 ビットの並びなら `mask=`・`shift=`・`bias=` で足りますが、そうでない
 欄もあります。
 
@@ -2432,7 +2407,7 @@ lui 3,%hi(ext+0x18000)    ->  3c03 0002   R_MIPS_HI16 ext      ((0x18000 + 0x800
 .elftype::pcr_s21::4::4::mask=0x0fffff80 shift=2 resolve encode=pce21,1
 ```
 
-**`rinfo=` — `r_info` の形（`.elfrinfo`）。** ELF64 の `r_info` は既定で
+**`rinfo=` — `r_info` の形。** ELF64 の `r_info` は既定で
 `(シンボル番号 << 32) | 型`、ELF32 は `(シンボル番号 << 8) | 型` です。MIPS64 は
 シンボル番号の後ろに 1 バイトの型を 3 つ（`type3` / `type2` / `type`）並べ、
 リトルエンディアンで読むと型が最上位バイトに来ます。`.elf::rinfo=<関数>` の関数は
@@ -2451,7 +2426,7 @@ DWARF のリロケーションにも同じ関数が使われます。ELF32 で 2
 関数は 2 つの引数を取らなければならず、数を返さなければなりません。名前の無い
 関数、引数の数の違う関数は、パターンファイルを読み終えた時点でエラーにします。
 
-**`unit=` — 加数とシンボル値の単位（`.elfunit`）。** 1 ワードが 8 ビットでない機種
+**`unit=` — 加数とシンボル値の単位。** 1 ワードが 8 ビットでない機種
 （`.bits`、3.10 節）では、axx はアドレスをワードで数えます。ELF の `r_offset` と
 `sh_size` は常にバイトですが、加数とシンボル値をどちらで数えるかは機種の ABI が
 決めます。
@@ -2463,7 +2438,7 @@ DWARF のリロケーションにも同じ関数が使われます。ELF32 で 2
 
 1 ワードが 8 ビットの機種では、どちらでも同じ値になります。
 
-**`relax=` — リンカがコードを縮めるか（`.elfrelax`）。** 1（`diff=` を宣言したときの既定）
+**`relax=` — リンカがコードを縮めるか。** 1（`diff=` を宣言したときの既定）
 なら、リンカがコードを緩和しうるので、ラベル差はセクションの中のものも足す型・
 引く型のリロケーションで書き、3.7.11 節の CFI も位置の進みをリロケーションで
 書きます。0（それ以外の既定）なら、リンク時に何も動きません。どのラベルも 1 つの
@@ -2498,7 +2473,7 @@ COMDAT（フラグ 1、`GRP_COMDAT`）のように、リンカが同じ署名の
 - 出力に無いメンバーは警告して読み飛ばします。メンバーが 1 つも無いグループは
   出しません。
 
-**`link=` / `info=` — `sh_link` と `sh_info`（`.elflink`）。** `.elfsection`（3.7.7 節）の行に書く
+**`link=` / `info=` — `sh_link` と `sh_info`。** `.elfsection`（3.7.7 節）の行に書く
 2 つの欄です。`SHF_LINK_ORDER`（0x80）のセクションが関連するセクションを指す
 ときなどに使います。値はセクション名（出力するセクション、`.rela.*` / `.rel.*`、
 `.symtab`、`.strtab`、`.shstrtab`、`-g` の DWARF セクション、大小を区別しません）
@@ -6072,7 +6047,7 @@ label3	2
 | 宣言の無い段の入れ子の区切り（`!!&(2)` に `.vliwsub2` が無いなど。4.4 節） | *'!!&(2)' joins the instructions of a nested bundle of level 2, but the pattern file has no .vliwsub2.* |
 | テンプレートの式・束の中の命令の式の `変数[k]` の k が束の命令の数の外か、`]` が無い（4.2 節） | *'...[k]' in the template is out of range ...* / *'...[k]' is out of range ...* / *'...[': missing ']'.* |
 | 入れ子のバンドルの中の型の無い参照が、語の 1 バイトにそのまま移らない（4.7 節） | *the relocation to '...' inside a nested bundle (.vliwsub) must take whole bytes of the bundle word, or a field type ...* |
-| 入れ子のバンドルの中の型の欄が副命令の外にはみ出す・`.reloc` の追加の再配置が関数の出力の外・2 段目より深い入れ子の追加の再配置が `anchor` の型（4.7 節） | *the field of the relocation to '...' goes beyond the instruction ...* / *the extra relocation of .reloc to '...' ... must fall on the words that the function '...' puts before the bundle word* / *an extra relocation of .reloc with an .elfanchor type cannot be used inside a nested bundle of the second or deeper level ...* |
+| 入れ子のバンドルの中の型の欄が副命令の外にはみ出す・`.reloc` の追加の再配置が関数の出力の外・2 段目より深い入れ子の追加の再配置が `anchor` の型（4.7 節） | *the field of the relocation to '...' goes beyond the instruction ...* / *the extra relocation of .reloc to '...' ... must fall on the words that the function '...' puts before the bundle word* / *an extra relocation of .reloc with an anchor type cannot be used inside a nested bundle of the second or deeper level ...* |
 | `.vliwsub` の関数が、リロケーションのある欄のビットを出力のちょうど 1 ビットへ移さない・型の無い参照のバイトを出力の 1 ワードへ移さない・欄を出力の 256 ビットより広く散らす（4.7 節） | *the function '...' of .vliwsub must move each bit of a relocated field to one bit of its output ...* / *... must move a relocated byte of the bundle word to one word of its output ...* / *... spreads a relocated field over more than 256 bits of its output.* |
 | 出力（`-b` の生バイナリ、`-o` の ELF の中身）が 1 GiB を超える | *output size ... exceeds maximum*（たいていは `.org` の誤り） |
 
@@ -6399,7 +6374,7 @@ x86_64 パターンファイルは
 | **mipsr6el.axx** | 938 B | 1（＋ `mips_isa.axx`） | **mipsr6.s** | 同じくリトルエンディアン、o32 |
 | **mips64r6.axx** | 938 B | 1（＋ `mips_isa.axx`） | **mipsr6.s** | MIPS64 Release 6、ビッグエンディアン、n64 |
 | **mips64r6el.axx** | 945 B | 1（＋ `mips_isa.axx`） | **mipsr6.s** | 同じくリトルエンディアン、n64 |
-| **mips_isa.axx** | 79 KB | 133（展開後 約 5,000、Release 6 では約 3,570） | — | 上の 8 つが共有する MIPS の命令セット本体。axx に直接渡さない。MIPS I から MIPS64 Release 6 まで: 整数命令一式（Release 2 のビット欄・バイト入れ替え命令を含む）、特権命令（COP0、TLB）、FPU（S・D・W・L・PS の各形式、16 種の `c.cond`、COP1X）、COP2、MIPS I の COP3、GNU の疑似命令（`li`・`dli`・`la`・`dla`・`move`・`b` など、`$at` を使わない範囲）、リロケーション修飾子（`%hi`・`%lo`・`%higher`・`%highest`・`%gp_rel`・`%got` 系・`%call16` 系・TLS 系・`%pcrel_hi` / `%pcrel_lo`）。拡張は DSP（Release 1・2、R6 では Release 3）、MSA、MT、VZ、EVA、MIPS-3D、SmartMIPS、MCU、XPA、CRC、GINV。前置きファイルの `R6()` が 1 なら Release 6 で消えた命令（分岐 likely、HI / LO の乗除算、`lwl` 系、`movz` 系、FP の条件コード、PS、COP1X など）を外し、`clz`・`ll` / `sc`・`cache` / `pref`・`lwc2` 系・`jr` などを Release 6 の符号で出し、新命令（コンパクト分岐、`aui` 系、PC 相対の `lwpc` / `auipc` 系、3 オペランドの乗除算、`cmp.cond.fmt`、`maddf` などの FPU 命令）を足す。構文は `.set noreorder` / `.set noat` の GNU as。microMIPS / MIPS16e（圧縮符号）、MDMX、ベンダー拡張は含まない。`-o` では o32 は REL（加数を欄に書き戻す）、n64 は RELA（`r_info` に 3 つの型）で出し、Release 6 の PC 相対リロケーション（`R_MIPS_PC21_S2`・`PC26_S2`・`PC19_S2`・`PC18_S3`・`PCHI16`・`PCLO16`）も出す。マクロ層とミニ言語で記述 |
+| **mips_isa.axx** | 79 KB | 134（展開後 約 5,000、Release 6 では約 3,570） | — | 上の 8 つが共有する MIPS の命令セット本体。axx に直接渡さない。MIPS I から MIPS64 Release 6 まで: 整数命令一式（Release 2 のビット欄・バイト入れ替え命令を含む）、特権命令（COP0、TLB）、FPU（S・D・W・L・PS の各形式、16 種の `c.cond`、COP1X）、COP2、MIPS I の COP3、GNU の疑似命令（`li`・`dli`・`la`・`dla`・`move`・`b` など、`$at` を使わない範囲）、リロケーション修飾子（`%hi`・`%lo`・`%higher`・`%highest`・`%gp_rel`・`%got` 系・`%call16` 系・TLS 系・`%pcrel_hi` / `%pcrel_lo`）。拡張は DSP（Release 1・2、R6 では Release 3）、MSA、MT、VZ、EVA、MIPS-3D、SmartMIPS、MCU、XPA、CRC、GINV。前置きファイルの `R6()` が 1 なら Release 6 で消えた命令（分岐 likely、HI / LO の乗除算、`lwl` 系、`movz` 系、FP の条件コード、PS、COP1X など）を外し、`clz`・`ll` / `sc`・`cache` / `pref`・`lwc2` 系・`jr` などを Release 6 の符号で出し、新命令（コンパクト分岐、`aui` 系、PC 相対の `lwpc` / `auipc` 系、3 オペランドの乗除算、`cmp.cond.fmt`、`maddf` などの FPU 命令）を足す。構文は `.set noreorder` / `.set noat` の GNU as。microMIPS / MIPS16e（圧縮符号）、MDMX、ベンダー拡張は含まない。`-o` では o32 は REL（加数を欄に書き戻す）、n64 は RELA（`r_info` に 3 つの型）で出し、Release 6 の PC 相対リロケーション（`R_MIPS_PC21_S2`・`PC26_S2`・`PC19_S2`・`PC18_S3`・`PCHI16`・`PCLO16`）も出す。マクロ層とミニ言語で記述 |
 | **sparc.axx** | 55 KB | 217（展開後 7,982） | **sparc.s**、**sparc_reloc.s**、**sparc_reloc2.s**、**bf_sparc.s**、**sparc_err.s** | SPARC V7 / V8 / V9 と VIS 1〜3。整数・シフト・`sethi`、Bicc / BPcc / FBfcc / FBPfcc / BPr / V8 の CBccc（`,a` と `,pt` / `,pn`）、`call`・`jmpl`・`return`・Tcc、movcc / movr / fmovcc / fmovr、整数と浮動小数点のロード／ストア一式（代替空間の ASI 番号・`#ASI_*` 名・`%asi`、`casa` / `casxa`、`prefetch`）、FPop1 / FPop2 の全命令（s・d・q、変換、`fcmp`、UltraSPARC Architecture 2007 の `fnadd` 系）、積和（`fmadd` 系）、`rd` / `wr`・`rdpr` / `wrpr`・V8 の `%psr` 系・UA2005 の `rdhpr` / `wrhpr`、`membar`（`#StoreLoad` などの名前）、V8 のコプロセッサ、LEON の `umac` / `smac` / `pwr`、合成命令（`cmp`・`mov`・`set` / `setuw` / `setsw` / `setx`・`clr` 系・`inc` 系など）、修飾子（`%hi`・`%lo`・`%hh`・`%hm`・`%h44`・`%m44`・`%l44`・`%hix`・`%lox`・`%pc22`・`%pc10`・GOT 系・TLS 系）。`-o` は ELF64 SPARCV9（RELA）。llvm-mc 19 とバイト単位で照合し、llvm-mc に無い行は仕様書の符号と照合した。マクロ層とミニ言語で記述 |
 | **6809.axx** | 138 KB | 1,950 | **6809.s**、**6809_edge.s**、**6809_err.s** | Motorola 6809 |
 | **68000.axx** | 59 KB | 456 | **68000.s**、**68000_reloc.s**、**68000_err.s** | Motorola 68000。`-o` は `-m` なしで ELF32 M68K（RELA）。型を書かない `.extern` は `R_68K_32`、同じセクションへの 16 / 8 ビットの PC 相対は axx が解決する |
@@ -6437,23 +6412,24 @@ x86_64 パターンファイルは
 | **vliwnop_err.axx** | 426 B | 3 | **vliwlongn.s** | `.vliw` の NOP の式の誤りを報告する（4.1 節）。テスト専用 |
 | **minithen_err.axx** | 340 B | 7 | **minidiag_err.s** | `.then` で終わらない `.if` の診断は語を引用する（3.15 節）。テスト専用 |
 | **epicidx_err.axx** | 451 B | 6 | **vliwunord.s** | `.epic` のインデックスコードは 32 ビットの符号付きとして比べ、`1<<64` はどれにも当たらない（4.2 節）。テスト専用 |
-| **elfattr.axx** | 2.2 KB | 28 | **elfpair.s** | ELF 宣言のまとめ書き（3.7.7 節）。`elfpair.axx` と同じ記述を `.elf` と性質を並べた `.elftype` などで書いたもので、同じ `.o` になる。`riscv64.axx` を取り込む。テスト専用 |
-| **elfattr_err.axx** | 609 B | 12 | **elfattr_err.s** | まとめ書きの知らない性質・置き場所の違い・値の誤り（3.7.7 節）。テスト専用 |
-| **elfextra.axx** | 467 B | 8 | — | 1 つの型に 2 つ以上添えるリロケーション（3.7.7 節）。`--elfdesc` で見る。テスト専用 |
-| **elfdecl_err.axx** | 616 B | 9 | **elfdecl_err.s** | ELF 宣言の数の欄の式の後ろの文字・欠けた因子と、そこに書いた未定義の名前（3.7.7 節）。テスト専用 |
+| **elfattr.axx** | 2.2 KB | 28 | **elfpair.s** | ELF 宣言の性質を 1 行に並べる書き方（3.7.7 節）。1 行に 1 項目ずつ書いた `elfpair.axx` と同じ記述で、同じ `.o` になる。`riscv64.axx` を取り込む。テスト専用 |
+| **elfattr_err.axx** | 609 B | 12 | **elfattr_err.s** | ELF 宣言の知らない性質・置き場所の違い・値の誤り（3.7.7 節）。テスト専用 |
+| **elfold_err.axx** | 925 B | 31 | **elfattr_err.s** | もう書けない前の ELF 宣言は、代わりの書き方を示す誤りになる（3.7.7 節）。テスト専用 |
+| **elfextra.axx** | 481 B | 8 | — | 1 つの型に 2 つ以上添えるリロケーション（3.7.7 節）。`--elfdesc` で見る。テスト専用 |
+| **elfdecl_err.axx** | 612 B | 9 | **elfdecl_err.s** | ELF 宣言の数の欄の式の後ろの文字・欠けた因子と、そこに書いた未定義の名前（3.7.7 節）。テスト専用 |
 | **subval_err.axx** | 402 B | 8 | **subval_err.s** | `.sub` の値の並びの要素の後ろの文字と欠けた因子（3.7.2 節）。テスト専用 |
 | **minichar_err.axx**・**miniif_err.axx** | 313 B・322 B | 4・4 | **minidiag_err.s** | ミニ言語は読めない文字や式に書けない語を Python の `repr()` の形で引用する（3.15 節）。テスト専用 |
 | **elftype.axx** | 1.5 KB | 20 | **elftype.s** | `.elftype` で決めた型名を `.reloc` / `.extern` / `.global` に書く（3.7.6 節）。テスト専用 |
-| **elfgen.axx** | 2.7 KB | 32 | **elfgen.s** | 組み込みの表に無いマシン（EM_MSP430）の ELF 記述（3.7.7 節）。テスト専用 |
-| **elfprio.axx** | 1.7 KB | 21 | **elfprio.s** | リロケーション型の優先順位（既定 < パターンファイル < ソースファイル、3.7.8 節）。テスト専用 |
+| **elfgen.axx** | 2.7 KB | 33 | **elfgen.s** | 組み込みの表に無いマシン（EM_MSP430）の ELF 記述（3.7.7 節）。テスト専用 |
+| **elfprio.axx** | 1.7 KB | 22 | **elfprio.s** | リロケーション型の優先順位（既定 < パターンファイル < ソースファイル、3.7.8 節）。テスト専用 |
 | **elfsec.axx** | 1.4 KB | 8 | **elfsec.s** | `.elfsection` で宣言するセクションの属性と `sh_addralign`（3.7.7 節）。テスト専用 |
-| **elfpair.axx** | 4.7 KB | 39（＋ `riscv64.axx`） | **elfpair.s** | 対になるリロケーションと添え物（`extra=`・`diff=`、多項の式・型付きの差を含む）、セクショングループ（`.elfgroup`）、`sh_link`（`link=`）、リンカ緩和の機種の CFI。RISC-V。リロケーション・グループ・セクションヘッダは llvm-mc と一致（3.7.10・3.7.11 節）。テスト専用 |
+| **elfpair.axx** | 4.7 KB | 38（＋ `riscv64.axx`） | **elfpair.s** | 対になるリロケーションと添え物（`extra=`・`diff=`、多項の式・型付きの差を含む）、セクショングループ（`.elfgroup`）、`sh_link`（`link=`）、リンカ緩和の機種の CFI。RISC-V。リロケーション・グループ・セクションヘッダは llvm-mc と一致（3.7.10・3.7.11 節）。テスト専用 |
 | **elfcfi.axx** | 1.9 KB | 29 | **elfcfi.s**、**cfiptr.s** | CFI（`.cfi_*` から `.eh_frame`、`.elfcfi`・`.elfcfi::init`・`.elfcfi::reg`）。x86-64。`.eh_frame` の表は llvm-mc と一致（3.7.11 節）。テスト専用 |
 | **elfmips.axx** | 3.1 KB | 31 | **elfmips.s** | REL の書き戻し関数（`encode=`、`R_MIPS_HI16`）。MIPS32。命令語・リロケーション・リンク後の `.text` は llvm-mc / ld.lld と一致（3.7.10 節）。テスト専用 |
 | **elfmips64.axx** | 2.5 KB | 28 | **elfmips64.s** | `r_info` を組む関数（`.elf::rinfo=`）。MIPS64 n64（3.7.10 節）。テスト専用 |
 | **elfword.axx** | 1.6 KB | 24 | **elfword.s** | 加数とシンボル値の単位（`.elf::unit=word`）。1 ワード 16 ビットの架空の機種（3.7.10 節）。テスト専用 |
 | **elfrel.axx** | 4.1 KB | 41 | **elfrel.s** | `.elf::builtin=0` で組み込みの表を使わずに書いた ARM（EM_ARM）の記述と、REL の命令フィールド型（`mask=` と `shift=`・`bias=`、3.7.7・3.7.9 節）。命令語とリロケーションは llvm-mc と一致。テスト専用 |
-| **elfsym.axx** | 2.8 KB | 23 | **elfsym.s** | ソース側の ELF シンボル属性（`.type`・`.size`・`.weak`・`.hidden`・`.protected`・`.internal`・`.other`・`.comm`、5.6.1 節）と、2 の冪でない欄の幅（`data3=`）・セクションの要素長（`.elfsection` の `entsize=`、3.7.7 節）。機種は組み込みの表に無い EM_MN10300。テスト専用 |
+| **elfsym.axx** | 2.8 KB | 22 | **elfsym.s** | ソース側の ELF シンボル属性（`.type`・`.size`・`.weak`・`.hidden`・`.protected`・`.internal`・`.other`・`.comm`、5.6.1 節）と、2 の冪でない欄の幅（`data3=`）・セクションの要素長（`.elfsection` の `entsize=`、3.7.7 節）。機種は組み込みの表に無い EM_MN10300。テスト専用 |
 | **riscv64.axx** | 12 KB | 112 | **riscv64.s**、**riscv64_reloc2.s** | RV64I の基本整数命令（U/I/S/B/J/R 形式、ロード／ストア、分岐、ジャンプ、`call`、`li`/`mv`/`j`/`ret`/`nop`、`ecall`/`ebreak`）。C・M・A・F/D 拡張、CSR、fence 群は含みません。組み込みの EM_RISCV 表はデータ型しか持たないので、`CALL_PLT`・`BRANCH`・`JAL`・`HI20`・`LO12_I`/`_S`・`PCREL` 対を `mask=` つきの `.elftype` と `.reloc` で宣言する実例でもあります（3.7.5〜3.7.7 節）。`ld -m elf64lriscv` でリンクでき、動きます |
 | **riscv64full.axx** | 77 KB | 242（展開後 3,585） | **riscv64full.s**、**riscv64full_reloc.s**、**riscv64full_reloc2.s**、**riscv64full_edge.s**、**riscv64full_err.s** | RISC-V RV64 の全体: I、M、A（Zabha・Zacas・Zawrs を含む）、F、D、Q、Zfh、Zfa、C（Zca・Zcd・Zcb・Zcmp・Zcmt・Zcmop）、Zba / Zbb / Zbc / Zbs、Zbkb / Zbkc / Zbkx、Zknd / Zkne / Zknh / Zksed / Zksh、Zicond、Zicbom / Zicboz / Zicbop、Zihintntl、Zimop、Zicfiss / Zicfilp、CSR 名つきの Zicsr、特権命令と H 拡張、V 1.0（Zvbb・Zvbc・Zvkg・Zvkned・Zvknh・Zvksed・Zvksh と bf16 の部分を含む）。GNU の疑似命令（任意の 64 ビット定数の `li`、`call`、`tail`、`la`、グローバルのロード／ストアなど）と、丸めモードや `v0.t` マスクの省略可能な指定にも対応します。`riscv64.axx` の上位版で、命令が持つ RISC-V psABI のリロケーションを宣言します。llvm-mc 18 とバイト単位で照合し、`-o` のリロケーションとリンク後のイメージも LLVM のものと照合しました。LLVM 18 に無い部分（Q、Zabha、`vwsll`、`mnret`、`c.ntl.*`、`c.sspush`）は仕様書から起こしています。`riscv64full.s` は各行の実行例、`riscv64full_reloc.s` と `riscv64full_reloc2.s`（`la` / `lla` とグローバルのロード／ストア、PC 相対のデータ、ラベル差。llvm-mc 19 と照合）は `-o` 用 |
 | **endsub.axx** | 1.2 KB | 20 | **endsub.s** | `.sub` ブロックを `.endsub` で閉じる（3.7.2 節）。テスト専用 |
@@ -6474,13 +6450,13 @@ x86_64 パターンファイルは
 | **vliwsub2.axx** | 1.3 KB | 26 | **vliwsub2.s**、**vliwsub2_err.s** | 2 段の入れ子（`!!&(2)` と `.vliwsub2`。4.4 節）、入れ子の中の `!!@`、2 段を通る型の欄のリロケーション（4.7 節）と、その誤り。テスト専用 |
 | **vliwsubx.axx** | 1.5 KB | 48 | **vliwsubx.s**、**vliwsubx_err.s** | 入れ子のバンドルの中の `.reloc` の追加の再配置（`型@k`。関数が語の前に出したワードに付く。4.7 節）と、その誤り。テスト専用 |
 | **vliwsubw.axx** | 1.9 KB | 43 | **vliwsubw.s** | 入れ子のバンドルの中の `-o` の欄: 128 ビットの語、`encode=`・`resolve` の型、2 段目の入れ子の追加の再配置（4.7 節）。テスト専用 |
-| **vliwsubwr.axx** | 1.9 KB | 43 | **vliwsubw.s** | `vliwsubw.axx` の REL 版（加数を欄へ書き戻す）。テスト専用 |
+| **vliwsubwr.axx** | 2.0 KB | 43 | **vliwsubw.s** | `vliwsubw.axx` の REL 版（加数を欄へ書き戻す）。テスト専用 |
 | **vliwsubwq.axx** | 1.3 KB | 39 | **vliwsubw.s** | `vliwsubwr.axx` に `.vliwreloc::!!@*16::offset` を足したもの。入れ子の語の欄の加数を、束の値から命令と段ごとの語を取り出して書き戻す（4.7 節）。テスト専用 |
 | **vliwwidth.axx** | 1.0 KB | 25 | **vliwwidth.s**、**vliwwidth_err.s** | `.vliwlayout` の幅の違うスロット（12・8・8 ビット）、並べ方、NOP、`-o` の位置（4.1 節）と、その誤り。テスト専用 |
 | **vliwwidthn.axx** | 693 B | 11 | **vliwwidthn.s**、**vliwwidthn_err.s** | 幅の違うスロットの入れ子のバンドル（16・4 ビット。4.4 節）と、その誤り。テスト専用 |
 | **vliwmany.axx** | 565 B | 7 | **vliwmany.s** | 17 個以上（20 個）のスロットの `.vliwlayout`（4.1 節）。テスト専用 |
 | **vliwlate.axx** | 713 B | 13 | **vliwsub.s** | VLIW の宣言をふつうの命令の行より後ろに書いた `vliwsub.axx`（4.1 節）。テスト専用 |
-| **vliwword.axx** | 954 B | 21 | **vliwword.s** | 8 ビットでないワード（`.bits::16`）の fixed の束と入れ子、`-o` の欄（4.1・4.4 節）。テスト専用 |
+| **vliwword.axx** | 963 B | 21 | **vliwword.s** | 8 ビットでないワード（`.bits::16`）の fixed の束と入れ子、`-o` の欄（4.1・4.4 節）。テスト専用 |
 | **vliwwordv.axx** | 411 B | 9 | **vliwwordv.s** | 16 ビットのワードの var の束（前に置くテンプレートの語、4.6 節）。テスト専用 |
 | **vliwwordp.axx** | 393 B | 7 | **vliwwordp.s** | 16 ビットのワードの pack の束と NOP の命令（4.6 節）。テスト専用 |
 | **vliwwordl.axx** | 553 B | 9 | **vliwwordl.s** | 12 ビットのワードの `.vliwlayout`（4.1 節）。テスト専用 |
@@ -6494,14 +6470,14 @@ x86_64 パターンファイルは
 | **vliwvart.axx** | 1.1 KB | 25 | **vliwvart.s** | var の組み方の、命令の前に置く 16 ビットのテンプレートと索引の小さい順の並べ方、その後ろへずれる `-o` のリロケーション（4.6 節）。テスト専用 |
 | **vliwnop.axx** | 593 B | 9 | **vliwmode.s** | NOP の命令で fixed のバンドルの空きを埋める（4.6 節）。テスト専用 |
 | **vliwmode_err.axx** | 570 B | 14 | **vliwmode_err.s** | `.vliw` の組み方と NOP の命令の誤り。テスト専用 |
-| **vliwreloc.axx** | 879 B | 19 | **vliwreloc.s** | バンドルの中のリロケーション（4.7 節）。var の組み方。型の番号はテスト用。テスト専用 |
-| **vliwrelocp.axx** | 900 B | 20 | **vliwreloc.s** | 同じく pack の組み方。埋めた後ろへ移ったバンドルのリロケーション。テスト専用 |
-| **vliwrelocf.axx** | 902 B | 19 | **vliwreloc.s** | 同じく、スロットがソースの順にバイト単位で並ぶ fixed のバンドル。テスト専用 |
+| **vliwreloc.axx** | 885 B | 19 | **vliwreloc.s** | バンドルの中のリロケーション（4.7 節）。var の組み方。型の番号はテスト用。テスト専用 |
+| **vliwrelocp.axx** | 906 B | 20 | **vliwreloc.s** | 同じく pack の組み方。埋めた後ろへ移ったバンドルのリロケーション。テスト専用 |
+| **vliwrelocf.axx** | 908 B | 19 | **vliwreloc.s** | 同じく、スロットがソースの順にバイト単位で並ぶ fixed のバンドル。テスト専用 |
 | **vliwrelocx.axx** | 1.1 KB | 23 | **vliwreloc.s** | 同じく、リトルエンディアンの fixed のバンドル。位置はバンドルの番地＋スロットの番号（4.7 節）。テスト専用 |
-| **vliwrelocw.axx** | 1.2 KB | 31 | **vliwrelpos.s** | `.vliwreloc::word`: テンプレートのある、スロットの並びとバイト順が逆の fixed の束で、欄の本当のバイト位置にリロケーションを付ける（4.7 節）。テスト専用 |
-| **vliwrelocs.axx** | 981 B | 30 | **vliwrelpos.s** | `.vliwreloc` の位置を束の番地にし、関数でスロットから型を選ぶ（Xtensa FLIX の形、4.7 節）。テスト専用 |
-| **vliwrelocl.axx** | 991 B | 27 | **vliwrelpos.s** | REL の束の既定の形（バンドルの番地＋スロットの番号）で、加数をスロットの中の欄へ書き戻す（4.7 節）。テスト専用 |
-| **vliwrelocv.axx** | 981 B | 30 | **vliwrelpos.s** | var の束の REL で、`.vliwreloc` の式の位置・PC の基点 `offset`・型を選ぶ関数（4.7 節）。テスト専用 |
+| **vliwrelocw.axx** | 1.3 KB | 31 | **vliwrelpos.s** | `.vliwreloc::word`: テンプレートのある、スロットの並びとバイト順が逆の fixed の束で、欄の本当のバイト位置にリロケーションを付ける（4.7 節）。テスト専用 |
+| **vliwrelocs.axx** | 991 B | 30 | **vliwrelpos.s** | `.vliwreloc` の位置を束の番地にし、関数でスロットから型を選ぶ（Xtensa FLIX の形、4.7 節）。テスト専用 |
+| **vliwrelocl.axx** | 1002 B | 27 | **vliwrelpos.s** | REL の束の既定の形（バンドルの番地＋スロットの番号）で、加数をスロットの中の欄へ書き戻す（4.7 節）。テスト専用 |
+| **vliwrelocv.axx** | 991 B | 30 | **vliwrelpos.s** | var の束の REL で、`.vliwreloc` の式の位置・PC の基点 `offset`・型を選ぶ関数（4.7 節）。テスト専用 |
 | **vliwrelocerr.axx**・**vliwrelocerr2.axx**・**vliwrelocerr3.axx**・**vliwrelocerr4.axx** | 771 B・715 B・629 B・656 B | 20・19・17・17 | **vliwrelpos_err.s** | `.vliwreloc` の誤り: `word` でワードにそろわないスロット、PC の基点と関数の名前の誤り・定義の無い関数、REL で欄がスロットをまたぐ。`vliwrelocerr4.axx` は 256 ビットを超える束の REL（いまは誤りでなく書き戻す。4.7 節）。テスト専用 |
 | **vliwslotdir.axx** | 1.0 KB | 29 | **vliwslotdir.s** | 束の 2 つ目以降のスロットと入れ子の命令も、行の頭のディレクティブの状態（`.reloc`・`.setsym` など）から照合する（4.4 節）。テスト専用 |
 | **vliwlevel.axx**・**vliwlevelerr.axx** | 1.0 KB・262 B | 17・7 | **vliwlevel.s**・**vliwlevel_err.s** | 段ごとの命令の数・番号・位置 `!!!(n)`・`!!#(n)`・`!!@(n)` と、その誤り（4.5 節）。テスト専用 |
@@ -6521,7 +6497,7 @@ x86_64 パターンファイルは
 | **vliwrange_err.axx**・**vliwrange2_err.axx** | 460 B・322 B | 3・3 | **vliwrange_err.s** | `.vliw` の数の欄の範囲は値全体で見る（`0xffffffffffffffff` は範囲外）、診断には下位 64 ビットでなく値そのものを書く（4.1 節）。テスト専用 |
 | **vliwlongj_err.axx** | 1.4 KB | 11 | **vliwrelbig.s** | `.vliwlayout` の長いマスクの後ろの文字をすぐに報告する（4.1 節）。テスト専用 |
 | **vliwsubtpl.axx** | 740 B | 14 | **vliwsubtpl.s** | 入れ子のバンドルのテンプレートの式で読む `!!#`・`!!!`（外の束の値）と、2 段目のテンプレートの `!!#(1)`・`!!@(1)`・`!!!(1)`（4.5 節）。テスト専用 |
-| **vliwprobebr.axx** | 945 B | 21 | **vliwprobebr.s** | 関数が語のバイトを入れ替える入れ子のバンドルの、隣り合う型の無い参照（`-o`。外の束の 2 つ目のスロットでも 1 バイトの欄 2 つ。4.7 節）。テスト専用 |
+| **vliwprobebr.axx** | 949 B | 21 | **vliwprobebr.s** | 関数が語のバイトを入れ替える入れ子のバンドルの、隣り合う型の無い参照（`-o`。外の束の 2 つ目のスロットでも 1 バイトの欄 2 つ。4.7 節）。テスト専用 |
 | **vliwprobeins.axx** | 1043 B | 24 | **vliwprobeins.s** | 関数が語の中にバイトを差し込む入れ子のバンドルの型の欄（`-o`、RELA。差し込んだバイトが欄のビットと偶然同じ値でも、欄のビットの行き先を確かめる。4.7 節）。テスト専用 |
 | **vliwmaskerr.axx** | 507 B | 10 | **vliwmaskerr.s** | `.vliw` の束のビット数を超える `.vliwlayout` のマスク（4.1 節）。テスト専用 |
 | **vliwlow.axx** | 804 B | 13 | **vliwlow.s** | `.vliw` の負の命令ビット数（スロット 0 を下位に）と束の途中の停止、`.epic` の索引の後ろの `!!!!`（4.1・4.2・4.4 節）。テスト専用 |
@@ -6545,10 +6521,6 @@ x86_64 パターンファイルは
 `::` 行数は、ファイルに書かれている `::` を含む行の数です。マクロ層で行を生成して
 いるファイルには、括弧内に展開後の行数を添えています（展開後は
 `caxx <パターンファイル> -p <出力>` で書き出せます）。
-
-ELF の宣言は、表ではまとめ書きの名前（`mask=`・`extra=` など、3.7.7 節）で書いています。
-実用のパターンファイル（`patfile/`）はその書き方です。テスト専用のパターンファイルの多くは、両方の
-書き方を試すために、1 項目ずつの宣言（`.elffield`・`.elfextra` など）で書いてあります。意味は同じです。
 
 `x86_64.axx` が対になるのは `hello.s`（と、`-b` で先頭でないセクションの分岐を見る
 `bsection.s`）であって、`x86_64.s` という名前のファイルではないことに注意してください。`ppc64.axx` と `ppc64le.axx` は `ppc64.s`（1 行 1
@@ -6668,8 +6640,9 @@ AH / CH / DH / BH がエラーになることを、標準エラーの診断で�
 `multistmt_elf.s`（`x86_64.axx`）は並べた文のリロケーションと行末までの `.extern`・`.equ` を
 `-o` の ELF オブジェクトで、`multistmt_text.s`（`textmode.axx`）は文ごとの行と字下げを `-V` の
 翻訳テキストで、`multistmt_err.s`（`z80.axx`）は文ごとの診断を標準エラーで比較します。
-`elfpair.s` は ELF 宣言のまとめ書き（3.7.7 節）を `elfattr.axx` の `-o` の ELF と `--elfdesc` で、さらに
-1 項目ずつ書いた `elfpair.axx` の ELF とも比較し、`elfattr_err.s`（`elfattr_err.axx`）はその誤りの診断を比較します。
+`elfpair.s` は性質を 1 行に並べた ELF 宣言（3.7.7 節）を `elfattr.axx` の `-o` の ELF と `--elfdesc` で、さらに
+1 行に 1 項目ずつ書いた `elfpair.axx` の ELF とも比較し、`elfattr_err.s` は宣言の誤り（`elfattr_err.axx`）と
+もう書けない前の宣言（`elfold_err.axx`）の診断を比較します。
 `elfextra.axx` は 1 つの型に 2 つ以上添えるリロケーションを `--elfdesc` で比較します。
 `refrtype.s`（`x86_64.axx`）は参照ごとのリロケーションタイプ `名前@型名`（5.6.2 節）を `-o` の ELF
 オブジェクトと `-b` の像で、`refrtypep.s`（`refrtype.axx`）はパターンが式の変数の直後に書いた `@` が
@@ -6721,7 +6694,7 @@ NOP の命令（4.6 節）を `-b` の像で、`vliwpack.axx` では埋めた後
 `-b` だけでは一度も比較されない経路を通すために、`-o`（ELF64）、`-m 3 -f 32 -o`
 （ELF32）、`-g -o`（DWARF 付き）、`-v`（リスティング）、`-V`（テキスト出力）
 でも走らせて突き合わせます（`-o` の ELF はパターンの機種のもので、`.elf::machine=` が無ければ x86-64 の ELF64）。`elfcfi` は ELF32（`-m 3 -f 32`、REL）でも比較します。
-比較は全部で 435 組です。
+比較は全部で 436 組です。
 
 `-g` を比較するときは、両実装を必ず同じディレクトリで走らせてください。DWARF は
 `DW_AT_comp_dir` にカレントディレクトリを埋めるので、別の場所で走らせると中身が
@@ -6756,8 +6729,8 @@ NOP の命令（4.6 節）を `-b` の像で、`vliwpack.axx` では埋めた後
 | `format_of_exp_imp_file` | エクスポート/インポートファイル形式 |
 | `axx.1.gz` | man ページ |
 
-`test1` は同梱の 266 組のパターン/ソースの対を Paxx と Caxx でアセンブルし、結果を比較します
-（比較は全部で 435 組。何を比べるかは付録 B にあります）。
+`test1` は同梱の 267 組のパターン/ソースの対を Paxx と Caxx でアセンブルし、結果を比較します
+（比較は全部で 436 組。何を比べるかは付録 B にあります）。
 
 ### C.2 外部
 

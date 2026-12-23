@@ -3,16 +3,16 @@
 /* 上下を入れ替えて欄を動かす。入れ替えた欄のビットに !!# が混ざるので、リロケーションがあればエラー（欄のビットが
 /* 出力の 1 ビットへ移らない）。vliwsubr.s・vliwsubr_err.s で組む。
 .bits::8
-.elfmachine::164::HEXAGON
-.elfclass::32
-.elfrela::1
+.elf::machine=164 name=HEXAGON
+.elf::class=32
+.elf::rela=1
 .elftype::abs32::6::4
 .elftype::abs8::8::1
 .elftype::f6::30::1
-.elffield::f6::0x3f
-.elfwidth::4::abs32
-.elfwidth::1::abs8
-.elfextern::abs32
+.elftype::f6::mask=0x3f
+.elf::data4=abs32
+.elf::data1=abs8
+.elf::extern=abs32
 .vliw::128::32::0::0::var
 .vliwsub::32::8::0x0f000000::0x00ff0000,0x00007f80::sf
 .epic::{1,2,3},{1,2,3}::0xe::sort

@@ -4,13 +4,13 @@
 /*
 /* The machine is EM_ARM (40), A32 state, little-endian. axx has a
 /* built-in table for it, but this file switches the table off with
-/* `.elfbuiltin::0` and describes the whole machine itself, so every
+/* `.elf::builtin=0` and describes the whole machine itself, so every
 /* number, width, field and bias below comes from here:
 /*
-/*   .elfbuiltin::0           start from an empty description
-/*   .elfrela::0              REL: the addend is kept in the field
+/*   .elf::builtin=0           start from an empty description
+/*   .elf::rela=0              REL: the addend is kept in the field
 /*                            itself, not in the relocation entry
-/*   .elffield::<type>::<mask>::<offset>::<shift>::<bias>
+/*   .elftype::<type>::mask=<mask> offset=<offset> shift=<shift> bias=<bias>
 /*                            the bits the linker rewrites, how far
 /*                            the addend is shifted right before it
 /*                            is put into those bits (REL only), and
@@ -31,32 +31,32 @@
 .bits::8                       /* little-endian, the default         */
 
 /* --- what kind of ELF object to write ------------------------------ */
-.elfbuiltin::0                 /* no built-in table: all of it is here */
-.elfmachine::40::ARM
-.elfclass::32
-.elfrela::0                    /* REL                                 */
-.elfheader::flags::0x05000000  /* EF_ARM_EABI_VER5                    */
+.elf::builtin=0                /* no built-in table: all of it is here */
+.elf::machine=40 name=ARM
+.elf::class=32
+.elf::rela=0                   /* REL                                 */
+.elf::flags=0x05000000         /* EF_ARM_EABI_VER5                    */
 
 /* --- relocation types of the ARM ELF ABI --------------------------- */
 /*     name             number width pc-relative                      */
 .elftype::abs32::2::4                  /* R_ARM_ABS32                 */
-.elftype::rel32::3::4::1               /* R_ARM_REL32                 */
-.elftype::call::28::4::1               /* R_ARM_CALL                  */
-.elftype::jump24::29::4::1             /* R_ARM_JUMP24                */
+.elftype::rel32::3::4::pc              /* R_ARM_REL32                 */
+.elftype::call::28::4::pc              /* R_ARM_CALL                  */
+.elftype::jump24::29::4::pc            /* R_ARM_JUMP24                */
 .elftype::movw_abs_nc::43::4           /* R_ARM_MOVW_ABS_NC           */
 .elftype::movt_abs::44::4              /* R_ARM_MOVT_ABS              */
 
 /* --- the instruction fields ---------------------------------------- */
 /*     type         mask        offset shift bias                      */
-.elffield::call::0x00ffffff::0::2::-8  /* imm24, words, PC+8          */
-.elffield::jump24::0x00ffffff::0::2::-8
-.elffield::movw_abs_nc::0x000f0fff     /* imm4:imm12                  */
-.elffield::movt_abs::0x000f0fff
+.elftype::call::mask=0x00ffffff shift=2 bias=-8 /* imm24, words, PC+8 */
+.elftype::jump24::mask=0x00ffffff shift=2 bias=-8
+.elftype::movw_abs_nc::mask=0x000f0fff /* imm4:imm12                  */
+.elftype::movt_abs::mask=0x000f0fff
 
 /* --- data references and defaults ---------------------------------- */
-.elfwidth::4::abs32
-.elfextern::abs32
-.elfdwarf::abs32
+.elf::data4=abs32
+.elf::extern=abs32
+.elf::dwarf=abs32
 
 /* --- registers ----------------------------------------------------- */
 !def regs(p, n) {

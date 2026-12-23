@@ -345,7 +345,7 @@ W_n = \{0,1,\ldots,2^n-1\}
 pc' = pc + |W|
 ```
 
-はワード単位の抽象式であり、バイトアドレスは `.elfunit` 等の宣言に応じて換算される。`.align` 等は境界に応じたpaddingを挿入し、`.padding` はその値を指定する。
+はワード単位の抽象式であり、バイトアドレスは `.elf::unit=` 等の宣言に応じて換算される。`.align` 等は境界に応じたpaddingを挿入し、`.padding` はその値を指定する。
 
 ## 8.3 セクション
 
@@ -387,7 +387,7 @@ relocation型は単一の固定表だけで決まらない。ソース側の指�
 Type(r) = SourceType \triangleright PatternType \triangleright DefaultType
 ```
 
-ここで `A ▷ B` は、Aが指定されていればA、そうでなければBを採用する優先選択を表す。ソース側の型指定には `.extern` / `.global` / `.EQU`、TSV取り込み時の型名、`.reloctype` 等が含まれる。パターン側 `.reloc` は変数に捕捉された参照に型や命令フィールドのヒントを与える。既定型は `.elfwidth` やELF記述から選ばれる。
+ここで `A ▷ B` は、Aが指定されていればA、そうでなければBを採用する優先選択を表す。ソース側の型指定には `.extern` / `.global` / `.EQU`、TSV取り込み時の型名、`.reloctype` 等が含まれる。パターン側 `.reloc` は変数に捕捉された参照に型や命令フィールドのヒントを与える。既定型は `.elf::data=` やELF記述から選ばれる。
 
 ## 9.3 ELF記述の宣言性
 
@@ -405,7 +405,7 @@ ELFEmit : (Fragments, Symbols, Relocs, D_{ELF}) \rightarrow Object
 
 ## 9.4 RELとRELA
 
-RELAでは加数をrelocationエントリに保持し、RELではフィールドへ加数を書き戻す。`.elfencode` はRELでの書き戻しを関数として指定できる。`.elfextra` は同位置に追加のrelocationを付け、`.elfdiff` はラベルの和差に対応する複数relocationを定義し、`.elfrinfo` は `r_info` の構成を指定する。`.elfunit` は値・加数の単位をbyteまたはwordとして扱う。
+RELAでは加数をrelocationエントリに保持し、RELではフィールドへ加数を書き戻す。`encode=` はRELでの書き戻しを関数として指定できる。`extra=` は同位置に追加のrelocationを付け、`diff=` はラベルの和差に対応する複数relocationを定義し、`.elf::rinfo=` は `r_info` の構成を指定する。`.elf::unit=` は値・加数の単位をbyteまたはwordとして扱う。
 
 ## 9.5 リンカとの境界
 
@@ -492,7 +492,7 @@ AXXの停止性を一つの性質として語るのは正確でない。少な�
 | ソースファイルのマクロ | 同じくループ・再帰を持ち、前回の配置値に依存しうる。上限とrelaxation検査の対象 |
 | ミニ言語 | チューリング完全。実行文数・深度・出力量等の上限で制限 |
 | relaxation | 固定点反復。収束しない／振動する場合は上限・検出によりエラー |
-| ELF出力 | 有限データ構築。ただし内部で指定された `.elfencode` / `.elfrinfo` 関数を実行しうる |
+| ELF出力 | 有限データ構築。ただし内部で指定された `encode=` / `.elf::rinfo=` 関数を実行しうる |
 
 「パターン層がチューリング不完全である」ことから、AXX全体がチューリング不完全であるとは導けない。マクロ層とミニ言語層は手続き的計算能力を持つ。逆に、ミニ言語がチューリング完全であることから、全てのパターン照合が手続き言語によって行われているともいえない。
 

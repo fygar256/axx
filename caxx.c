@@ -2709,6 +2709,46 @@ static void elf_expand_type(PatVec *v, char **f, int n, const ElfAttrs *at){
     }
 }
 
+/* もう書けない宣言なら代わりの書き方を返す（無ければ NULL）。これらの名前は、まとめ書きを開いた
+   内部の行にだけ使う。axx.py の _ELF_REMOVED と同じ表である。 */
+static const char *elf_removed(const char *d){
+    static const char *const t[][2] = {
+        { ".elfmachine", ".elf::machine=" },
+        { ".elfclass", ".elf::class=" },
+        { ".elfrela", ".elf::rela=" },
+        { ".elfwidth", ".elf::data=" },
+        { ".elfextern", ".elf::extern=" },
+        { ".elfdwarf", ".elf::dwarf=" },
+        { ".elfheader", ".elf::flags=" },
+        { ".elfpcguess", ".elf::pcguess=" },
+        { ".elfrelax", ".elf::relax=" },
+        { ".elfbuiltin", ".elf::builtin=" },
+        { ".elfrinfo", ".elf::rinfo=" },
+        { ".elfunit", ".elf::unit=" },
+        { ".elffield", ".elftype::<type>::mask=" },
+        { ".elfanchor", ".elftype::<type>::anchor" },
+        { ".elfresolve", ".elftype::<type>::resolve" },
+        { ".elfextra", ".elftype::<type>::extra=" },
+        { ".elfdiff", ".elftype::<type>::diff=" },
+        { ".elfencode", ".elftype::<type>::encode=" },
+        { ".elfunaligned", ".elftype::<type>::unaligned=" },
+        { ".elflink", ".elfsection::<name>::link=" },
+        { ".elfcfiinit", ".elfcfi::init::" },
+        { ".elfcfireg", ".elfcfi::reg::" },
+    };
+    for(size_t i = 0; i < sizeof(t)/sizeof(t[0]); i++) if(strcmp(d, t[i][0])==0) return t[i][1];
+    return NULL;
+}
+
+/* 最後の行を外し、書き方の誤りの行に取り替える。 */
+static void elf_put_removed(PatVec *v, const char *d, const char *hint){
+    PatEntry *e = &v->data[--v->len];
+    char *f[PAT_FIELDS];
+    for(int i=0;i<PAT_FIELDS;i++) f[i] = e->f[i];
+    elf_put(v, ".elf", d, hint, "1", NULL, NULL);
+    for(int i=0;i<PAT_FIELDS;i++) free(f[i]);
+}
+
 /* 表の最後の行がまとめ書きの宣言なら、1 項目 1 行の宣言に開いて置き換える。知らない性質は
    `.elf` の行に残し、dir_elf() が誤りにする。 */
 static void elf_expand_row(PatVec *v){
@@ -2716,7 +2756,15 @@ static void elf_expand_row(PatVec *v){
     const char *d = e->f[0];
     int kind = strcmp(d, ".elf")==0 ? 0 : strcmp(d, ".elftype")==0 ? 1
              : strcmp(d, ".elfsection")==0 ? 2 : strcmp(d, ".elfcfi")==0 ? 3 : -1;
-    if(kind < 0) return;
+    if(kind < 0){
+        const char *h = elf_removed(d);
+        if(h){
+            char *nm = elf_dupn(d, strlen(d));
+            elf_put_removed(v, nm, h);
+            free(nm);
+        }
+        return;
+    }
     int n = 1, sub = 0;                      /* n: 性質の並びが始まる欄 */
     if(kind == 3){
         const char *q = e->f[1];
@@ -2733,6 +2781,13 @@ static void elf_expand_row(PatVec *v){
             while(*q==' ' || *q=='\t') q++;
             if((*q >= 'a' && *q <= 'z') || (*q >= 'A' && *q <= 'Z')) break;
         }
+        /* 数の欄だけの書き方（`.elftype` の PC 相対の欄、`.elfsection` の値の並び）も、もう書けない。 */
+        for(int k = (kind == 1) ? 4 : 2; k < n && k < (kind == 1 ? 5 : PAT_FIELDS); k++)
+            if(e->f[k][strspn(e->f[k], " \t")]){
+                if(kind == 1) elf_put_removed(v, ".elftype", "pc");
+                else elf_put_removed(v, ".elfsection", "flags= type= align= entsize=");
+                return;
+            }
         if(n == PAT_FIELDS) return;
     }
     char *f[PAT_FIELDS];
@@ -3942,8 +3997,8 @@ typedef struct { const char *name; int rtype; int width; } ElfNamedReloc;
 typedef struct { int rtype; uint64_t mask; int off; int shift; long long bias; } ElfFieldInfo;
 
 /* 組み込みのマシン記述。どの項目もパターンファイルの宣言で同じものが
-   書ける（.elfmachine / .elfclass / .elfrela / .elftype / .elfwidth /
-   .elfextern / .elfdwarf / .elfpcguess / .elffield）。表は「宣言を
+   書ける（.elf::machine / .elf::class / .elf::rela / .elftype / .elf::data /
+   .elf::extern / .elf::dwarf / .elf::pcguess / .elftype::mask）。表は「宣言を
    あらかじめ書いておいたもの」にすぎず、コードのどこにも機種番号で
    分かれる処理は無い。axx.py の _ELF_MACHINE_RAW と同じ中身である。 */
 typedef struct {
@@ -4469,7 +4524,7 @@ static void nest_wset(uint64_t *w, int n, int u, int big, int p, int v){
 }
 
 /* buf[pos] から始まる入れ子のバンドルの語（u ビットのワードの並び）の、n の欄の窓を書き替える（axx.py の
-   _nest_apply()）。op は 0 なら欄を 0 に、1 なら sv を欄へ詰め、2 なら .elfencode の関数 enc を (窓の値, val) で
+   _nest_apply()）。op は 0 なら欄を 0 に、1 なら sv を欄へ詰め、2 なら .elftype::encode の関数 enc を (窓の値, val) で
    呼んだ値にする。語から段ごとにスロットの命令のワードを取り出し、いちばん内の命令の窓を書いて、段ごとに
    詰め戻す（ビットごとに行うので、束の段は VLIW_MAXBITS まで）。窓のうち命令の外のワード（欄のマスクが 0 の
    ところ）は 0 として読み、書き戻さない。できなければ 0。 */
@@ -4517,7 +4572,7 @@ static int nest_apply(AsmState *st, uint64_t *buf, int64_t len, int64_t pos, con
     uint256_t nv;
     if(op == 2){
         uint256_t a[2] = { iv, u256_from_i64(val) };
-        if(!elf_call_func(st, ".elfencode", enc, a, 2, &nv)) return 0;
+        if(!elf_call_func(st, ".elftype::encode", enc, a, 2, &nv)) return 0;
     } else {
         uint256_t keep = u256_and(iv, u256_not(u256_from_u64(n->mask)));
         nv = op == 1 ? u256_or(keep, u256_from_u64(field_deposit(n->mask, sv))) : keep;
@@ -9738,7 +9793,8 @@ static int elftype_apply(Assembler *asmb, PatEntry *e){
 static int dir_elf(Assembler *asmb, PatEntry *e){
     (void)asmb;
     if(!e || strcmp(e->f[0], ".elf") != 0) return 0;
-    axx_diagf(1, 0, " error - %s: unknown or misplaced attribute '%s'.\n", e->f[1], e->f[2]);
+    if(e->f[3][0]) axx_diagf(1, 0, " error - %s: this form is no longer accepted; write '%s' instead.\n", e->f[1], e->f[2]);
+    else axx_diagf(1, 0, " error - %s: unknown or misplaced attribute '%s'.\n", e->f[1], e->f[2]);
     return 1;
 }
 
@@ -9756,7 +9812,7 @@ static int dir_elfmachine(Assembler *asmb, PatEntry *e){
     const char *numf, *namef;
     elf_decl_fields(e, &numf, &namef);
     long long v;
-    if(!elf_decl_num(asmb, ".elfmachine", numf, 0, 65535, &v)) return 1;
+    if(!elf_decl_num(asmb, ".elf::machine", numf, 0, 65535, &v)) return 1;
     char nm[64];
     elf_decl_trim(nm, sizeof(nm), namef);
     if(st->elf_decl_machine != (int)v || strcmp(st->elf_decl_name, nm) != 0){
@@ -9781,7 +9837,7 @@ static int dir_elfclass(Assembler *asmb, PatEntry *e){
     if(strcmp(t,"32")==0) cls = 1;
     else if(strcmp(t,"64")==0) cls = 2;
     else {
-        axx_diagf(1, 0, " error - .elfclass: value must be 32 or 64, got '%s'.\n", t);
+        axx_diagf(1, 0, " error - .elf::class: value must be 32 or 64, got '%s'.\n", t);
         free(t);
         return 1;
     }
@@ -9801,7 +9857,7 @@ static int dir_elfrela(Assembler *asmb, PatEntry *e){
     if(strcmp(t,"1")==0 || strcmp(t,"rela")==0) r = 1;
     else if(strcmp(t,"0")==0 || strcmp(t,"rel")==0) r = 0;
     else {
-        axx_diagf(1, 0, " error - .elfrela: value must be 1/rela or 0/rel, got '%s'.\n", t);
+        axx_diagf(1, 0, " error - .elf::rela: value must be 1/rela or 0/rel, got '%s'.\n", t);
         free(t);
         return 1;
     }
@@ -9817,10 +9873,10 @@ static int dir_elfwidth(Assembler *asmb, PatEntry *e){
     AsmState *st = &asmb->st;
     const char *wf, *tf; elf_decl_fields(e, &wf, &tf);
     long long w;
-    if(!elf_decl_num(asmb, ".elfwidth", wf, 1, 8, &w)) return 1;
+    if(!elf_decl_num(asmb, ".elf::data", wf, 1, 8, &w)) return 1;
     char *t = elf_decl_trim_dup(tf);
     if(!t[0]){
-        axx_diagf(1, 0, " error - .elfwidth: relocation type is not specified.\n");
+        axx_diagf(1, 0, " error - .elf::data: relocation type is not specified.\n");
         free(t);
         return 1;
     }
@@ -9836,7 +9892,7 @@ static int dir_elfextern(Assembler *asmb, PatEntry *e){
     const char *f1, *f2; elf_decl_fields(e, &f1, &f2);
     char *t = elf_decl_trim_dup(f1);
     if(!t[0]){
-        axx_diagf(1, 0, " error - .elfextern: relocation type is not specified.\n");
+        axx_diagf(1, 0, " error - .elf::extern: relocation type is not specified.\n");
         free(t);
         return 1;
     }
@@ -9852,7 +9908,7 @@ static int dir_elfdwarf(Assembler *asmb, PatEntry *e){
     const char *f1, *f2; elf_decl_fields(e, &f1, &f2);
     char *t = elf_decl_trim_dup(f1);
     if(!t[0]){
-        axx_diagf(1, 0, " error - .elfdwarf: relocation type is not specified.\n");
+        axx_diagf(1, 0, " error - .elf::dwarf: relocation type is not specified.\n");
         free(t);
         return 1;
     }
@@ -9886,12 +9942,13 @@ static int dir_elfheader(Assembler *asmb, PatEntry *e){
     for(; _elf_hdr_fields[k].name; k++)
         if(strcmp(_elf_hdr_fields[k].name, fld)==0) break;
     if(!_elf_hdr_fields[k].name){
-        axx_diagf(1, 0, " error - .elfheader: unknown field '%s' (type, flags, "
+        axx_diagf(1, 0, " error - .elf: unknown field '%s' (type, flags, "
                         "version, entry, osabi, abiversion).\n", fld);
         return 1;
     }
     long long v;
-    if(!elf_decl_num(asmb, ".elfheader", vf, _elf_hdr_fields[k].lo,
+    char dn[48]; snprintf(dn, sizeof(dn), ".elf::%s", fld);
+    if(!elf_decl_num(asmb, dn, vf, _elf_hdr_fields[k].lo,
                      _elf_hdr_fields[k].hi, &v)) return 1;
     int ix = _elf_hdr_fields[k].idx;
     if(!st->elf_hdr_set[ix] || st->elf_hdr_val[ix] != (uint64_t)v){
@@ -9961,29 +10018,29 @@ static int dir_elffield(Assembler *asmb, PatEntry *e){
     const char *tf, *mf; elf_decl_fields(e, &tf, &mf);
     char *t = elf_decl_trim_dup(tf);
     if(!t[0]){
-        axx_diagf(1, 0, " error - .elffield: relocation type is not specified.\n");
+        axx_diagf(1, 0, " error - .elftype::mask: relocation type is not specified.\n");
         free(t);
         return 1;
     }
     uint64_t m;
-    if(!elf_decl_u64(asmb, ".elffield", mf, 1, 0xFFFFFFFFFFFFFFFFull, &m)){ free(t); return 1; }
+    if(!elf_decl_u64(asmb, ".elftype::mask", mf, 1, 0xFFFFFFFFFFFFFFFFull, &m)){ free(t); return 1; }
     long long off = 0;
     {
         const char *q = e->f[3];
         while(*q==' '||*q=='\t') q++;
-        if(*q && !elf_decl_num(asmb, ".elffield", e->f[3], 0, 255, &off)){ free(t); return 1; }
+        if(*q && !elf_decl_num(asmb, ".elftype::offset", e->f[3], 0, 255, &off)){ free(t); return 1; }
     }
     long long sh = 0;
     {
         const char *q = e->f[4];
         while(*q==' '||*q=='\t') q++;
-        if(*q && !elf_decl_num(asmb, ".elffield", e->f[4], 0, 63, &sh)){ free(t); return 1; }
+        if(*q && !elf_decl_num(asmb, ".elftype::shift", e->f[4], 0, 63, &sh)){ free(t); return 1; }
     }
     long long bias = 0;
     {
         const char *q = e->f[5];
         while(*q==' '||*q=='\t') q++;
-        if(*q && !elf_decl_num(asmb, ".elffield", e->f[5], -0x7FFFFFFFll, 0x7FFFFFFFll, &bias)){
+        if(*q && !elf_decl_num(asmb, ".elftype::bias", e->f[5], -0x7FFFFFFFll, 0x7FFFFFFFll, &bias)){
             free(t); return 1;
         }
     }
@@ -10039,7 +10096,7 @@ static int dir_elf_flag(Assembler *asmb, PatEntry *e, const char *dname, int *sl
    axx.py の elfpcguess_processing() と同じ規則である。 */
 static int dir_elfpcguess(Assembler *asmb, PatEntry *e){
     if(!e || strcmp(e->f[0], ".elfpcguess") != 0) return 0;
-    return dir_elf_flag(asmb, e, ".elfpcguess", &asmb->st.elf_decl_pcguess);
+    return dir_elf_flag(asmb, e, ".elf::pcguess", &asmb->st.elf_decl_pcguess);
 }
 
 static void *elf_decl_grow(void *p, int *cap, int len, size_t sz);
@@ -10049,7 +10106,7 @@ static int dir_elf_typelist(Assembler *asmb, PatEntry *e, const char *dname,
                             char ***lst, int *len, int *cap);
 static int dir_elfanchor(Assembler *asmb, PatEntry *e){
     if(!e || strcmp(e->f[0], ".elfanchor") != 0) return 0;
-    return dir_elf_typelist(asmb, e, ".elfanchor", &asmb->st.elf_anchor_types,
+    return dir_elf_typelist(asmb, e, ".elftype::anchor", &asmb->st.elf_anchor_types,
                             &asmb->st.elf_anchor_types_len, &asmb->st.elf_anchor_types_cap);
 }
 
@@ -10076,7 +10133,7 @@ static int dir_elf_typelist(Assembler *asmb, PatEntry *e, const char *dname,
    解決する（分岐の変位）。axx.py の elfresolve_processing() と同じ規則である。 */
 static int dir_elfresolve(Assembler *asmb, PatEntry *e){
     if(!e || strcmp(e->f[0], ".elfresolve") != 0) return 0;
-    return dir_elf_typelist(asmb, e, ".elfresolve", &asmb->st.elf_resolve_types,
+    return dir_elf_typelist(asmb, e, ".elftype::resolve", &asmb->st.elf_resolve_types,
                             &asmb->st.elf_resolve_types_len, &asmb->st.elf_resolve_types_cap);
 }
 
@@ -10084,14 +10141,14 @@ static int dir_elfresolve(Assembler *asmb, PatEntry *e){
    axx.py の elfrelax_processing() と同じ規則である。 */
 static int dir_elfrelax(Assembler *asmb, PatEntry *e){
     if(!e || strcmp(e->f[0], ".elfrelax") != 0) return 0;
-    return dir_elf_flag(asmb, e, ".elfrelax", &asmb->st.elf_decl_relax);
+    return dir_elf_flag(asmb, e, ".elf::relax", &asmb->st.elf_decl_relax);
 }
 
 /* `.elfbuiltin` — 組み込みのマシン表を土台にするか。
    axx.py の elfbuiltin_processing() と同じ規則である。 */
 static int dir_elfbuiltin(Assembler *asmb, PatEntry *e){
     if(!e || strcmp(e->f[0], ".elfbuiltin") != 0) return 0;
-    return dir_elf_flag(asmb, e, ".elfbuiltin", &asmb->st.elf_decl_builtin);
+    return dir_elf_flag(asmb, e, ".elf::builtin", &asmb->st.elf_decl_builtin);
 }
 
 /* 配列を 1 つ伸ばす（ELF 宣言の表に共通）。 */
@@ -10111,7 +10168,7 @@ static int dir_elfextra(Assembler *asmb, PatEntry *e){
     char *t = elf_decl_trim_dup(e->f[1]);
     char *c = elf_decl_trim_dup(e->f[2]);
     if(!t[0] || !c[0]){
-        axx_diagf(1, 0, " error - .elfextra: two relocation types are required.\n");
+        axx_diagf(1, 0, " error - .elftype::extra: two relocation types are required.\n");
         free(t); free(c);
         return 1;
     }
@@ -10119,7 +10176,7 @@ static int dir_elfextra(Assembler *asmb, PatEntry *e){
     {
         const char *q = e->f[3];
         while(*q==' '||*q=='\t') q++;
-        if(*q && !elf_decl_num(asmb, ".elfextra", e->f[3], 0, 1, &sym)){ free(t); free(c); return 1; }
+        if(*q && !elf_decl_num(asmb, ".elftype::extra", e->f[3], 0, 1, &sym)){ free(t); free(c); return 1; }
     }
     for(int i = 0; i < st->elf_extras_len; i++)
         if(strcmp(st->elf_extras[i].type, t) == 0 && strcmp(st->elf_extras[i].comp, c) == 0){
@@ -10160,7 +10217,7 @@ static int dir_elfdiff(Assembler *asmb, PatEntry *e){
             char *a = elf_decl_trim_dup(e->f[2]);
             char *b = elf_decl_trim_dup(e->f[3]);
             if(!a[0] || !b[0]){
-                axx_diagf(1, 0, " error - .elfdiff: an add type and a subtract type are required.\n");
+                axx_diagf(1, 0, " error - .elftype::diff: an add type and a subtract type are required.\n");
                 free(f1); free(a); free(b);
                 return 1;
             }
@@ -10186,11 +10243,11 @@ static int dir_elfdiff(Assembler *asmb, PatEntry *e){
         free(f1);
     }
     long long w;
-    if(!elf_decl_num(asmb, ".elfdiff", e->f[1], 1, 8, &w)) return 1;
+    if(!elf_decl_num(asmb, ".elf::diff", e->f[1], 1, 8, &w)) return 1;
     char *a = elf_decl_trim_dup(e->f[2]);
     char *b = elf_decl_trim_dup(e->f[3]);
     if(!a[0] || !b[0]){
-        axx_diagf(1, 0, " error - .elfdiff: an add type and a subtract type are required.\n");
+        axx_diagf(1, 0, " error - .elf::diff: an add type and a subtract type are required.\n");
         free(a); free(b);
         return 1;
     }
@@ -10217,12 +10274,12 @@ static int dir_elfencode(Assembler *asmb, PatEntry *e){
     char *f = elf_decl_trim_dup(e->f[2]);
     char *r = elf_decl_trim_dup(e->f[3]);
     if(!t[0] || !f[0]){
-        axx_diagf(1, 0, " error - .elfencode: a relocation type and a function name are required.\n");
+        axx_diagf(1, 0, " error - .elftype::encode: a relocation type and a function name are required.\n");
         free(t); free(f); free(r);
         return 1;
     }
     if(r[0] && strcmp(r, "0") != 0 && strcmp(r, "1") != 0){
-        axx_diagf(1, 0, " error - .elfencode: the third field must be 0 or 1.\n");
+        axx_diagf(1, 0, " error - .elftype::encode: the value after the comma must be 0 or 1.\n");
         free(t); free(f); free(r);
         return 1;
     }
@@ -10260,7 +10317,7 @@ static int dir_elfunaligned(Assembler *asmb, PatEntry *e){
     char *t = elf_decl_trim_dup(e->f[1]);
     char *u = elf_decl_trim_dup(e->f[2]);
     if(!t[0] || !u[0]){
-        axx_diagf(1, 0, " error - .elfunaligned: a relocation type and its unaligned type "
+        axx_diagf(1, 0, " error - .elftype::unaligned: a relocation type and its unaligned type "
                    "are required.\n");
         free(t); free(u);
         return 1;
@@ -10292,7 +10349,7 @@ static int dir_elfrinfo(Assembler *asmb, PatEntry *e){
     const char *f1, *f2; elf_decl_fields(e, &f1, &f2);
     char *f = elf_decl_trim_dup(f1);
     if(!f[0]){
-        axx_diagf(1, 0, " error - .elfrinfo: a function name is required.\n");
+        axx_diagf(1, 0, " error - .elf::rinfo: a function name is required.\n");
         free(f);
         return 1;
     }
@@ -10313,7 +10370,7 @@ static int dir_elfunit(Assembler *asmb, PatEntry *e){
     if(strcmp(t, "byte") == 0) u = 0;
     else if(strcmp(t, "word") == 0) u = 1;
     else {
-        axx_diagf(1, 0, " error - .elfunit: value must be byte or word, got '%s'.\n", t);
+        axx_diagf(1, 0, " error - .elf::unit: value must be byte or word, got '%s'.\n", t);
         free(t);
         return 1;
     }
@@ -10331,7 +10388,7 @@ static int dir_elflink(Assembler *asmb, PatEntry *e){
     char *lk  = elf_decl_trim_dup(e->f[2]);
     char *inf = elf_decl_trim_dup(e->f[3]);
     if(!nm[0]){
-        axx_diagf(1, 0, " error - .elflink: section name is not specified.\n");
+        axx_diagf(1, 0, " error - .elfsection::link: section name is not specified.\n");
         free(nm); free(lk); free(inf);
         return 1;
     }
@@ -10409,7 +10466,7 @@ static int dir_elfcfiinit(Assembler *asmb, PatEntry *e){
     }
     t[k] = '\0';
     if(!t[0]){
-        axx_diagf(1, 0, " error - .elfcfiinit: an instruction is required.\n");
+        axx_diagf(1, 0, " error - .elfcfi::init: an instruction is required.\n");
         free(t);
         return 1;
     }
@@ -10430,12 +10487,12 @@ static int dir_elfcfireg(Assembler *asmb, PatEntry *e){
     char *nm = elf_decl_trim_dup(e->f[1]);
     for(char *q = nm; *q; q++) *q = (char)tolower((unsigned char)*q);
     if(!nm[0]){
-        axx_diagf(1, 0, " error - .elfcfireg: a register name is required.\n");
+        axx_diagf(1, 0, " error - .elfcfi::reg: a register name is required.\n");
         free(nm);
         return 1;
     }
     long long v;
-    if(!elf_decl_num(asmb, ".elfcfireg", e->f[2], 0, 0xFFFF, &v)){ free(nm); return 1; }
+    if(!elf_decl_num(asmb, ".elfcfi::reg", e->f[2], 0, 0xFFFF, &v)){ free(nm); return 1; }
     for(int i = 0; i < st->elf_cfireg_len; i++)
         if(strcmp(st->elf_cfireg[i].name, nm) == 0){
             if(st->elf_cfireg[i].num != (int)v){ st->elf_cfireg[i].num = (int)v; st->elf_decl_gen++; }
@@ -10685,7 +10742,7 @@ static int dir_reloc(Assembler *asmb, PatEntry *e){
     if(!fld_blank(e->f[3])){
         if(!insn_reloc_field_decl(&asmb->st, rtype)){
             axx_diagf(1, 0, " error - .reloc: a field mask needs a type declared with "
-                            ".elffield ('%s').\n", type_str);
+                            "mask= ('%s').\n", type_str);
             return 1;
         }
         if(!elf_decl_u64(asmb, ".reloc", e->f[3], 1, 0xFFFFFFFFFFFFFFFFull, &fmask)) return 1;
@@ -10723,7 +10780,7 @@ static int dir_reloc(Assembler *asmb, PatEntry *e){
             }
             if(!insn_reloc_field_decl(&asmb->st, prt)){
                 axx_diagf(1, 0, " error - .reloc: an extra relocation needs a type declared "
-                                "with .elffield ('%s').\n", pn);
+                                "with mask= ('%s').\n", pn);
                 free(pn); free(lst);
                 return 1;
             }
@@ -18357,7 +18414,7 @@ static int sub_relocs(Assembler *asmb, int level, const VliwSub *d, const int *p
             if(k < 0 || (nk && k != ks[nk - 1] + 1)){
                 snprintf(ebuf, sizeof(ebuf), " error - VLIW: the relocation to '%s' inside a nested bundle "
                          "(%s) must take whole bytes of the bundle word, or a field type "
-                         "(.reloc with .elffield).\n", lname, dname);
+                         "(.reloc with mask=).\n", lname, dname);
                 emsg = ebuf; break;
             }
             ks[nk++] = k;
@@ -18414,7 +18471,7 @@ static int sub_relocs(Assembler *asmb, int level, const VliwSub *d, const int *p
         for(int k = 0; k < xn && !emsg; k++){
             int prt = st->rex[pr - 1].rt[k];
             if(elf_is_anchor_type(st, prt)){
-                snprintf(ebuf, sizeof(ebuf), " error - VLIW: an extra relocation of .reloc with an .elfanchor type "
+                snprintf(ebuf, sizeof(ebuf), " error - VLIW: an extra relocation of .reloc with an anchor type "
                          "cannot be used inside a nested bundle of the second or deeper level (%s).\n", dname);
                 emsg = ebuf; break;
             }
@@ -18573,7 +18630,7 @@ static int sub_probe(Assembler *asmb, const char *dname, const VliwSub *d, uint2
         if(!good || o < 0){
             if(should_report_errors(st))
                 axx_diagf(1, 0, " error - VLIW: the function '%s' of %s must move a relocated byte of the bundle "
-                                "word to one word of its output, or use a field type (.reloc with .elffield).\n",
+                                "word to one word of its output, or use a field type (.reloc with mask=).\n",
                           d->fn, dname);
             free(mfrom); free(mto);
             return 0;
@@ -22198,7 +22255,7 @@ static void line_relocations(AsmState *st, IntVec *objlp){
                                                   (_ts[k] < 0) ? "-" : (k ? "+" : ""), _tn[k]);
                                 if(_w > 0 && (size_t)_w < sizeof(_ex) - _ep) _ep += (size_t)_w;
                             }
-                            axx_diagf(0, 0, " warning - no .elfdiff pair for the difference "
+                            axx_diagf(0, 0, " warning - no diff= pair for the difference "
                                        "'%s'; relocation omitted.\n", _ex);
                         }
                         for(int k = 0; k < _nt; k++) free(_tn[k]);
@@ -22389,7 +22446,7 @@ static void line_relocations(AsmState *st, IntVec *objlp){
                             if(_renc){
                                 uint256_t _ra[2] = { u256_from_u64(_iv), u256_from_i64(_val) };
                                 uint256_t _rnv;
-                                if(elf_call_func(st, ".elfencode", _renc, _ra, 2, &_rnv))
+                                if(elf_call_func(st, ".elftype::encode", _renc, _ra, 2, &_rnv))
                                     _iv = u256_to_u64(_rnv);
                             } else
                                 _iv = (_iv & ~_fmask) | field_deposit(_fmask, _sv);
@@ -22613,7 +22670,7 @@ static void line_relocations(AsmState *st, IntVec *objlp){
 
                 int64_t _addend;
                 {
-                /* 加数はワードで求めてから単位（.elfunit）に直す。 */
+                /* 加数はワードで求めてから単位（.elf::unit）に直す。 */
                 int _is_pcrel = elf_machine_is_pcrel(_mtbl_rm, _rtype);
                     if(_is_pcrel){
                         /* 欄は幅で切られているので、位置が欄の幅を超えると
@@ -23343,7 +23400,7 @@ static uint64_t weo_rinfo(int sym, int rtype, int is_elf64){
     if(g_weo_st && g_weo_st->elf_decl_rinfo){
         uint256_t a[2] = { u256_from_i64(sym), u256_from_i64(rtype) };
         uint256_t v = u256_zero();
-        if(!elf_call_func(g_weo_st, ".elfrinfo", g_weo_st->elf_decl_rinfo, a, 2, &v)) v = u256_zero();
+        if(!elf_call_func(g_weo_st, ".elf::rinfo", g_weo_st->elf_decl_rinfo, a, 2, &v)) v = u256_zero();
         uint64_t x = u256_to_u64(v);
         return is_elf64 ? x : (x & 0xFFFFFFFFu);
     }
@@ -23638,7 +23695,7 @@ static void build_eh_frame(AsmState *st, const ElfMachineInfo *m, int is_elf64, 
             vals[k] = rv;
         }
         if(!ok){
-            axx_diagf(1, 0, " error - .elfcfiinit: cannot use '%s'.\n", t);
+            axx_diagf(1, 0, " error - .elfcfi::init: cannot use '%s'.\n", t);
             free(buf);
             for(int k = 0; k < i; k++) free(init[k].v);
             free(init);
@@ -23831,7 +23888,7 @@ static uint32_t weo_shidx_of(AsmState *st, const char *text, const char *sname, 
     if(strcasecmp(text, ".shstrtab") == 0) return (uint32_t)shstrndx;
     for(int i = 0; i < n_dbg_prog; i++)
         if(strcasecmp(dbg_prog[i].name, text) == 0) return (uint32_t)(dbg_base + 1 + i);
-    axx_diagf(0, 0, " warning - .elflink: %s of '%s': no section named '%s'; written as 0.\n",
+    axx_diagf(0, 0, " warning - .elfsection::link: %s of '%s': no section named '%s'; written as 0.\n",
                what, sname, text);
     return 0;
 }
@@ -24037,7 +24094,7 @@ static void write_elf_obj(AsmState *st, const char *path, int machine){
                     }
                     uint256_t _a[2] = { u256_from_u64(_iv), u256_from_i64(rl->data[ei].addend) };
                     uint256_t _nv256;
-                    if(!elf_call_func(st, ".elfencode", _enc, _a, 2, &_nv256)) continue;
+                    if(!elf_call_func(st, ".elftype::encode", _enc, _a, 2, &_nv256)) continue;
                     uint64_t _nv = u256_to_u64(_nv256);
                     for(int k=0;k<_nw;k++){
                         int _sh = st->bts * (_is_le ? k : (_nw - 1 - k));
@@ -24363,7 +24420,7 @@ static void write_elf_obj(AsmState *st, const char *path, int machine){
     const ElfMachineInfo *_mtbl_dbg = elf_machine_effective(st);
     if(st->gen_debug && st->line_map_len>0 && !_mtbl_dbg->dwarf_abs){
         axx_diagf(0, 0, " warning - DWARF debug info (-g) needs an absolute relocation "
-                   "type for machine %d; declare it with .elfdwarf. Skipping debug "
+                   "type for machine %d; declare it with .elf::dwarf. Skipping debug "
                    "sections.\n", machine);
     }
     if(st->gen_debug && st->line_map_len>0 && _mtbl_dbg->dwarf_abs){
@@ -27482,28 +27539,28 @@ static void check_elfdecls(Assembler *asmb){
     for(int w=1; w<9; w++){
         if(!st->elf_decl_width[w]) continue;
         if(elf_decl_type_in(m->named, st->elf_decl_width[w]) < 0)
-            axx_diagf(0, 0, " warning - .elfwidth: unknown relocation type '%s' for %s; "
+            axx_diagf(0, 0, " warning - .elf::data: unknown relocation type '%s' for %s; "
                        "ignored.\n", st->elf_decl_width[w], m->name);
     }
     if(st->elf_decl_extern && elf_decl_type_in(m->named, st->elf_decl_extern) < 0)
-        axx_diagf(0, 0, " warning - .elfextern: unknown relocation type '%s' for %s; "
+        axx_diagf(0, 0, " warning - .elf::extern: unknown relocation type '%s' for %s; "
                    "ignored.\n", st->elf_decl_extern, m->name);
     if(st->elf_decl_dwarf && elf_decl_type_in(m->named, st->elf_decl_dwarf) < 0)
-        axx_diagf(0, 0, " warning - .elfdwarf: unknown relocation type '%s' for %s; "
+        axx_diagf(0, 0, " warning - .elf::dwarf: unknown relocation type '%s' for %s; "
                    "ignored.\n", st->elf_decl_dwarf, m->name);
     for(int i = 0; i < st->elf_fields_len; i++)
         if(elf_decl_type_in(m->named, st->elf_fields[i].type) < 0)
-            axx_diagf(0, 0, " warning - .elffield: unknown relocation type '%s' for %s; "
+            axx_diagf(0, 0, " warning - .elftype::mask: unknown relocation type '%s' for %s; "
                        "ignored.\n", st->elf_fields[i].type, m->name);
     for(int i = 0; i < st->elf_extras_len; i++){
         if(!elf_extra_first(st, i)) continue;
         if(elf_decl_type_in(m->named, st->elf_extras[i].type) < 0)
-            axx_diagf(0, 0, " warning - .elfextra: unknown relocation type '%s' for %s; "
+            axx_diagf(0, 0, " warning - .elftype::extra: unknown relocation type '%s' for %s; "
                        "ignored.\n", st->elf_extras[i].type, m->name);
         for(int k = i; k < st->elf_extras_len; k++){
             if(strcmp(st->elf_extras[k].type, st->elf_extras[i].type) != 0) continue;
             if(elf_decl_type_in(m->named, st->elf_extras[k].comp) < 0)
-                axx_diagf(0, 0, " warning - .elfextra: unknown relocation type '%s' for %s; "
+                axx_diagf(0, 0, " warning - .elftype::extra: unknown relocation type '%s' for %s; "
                            "ignored.\n", st->elf_extras[k].comp, m->name);
         }
     }
@@ -27512,31 +27569,31 @@ static void check_elfdecls(Assembler *asmb){
         const char *tt[2] = { st->elf_diff_add[w], st->elf_diff_sub[w] };
         for(int k = 0; k < 2; k++)
             if(elf_decl_type_in(m->named, tt[k]) < 0)
-                axx_diagf(0, 0, " warning - .elfdiff: unknown relocation type '%s' for %s; "
+                axx_diagf(0, 0, " warning - .elf::diff: unknown relocation type '%s' for %s; "
                            "ignored.\n", tt[k], m->name);
     }
     for(int i = 0; i < st->elf_diff_t_len; i++){
         const char *tt[3] = { st->elf_diff_t[i].type, st->elf_diff_t[i].add, st->elf_diff_t[i].sub };
         for(int k = 0; k < 3; k++)
             if(elf_decl_type_in(m->named, tt[k]) < 0)
-                axx_diagf(0, 0, " warning - .elfdiff: unknown relocation type '%s' for %s; "
+                axx_diagf(0, 0, " warning - .elftype::diff: unknown relocation type '%s' for %s; "
                            "ignored.\n", tt[k], m->name);
     }
     for(int i = 0; i < st->elf_unaligned_len; i++){
         const char *tt[2] = { st->elf_unaligned[i].type, st->elf_unaligned[i].ua };
         for(int k = 0; k < 2; k++)
             if(elf_decl_type_in(m->named, tt[k]) < 0)
-                axx_diagf(0, 0, " warning - .elfunaligned: unknown relocation type '%s' for %s; "
+                axx_diagf(0, 0, " warning - .elftype::unaligned: unknown relocation type '%s' for %s; "
                            "ignored.\n", tt[k], m->name);
     }
     for(int i = 0; i < st->elf_encodes_len; i++)
         if(elf_decl_type_in(m->named, st->elf_encodes[i].type) < 0)
-            axx_diagf(0, 0, " warning - .elfencode: unknown relocation type '%s' for %s; "
+            axx_diagf(0, 0, " warning - .elftype::encode: unknown relocation type '%s' for %s; "
                        "ignored.\n", st->elf_encodes[i].type, m->name);
     for(int i = 0; i <= st->elf_encodes_len; i++){
         const char *dn, *fn;
-        if(i < st->elf_encodes_len){ dn = ".elfencode"; fn = st->elf_encodes[i].fn; }
-        else if(st->elf_decl_rinfo){ dn = ".elfrinfo"; fn = st->elf_decl_rinfo; }
+        if(i < st->elf_encodes_len){ dn = ".elftype::encode"; fn = st->elf_encodes[i].fn; }
+        else if(st->elf_decl_rinfo){ dn = ".elf::rinfo"; fn = st->elf_decl_rinfo; }
         else break;
         MiniFunc *f = mfv_find(&st->funcs, fn);
         if(!f)
@@ -28002,9 +28059,9 @@ static void print_help(const char *prog){
     printf("  -o OBJ_FILE           Write ELF relocatable object file (.o); class selected\n"
            "                        by -f (default: ELF64)\n");
     printf("  -f {32,64}            ELF class for -o output (default: the pattern file's\n"
-           "                        .elfclass, or the conventional class of the -m machine)\n");
+           "                        .elf::class=, or the conventional class of the -m machine)\n");
     printf("  -m MACHINE            ELF e_machine value (default: the pattern file's\n"
-           "                        .elfmachine, else 62=EM_X86_64)\n");
+           "                        .elf::machine=, else 62=EM_X86_64)\n");
     printf("  -v, --verbose         Verbose: print assembly listing to stdout\n");
     printf("  -V, --text-output     Print the text built from string-template patterns to\n"
            "                        stdout. Under .textmode it writes the same bytes as\n"
@@ -28223,7 +28280,7 @@ int main(int argc, char *argv[]){
         }
         axx_diagf(0, 0, " warning - -m/--machine value %d is not one of the machines axx "
                    "has built-in relocation numbering for (%s); relocation types must "
-                   "come from the pattern file (.elftype / .elfwidth / .elfextern). "
+                   "come from the pattern file (.elftype / .elf data= / extern=). "
                    "References whose type is not declared get no relocation entry, "
                    "rather than a guessed (and wrong) one.\n",
                    st->elf_machine, _known);

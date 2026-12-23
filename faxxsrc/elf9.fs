@@ -72,7 +72,7 @@ variable na-a  variable na-pos  variable na-ns  variable na-j  variable na-p
   iw 0 ?do d0 i + ibn < if ins d0 i + cells + @ else 0 then na-win i cells + ! loop
   na-win iw nb>q { iv }
   na-op @ 2 = if
-    s" .elfencode" na-ea @ na-eu @ iv na-val elf-call-func 0= if false exit then
+    s" .elftype::encode" na-ea @ na-eu @ iv na-val elf-call-func 0= if false exit then
     qn
   else
     iv na-ns @ 3 cells + @ qun qnot qand
@@ -170,7 +170,7 @@ VLIW-MAXBITS cells lazy na-buf
     h-fw @ i + obj-q e-mask qand sh qshl iv qor to iv
   loop
   h-rt @ rtk mt-encode om-find ?dup if
-    dstr@ s" .elfencode" 2swap iv val elf-call-func if qn to iv then
+    dstr@ s" .elftype::encode" 2swap iv val elf-call-func if qn to iv then
   else
     iv h-field-mask qun qnot qand h-field-mask sv field-deposit qun qor to iv
   then
@@ -583,7 +583,7 @@ create sr-nst NESTSZ allot
   f 10 cells + @ 0 ?do
     f 10 cells + i 2* 1+ cells + @ { prt }  f 10 cells + i 2* 2 + cells + @ { poff }
     prt rtk mt-anchor om-find if
-      mb-reset s"  error - VLIW: an extra relocation of .reloc with an .elfanchor type cannot be used inside a nested bundle of the second or deeper level ("
+      mb-reset s"  error - VLIW: an extra relocation of .reloc with an anchor type cannot be used inside a nested bundle of the second or deeper level ("
       mb+ sr-dname mb+ s" )." mb+ mb-get sr-fail unloop exit
     then
     prt field-load drop  g-fm @ { pmask }
@@ -656,7 +656,7 @@ create sr-px 17 cells allot
     sr-d0 @ i + sr-plain-k { k }
     k 0< if true else sr-nk @ if k sr-ks sr-nk @ 1- cells + @ 1+ <> else false then then if
       mb-reset s"  error - VLIW: the relocation to '" mb+ na nu mb+
-      s" ' inside a nested bundle (" mb+ sr-dname mb+ s" ) must take whole bytes of the bundle word, or a field type (.reloc with .elffield)." mb+
+      s" ' inside a nested bundle (" mb+ sr-dname mb+ s" ) must take whole bytes of the bundle word, or a field type (.reloc with mask=)." mb+
       mb-get sr-fail unloop exit
     then
     k sr-ks sr-nk @ cells + !  1 sr-nk +!
@@ -782,7 +782,7 @@ MAXREFS cells lazy pr-from  MAXREFS cells lazy pr-to
       then
     loop
     pr-nd @ 0= pr-x @ 0< or if
-      pr-fn-head s"  must move a relocated byte of the bundle word to one word of its output, or use a field type (.reloc with .elffield)."
+      pr-fn-head s"  must move a relocated byte of the bundle word to one word of its output, or use a field type (.reloc with mask=)."
       mb+ mb-get sr-fail false unloop exit
     then
     pos pr-from i sr-rf0 @ - cells + !  sr-base @ pr-x @ + pr-to i sr-rf0 @ - cells + !

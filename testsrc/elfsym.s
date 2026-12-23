@@ -15,10 +15,10 @@
 ;
 ; and the expected relocations in .text are
 ;
-;   printf     R_MN10300_32   (.elfextern default, 4-byte field)
-;   datum      R_MN10300_24   (.elfwidth::3 -- not a power of two)
-;   datum      R_MN10300_16   (.elfwidth::2)
-;   datum      R_MN10300_8    (.elfwidth::1)
+;   printf     R_MN10300_32   (.elf::extern= default, 4-byte field)
+;   datum      R_MN10300_24   (.elf::data3= -- not a power of two)
+;   datum      R_MN10300_16   (.elf::data2=)
+;   datum      R_MN10300_8    (.elf::data1=)
 ;   sharedbuf  R_MN10300_32   (a common symbol)
 ;   maybe      R_MN10300_32   (a weak reference)
 ;
@@ -49,10 +49,10 @@
 func:
 altentry:
         nop
-        dd      printf                  ; .elfextern -> abs32
-        dt      datum                   ; .elfwidth::3 -> abs24
-        dw      datum                   ; .elfwidth::2 -> abs16
-        db      datum                   ; .elfwidth::1 -> abs8
+        dd      printf                  ; .elf::extern= -> abs32
+        dt      datum                   ; .elf::data3= -> abs24
+        dw      datum                   ; .elf::data2= -> abs16
+        db      datum                   ; .elf::data1= -> abs8
         ret
 func_end:
         .size   func::func_end-func     ; the size of what was just emitted

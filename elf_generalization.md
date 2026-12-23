@@ -160,7 +160,7 @@ ELF の記述は 5 つの宣言で書けます。1 つの型の性質は、そ�
 | `.elftype::<名前>::<番号>[::<幅>][::<性質> ...]` | リロケーション型と、その性質の全部 |
 | `.elfsection::<名前>::<名前=値> ...` | セクションヘッダの属性 |
 | `.elfgroup::<名前>::<署名>::<フラグ>::<メンバー>[,...]` | セクショングループ |
-| `.elfcfi::...`、`.elfcfi::init::<命令>`、`.elfcfi::reg::<レジスタ=番号> ...` | CFI の CIE の欄、初期命令、レジスタ名 |
+| `.elfcfi::<戻り番地の列>::<コード整列>::<データ整列>[::<詰め>]`、`.elfcfi::init::<命令>`、`.elfcfi::reg::<レジスタ=番号> ...` | CFI の CIE の欄、初期命令、レジスタ名 |
 
 ```
 .elf::machine=21 name=PowerPC64 class=64 pcguess=1 data=,addr16,addr32,addr64
@@ -173,10 +173,10 @@ ELF の記述は 5 つの宣言で書けます。1 つの型の性質は、そ�
 
 **`.elf` の名前。** 1 行にいくつ並べても、何行に分けても構いません。
 
-| 名前 | 書くもの | 1 項目の宣言 |
+| 名前 | 書くもの | 前の名前（エラー） |
 |---|---|---|
 | `machine=` `name=` | `e_machine` の番号と、診断に出す名前（`name=` は `machine=` と同じ行に書く） | `.elfmachine` |
-| `class=` `rela=` | `32` / `64`、`1` / `0` | `.elfclass` `.elfrela` |
+| `class=` `rela=` | `32` / `64`、`1`（`rela`）/ `0`（`rel`） | `.elfclass` `.elfrela` |
 | `data=<1>,<2>,<4>,<8>` | 幅 1・2・4・8 バイトのデータの既定の型。空の項目は何も変えず、`0` は「型が無い」 | `.elfwidth` |
 | `data<n>=` | 幅 n（1〜8）の既定の型 | `.elfwidth::<n>` |
 | `extern=` `dwarf=` | 型名の無い `.extern` の型、`-g` の絶対参照の型 | `.elfextern` `.elfdwarf` |
@@ -189,7 +189,7 @@ ELF の記述は 5 つの宣言で書けます。1 つの型の性質は、そ�
 
 **`.elftype` の性質。**
 
-| 性質 | 書くもの | 1 項目の宣言 |
+| 性質 | 書くもの | 前の名前（エラー） |
 |---|---|---|
 | `pc` | PC 相対の型 | `.elftype` の第 5 欄の 1 |
 | `mask=` `offset=` `shift=` `bias=` | 命令語の中の欄（後の 3 つは `mask=` と一緒に書く。省略時 0） | `.elffield` |
@@ -203,45 +203,20 @@ ELF の記述は 5 つの宣言で書けます。1 つの型の性質は、そ�
 番号を書かずに `.elftype::<型>::<性質> ...` とすると、組み込みの表や前の行にある型へ性質だけを
 足します（`.elftype::call26::mask=0x3ffffff shift=2 resolve`。`pc` は番号のある行にだけ書けます）。
 
-**`.elfsection` の名前**は `flags=` `type=` `align=` `entsize=` と、`.elflink` にあたる `link=` `info=` です。
+**`.elfsection` の名前**は `flags=` `type=` `align=` `entsize=` `link=` `info=` です（前の `.elflink` は `link=` `info=`）。
 
 **書き方の決まり。** 並びは空白で区切り、`=` の前後と値の中に空白は置きません。空白のある値は
 `name="My CPU"` のように `"` で囲みます。名前の大小は区別しません。知らない名前や置き場所の違う
-性質は誤りです（*.elftype: unknown or misplaced attribute 'frob'.*）。
+性質は誤りです（*.elftype: unknown or misplaced attribute 'frob'.*）。同じ項目は後に書いた方が勝ちます。
 
-**1 項目ずつの宣言。** まとめ書きは、パターンファイルを読むときに下の表の 1 項目 1 行の宣言へ
-開かれます。意味はまったく同じで、下の表の宣言もそのまま書け、混ぜても構いません。同じ項目は
-後に書いた方が勝ちます。この先の説明と例はまとめ書きの名前で
-書き、見出しの括弧に 1 項目の宣言の名前を添えます。
+**前の書き方。** 1 項目を 1 行に書く前の宣言は使えません。上の表の右の欄の名前と
+`.elfcfiinit` / `.elfcfireg`（いまは `.elfcfi::init` / `.elfcfi::reg`）、`.elftype` の PC 相対の
+数の欄（`::1`。いまは `pc`）、`.elfsection` の値だけの並び（`::6::1`。いまは `flags=6 type=1`）は、
+代わりの書き方を示すエラーになります。
 
-| 宣言 | 決めるもの |
-|---|---|
-| `.elfmachine::<番号>[::<名前>]` | `e_machine` の番号（と診断に出す名前） |
-| `.elfclass::<32>` / `<64>` | ELF クラス |
-| `.elfrela::<1>` / `<0>` | RELA（1、`rela`）か REL（0、`rel`）か |
-| `.elftype::<名前>::<番号>[::<幅>[::<PC相対>]]` | リロケーション型 |
-| `.elfwidth::<バイト幅>::<型>` | その幅の参照に使う既定の型 |
-| `.elfextern::<型>` | `.extern` が型名を書かなかったときの既定の型 |
-| `.elfdwarf::<型>` | `-g` の DWARF が書く絶対参照の型 |
-| `.elfpcguess::<0>` / `<1>` | 幅から推定した絶対型を PC 相対型に取り替えるか |
-| `.elfunaligned::<型>::<代わりの型>` | データの欄がその幅の境界に合わないとき、代わりに使う型 |
-| `.elfheader::<欄名>::<値>` | ELF ヘッダの欄 |
-| `.elfsection::<名前>::<sh_flags>[::<sh_type>[::<整列>[::<要素長>]]]` | セクションヘッダの属性 |
-| `.elflink::<セクション>::<sh_link>[::<sh_info>]` | セクションの `sh_link` / `sh_info` |
-| `.elfgroup::<名前>::<署名>::<フラグ>::<メンバー>[,...]` | セクショングループ |
-| `.elffield::<型>::<マスク>[::<オフセット>[::<シフト>[::<補正>]]]` | 命令フィールド型 |
-| `.elfresolve::<型>` | この型の PC 相対の欄が同じセクションの局所ラベルを指すなら、axx が解決してリロケーションを出さない |
-| `.elfanchor::<型>` | この型の追加の再配置は、行の最初のリロケーションの位置に置く局所シンボルを指す |
-| `.elfencode::<型>::<関数>` | REL で加数を欄へ書き戻す関数 |
-| `.elfextra::<型>::<添える型>[::<シンボル>]` | 同じ位置に添えるリロケーション |
-| `.elfdiff::<幅または型>::<足す型>::<引く型>` | ラベルの和と差を足す型と引く型の組で出す |
-| `.elfrelax::<0>` / `<1>` | リンカがコードを縮めうるか |
-| `.elfrinfo::<関数>` | `r_info` を組む関数 |
-| `.elfunit::<byte>` / `<word>` | 加数とシンボル値の単位 |
-| `.elfbuiltin::<0>` / `<1>` | 組み込みの表を土台にするか |
-| `.elfcfi::<戻り番地の列>::<コード整列>::<データ整列>[::<詰め>]` | CFI の CIE の欄 |
-| `.elfcfiinit::<命令>` | CIE の初期命令 |
-| `.elfcfireg::<名前>::<DWARF 番号>` | CFI の指令に書くレジスタ名 |
+```
+ error - .elfmachine: this form is no longer accepted; write '.elf::machine=' instead.
+```
 
 共通の決まり:
 
@@ -265,7 +240,7 @@ ELF の記述は 5 つの宣言で書けます。1 つの型の性質は、そ�
 命令欄の型には幅を書きます。番号は 1〜2147483647 です。3 つの型を 1 項目で持つ
 複合型（MIPS64）は、3 バイトを詰めた番号で書けます（2.12 節）。
 
-### 2.2 `data=` / `extern=` / `dwarf=`（`.elfwidth` / `.elfextern` / `.elfdwarf`）
+### 2.2 `data=` / `extern=` / `dwarf=`
 
 ```
 .elf::data=abs8,abs16,abs32 extern=abs16 dwarf=abs32
@@ -277,7 +252,7 @@ ELF の記述は 5 つの宣言で書けます。1 つの型の性質は、そ�
 の欄を持つ ISA があるからです（`R_MN10300_24` など）。型に 0 と書くと「その幅には
 型が無い」で、そういう参照にはリロケーションを出しません。
 
-### 2.3 ELF ヘッダの欄（`.elfheader`）
+### 2.3 ELF ヘッダの欄
 
 ```
 .elf::flags=0x2a abiversion=1
@@ -315,7 +290,7 @@ ELF の記述は 5 つの宣言で書けます。1 つの型の性質は、そ�
 - `entsize=` は `sh_entsize` です。`SHF_MERGE`（0x10）のセクションは、リンカが要素の
   幅を知るためにこれを要求します（文字列表なら 1）。
 
-### 2.5 `link=` / `info=` — `sh_link` と `sh_info`（`.elflink`）
+### 2.5 `link=` / `info=` — `sh_link` と `sh_info`
 
 ```
 .elfsection::.meta::flags=0x82 link=.text  /* ALLOC+LINK_ORDER、sh_link -> .text */
@@ -342,7 +317,7 @@ ELF の記述は 5 つの宣言で書けます。1 つの型の性質は、そ�
   メンバーより前に置くことを求めます）。
 - 出力に無いメンバーは警告して読み飛ばし、メンバーが残らないグループは出しません。
 
-### 2.7 `mask=` — 命令フィールド型（`.elffield`）
+### 2.7 `mask=` — 命令フィールド型
 
 ```
 .elftype::<型>::mask=<マスク> [offset=<オフセット>] [shift=<シフト>] [bias=<補正>]
@@ -382,7 +357,7 @@ BL !t :: .call w4(0x48000001|((t-$$)&0x3fffffc))
 AArch64 の組み込みの表は、`call26`、`adrp`、`:lo12:` の型などをこの形で持って
 います。
 
-### 2.8 `encode=` — 書き戻し関数（`.elfencode`）
+### 2.8 `encode=` — 書き戻し関数
 
 ```
 .elftype::<型>::encode=<関数>
@@ -401,7 +376,7 @@ REL のとき、その型の加数をミニ言語の関数で欄へ書き戻し�
 .endfunc
 ```
 
-### 2.9 `extra=` — 添えるリロケーション（`.elfextra`）
+### 2.9 `extra=` — 添えるリロケーション
 
 ```
 .elftype::<型>::extra=<添える型>[,<シンボル>]
@@ -411,7 +386,7 @@ REL のとき、その型の加数をミニ言語の関数で欄へ書き戻し�
 `<シンボル>` が 0（既定）ならシンボル番号 0、1 なら元と同じシンボルです。
 RISC-V の `R_RISCV_RELAX` がこれです。
 
-### 2.10 `diff=` — ラベルの和と差（`.elfdiff`）
+### 2.10 `diff=` — ラベルの和と差
 
 ```
 .elf::diff<幅>=<足す型>,<引く型>
@@ -432,7 +407,7 @@ RISC-V の `R_RISCV_RELAX` がこれです。
 - リンカがコードを縮める機種では、同じセクションの中の差もこの組で出す必要が
   あります。宣言の無い幅のラベルの和と差にはリロケーションを出しません。
 
-### 2.11 `unit=` — 単位（`.elfunit`）
+### 2.11 `unit=` — 単位
 
 | `.elf::unit=` の値 | 加数 | `st_value` / `st_size` |
 |---|---|---|
@@ -442,7 +417,7 @@ RISC-V の `R_RISCV_RELAX` がこれです。
 `r_offset` と `sh_size` は常にバイトです。1 ワードが 8 ビットの機種では両者は同じ
 値になります。
 
-### 2.12 `rinfo=` — `r_info` の形（`.elfrinfo`）
+### 2.12 `rinfo=` — `r_info` の形
 
 ```
 .elf::rinfo=<関数>
@@ -461,13 +436,13 @@ RISC-V の `R_RISCV_RELAX` がこれです。
 `encode=` と `rinfo=` の関数は 2 つの引数を取り、数を返します。そうでなければ
 エラーです。
 
-### 2.13 `pcguess=` / `builtin=`（`.elfpcguess` / `.elfbuiltin`）
+### 2.13 `pcguess=` / `builtin=`
 
 `pcguess=1` は 1.3 節の「絶対型 → PC 相対型」の取り替えを有効にします
 （組み込みの表では m68k が 1）。`builtin=0` は組み込みの表を土台にせず、
 パターンファイルの宣言だけで記述を組みます。
 
-### 2.14 CFI — `.elfcfi` と `.cfi_*`（`.elfcfiinit` / `.elfcfireg`）
+### 2.14 CFI — `.elfcfi` と `.cfi_*`
 
 ソースの `.cfi_*` 指令（GNU as と同じ書き方）から `.eh_frame` を組みます。機種に
 依存する部分はパターンファイルで宣言します。
@@ -496,7 +471,7 @@ RISC-V の `R_RISCV_RELAX` がこれです。
   `window_save`、`negate_ra_state`、`escape`、`personality`、`lsda`、
   `sections`（読み飛ばす）。
 
-### 2.15 `relax=`（`.elfrelax`） — リンカがコードを縮めるか
+### 2.15 `relax=` — リンカがコードを縮めるか
 
 ```
 .elf::relax=<0> / <1>
@@ -523,7 +498,7 @@ dword ext-dat      ->  R_RISCV_ADD32 ext   R_RISCV_SUB32 dat
 それを出す `elfpair.axx` は 1 を宣言しています。`--elfdesc` は宣言されたときだけ
 これを出します。
 
-### 2.16 `resolve`（`.elfresolve`） — その場で解決する分岐
+### 2.16 `resolve` — その場で解決する分岐
 
 ```
 .elftype::<型>::resolve
@@ -562,7 +537,7 @@ REL24・REL14、`mips_isa.axx` は PC16・PC21_S2・PC26_S2・PC19_S2、`riscv64
 `aarch64.axx` は JUMP26・CALL26・CONDBR19・TSTBR14・LD_PREL_LO19・ADR_PREL_LO21
 を解決します。どれも llvm-mc 19 が解決するものと同じです。
 
-### 2.17 `anchor`（`.elfanchor`） — 命令そのものを指すリロケーション
+### 2.17 `anchor` — 命令そのものを指すリロケーション
 
 ```
 .elftype::<型>::anchor
@@ -591,7 +566,7 @@ la a0,ext   ->  auipc a0,0    R_RISCV_PCREL_HI20    ext + 0
 （`%pcrel_lo(label)`）は今までどおりそのラベルを指します。並べる型は `mask=` を
 持つこと、オフセットは 0〜255 です。
 
-### 2.18 `unaligned=`（`.elfunaligned`） — 境界に合わないデータの型
+### 2.18 `unaligned=` — 境界に合わないデータの型
 
 ```
 .elftype::<型>::unaligned=<代わりの型>
@@ -693,7 +668,7 @@ RISC-V(243) です。表の項目は 1.1 節の実効表の項目そのもので
 持っています。
 
 `--elfdesc` は、いま有効な記述（`-m` の機種の表に宣言を重ねた実効表）を、
-`.elf::builtin=0` で始まるまとめ書き（2 節）の宣言として標準出力へ書き出して終わります。
+`.elf::builtin=0` で始まる 2 節の宣言として標準出力へ書き出して終わります。
 
 ```
 $ axx test.axx -m 4 --elfdesc
@@ -749,8 +724,7 @@ axx が出すのは再配置可能オブジェクト（`ET_REL`）です。`bina
 
 ## 8. 例
 
-宣言は 2 節のまとめ書きで書いてあります。同梱のテスト用ファイル（`elfgen.axx` など）は同じ記述を
-1 項目ずつの宣言で書いたもので、出る `.o` は同じです。
+同梱のテスト用ファイル（`elfgen.axx` など）は同じ記述を 1 行に 1 項目ずつ書いたもので、出る `.o` は同じです。
 
 ### 8.1 EM_MSP430 (105) — 表の無い機種
 

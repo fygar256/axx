@@ -66,7 +66,7 @@ decimal
     off 0>= off nw e-bpw @ * + sidx sec-len <= and 0= if exit then
     sidx sec-base off + { a }
     a nw rp-iv-read { iv }
-    s" .elfencode" fa fu iv aq elf-call-func 0= if exit then
+    s" .elftype::encode" fa fu iv aq elf-call-func 0= if exit then
     qn a nw rp-iv-write
     exit
   then

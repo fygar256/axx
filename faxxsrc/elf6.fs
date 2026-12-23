@@ -48,7 +48,7 @@ create px-rt 8 cells allot  create px-off 8 cells allot
             0 false unloop exit
           then
           prt mt-field? if 2drop 2drop else
-            mb-reset s"  error - .reloc: an extra relocation needs a type declared with .elffield ('" mb+ pn pnl mb+ s" ')." mb+ mb-get diag-e
+            mb-reset s"  error - .reloc: an extra relocation needs a type declared with mask= ('" mb+ pn pnl mb+ s" ')." mb+ mb-get diag-e
             0 false unloop exit
           then
           ia at 1+ + iu at - 1- s" .reloc" 0 255 elf-num 0= if drop 0 false unloop exit then { po }
@@ -84,7 +84,7 @@ create px-rt 8 cells allot  create px-off 8 cells allot
   0 { fmask }
   r 3 rf nonblank? if
     rt mt-field? if 2drop 2drop else
-      mb-reset s"  error - .reloc: a field mask needs a type declared with .elffield ('" mb+ ta tu mb+ s" ')." mb+ mb-get diag-e exit
+      mb-reset s"  error - .reloc: a field mask needs a type declared with mask= ('" mb+ ta tu mb+ s" ')." mb+ mb-get diag-e exit
     then
     r 3 rf s" .reloc" 1 -1 elf-num 0= if drop exit then to fmask
   then

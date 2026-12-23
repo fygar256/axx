@@ -1,5 +1,5 @@
-/* elfattr.axx -- ELF 宣言のまとめ書き（マニュアル 3.7.7 節）。elfpair.axx と同じ記述を、 */
-/* `.elf` と、性質を並べた `.elftype` / `.elfsection` / `.elfcfi` で書いたもの。elfpair.s を組むと */
+/* elfattr.axx -- ELF 宣言のまとめ書き（マニュアル 3.7.7 節）。1 行に 1 項目ずつ書いた elfpair.axx と */
+/* 同じ記述を、1 行に並べて書いたもの。elfpair.s を組むと */
 /* elfpair.axx と 1 バイトも違わない .o になる。後ろの「使わない型」は綴りの受け付けだけを見る。 */
 
 .include "../patfile/riscv64.axx"
@@ -8,7 +8,7 @@
 .elf::machine=243 name="RISC-V (attr)" relax=1 diff4=add32,sub32 diff8=add64,sub64
 .elf::CLASS=64 Data=0,0,abs32,abs64 data3=0
 
-/* 性質は番号・幅・PC 相対の欄の後ろのどこからでも始められる */
+/* 性質は番号か幅の後ろから始められる */
 .elftype::relax::51                                       /* R_RISCV_RELAX       */
 .elftype::set6::53::1::mask=0x3f diff=set6,sub6           /* R_RISCV_SET6        */
 .elftype::sub6::52::1                                     /* R_RISCV_SUB6        */
@@ -49,11 +49,11 @@ ADV6 !v :: 0x40|(v&0x3f)
 .elfsection::.meta::flags=0x82 link=.text
 
 /* 使わない型とセクション（--elfdesc に出る） */
-.elftype::x1::200::4::1::mask=0xff00 offset=4 shift=2 bias=-8 resolve encode=enc1,1
+.elftype::x1::200::4::pc mask=0xff00 offset=4 shift=2 bias=-8 resolve encode=enc1,1
 .elftype::x2::201::2::unaligned=x3
 .elftype::x3::202::2::anchor extra=relax,1 extra=x2
 .elftype::203::mask=0xf0
-.elfsection::.s1::0x32::1::align=1 entsize=1
+.elfsection::.s1::flags=0x32 type=1 align=1 entsize=1
 .elfsection::.s2::link=.data info=3
 .elfsection::.s3::flags=2 type=1 link=".my sec"
 .func enc1(f, a)

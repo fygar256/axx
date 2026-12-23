@@ -9,8 +9,8 @@
 ;    ADD_ABS_LO12_NC, LDST8/32/64/128_ABS_LO12_NC, LD_PREL_LO19,
 ;    MOVW_UABS_G*, ADR_GOT_PAGE, LD64_GOT_LO12_NC.
 ; 2. A branch, adr or literal ldr to a local label of the same section is
-;    resolved here with no relocation (.elfresolve; adr through
-;    .elfencode). adrp and :lo12: keep theirs, and so does a global target.
+;    resolved here with no relocation (resolve; adr through
+;    encode=). adrp and :lo12: keep theirs, and so does a global target.
 ; 3. Data: .quad / .word / .hword take ABS64 / ABS32 / ABS16, and a value
 ;    written as label-$$, or as a label minus a label of this section,
 ;    takes PREL64 / PREL32 / PREL16.

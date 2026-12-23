@@ -2,10 +2,10 @@
 ; every operand type that can hold a symbol, against an external one.
 ; The relocation entries (offset, type, symbol, addend) and the bytes
 ; are those of llvm-mc 19 for the same source.  The call and the branch
-; to the local label loc at the end are resolved in place (.elfresolve),
+; to the local label loc at the end are resolved in place (resolve),
 ; as llvm-mc does, though this file never writes .section .text.  The
 ; XWORD at .data+12 is not 8 byte aligned and takes R_SPARC_UA64, as
-; llvm-mc writes (.elfunaligned in sparc.axx).
+; llvm-mc writes (unaligned= in sparc.axx).
 ;
 ;   axx sparc.axx sparc_reloc.s -o out.o
 

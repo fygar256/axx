@@ -97,11 +97,11 @@ caxx $P/sparc.axx $S/bf_sparc.s -o b155 2>/dev/null
 caxx $P/z80.axx $TS/regresself.s -o b156 2>&1 | grep -v '^elf: ' > b156e
 caxx $TP/regress.axx $TS/regresscr.s -v > b157
 # PowerPC64: DS / DQ 形式の欄（.reloc の第 4 欄）と、label-$$ と書いた PC 相対の
-# データ（.elfpcguess）。-o の ELF で比べる。両方のバイト順。
+# データ（pcguess=）。-o の ELF で比べる。両方のバイト順。
 caxx $P/ppc64.axx $TS/ppc64_reloc2.s -o b158
 caxx $P/ppc64le.axx $TS/ppc64_reloc2.s -o b159
 # RISC-V: la / lla と大域ロード・ストアの PCREL の対（.reloc の第 5・6 欄とアンカー）、
-# label-$$ と書いた PC 相対のデータ、セクションをまたぐラベル差（.elfrelax::0）。
+# label-$$ と書いた PC 相対のデータ、セクションをまたぐラベル差（relax=0）。
 caxx $P/riscv64full.axx $TS/riscv64full_reloc2.s -o b160
 caxx $P/riscv64.axx $TS/riscv64_reloc2.s -o b161
 # MIPS: la / dla の追加の再配置（HI16+LO16、HIGHEST+HIGHER+HI16+LO16）と PC 相対の
@@ -109,20 +109,20 @@ caxx $P/riscv64.axx $TS/riscv64_reloc2.s -o b161
 caxx $P/mips.axx $TS/mips_reloc2.s -o b162
 caxx $P/mips64el.axx $TS/mips64_reloc2.s -o b163
 # SPARC: ラベルの set / setx（.islabel と追加の再配置）、セクション内の分岐の解決
-# （.elfresolve）、PC 相対のデータ（R_SPARC_DISP*）。
+# （resolve）、PC 相対のデータ（R_SPARC_DISP*）。
 caxx $P/sparc.axx $TS/sparc_reloc2.s -o b164
 # -b で、先頭でないセクション（入り直した後も）にある分岐の変位。
 caxx $P/x86_64.axx $TS/bsection.s -b b165
-# AArch64: 命令とデータの再配置、セクション内の分岐の解決（.elfresolve / .elfencode）。
+# AArch64: 命令とデータの再配置、セクション内の分岐の解決（resolve / encode=）。
 caxx $P/aarch64.axx $TS/aarch64_reloc.s -o b166
 # x86-64: CALL / JMP / Jcc の近い形と短い形、RIP 相対の参照、絶対アドレッシングの
 # MOV ストア。セクション内の局所ラベルは解決し、外部・大域は PLT32 / PC32 / PC8
-# を持つ（.elfresolve）。両パターンファイルで確かめる。
+# を持つ（resolve）。両パターンファイルで確かめる。
 caxx $P/x86_64.axx $TS/x86_64_reloc.s -o b167
 caxx $P/x86_64m.axx $TS/x86_64_reloc.s -o b168
 # 式・因子のあるべきところに式・因子が無い行は当たらず、.passthru で素通しされる。
 caxx $TP/exprmiss.axx $TS/exprmiss.s -V -b b169 > b169t
-# --elfdesc の .elfanchor と .elfresolve の並び（RISC-V は両方を宣言する）。
+# --elfdesc の anchor と resolve の並び（RISC-V は両方を宣言する）。
 caxx $P/riscv64full.axx --elfdesc > b170
 # x86-64: R8-R15 の REX（[disp+index]・CR / DR・VMREAD / VMWRITE・PEXTR*・MOVDG / MOVQG）。
 # 両パターンファイルで。
@@ -378,13 +378,15 @@ caxx $P/x86_64.axx $TS/refrtype.s -o b386
 caxx $P/x86_64.axx $TS/refrtype.s -b b387
 caxx $TP/refrtype.axx $TS/refrtypep.s -o b388
 caxx $P/x86_64.axx $TS/refrtype_err.s -o b389 2> b389e
-# ELF 宣言のまとめ書き（.elf と性質を並べた .elftype など）。392 は 1 項目ずつ書いた elfpair.axx の
-# ELF（caxx 側）と、まとめて書いた elfattr.axx の ELF（paxx 側）を比べる。
+# ELF 宣言のまとめ書き（.elf と性質を並べた .elftype など）。392 は 1 行に 1 項目ずつ書いた elfpair.axx の
+# ELF（caxx 側）と、1 行に並べて書いた elfattr.axx の ELF（paxx 側）を比べる。
 caxx $TP/elfattr.axx $TS/elfpair.s -o b390
 caxx $TP/elfattr.axx --elfdesc > b391
 caxx $TP/elfpair.axx $TS/elfpair.s -o b392
 caxx $TP/elfattr_err.axx $TS/elfattr_err.s -o b393 2> b393e
 caxx $TP/elfextra.axx --elfdesc > b394
+# もう書けない ELF 宣言（前の 1 項目ずつの書き方）の誤り。
+caxx $TP/elfold_err.axx $TS/elfattr_err.s -o b395 2> b395e
 
 # 中核 16 組を他のオプションでも突き合わせる。-b だけでは ELF 出力・DWARF・
 # リスティング・テキスト出力の経路が一度も比較されない。
@@ -798,6 +800,7 @@ paxx $TP/elfattr.axx --elfdesc > a391
 paxx $TP/elfattr.axx $TS/elfpair.s -o a392
 paxx $TP/elfattr_err.axx $TS/elfattr_err.s -o a393 2> a393e
 paxx $TP/elfextra.axx --elfdesc > a394
+paxx $TP/elfold_err.axx $TS/elfattr_err.s -o a395 2> a395e
 
 paxx $P/4004.axx $S/4004.s -o a31
 paxx $P/z80.axx $S/z80.s -o a32
@@ -1167,6 +1170,7 @@ check a391 b391
 check a392 b392
 check a393e b393e
 check a394 b394
+check a395e b395e
 
 if [ $FAIL -eq 0 ]; then
     echo "test all passed"

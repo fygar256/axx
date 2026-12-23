@@ -3,7 +3,7 @@
 ;
 ; Every relocation below is REL: the addend is written back into the
 ; instruction field, shifted and biased as the pattern file's
-; `.elffield` says. The words to expect are those GNU as and llvm-mc
+; `mask=` says. The words to expect are those GNU as and llvm-mc
 ; write for the same code:
 ;
 ;   bl  ext        eb fffffe   R_ARM_CALL         (-8) >> 2

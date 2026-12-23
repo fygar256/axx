@@ -479,15 +479,15 @@ outer bundle's rule, and its write-back record gains that outer level.
   template, so the default position is the bundle's address plus the slot
   number.
 - The references inside a nested bundle are moved into its word. A field type
-  (a `.reloc` type with `.elffield`) sits at the start of the word (as llvm-mc
+  (a `.reloc` type with `mask=`) sits at the start of the word (as llvm-mc
   puts `R_HEX_6_X` and the like on a sub-instruction of a Hexagon duplex), and
   its relocation record keeps the slot masks and word positions of every level
   and the field's window in the instruction. The field is read and written by
   taking the slot's instruction bytes out of the word level by level, working
   on the window as for an ordinary instruction, and depositing them back. So
-  RELA clearing, REL addend write-back, `.elfresolve` and `.elfencode` all
+  RELA clearing, REL addend write-back, `resolve` and `encode=` all
   work, whatever the word's width (up to 256 bits). The field must lie within
-  the instruction's bits. The `.elffield` offset is taken as the distance from
+  the instruction's bits. `offset=` is taken as the distance from
   the head of the instruction to the field, and an extra relocation of
   `.reloc`, `type@k`, sits k − offset bytes from the start of the word, that
   is, on a word the function puts before the word (the extender word of a
@@ -506,7 +506,7 @@ outer bundle's rule, and its write-back record gains that outer level.
   values before the call) and finds where each bit goes in the output. A field
   type sits at the start of the run of output words that holds the field, and
   the record gains an outer level that is "the list of positions picking the
-  field's bits out of the output" (REL, RELA, `.elfresolve` and `.elfencode`
+  field's bits out of the output" (REL, RELA, `resolve` and `encode=`
   read and write through it). A reference without a type moves only when one
   word of the bundle word goes unchanged to one word of the output. A function
   that does not move each bit of a field to exactly one bit (two places, or
@@ -588,7 +588,7 @@ Every pair (4,932 packets) has been checked byte by byte against llvm-mc 19
 | `vliwsubr.axx`, `vliwsubrf.axx` | `vliwsubr.s`, `vliwsubr_err.s` | relocations inside a nested bundle (`-o`; without and with a function) and their errors |
 | `itanium.axx` | `itanium*.s` | IA-64 bundles (checked against gas) |
 | `vliwsubx.axx` | `vliwsubx.s`, `vliwsubx_err.s` | extra relocations of `.reloc` inside a nested bundle (on a word the function puts before the word; `-o`) and their errors |
-| `vliwsubw.axx`, `vliwsubwr.axx` | `vliwsubw.s` | `-o` fields inside nested bundles: a 128-bit word, `.elfencode` and `.elfresolve` types, an extra relocation of the second level (RELA and REL) |
+| `vliwsubw.axx`, `vliwsubwr.axx` | `vliwsubw.s` | `-o` fields inside nested bundles: a 128-bit word, `encode=` and `resolve` types, an extra relocation of the second level (RELA and REL) |
 | `vliwwidth.axx`, `vliwwidthn.axx` | `vliwwidth.s`, `vliwwidth_err.s`, `vliwwidthn.s`, `vliwwidthn_err.s` | slots of different widths (`.vliwlayout` and `.vliwsub`) and their errors |
 | `vliwmany.axx` | `vliwmany.s` | more than 16 slots (20) |
 | `vliwlate.axx` | `vliwsub.s` | a pattern file with the VLIW declarations after the ordinary instruction lines |

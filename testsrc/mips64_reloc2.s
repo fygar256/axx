@@ -9,7 +9,7 @@
 ; Data written as label-$$, or as a label minus a label of this
 ; section, is R_MIPS_PC32, or for 8 bytes the composite R_MIPS_PC32 /
 ; R_MIPS_64. A branch to a local label of the same section is resolved
-; here with no relocation (.elfresolve). The words and the relocation
+; here with no relocation (resolve). The words and the relocation
 ; entries are those of llvm-mc
 ; 19 (a local label named by its own symbol), and the image linked with
 ; ld.lld is the same.

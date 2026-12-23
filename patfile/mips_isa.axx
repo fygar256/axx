@@ -167,7 +167,7 @@
 /* (the extra relocations of .reloc). Data written as label-$$, or as a
 /* label minus a label of the section being assembled (word ext-$$,
 /* word ext-dat), is PC-relative: R_MIPS_PC32, and for 8 bytes on n64
-/* the composite R_MIPS_PC32 / R_MIPS_64 (.elfpcguess). li of a label
+/* the composite R_MIPS_PC32 / R_MIPS_64 (.elf::pcguess=). li of a label
 /* and dla under o32 still compute the address themselves and carry no
 /* relocation; in an object write lui %hi / addiu %lo.
 /*

@@ -72,15 +72,15 @@ above.
 All three are intended to produce **byte-identical output** for the same input.
 The bundled pattern files, test sources and the `test1` script exist to check
 exactly that for Paxx and Caxx: `test1` assembles all two hundred and
-sixty-six bundled pattern/source pairs with both and `cmp`s the results, three
-hundred and ninety-six runs on each side. Besides the `-b` images it compares the translated
+sixty-seven bundled pattern/source pairs with both and `cmp`s the results, three
+hundred and ninety-seven runs on each side. Besides the `-b` images it compares the translated
 text of `-V` (the `.textmode` pairs, `exprmiss.axx`, `regress.axx`), the `.echo`
 lines written to standard error (`echo.axx`, `ministr.axx`), the diagnostics of
 the `_err.s` files and of the regression tests, the ELF objects of the
 relocation tests and the `--elfdesc` output. The sixteen core pairs are run
 under `-o`, `-m 3 -f 32 -o`, `-g -o`, `-v` and `-V` as well, so the ELF32 and
 ELF64 objects, the DWARF, the listing and the text output are compared too, for
-four hundred and thirty-five comparisons in all. Appendix B lists them.
+four hundred and thirty-six comparisons in all. Appendix B lists them.
 
 Faxx is not run by `test1`. Where this manual says "both implementations" it
 means Paxx and Caxx, the pair `test1` checks; Faxx follows the same rules,
@@ -1871,7 +1871,7 @@ la  $t1,ext+0x12348   ->  3c09 0001  R_MIPS_HI16  ext   (o32, REL: the rounded u
 dla $t0,ext           ->  R_MIPS_HIGHEST / HIGHER / HI16 / LO16  ext + 0   (n64, words 0 4 12 20)
 ```
 
-**`anchor` — a relocation that points at the instruction itself (`.elfanchor`).**
+**`anchor` — a relocation that points at the instruction itself.**
 An extra relocation of a type declared with `anchor` does not name the
 symbol: it names a local symbol axx places where the row's first relocation is,
 and its addend is the type's bias alone. This is the RISC-V `auipc` pair. The
@@ -1989,7 +1989,7 @@ on the line of that type.
 | `.elftype::<name>::<number>[::<width>][::<attribute> ...]` | a relocation type and all its attributes |
 | `.elfsection::<name>::<name=value> ...` | the attributes of a section header |
 | `.elfgroup::<name>::<signature>::<flags>::<member>[,...]` | a section group |
-| `.elfcfi::...`, `.elfcfi::init::<instruction>`, `.elfcfi::reg::<register=number> ...` | the CIE fields of the CFI, its initial instructions, register names |
+| `.elfcfi::<RA column>::<code align>::<data align>[::<padding>]`, `.elfcfi::init::<instruction>`, `.elfcfi::reg::<register=number> ...` | the CIE fields of the CFI, its initial instructions, register names |
 
 ```
 .elf::machine=21 name=PowerPC64 class=64 pcguess=1 data=,addr16,addr32,addr64
@@ -2002,10 +2002,10 @@ on the line of that type.
 
 **The names of `.elf`.** Put any number on a line, over any number of lines.
 
-| Name | What it writes | Single-item declaration |
+| Name | What it writes | Former name (an error) |
 |---|---|---|
 | `machine=` `name=` | the `e_machine` number and the name used in diagnostics (`name=` goes on the line of `machine=`) | `.elfmachine` |
-| `class=` `rela=` | `32` / `64`, `1` / `0` | `.elfclass` `.elfrela` |
+| `class=` `rela=` | `32` / `64`, `1` (`rela`) / `0` (`rel`) | `.elfclass` `.elfrela` |
 | `data=<1>,<2>,<4>,<8>` | the default types of data 1, 2, 4 and 8 bytes wide; an empty item changes nothing, `0` means "no type" | `.elfwidth` |
 | `data<n>=` | the default type for width n (1-8) | `.elfwidth::<n>` |
 | `extern=` `dwarf=` | the type of `.extern` with no type name, the absolute type of `-g` | `.elfextern` `.elfdwarf` |
@@ -2019,7 +2019,7 @@ of the class's width (4 bytes for 32, 8 for 64), that type is also the default o
 
 **The attributes of `.elftype`.**
 
-| Attribute | What it writes | Single-item declaration |
+| Attribute | What it writes | Former name (an error) |
 |---|---|---|
 | `pc` | the type is PC-relative | a 1 in the fifth field of `.elftype` |
 | `mask=` `offset=` `shift=` `bias=` | the field within the instruction (the last three go with `mask=`; 0 when left out) | `.elffield` |
@@ -2034,49 +2034,24 @@ of the class's width (4 bytes for 32, 8 for 64), that type is also the default o
 the built-in table or of an earlier line
 (`.elftype::call26::mask=0x3ffffff shift=2 resolve`; `pc` needs a line with the number).
 
-**The names of `.elfsection`** are `flags=` `type=` `align=` `entsize=`, and
-`link=` `info=` for what `.elflink` writes.
+**The names of `.elfsection`** are `flags=` `type=` `align=` `entsize=`
+`link=` `info=` (the last two were `.elflink`).
 
 **Spelling.** Items are separated by blanks, with no blank around `=` or inside a
 value; a value with blanks is quoted, as in `name="My CPU"`. Names are
 case-insensitive. An unknown name or an attribute in the wrong place is an error
-(*.elftype: unknown or misplaced attribute 'frob'.*).
+(*.elftype: unknown or misplaced attribute 'frob'.*). For the same item the later one
+wins.
 
-**One item at a time.** While the pattern file is read, these lines are opened
-into the single-item declarations of the table below. The meaning is exactly the
-same; the declarations below may still be written as they are, and the two may be
-mixed. For the same item the later one wins. The rest of the text
-and the examples use the compact names, with the single-item declaration in
-parentheses where an item is introduced.
+**The former declarations.** The older declarations, one item to a line, can no
+longer be written. The names in the right-hand columns above, `.elfcfiinit` /
+`.elfcfireg` (now `.elfcfi::init` / `.elfcfi::reg`), the numeric PC-relative
+field of `.elftype` (`::1`, now `pc`) and the bare values of `.elfsection`
+(`::6::1`, now `flags=6 type=1`) are errors that name the form to write.
 
-| Declaration | What it sets |
-|---|---|
-| `.elfmachine::<number>[::<name>]` | the `e_machine` number (and the name used in diagnostics) |
-| `.elfclass::<32>` / `<64>` | the ELF class (ELF32 / ELF64) |
-| `.elfrela::<1>` / `<0>` | RELA (1, also spelled `rela`) or REL (0, `rel`) |
-| `.elftype::<name>::<number>[::<width>[::<pc-relative>]]` | a relocation type (section 3.7.6) |
-| `.elfwidth::<bytes>::<type>` | the default type for a reference of that width |
-| `.elfextern::<type>` | the default type for `.extern` with no type name |
-| `.elfdwarf::<type>` | the absolute type the `-g` DWARF output uses |
-| `.elfheader::<field>::<value>` | a field of the ELF header |
-| `.elfsection::<name>::<sh_flags>[::<sh_type>[::<align>[::<entsize>]]]` | the attributes of a section header |
-| `.elffield::<type>::<mask>[::<offset>[::<shift>[::<bias>]]]` | an instruction-field relocation type (below, "Instruction-field types") |
-| `.elfpcguess::<0>` / `<1>` | whether a width-guessed absolute type is swapped for a PC-relative one (section 3.7.9) |
-| `.elfrelax::<0>` / `<1>` | whether the linker may shrink code, which keeps label differences inside a section as relocations (section 3.7.10) |
-| `.elfanchor::<type>` | an extra relocation of `.reloc` of this type names a local symbol on the row's first relocation (section 3.7.5) |
-| `.elfresolve::<type>` | a field of this PC-relative type that refers to a local label of the same section is resolved by axx, with no relocation (below) |
-| `.elfunaligned::<type>::<unaligned type>` | the type used in place of this one when a data field's offset in its section is not a multiple of its width (section 3.7.9) |
-| `.elfbuiltin::<0>` / `<1>` | whether the built-in table is the base (section 3.7.9) |
-| `.elfextra::<type>::<companion>[::<symbol>]` | a relocation added at the same offset (section 3.7.10) |
-| `.elfdiff::<width or type>::<add type>::<subtract type>` | sums and differences of labels as add/subtract relocations (section 3.7.10) |
-| `.elfcfi::<RA column>::<code align>::<data align>[::<padding>]` | the CIE fields of the CFI (`.eh_frame`) (section 3.7.11) |
-| `.elfcfiinit::<instruction>` | an initial instruction of the CIE (section 3.7.11) |
-| `.elfcfireg::<name>::<DWARF number>` | a register name for the `.cfi_*` directives (section 3.7.11) |
-| `.elfencode::<type>::<function>[::<0\|1>]` | the function that writes a REL addend back into its field (section 3.7.10) |
-| `.elfrinfo::<function>` | the function that lays out `r_info` (section 3.7.10) |
-| `.elfunit::<byte>` / `<word>` | the unit of addends and symbol values (section 3.7.10) |
-| `.elfgroup::<name>::<signature>::<flags>::<member>[,...]` | a section group (section 3.7.10) |
-| `.elflink::<section>::<sh_link>[::<sh_info>]` | the `sh_link` / `sh_info` of a section (section 3.7.10) |
+```
+ error - .elfmachine: this form is no longer accepted; write '.elf::machine=' instead.
+```
 
 - Every declaration is a difference *laid over* the built-in table selected with
   `-m`. On a machine that is in the table, only what you write is replaced — so
@@ -2095,11 +2070,10 @@ parentheses where an item is introduced.
   collected once the pattern file has been read, so a declaration below its
   first use still resolves.
 - A number field holds one constant expression. Text left over after it
-  (`machine=0x3e,1`, or the single-item `.elfmachine::164 junk`) or a missing operand (`1+`)
-  makes the field an error (*.elfmachine: value must be an integer in
+  (`machine=0x3e,1`, `machine="164 junk"`) or a missing operand (`1+`)
+  makes the field an error (*.elf::machine: value must be an integer in
   0..65535, got '164 junk'.*), as an out-of-range value does; the rest used to
-  be dropped silently. An error in a compact line is reported under the name of the
-  single-item declaration it opens into.
+  be dropped silently.
 
 **How they relate to `-m` and `-f`.** With no `-m`, the number from
 `machine=` is the target; with `-m`, that wins (so one pattern file can be
@@ -2114,7 +2088,7 @@ built-in table warns about exactly this. The `-g` DWARF sections are likewise
 written only when the absolute type is known, from `dwarf=` or the built-in
 table.
 
-**The ELF header fields (`.elfheader`).** Written as in `.elf::flags=0x2a abiversion=1`.
+**The ELF header fields.** Written as in `.elf::flags=0x2a abiversion=1`.
 
 | Name in `.elf` | ELF header field | Default | Range |
 |---|---|---|---|
@@ -2183,7 +2157,7 @@ read the contents. It is 4 rather than 8 even for ELF64 because a note's
 The bundled `elfsec.axx` / `elfsec.s` are a worked example; `elfsec.s` writes a
 note `readelf -n` can read, so the alignment can be checked.
 
-**Instruction-field types — `mask=` (`.elffield`).**
+**Instruction-field types — `mask=`.**
 
 ```
 .elftype::<type>::mask=<mask> [offset=<offset>] [shift=<shift>] [bias=<bias>]
@@ -2259,7 +2233,7 @@ A `.extern` written without a type name does not override the type `.reloc`
 gives an instruction field: only a type the source wrote (`.extern ext::abs64`)
 counts as "the source file" in the priority of section 3.7.8.
 
-**Resolved in place — `resolve` (`.elfresolve`).**
+**Resolved in place — `resolve`.**
 
 ```
 .elftype::<type>::resolve
@@ -2398,13 +2372,13 @@ the ELF has no branch on the machine number.
 | instruction-field types (AArch64) | `mask=` of `.elftype` |
 | the absolute-to-PC-relative guess (m68k) | `.elf::pcguess=` |
 
-**`.elf::builtin=<0|1>` (`.elfbuiltin`).** Writing 0 leaves the built-in table out even when the
+**`.elf::builtin=<0|1>`.** Writing 0 leaves the built-in table out even when the
 `-m` number has one, so the description is made of the pattern file's
 declarations alone. The default 1 lays the declarations over the table
 (section 3.7.7). Use it for a closed description that no type of the table can
 leak into.
 
-**`.elf::pcguess=<0|1>` (`.elfpcguess`).** With 1, a reference in a field that `.reloc` does not
+**`.elf::pcguess=<0|1>`.** With 1, a reference in a field that `.reloc` does not
 type is recognised as PC-relative in two ways:
 
 - **By the spelling.** An operand written as a label minus `$$` plus a constant
@@ -2441,7 +2415,7 @@ Either way the PC-relative type is a data type: a type with a `mask=` (an
 instruction field, such as RISC-V's `R_RISCV_BRANCH`, which is PC-relative and
 4 bytes wide too) is never chosen.
 
-**`.elftype::<type>::unaligned=<unaligned type>` (`.elfunaligned`).** In a field `.reloc` does not type
+**`.elftype::<type>::unaligned=<unaligned type>`.** In a field `.reloc` does not type
 (data), when the type decided is this one and the field's offset in its section
 is not a multiple of the field's width, the unaligned type is used instead. It
 is for machines with relocation types for unaligned places: `sparc.axx` gives
@@ -2468,7 +2442,7 @@ and `riscv64full.axx` for the `ADD` / `SUB` pairs, and `mips_isa.axx` for
 
 **`--elfdesc`.** Prints the description in effect — the built-in table of the
 `-m` machine with the pattern file's declarations laid over it — to standard
-output in the compact form of section 3.7.7, headed by `.elf::builtin=0`, and stops without
+output as the declarations of section 3.7.7, headed by `.elf::builtin=0`, and stops without
 assembling. No source file is needed.
 
 ```
@@ -2524,7 +2498,7 @@ count addresses in words.
 | `.elfgroup::<name>::<signature>::<flags>::<member>[,<member>...]` | a section group (`SHT_GROUP`) |
 | `.elfsection::<section>::link=<sh_link> [info=<sh_info>]` | the `sh_link` and `sh_info` of a section header |
 
-**`extra=` — a companion relocation (`.elfextra`).** Each time a relocation of `<type>` is
+**`extra=` — a companion relocation.** Each time a relocation of `<type>` is
 written, `<companion>` follows it at the same `r_offset` with addend 0. With
 `<symbol>` 0 (the default) the companion's symbol index is 0; with 1 it is the
 same symbol. RISC-V's `R_RISCV_RELAX` on a `call` is one: seeing it, the linker
@@ -2535,7 +2509,7 @@ may shrink `auipc`+`jalr` into a `jal`. A type may have several.
 .elftype::call::extra=relax  /* call ext -> R_RISCV_CALL_PLT ext, R_RISCV_RELAX */
 ```
 
-**`diff=` — sums and differences of labels (`.elfdiff`).** A reference whose value is
+**`diff=` — sums and differences of labels.** A reference whose value is
 labels added and subtracted, such as `dword a-b`, gets at the same offset, when
 `diff<width>=` of `.elf` is declared for its width:
 
@@ -2592,7 +2566,7 @@ companion puts two or more entries at the same `r_offset`. Under REL only the
 first entry at an offset writes its addend back into the field, so that the
 others' 0 does not wipe it out.
 
-**`encode=` — a write-back function (`.elfencode`).** Under REL the addend is put back into
+**`encode=` — a write-back function.** Under REL the addend is put back into
 the field. For a run of bits `mask=`, `shift=` and `bias=` are enough,
 but not every field is one:
 
@@ -2638,7 +2612,7 @@ passed must lie in 0 to 28) and that the target is aligned.
 .elftype::pcr_s21::4::4::mask=0x0fffff80 shift=2 resolve encode=pce21,1
 ```
 
-**`rinfo=` — the layout of `r_info` (`.elfrinfo`).** By default an ELF64 `r_info` is
+**`rinfo=` — the layout of `r_info`.** By default an ELF64 `r_info` is
 `(symbol index << 32) | type` and an ELF32 one `(symbol index << 8) | type`.
 MIPS64 follows the symbol index with three one-byte types (`type3` / `type2` /
 `type`), so read little-endian the type is in the top byte. The function of
@@ -2659,7 +2633,7 @@ The function must take two arguments and return a number. A function that does
 not exist, or takes a different number of arguments, is an error once the
 pattern file has been read.
 
-**`unit=` — the unit of addends and symbol values (`.elfunit`).** On a machine whose
+**`unit=` — the unit of addends and symbol values.** On a machine whose
 words are not 8 bits (`.bits`, section 3.10) axx counts addresses in words.
 ELF's `r_offset` and `sh_size` are always bytes, but which unit the addends and
 the symbol values are in is the machine ABI's choice.
@@ -2671,7 +2645,7 @@ the symbol values are in is the machine ABI's choice.
 
 On a machine with 8-bit words both give the same values.
 
-**`relax=` — whether the linker shrinks code (`.elfrelax`).** With 1 (the default when a
+**`relax=` — whether the linker shrinks code.** With 1 (the default when a
 `diff=` is declared) the linker may relax the code, so every label difference
 is written as its add/subtract relocations, even one inside a section, and the
 CFI of section 3.7.11 is written with relocated advances. With 0 (the default
@@ -2709,7 +2683,7 @@ linker folds with others of the same signature, as with COMDAT (flags 1,
 - A member that is not in the output is skipped with a warning; a group with no
   member left is not written.
 
-**`link=` / `info=` — `sh_link` and `sh_info` (`.elflink`).** Two more fields of an
+**`link=` / `info=` — `sh_link` and `sh_info`.** Two more fields of an
 `.elfsection` line (section 3.7.7): for a `SHF_LINK_ORDER` (0x80) section pointing
 at its related section, for instance. A value is a section name (an output
 section, a `.rela.*` / `.rel.*`, `.symtab`, `.strtab`, `.shstrtab` or a `-g`
@@ -6811,7 +6785,7 @@ Diagnostics raised by the assembler itself:
 | A nested-bundle separator of a level with no declaration (`!!&(2)` without `.vliwsub2`, for one; section 4.4) | *'!!&(2)' joins the instructions of a nested bundle of level 2, but the pattern file has no .vliwsub2.* |
 | The k of `variable[k]` in a template expression or an instruction inside a bundle is outside the bundle's instructions, or `]` is missing (section 4.2) | *'...[k]' in the template is out of range ...* / *'...[k]' is out of range ...* / *'...[': missing ']'.* |
 | A reference without a field type inside a nested bundle does not move to a whole byte of the word (section 4.7) | *the relocation to '...' inside a nested bundle (.vliwsub) must take whole bytes of the bundle word, or a field type ...* |
-| A field type inside a nested bundle goes beyond the instruction, an extra relocation of `.reloc` outside the function's output, or an `anchor` type for an extra relocation of a second or deeper level (section 4.7) | *the field of the relocation to '...' goes beyond the instruction ...* / *the extra relocation of .reloc to '...' ... must fall on the words that the function '...' puts before the bundle word* / *an extra relocation of .reloc with an .elfanchor type cannot be used inside a nested bundle of the second or deeper level ...* |
+| A field type inside a nested bundle goes beyond the instruction, an extra relocation of `.reloc` outside the function's output, or an `anchor` type for an extra relocation of a second or deeper level (section 4.7) | *the field of the relocation to '...' goes beyond the instruction ...* / *the extra relocation of .reloc to '...' ... must fall on the words that the function '...' puts before the bundle word* / *an extra relocation of .reloc with an anchor type cannot be used inside a nested bundle of the second or deeper level ...* |
 | The `.vliwsub` function does not move each bit of a relocated field to exactly one bit of its output, moves a byte of a relocation without a type over output words, or spreads a field over more than 256 bits of its output (section 4.7) | *the function '...' of .vliwsub must move each bit of a relocated field to one bit of its output ...* / *... must move a relocated byte of the bundle word to one word of its output ...* / *... spreads a relocated field over more than 256 bits of its output.* |
 | The output (`-b` raw binary, or the contents of the `-o` ELF) exceeds 1 GiB | *output size ... exceeds maximum* (usually a wrong `.org`) |
 
@@ -7153,7 +7127,7 @@ The x86_64 pattern file is also maintained separately at
 | **mipsr6el.axx** | 938 B | 1 (plus `mips_isa.axx`) | **mipsr6.s** | The same for little-endian, o32 |
 | **mips64r6.axx** | 938 B | 1 (plus `mips_isa.axx`) | **mipsr6.s** | MIPS64 Release 6, big-endian, n64 |
 | **mips64r6el.axx** | 945 B | 1 (plus `mips_isa.axx`) | **mipsr6.s** | The same for little-endian, n64 |
-| **mips_isa.axx** | 79 KB | 133 (about 5,000 expanded, about 3,570 under Release 6) | -- | The MIPS instruction set shared by the eight files above; not passed to axx directly. MIPS I to MIPS64 Release 6: the whole integer set (with the Release 2 bit-field and byte-swap instructions), the privileged instructions (COP0, TLB), the FPU (the S, D, W, L and PS formats, the sixteen `c.cond` compares, COP1X), COP2, the coprocessor 3 forms of MIPS I, the GNU pseudo-instructions that need no `$at` (`li`, `dli`, `la`, `dla`, `move`, `b` ...) and the relocation modifiers (`%hi`, `%lo`, `%higher`, `%highest`, `%gp_rel`, the `%got` and `%call16` families, the TLS ones, `%pcrel_hi` / `%pcrel_lo`). The extensions DSP (Release 1 and 2, Release 3 under R6), MSA, MT, VZ, EVA, MIPS-3D, SmartMIPS, MCU, XPA, CRC and GINV. When the front file sets `R6()` to 1, the instructions Release 6 removes (branch likely, multiply and divide on HI / LO, the `lwl` family, the `movz` family, the FP condition codes, PS, COP1X ...) are left out, `clz`, `ll` / `sc`, `cache` / `pref`, the `lwc2` family, `jr` ... take their Release 6 encodings, and the new instructions are added (the compact branches, the `aui` family, the PC-relative `lwpc` / `auipc` family, the three-register multiply and divide, `cmp.cond.fmt`, `maddf` and the other FPU ones). The syntax is that of GNU as under `.set noreorder` / `.set noat`. No microMIPS / MIPS16e (the compressed encodings), MDMX or vendor extensions. Under `-o`, o32 is REL (the addend written back into the field) and n64 is RELA (three types per `r_info`), with the PC-relative relocations of Release 6 (`R_MIPS_PC21_S2`, `PC26_S2`, `PC19_S2`, `PC18_S3`, `PCHI16`, `PCLO16`). Written with the macro layer and the mini language |
+| **mips_isa.axx** | 79 KB | 134 (about 5,000 expanded, about 3,570 under Release 6) | -- | The MIPS instruction set shared by the eight files above; not passed to axx directly. MIPS I to MIPS64 Release 6: the whole integer set (with the Release 2 bit-field and byte-swap instructions), the privileged instructions (COP0, TLB), the FPU (the S, D, W, L and PS formats, the sixteen `c.cond` compares, COP1X), COP2, the coprocessor 3 forms of MIPS I, the GNU pseudo-instructions that need no `$at` (`li`, `dli`, `la`, `dla`, `move`, `b` ...) and the relocation modifiers (`%hi`, `%lo`, `%higher`, `%highest`, `%gp_rel`, the `%got` and `%call16` families, the TLS ones, `%pcrel_hi` / `%pcrel_lo`). The extensions DSP (Release 1 and 2, Release 3 under R6), MSA, MT, VZ, EVA, MIPS-3D, SmartMIPS, MCU, XPA, CRC and GINV. When the front file sets `R6()` to 1, the instructions Release 6 removes (branch likely, multiply and divide on HI / LO, the `lwl` family, the `movz` family, the FP condition codes, PS, COP1X ...) are left out, `clz`, `ll` / `sc`, `cache` / `pref`, the `lwc2` family, `jr` ... take their Release 6 encodings, and the new instructions are added (the compact branches, the `aui` family, the PC-relative `lwpc` / `auipc` family, the three-register multiply and divide, `cmp.cond.fmt`, `maddf` and the other FPU ones). The syntax is that of GNU as under `.set noreorder` / `.set noat`. No microMIPS / MIPS16e (the compressed encodings), MDMX or vendor extensions. Under `-o`, o32 is REL (the addend written back into the field) and n64 is RELA (three types per `r_info`), with the PC-relative relocations of Release 6 (`R_MIPS_PC21_S2`, `PC26_S2`, `PC19_S2`, `PC18_S3`, `PCHI16`, `PCLO16`). Written with the macro layer and the mini language |
 | **sparc.axx** | 55 KB | 217 (7,982 expanded) | **sparc.s**, **sparc_reloc.s**, **sparc_reloc2.s**, **bf_sparc.s**, **sparc_err.s** | SPARC V7 / V8 / V9 and VIS 1-3: the integer set, the shifts and `sethi`; Bicc / BPcc / FBfcc / FBPfcc / BPr and the V8 CBccc (with `,a` and `,pt` / `,pn`), `call`, `jmpl`, `return` and Tcc; movcc / movr / fmovcc / fmovr; every integer and floating point load and store (the alternate space forms with an ASI number, a `#ASI_*` name or `%asi`, `casa` / `casxa`, `prefetch`); every FPop1 / FPop2 (s, d, q, the conversions, `fcmp`, the UltraSPARC Architecture 2007 `fnadd` family) and the fused multiply-add (`fmadd` ...); `rd` / `wr`, `rdpr` / `wrpr`, the V8 `%psr` family and the UA2005 `rdhpr` / `wrhpr`; `membar` (with the `#StoreLoad` ... names); the V8 coprocessor; the LEON `umac` / `smac` / `pwr`; the synthetic instructions (`cmp`, `mov`, `set` / `setuw` / `setsw` / `setx`, the `clr` family, the `inc` family ...); the operand modifiers (`%hi`, `%lo`, `%hh`, `%hm`, `%h44`, `%m44`, `%l44`, `%hix`, `%lox`, `%pc22`, `%pc10`, the GOT and TLS ones). `-o` writes ELF64 SPARCV9 (RELA). Checked byte-for-byte against llvm-mc 19, and the rows llvm-mc does not have against the encodings of the manuals. Written with the macro layer and the mini language |
 | **6809.axx** | 138 KB | 1,950 | **6809.s**, **6809_edge.s**, **6809_err.s** | Motorola 6809 |
 | **68000.axx** | 59 KB | 456 | **68000.s**, **68000_reloc.s**, **68000_err.s** | Motorola 68000. `-o` writes ELF32 M68K (RELA) without `-m`. An `.extern` with no type is `R_68K_32`; 16 / 8 bit PC relative references within the section are resolved by axx |
@@ -7191,23 +7165,24 @@ The x86_64 pattern file is also maintained separately at
 | **vliwnop_err.axx** | 426 B | 3 | **vliwlongn.s** | An error in the `.vliw` NOP expression is reported (section 4.1); test only |
 | **minithen_err.axx** | 340 B | 7 | **minidiag_err.s** | The diagnostic of an `.if` that does not end with `.then` quotes the word (section 3.15); test only |
 | **epicidx_err.axx** | 451 B | 6 | **vliwunord.s** | `.epic` index codes are compared as 32-bit signed integers; `1<<64` matches no index code (section 4.2); test only |
-| **elfattr.axx** | 2.2 KB | 28 | **elfpair.s** | The compact ELF declarations (section 3.7.7): the description of `elfpair.axx` written with `.elf` and `.elftype` lines carrying attributes, giving the same `.o`; includes `riscv64.axx`; test only |
-| **elfattr_err.axx** | 609 B | 12 | **elfattr_err.s** | Unknown or misplaced attributes and bad values in the compact ELF declarations (section 3.7.7); test only |
-| **elfextra.axx** | 467 B | 8 | -- | Two or more companion relocations on one type (section 3.7.7), seen with `--elfdesc`; test only |
-| **elfdecl_err.axx** | 616 B | 9 | **elfdecl_err.s** | Text after the expression or a missing operand in a number field of an ELF declaration, and an undefined name there (section 3.7.7); test only |
+| **elfattr.axx** | 2.2 KB | 28 | **elfpair.s** | ELF declarations with several attributes on a line (section 3.7.7): the description of `elfpair.axx`, which writes one item to a line, giving the same `.o`; includes `riscv64.axx`; test only |
+| **elfattr_err.axx** | 609 B | 12 | **elfattr_err.s** | Unknown or misplaced attributes and bad values in the ELF declarations (section 3.7.7); test only |
+| **elfold_err.axx** | 925 B | 31 | **elfattr_err.s** | The former ELF declarations, which can no longer be written: each is an error that names the form to write (section 3.7.7); test only |
+| **elfextra.axx** | 481 B | 8 | -- | Two or more companion relocations on one type (section 3.7.7), seen with `--elfdesc`; test only |
+| **elfdecl_err.axx** | 612 B | 9 | **elfdecl_err.s** | Text after the expression or a missing operand in a number field of an ELF declaration, and an undefined name there (section 3.7.7); test only |
 | **subval_err.axx** | 402 B | 8 | **subval_err.s** | Text after an element or a missing operand in a `.sub` value list (section 3.7.2); test only |
 | **minichar_err.axx**, **miniif_err.axx** | 313 B, 322 B | 4, 4 | **minidiag_err.s** | The mini language quotes an unreadable character or a word that cannot be used in an expression as Python's `repr()` does (section 3.15); test only |
 | **elftype.axx** | 1.5 KB | 20 | **elftype.s** | type names defined with `.elftype`, written in `.reloc` / `.extern` / `.global` (3.7.6); test only |
-| **elfgen.axx** | 2.7 KB | 32 | **elfgen.s** | the ELF description of a machine outside the built-in table (EM_MSP430) (3.7.7); test only |
-| **elfprio.axx** | 1.7 KB | 21 | **elfprio.s** | the relocation type priority: default < pattern file < source file (3.7.8); test only |
+| **elfgen.axx** | 2.7 KB | 33 | **elfgen.s** | the ELF description of a machine outside the built-in table (EM_MSP430) (3.7.7); test only |
+| **elfprio.axx** | 1.7 KB | 22 | **elfprio.s** | the relocation type priority: default < pattern file < source file (3.7.8); test only |
 | **elfsec.axx** | 1.4 KB | 8 | **elfsec.s** | section attributes and `sh_addralign` declared with `.elfsection` (3.7.7); test only |
-| **elfpair.axx** | 4.7 KB | 39 (+ `riscv64.axx`) | **elfpair.s** | paired and companion relocations (`extra=`, `diff=`, with expressions of several labels and typed differences), a section group (`.elfgroup`), `sh_link` (`link=`) and CFI on a relaxing machine, on RISC-V. The relocations, the group and the section headers match llvm-mc (3.7.10, 3.7.11); test only |
+| **elfpair.axx** | 4.7 KB | 38 (+ `riscv64.axx`) | **elfpair.s** | paired and companion relocations (`extra=`, `diff=`, with expressions of several labels and typed differences), a section group (`.elfgroup`), `sh_link` (`link=`) and CFI on a relaxing machine, on RISC-V. The relocations, the group and the section headers match llvm-mc (3.7.10, 3.7.11); test only |
 | **elfcfi.axx** | 1.9 KB | 29 | **elfcfi.s**, **cfiptr.s** | call frame information (`.cfi_*` to `.eh_frame`; `.elfcfi`, `.elfcfi::init`, `.elfcfi::reg`) on x86-64. The `.eh_frame` rows match llvm-mc (3.7.11); test only |
 | **elfmips.axx** | 3.1 KB | 31 | **elfmips.s** | a REL write-back function (`encode=`, `R_MIPS_HI16`) on MIPS32. The words, relocations and linked `.text` match llvm-mc / ld.lld (3.7.10); test only |
 | **elfmips64.axx** | 2.5 KB | 28 | **elfmips64.s** | a function that lays out `r_info` (`.elf::rinfo=`), MIPS64 n64 (3.7.10); test only |
 | **elfword.axx** | 1.6 KB | 24 | **elfword.s** | the unit of addends and symbol values (`.elf::unit=word`) on a toy machine with 16-bit words (3.7.10); test only |
 | **elfrel.axx** | 4.1 KB | 41 | **elfrel.s** | ARM (EM_ARM) described with `.elf::builtin=0`, without the built-in table, and the REL instruction-field types (`mask=` with `shift=` and `bias=`; 3.7.7, 3.7.9). The instruction words and relocations match llvm-mc; test only |
-| **elfsym.axx** | 2.8 KB | 23 | **elfsym.s** | the ELF symbol attributes written from the source (`.type`, `.size`, `.weak`, `.hidden`, `.protected`, `.internal`, `.other`, `.comm`; 5.6.1), together with a field width that is not a power of two (`data3=`) and a section element size (`entsize=` of `.elfsection`; 3.7.7). The machine is EM_MN10300, which is not in the built-in table; test only |
+| **elfsym.axx** | 2.8 KB | 22 | **elfsym.s** | the ELF symbol attributes written from the source (`.type`, `.size`, `.weak`, `.hidden`, `.protected`, `.internal`, `.other`, `.comm`; 5.6.1), together with a field width that is not a power of two (`data3=`) and a section element size (`entsize=` of `.elfsection`; 3.7.7). The machine is EM_MN10300, which is not in the built-in table; test only |
 | **riscv64.axx** | 12 KB | 112 | **riscv64.s**, **riscv64_reloc2.s** | RV64I, the base integer instruction set (U/I/S/B/J/R formats, loads and stores, branches, jumps, `call`, `li`/`mv`/`j`/`ret`/`nop`, `ecall`/`ebreak`). No C, M, A or F/D extension, no CSR instructions, no fence group. It is also the worked example of declaring what axx has no built-in numbers for: the built-in EM_RISCV table holds only the data types, so `CALL_PLT`, `BRANCH`, `JAL`, `HI20`, `LO12_I`/`_S` and the `PCREL` pair come from `.elftype` lines with `mask=` and `.reloc` (3.7.5-3.7.7). It links with `ld -m elf64lriscv` and runs |
 | **riscv64full.axx** | 77 KB | 242 (3,585 expanded) | **riscv64full.s**, **riscv64full_reloc.s**, **riscv64full_reloc2.s**, **riscv64full_edge.s**, **riscv64full_err.s** | RISC-V RV64 in full: I, M, A (with Zabha, Zacas, Zawrs), F, D, Q, Zfh, Zfa, C (Zca, Zcd, Zcb, Zcmp, Zcmt, Zcmop), Zba / Zbb / Zbc / Zbs, Zbkb / Zbkc / Zbkx, Zknd / Zkne / Zknh / Zksed / Zksh, Zicond, Zicbom / Zicboz / Zicbop, Zihintntl, Zimop, Zicfiss / Zicfilp, Zicsr with the CSR names, the privileged and H instructions, and V 1.0 with Zvbb, Zvbc, Zvkg, Zvkned, Zvknh, Zvksed, Zvksh and the bf16 parts; the GNU pseudo-instructions (`li` of any 64-bit constant, `call`, `tail`, `la`, the global loads and stores ...); optional rounding modes and `v0.t` masks. A superset of `riscv64.axx` that declares the RISC-V psABI relocations the instructions carry. Checked against llvm-mc 18 byte for byte, its `-o` relocations and linked images against LLVM's; the part of the ISA that LLVM 18 does not have (Q, Zabha, `vwsll`, `mnret`, `c.ntl.*`, `c.sspush`) is from the specifications. `riscv64full.s` exercises the rows; `riscv64full_reloc.s` and `riscv64full_reloc2.s` (`la` / `lla` and the global loads and stores, PC-relative data and label differences, checked against llvm-mc 19) are for `-o` |
 | **endsub.axx** | 1.2 KB | 20 | **endsub.s** | closing a `.sub` block with `.endsub` (3.7.2); test only |
@@ -7228,13 +7203,13 @@ The x86_64 pattern file is also maintained separately at
 | **vliwsub2.axx** | 1.3 KB | 26 | **vliwsub2.s**, **vliwsub2_err.s** | Two-level nested bundles (`!!&(2)` and `.vliwsub2`, section 4.4), `!!@` inside a nested bundle, a field-type relocation through two levels (section 4.7), and their errors; test only |
 | **vliwsubx.axx** | 1.5 KB | 48 | **vliwsubx.s**, **vliwsubx_err.s** | Extra relocations of `.reloc` (`type@k`) inside a nested bundle, on the words a function puts before the word (section 4.7), and their errors; test only |
 | **vliwsubw.axx** | 1.9 KB | 43 | **vliwsubw.s** | `-o` fields inside nested bundles: a 128-bit word, `encode=` and `resolve` types, an extra relocation of a second-level nested bundle (section 4.7); test only |
-| **vliwsubwr.axx** | 1.9 KB | 43 | **vliwsubw.s** | The REL version of `vliwsubw.axx` (addends written back into the fields); test only |
+| **vliwsubwr.axx** | 2.0 KB | 43 | **vliwsubw.s** | The REL version of `vliwsubw.axx` (addends written back into the fields); test only |
 | **vliwsubwq.axx** | 1.3 KB | 39 | **vliwsubw.s** | `vliwsubwr.axx` with `.vliwreloc::!!@*16::offset`: the addends of fields in a nested word are written back by taking the instruction and each level's word out of the bundle's value (section 4.7); test only |
 | **vliwwidth.axx** | 1.0 KB | 25 | **vliwwidth.s**, **vliwwidth_err.s** | `.vliwlayout` slots of different widths (12, 8 and 8 bits), the order, NOPs and `-o` positions (section 4.1), and their errors; test only |
 | **vliwwidthn.axx** | 693 B | 11 | **vliwwidthn.s**, **vliwwidthn_err.s** | A nested bundle with slots of different widths (16 and 4 bits, section 4.4), and its errors; test only |
 | **vliwmany.axx** | 565 B | 7 | **vliwmany.s** | A `.vliwlayout` with more than 16 slots (20, section 4.1); test only |
 | **vliwlate.axx** | 713 B | 13 | **vliwsub.s** | `vliwsub.axx` with the VLIW declarations after the ordinary instruction lines (section 4.1); test only |
-| **vliwword.axx** | 954 B | 21 | **vliwword.s** | Fixed bundles and nested bundles with words that are not 8 bits (`.bits::16`), and an `-o` field (sections 4.1 and 4.4); test only |
+| **vliwword.axx** | 963 B | 21 | **vliwword.s** | Fixed bundles and nested bundles with words that are not 8 bits (`.bits::16`), and an `-o` field (sections 4.1 and 4.4); test only |
 | **vliwwordv.axx** | 411 B | 9 | **vliwwordv.s** | A var bundle with 16-bit words (a template word in front, section 4.6); test only |
 | **vliwwordp.axx** | 393 B | 7 | **vliwwordp.s** | A pack bundle with 16-bit words and a NOP instruction (section 4.6); test only |
 | **vliwwordl.axx** | 553 B | 9 | **vliwwordl.s** | A `.vliwlayout` with 12-bit words (section 4.1); test only |
@@ -7248,14 +7223,14 @@ The x86_64 pattern file is also maintained separately at
 | **vliwvart.axx** | 1.1 KB | 25 | **vliwvart.s** | A 16-bit template before the instructions in the var mode, ordered by index, and the `-o` relocations that move past it (section 4.6); test only |
 | **vliwnop.axx** | 593 B | 9 | **vliwmode.s** | A NOP instruction filling the empty slots of fixed bundles (section 4.6); test only |
 | **vliwmode_err.axx** | 570 B | 14 | **vliwmode_err.s** | Errors of the `.vliw` modes and NOP instructions; test only |
-| **vliwreloc.axx** | 879 B | 19 | **vliwreloc.s** | Relocations inside bundles (section 4.7) in the var mode; test relocation numbers; test only |
-| **vliwrelocp.axx** | 900 B | 20 | **vliwreloc.s** | The same in the pack mode, with a bundle moved past the padding; test only |
-| **vliwrelocf.axx** | 902 B | 19 | **vliwreloc.s** | The same in a fixed bundle whose slots are laid out byte by byte in source order; test only |
+| **vliwreloc.axx** | 885 B | 19 | **vliwreloc.s** | Relocations inside bundles (section 4.7) in the var mode; test relocation numbers; test only |
+| **vliwrelocp.axx** | 906 B | 20 | **vliwreloc.s** | The same in the pack mode, with a bundle moved past the padding; test only |
+| **vliwrelocf.axx** | 908 B | 19 | **vliwreloc.s** | The same in a fixed bundle whose slots are laid out byte by byte in source order; test only |
 | **vliwrelocx.axx** | 1.1 KB | 23 | **vliwreloc.s** | The same in a little-endian fixed bundle; the position is the bundle's address plus the slot number (section 4.7); test only |
-| **vliwrelocw.axx** | 1.2 KB | 31 | **vliwrelpos.s** | `.vliwreloc::word`: relocations at the fields' real byte positions in a fixed bundle with a template and a slot order opposite to the byte order (section 4.7); test only |
-| **vliwrelocs.axx** | 981 B | 30 | **vliwrelpos.s** | `.vliwreloc` with the bundle's address as the position and a function choosing the type from the slot (the Xtensa FLIX way, section 4.7); test only |
-| **vliwrelocl.axx** | 991 B | 27 | **vliwrelpos.s** | REL in the default layout (the bundle's address plus the slot number), addends written back into the fields inside the slots (section 4.7); test only |
-| **vliwrelocv.axx** | 981 B | 30 | **vliwrelpos.s** | REL in a var bundle with an expression position, the PC base `offset` and a type function (section 4.7); test only |
+| **vliwrelocw.axx** | 1.3 KB | 31 | **vliwrelpos.s** | `.vliwreloc::word`: relocations at the fields' real byte positions in a fixed bundle with a template and a slot order opposite to the byte order (section 4.7); test only |
+| **vliwrelocs.axx** | 991 B | 30 | **vliwrelpos.s** | `.vliwreloc` with the bundle's address as the position and a function choosing the type from the slot (the Xtensa FLIX way, section 4.7); test only |
+| **vliwrelocl.axx** | 1002 B | 27 | **vliwrelpos.s** | REL in the default layout (the bundle's address plus the slot number), addends written back into the fields inside the slots (section 4.7); test only |
+| **vliwrelocv.axx** | 991 B | 30 | **vliwrelpos.s** | REL in a var bundle with an expression position, the PC base `offset` and a type function (section 4.7); test only |
 | **vliwrelocerr.axx**, **vliwrelocerr2.axx**, **vliwrelocerr3.axx**, **vliwrelocerr4.axx** | 771 B, 715 B, 629 B, 656 B | 20, 19, 17, 17 | **vliwrelpos_err.s** | `.vliwreloc` errors: a slot not on whole words under `word`, a wrong PC base or function name and an undefined function, a REL field crossing slots; `vliwrelocerr4.axx` is REL in a bundle over 256 bits (now written back, not an error; section 4.7); test only |
 | **vliwslotdir.axx** | 1.0 KB | 29 | **vliwslotdir.s** | Later slots of a bundle and instructions of a nested bundle are matched from the directive state at the start of a line (`.reloc`, `.setsym` and so on, section 4.4); test only |
 | **vliwlevel.axx**, **vliwlevelerr.axx** | 1.0 KB, 262 B | 17, 7 | **vliwlevel.s**, **vliwlevel_err.s** | The count, number and position of each level, `!!!(n)`, `!!#(n)` and `!!@(n)`, and their errors (section 4.5); test only |
@@ -7275,7 +7250,7 @@ The x86_64 pattern file is also maintained separately at
 | **vliwrange_err.axx**, **vliwrange2_err.axx** | 460 B, 322 B | 3, 3 | **vliwrange_err.s** | The number fields of `.vliw` are checked on the whole value (`0xffffffffffffffff` is out of range), and the diagnostic shows the value itself, not its low 64 bits (section 4.1); test only |
 | **vliwlongj_err.axx** | 1.4 KB | 11 | **vliwrelbig.s** | Text after the long masks of a `.vliwlayout` is reported promptly (section 4.1); test only |
 | **vliwsubtpl.axx** | 740 B | 14 | **vliwsubtpl.s** | `!!#` and `!!!` (the outer bundle's values) read in the template of a nested bundle, and `!!#(1)`, `!!@(1)` and `!!!(1)` in the template of a level-2 nested bundle (section 4.5); test only |
-| **vliwprobebr.axx** | 945 B | 21 | **vliwprobebr.s** | Adjacent untyped references in a nested bundle whose function swaps the bytes of the word (`-o`; two one-byte fields even in the second slot of the outer bundle, section 4.7); test only |
+| **vliwprobebr.axx** | 949 B | 21 | **vliwprobebr.s** | Adjacent untyped references in a nested bundle whose function swaps the bytes of the word (`-o`; two one-byte fields even in the second slot of the outer bundle, section 4.7); test only |
 | **vliwprobeins.axx** | 1043 B | 24 | **vliwprobeins.s** | A field type in a nested bundle whose function inserts a byte into the word (`-o`, RELA; the destination of the field's bits is checked even when the inserted byte happens to equal them, section 4.7); test only |
 | **vliwmaskerr.axx** | 507 B | 10 | **vliwmaskerr.s** | A `.vliwlayout` mask beyond the bundle bits of `.vliw` (section 4.1); test only |
 | **vliwlow.axx** | 804 B | 13 | **vliwlow.s** | A negative instruction-bit count in `.vliw` (slot 0 at the bottom), stops inside a bundle and `!!!!` after a `.epic` index (sections 4.1, 4.2 and 4.4); test only |
@@ -7299,11 +7274,6 @@ The x86_64 pattern file is also maintained separately at
 The `::` lines column counts the lines containing `::` in the file as written.
 For files whose rows are generated by the macro layer the expanded count follows
 in brackets (`caxx <pattern file> -p <out>` writes the expansion out).
-
-The table names ELF declarations in their compact form (`mask=`, `extra=` and so
-on, section 3.7.7). The practical pattern files (`patfile/`) are written that
-way. Many test-only pattern files write one item at a time (`.elffield`, `.elfextra`
-and so on), so that both forms are tested. The meaning is the same.
 
 Note that `x86_64.axx` pairs with `hello.s`, not with a file named `x86_64.s`,
 and with `bsection.s` (branches in a section placed after another, under `-b`).
@@ -7454,10 +7424,11 @@ and the `.extern` / `.equ` that run to the end of the line by the `-o` object,
 the `multistmt_text.s` pair (`textmode.axx`) the line and indentation of each
 statement by the `-V` text, and the `multistmt_err.s` pair (`z80.axx`) the
 diagnostics made per statement on standard error.
-The `elfpair.s` pairs with `elfattr.axx` compare the compact ELF declarations
-(section 3.7.7) by the `-o` object, by `--elfdesc`, and against the object of
-`elfpair.axx`, which writes the same description one item at a time; the
-`elfattr_err.s` pair (`elfattr_err.axx`) compares the diagnostics of their errors. `elfextra.axx` compares two or more
+The `elfpair.s` pairs with `elfattr.axx` compare ELF declarations with
+several attributes on a line (section 3.7.7) by the `-o` object, by `--elfdesc`, and against the object of
+`elfpair.axx`, which writes the same description one item to a line; the
+`elfattr_err.s` pairs compare the diagnostics of errors in the declarations (`elfattr_err.axx`) and
+of the former declarations (`elfold_err.axx`). `elfextra.axx` compares two or more
 companion relocations on one type by `--elfdesc`.
 The `refrtype.s` pair (`x86_64.axx`) compares the per-reference relocation types
 `name@type` (5.6.2) by the `-o` object and the `-b` image, the `refrtypep.s`
@@ -7513,7 +7484,7 @@ The sixteen core pairs (`4004` `z80` `6502` `6800` `6809` `8080` `8048` `8051`
 `68000` `vliw` `epicsketch` `x86_64` `x86_64m` `bf` `8080toz80` `aarch64`) are run
 under `-o` (the ELF of the pattern's machine; x86-64 ELF64 when it has no `.elf::machine=`), `-m 3 -f 32 -o` (ELF32), `-g -o` (with DWARF), `-v` (the
 listing) and `-V` (the text output) as well, to exercise the paths `-b` alone
-never compares, for four hundred and thirty-five comparisons in all.
+never compares, for four hundred and thirty-six comparisons in all.
 
 When comparing under `-g`, run both implementations in the same directory: DWARF
 records the working directory in `DW_AT_comp_dir`, so running them in different
@@ -7550,8 +7521,8 @@ reflects where the work has gone, not the limit of what axx can describe.
 | `format_of_exp_imp_file` | Export/import file format |
 | `axx.1.gz` | Man page |
 
-`test1` assembles all two hundred and sixty-six bundled pattern/source pairs
-with Paxx and Caxx and compares the results, four hundred and thirty-five comparisons
+`test1` assembles all two hundred and sixty-seven bundled pattern/source pairs
+with Paxx and Caxx and compares the results, four hundred and thirty-six comparisons
 in all (Appendix B lists what each pair compares).
 
 ### C.2 External

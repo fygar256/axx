@@ -8,7 +8,7 @@
 ;    against the symbol (the extra relocations of .reloc, .islabel).
 ;    A number still takes the shortest form.
 ; 2. A call or branch to a local label of the same section is resolved
-;    here, with no relocation (.elfresolve); a global target keeps its
+;    here, with no relocation (resolve); a global target keeps its
 ;    R_SPARC_WDISP30.
 ; 3. Data written as label-$$, or as a label minus a label of this
 ;    section, is R_SPARC_DISP8 / 16 / 32 / 64.

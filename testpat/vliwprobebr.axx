@@ -3,14 +3,14 @@
 /* 1 バイトの欄 2 つのまま（paxx は 2026-12-10 まで、スロットの頭と同じ番地の欄の境目を失って 2 バイトの欄に
 /* 束ね、2 バイトの型が無いので黙って落としていた）。vliwprobebr.s で組む。型の番号はテスト用。
 .bits::8
-.elfmachine::164::HEXAGON
-.elfclass::32
-.elfrela::1
+.elf::machine=164 name=HEXAGON
+.elf::class=32
+.elf::rela=1
 .elftype::abs32::6::4
 .elftype::abs8::8::1
-.elfwidth::4::abs32
-.elfwidth::1::abs8
-.elfextern::abs32
+.elf::data4=abs32
+.elf::data1=abs8
+.elf::extern=abs32
 .vliw::256::8::0::0::var
 .vliwsub::16::8::0::0xff,0xff00::sf
 .epic::1,1::0

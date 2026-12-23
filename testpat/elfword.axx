@@ -7,13 +7,13 @@
 /* always are -- but the ABI of such a machine says what unit the
 /* addends and the symbol values are in:
 /*
-/*   .elfunit::byte   (default) addends and st_value / st_size in
+/*   .elf::unit=byte   (default) addends and st_value / st_size in
 /*                    bytes: a word address times the bytes per word
-/*   .elfunit::word   addends and st_value / st_size in words, as the
+/*   .elf::unit=word   addends and st_value / st_size in words, as the
 /*                    assembler counts them
 /*
 /* This file says word. With it, `j f+3` has the addend 3 and `mid`
-/* (the second word) has st_value 1; with .elfunit::byte they would be
+/* (the second word) has st_value 1; with .elf::unit=byte they would be
 /* 6 and 2.
 /*
 /* Assemble with:
@@ -22,20 +22,20 @@
 
 .bits::16                      /* 16-bit words, little-endian         */
 
-.elfbuiltin::0
-.elfmachine::0x5757::W16       /* a made-up e_machine                 */
-.elfclass::32
-.elfrela::1
-.elfunit::word                 /* addends and symbols in words        */
+.elf::builtin=0
+.elf::machine=0x5757 name=W16  /* a made-up e_machine                 */
+.elf::class=32
+.elf::rela=1
+.elf::unit=word                /* addends and symbols in words        */
 
 .elftype::abs32::1::4          /* two words                           */
 .elftype::abs16::2::2          /* one word                            */
 .elftype::jmp12::3::2          /* the low 12 bits of one word         */
-.elffield::jmp12::0x0fff
-.elfwidth::4::abs32
-.elfwidth::2::abs16
-.elfextern::abs32
-.elfdwarf::abs32
+.elftype::jmp12::mask=0x0fff
+.elf::data4=abs32
+.elf::data2=abs16
+.elf::extern=abs32
+.elf::dwarf=abs32
 
 NOP :: 0
 .reloc::v::jmp12

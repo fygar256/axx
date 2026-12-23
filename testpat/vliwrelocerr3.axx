@@ -1,12 +1,12 @@
 /* vliwrelocerr3.axx -- 位置が式の束の REL の誤り: 欄がスロットをまたぐ（2 スロットの LDX の 32 ビットの番地は
 /* 1 つ目のスロットの途中から）。vliwrelpos_err.s で組む（-o）。
 .bits::8
-.elfmachine::164::HEXAGON
-.elfclass::32
-.elfrela::0
+.elf::machine=164 name=HEXAGON
+.elf::class=32
+.elf::rela=0
 .elftype::abs32::6::4
-.elfwidth::4::abs32
-.elfextern::abs32
+.elf::data4=abs32
+.elf::extern=abs32
 .setsym::R1::1
 .setsym::R2::2
 .setsym::R3::3

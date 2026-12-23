@@ -150,7 +150,7 @@ As a real example, the AArch64 logical immediate requires a search that decompos
 
 What matters is that this computational power is not mixed into the pattern notation. Computation appears only as a separate language called by name, when the author explicitly writes `.call`. Matching terminates as before, and instructions that can be written declaratively remain declarative single lines. Whether to step into unbounded computation is a per-line choice, not a property of the pattern file as a whole.
 
-In the current version the mini language has gained one more entry point besides binary_list. When writing ELF, write-back into fields in REL format (`.elfencode`) and the construction of `r_info` (`.elfrinfo`) can be delegated to functions written in the pattern file (Section 7). Here too, computation appears only as functions declared by name, and the ELF-writing code itself stays ignorant of the machine. This shows that the principle of isolating computational power is applied consistently even outside encoding.
+In the current version the mini language has gained one more entry point besides binary_list. When writing ELF, write-back into fields in REL format (`encode=`) and the construction of `r_info` (`.elf::rinfo=`) can be delegated to functions written in the pattern file (Section 7). Here too, computation appears only as functions declared by name, and the ELF-writing code itself stays ignorant of the machine. This shows that the principle of isolating computational power is applied consistently even outside encoding.
 
 ISAs outside the scope still exist, but the reason lies in the reduction thesis itself, not in computational power. The following three lie outside the model of "one-to-one correspondence between instructions and machine code", so no amount of added computational power reaches them.
 
@@ -259,21 +259,21 @@ Five declarations write a description: `.elf` for the settings of the machine, `
 .elftype::rel24::10::4::pc mask=0x03fffffc shift=2 resolve
 ```
 
-While the pattern file is read they are opened into the following small vocabulary, which corresponds one-to-one with the individual elements of ELF and may also be written directly.
+The vocabulary is small and corresponds to the individual elements of ELF.
 
 | Declaration | Describes |
 |---|---|
-| `.elftype` | name, number and field width of a relocation type, and whether it is PC-relative |
-| `.elfclass` / `.elfrela` / `.elfheader` | ELF32/64, RELA/REL, ELF header fields |
-| `.elfsection` / `.elflink` / `.elfgroup` | section type, flags, alignment and entry size; `sh_link`/`sh_info`; COMDAT groups |
-| `.elffield` | bit fields within instruction words (mask, offset, shift, adjustment) |
-| `.elfencode` | function that writes back into a field in REL format (mini language) |
-| `.elfextra` / `.elfdiff` | paired and accompanying relocations; sums and differences of labels |
-| `.elfrinfo` | construction of `r_info` (mini language) |
-| `.elfunit` | unit of addends and symbol values (byte/word) |
-| `.elfcfi` / `.elfcfiinit` / `.elfcfireg` | CIE and initial instructions of `.eh_frame`, register names |
-| `.elfrelax` / `.elfresolve` | whether the linker shrinks code; types whose branches within a section axx resolves with no relocation |
-| `.elfanchor` / `.elfunaligned` | an extra relocation that points at the instruction itself (the RISC-V `auipc` pair); types for unaligned data |
+| `.elf` with `class=` / `rela=` / `flags=` and others | ELF32/64, RELA/REL, ELF header fields |
+| `.elf` with `data=` / `extern=` / `dwarf=` | the default type for each field width, the types of external and DWARF references |
+| `.elf` with `rinfo=` / `unit=` | construction of `r_info` (mini language); unit of addends and symbol values (byte/word) |
+| `.elf` with `relax=` | whether the linker shrinks code |
+| `.elftype` | name, number, field width and PC-relativity (`pc`) of a relocation type |
+| `.elftype` with `mask=` / `encode=` | bit fields within instruction words (mask, offset, shift, adjustment); function that writes back into a field in REL format (mini language) |
+| `.elftype` with `extra=` / `diff=` | paired and accompanying relocations; sums and differences of labels |
+| `.elftype` with `resolve` | types whose branches within a section axx resolves with no relocation |
+| `.elftype` with `anchor` / `unaligned=` | an extra relocation that points at the instruction itself (the RISC-V `auipc` pair); types for unaligned data |
+| `.elfsection` / `.elfgroup` | section type, flags, alignment, entry size and `sh_link`/`sh_info`; COMDAT groups |
+| `.elfcfi` | CIE and initial instructions (`init`) of `.eh_frame`, register names (`reg`) |
 
 With these, the same writing code handles not only RELA machines such as x86-64 and AArch64 but also ARM and MIPS32, which embed addends back into instruction fields under REL; MIPS64 n64, which packs three types into `r_info`; RISC-V, which attaches `R_RISCV_RELAX` for linker relaxation and expresses label differences as `ADD`/`SUB` pairs; and even a hypothetical machine with 16-bit words and word addressing. MSP430 and MN10300, which have no built-in tables, also produce ELF from pattern-file declarations alone. The priority of relocation types is defined as "built-in table < pattern file < source file", and type names can also be specified by the pattern file's `.reloc` and from the source side via `.extern` / `.global` / `.reloctype`.
 
@@ -295,7 +295,7 @@ Evidence that the minimal core has been correctly carved out is that later exten
 
 **VLIW/EPIC support.** Declaring the bundle bit count, instruction bit count, template bit count and NOP code, as in `.vliw::128::41::5::00`, and adding only a few symbols — `!!` (instruction concatenation), `!!!` (number of concatenated instructions) and `!!!!` (stop bit) — handles VLIW processors including Itanium-style EPIC. EPIC patterns take an index code as a fourth field, and the template is determined by the combination of indices. Template bits are placed at the right end if the count is positive and at the left end if negative. The part excluded from the reduction thesis in Section 2 ("except EPIC/VLIW") is recovered by extension.
 
-**Non-8-bit word widths.** A declaration such as `.bits::12` handles bit-slice processors and processors whose machine words are not byte-sized (4, 11, 12 bits and so on, from 1 to 64 bits), endianness included. When `.bits` is set, addresses are in words, and in ELF output `.elfunit::word` makes addends and symbol values word-based as well.
+**Non-8-bit word widths.** A declaration such as `.bits::12` handles bit-slice processors and processors whose machine words are not byte-sized (4, 11, 12 bits and so on, from 1 to 64 bits), endianness included. When `.bits` is set, addresses are in words, and in ELF output `unit=word` makes addends and symbol values word-based as well.
 
 **Floating-point immediates.** `!F` (32-bit), `!D` (64-bit) and `!Q` (128-bit) evaluate a floating-point expression to an integer bit pattern. An instruction such as AArch64's `fmov s0,#3.0` can be written as the one-line pattern `FMOV fsd,#!Dv`.
 

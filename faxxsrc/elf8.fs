@@ -206,7 +206,7 @@ create vbr-mtmp MBQ allot
   true ;
 
 : dexpr-warn ( terms -- ) { terms }
-  mb-reset s"  warning - no .elfdiff pair for the difference '" mb+
+  mb-reset s"  warning - no diff= pair for the difference '" mb+
   terms terms-n 0 ?do
     terms i term-sign 0> if i 0> if 43 mb-c then else 45 mb-c then
     terms i term-name mb+

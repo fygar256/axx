@@ -1,12 +1,12 @@
 /* vliwrelocerr4.axx -- 位置が式の束の REL で 256 ビットを超える束（var の 9 語の束）。以前は誤りだったが、いまは束の
 /* スロットのマスクで加数を書き戻す（4.7 節）。vliwrelpos_err.s で組む（-o）。
 .bits::8
-.elfmachine::164::HEXAGON
-.elfclass::32
-.elfrela::0
+.elf::machine=164 name=HEXAGON
+.elf::class=32
+.elf::rela=0
 .elftype::abs32::6::4
-.elfwidth::4::abs32
-.elfextern::abs32
+.elf::data4=abs32
+.elf::extern=abs32
 .setsym::R1::1
 .setsym::R2::2
 .setsym::R3::3

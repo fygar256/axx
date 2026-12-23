@@ -194,10 +194,39 @@ variable xe-done
       u 0> if a c@ dup lowc? swap capc? or if i to n then then
     then
   loop n ;
+: xp-removed? ( da du -- ha hu ) { da du }          \ もう書けない宣言の代わりの書き方 (無ければ 0 0)
+  da du s" .elfmachine" str=cs if s" .elf::machine=" exit then
+  da du s" .elfclass" str=cs if s" .elf::class=" exit then
+  da du s" .elfrela" str=cs if s" .elf::rela=" exit then
+  da du s" .elfwidth" str=cs if s" .elf::data=" exit then
+  da du s" .elfextern" str=cs if s" .elf::extern=" exit then
+  da du s" .elfdwarf" str=cs if s" .elf::dwarf=" exit then
+  da du s" .elfheader" str=cs if s" .elf::flags=" exit then
+  da du s" .elfpcguess" str=cs if s" .elf::pcguess=" exit then
+  da du s" .elfrelax" str=cs if s" .elf::relax=" exit then
+  da du s" .elfbuiltin" str=cs if s" .elf::builtin=" exit then
+  da du s" .elfrinfo" str=cs if s" .elf::rinfo=" exit then
+  da du s" .elfunit" str=cs if s" .elf::unit=" exit then
+  da du s" .elffield" str=cs if s" .elftype::<type>::mask=" exit then
+  da du s" .elfanchor" str=cs if s" .elftype::<type>::anchor" exit then
+  da du s" .elfresolve" str=cs if s" .elftype::<type>::resolve" exit then
+  da du s" .elfextra" str=cs if s" .elftype::<type>::extra=" exit then
+  da du s" .elfdiff" str=cs if s" .elftype::<type>::diff=" exit then
+  da du s" .elfencode" str=cs if s" .elftype::<type>::encode=" exit then
+  da du s" .elfunaligned" str=cs if s" .elftype::<type>::unaligned=" exit then
+  da du s" .elflink" str=cs if s" .elfsection::<name>::link=" exit then
+  da du s" .elfcfiinit" str=cs if s" .elfcfi::init::" exit then
+  da du s" .elfcfireg" str=cs if s" .elfcfi::reg::" exit then
+  0 0 ;
+: xp-old ( da du ha hu -- ) { da du ha hu } s" .elf" da du ha hu s" 1" xp3 ;
+: xp-num? ( k -- f ) xf lstrip nip 0> ;
+: xp-secnum? ( n -- f ) { n } false { r } n 2 ?do i xp-num? if true to r then loop r ;
 : store-elf ( -- )
   xf-load
   0 xf { da du }
   da du s" .elf" str=cs if xe-machine exit then
+  da du xp-removed? { ha hu }
+  hu 0> if da du ha hu xp-old exit then
   da du s" .elfcfi" str=cs if
     1 xf trim slower { sa su }
     sa su s" init" str=cs if s" .elfcfiinit" 2 xf xp1 exit then
@@ -205,6 +234,9 @@ variable xe-done
   then
   da du s" .elftype" str=cs da du s" .elfsection" str=cs or 1 xf nip 0<> and if
     xe-field { n }
+    \ 数の欄だけの書き方も、もう書けない
+    da du s" .elftype" str=cs n 4 > and 4 xp-num? and if da du s" pc" xp-old exit then
+    da du s" .elfsection" str=cs n xp-secnum? and if da du s" flags= type= align= entsize=" xp-old exit then
     n 6 < if
       da du s" .elftype" str=cs if n xe-type then
       da du s" .elfsection" str=cs if n xe-section then

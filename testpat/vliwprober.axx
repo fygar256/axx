@@ -2,14 +2,14 @@
 /* 0xee・スロット 0・0xdd・スロット 1 の順に出すので、欄は語の最後の 8 バイトに無い。REL（加数は欄の行き先へ
 /* 書き戻す）。vliwprobe.s で組む。
 .bits::8
-.elfmachine::164::HEXAGON
-.elfclass::32
-.elfrela::0
+.elf::machine=164 name=HEXAGON
+.elf::class=32
+.elf::rela=0
 .elftype::abs32::6::4
 .elftype::f12::40::4
-.elffield::f12::0x0fff
-.elfwidth::4::abs32
-.elfextern::abs32
+.elftype::f12::mask=0x0fff
+.elf::data4=abs32
+.elf::extern=abs32
 .vliw::256::64::0::0::var
 .vliwsub::64::32::0::0xffffffff00000000,0xffffffff::lit
 .epic::{1,2},{1,2}::0

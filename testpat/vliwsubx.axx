@@ -1,19 +1,19 @@
-/* vliwsubx.axx -- 入れ子のバンドルの中の .reloc の追加の再配置（4.7 節）。E の参照は型の欄 x6（.elffield の
+/* vliwsubx.axx -- 入れ子のバンドルの中の .reloc の追加の再配置（4.7 節）。E の参照は型の欄 x6（mask= の
 /* オフセット 4）と追加の再配置 x32@0 で、x32 は語の頭から 0 − 4 = −4 バイト、関数 sx が語の前に出す
 /* 4 バイトに付く（Hexagon の duplex の拡張子と同じ形）。N は同じ .reloc で前の語を出さないので、-o では
 /* エラー。vliwsubx.s・vliwsubx_err.s で組む。
 .bits::8
-.elfmachine::164::HEXAGON
-.elfclass::32
-.elfrela::1
+.elf::machine=164 name=HEXAGON
+.elf::class=32
+.elf::rela=1
 .elftype::abs32::6::4
 .elftype::abs8::8::1
 .elftype::x32::17::4
 .elftype::x6::30::4
-.elffield::x32::0xffffffc0
-.elffield::x6::0x3f::4
-.elfwidth::4::abs32
-.elfwidth::1::abs8
+.elftype::x32::mask=0xffffffc0
+.elftype::x6::mask=0x3f offset=4
+.elf::data4=abs32
+.elf::data1=abs8
 .vliw::128::32::0::0::var
 .let xe=0
 .let xv=0
