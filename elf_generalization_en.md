@@ -29,13 +29,13 @@ The ELF of `-o` is built in five stages.
 
 ### 1.1 Building the machine description
 
-The built-in table of the `-m` number (failing that `.elfmachine`, failing that
+The built-in table of the `-m` number (failing that `machine=`, failing that
 62) is the base, and the pattern file's `.elf*` declarations are laid over it to
 make the *effective table*.
 
 - A declared type wins over a table type of the same name; types not in the
   table are added.
-- With `.elfbuiltin::0` the base is an empty table and only the declarations
+- With `builtin=0` the base is an empty table and only the declarations
   remain.
 - Type names in declarations are kept as spelled until the pattern file has been
   read, and resolved to numbers when the effective table is built. That is why a
@@ -44,25 +44,27 @@ make the *effective table*.
   generation). Every new declaration advances the generation, so a stale table
   never survives.
 
-What the effective table holds:
+What the effective table holds (in the Declaration column, `mask=`, `encode=` and
+`extra=` go on an `.elftype` line, `diff=` on either `.elf` or `.elftype`, and the
+other `name=` items on an `.elf` line):
 
 | Entry | Contents | Declaration |
 |---|---|---|
-| name | the machine name used in diagnostics | `.elfmachine` |
-| class | ELF32 / ELF64 | `.elfclass` |
-| RELA / REL | where addends go | `.elfrela` |
+| name | the machine name used in diagnostics | `machine=` |
+| class | ELF32 / ELF64 | `class=` |
+| RELA / REL | where addends go | `rela=` |
 | types | name → number, number → field width, the set of PC-relative types | `.elftype` |
-| width guess | field width → default type | `.elfwidth` |
-| external default | the type of `.extern` with no type name | `.elfextern` |
-| DWARF type | the absolute type of `-g` | `.elfdwarf` |
-| PC-relative guess | whether an absolute type may become PC-relative | `.elfpcguess` |
-| instruction fields | type → (mask, offset, shift, bias) | `.elffield` |
-| write-back functions | type → function name (REL) | `.elfencode` |
-| companions | type → [(companion type, keeps the symbol)] | `.elfextra` |
-| label sums and differences | width → (add type, subtract type), type → (add type, subtract type) | `.elfdiff` |
-| `r_info` function | function name | `.elfrinfo` |
-| unit | byte / word | `.elfunit` |
-| CFI | the CIE fields, initial instructions, register names | `.elfcfi`, `.elfcfiinit`, `.elfcfireg` |
+| width guess | field width → default type | `data=` |
+| external default | the type of `.extern` with no type name | `extern=` |
+| DWARF type | the absolute type of `-g` | `dwarf=` |
+| PC-relative guess | whether an absolute type may become PC-relative | `pcguess=` |
+| instruction fields | type → (mask, offset, shift, bias) | `mask=` |
+| write-back functions | type → function name (REL) | `encode=` |
+| companions | type → [(companion type, keeps the symbol)] | `extra=` |
+| label sums and differences | width → (add type, subtract type), type → (add type, subtract type) | `diff=` |
+| `r_info` function | function name | `rinfo=` |
+| unit | byte / word | `unit=` |
+| CFI | the CIE fields, initial instructions, register names | `.elfcfi`, `.elfcfi::init`, `.elfcfi::reg` |
 
 ### 1.2 Tracking references
 
@@ -71,13 +73,13 @@ label.
 
 - When a pattern variable (`!t` and the like) captures a source operand, the
   labels its expression referenced are bound to the variable: one label is that
-  label; two or more labels with `.elfdiff` declared are a candidate sum and
+  label; two or more labels with `diff=` declared are a candidate sum and
   difference of labels; anything else is *ambiguous*.
 - A candidate is settled by reading each label's sign from the captured text. If
   the expression is made of labels, numbers, `+`, `-` and parentheses, and every
   label's coefficient is +1 or -1, it is a sum and difference; otherwise it is
   ambiguous. A `-` before parentheses negates what is inside. A single label with
-  a negative sign is a sum and difference of one subtracted term when `.elfdiff`
+  a negative sign is a sum and difference of one subtracted term when `diff=`
   is declared, and ambiguous otherwise.
 - When a `binary_list` element uses the variable, the label is recorded at that
   output word. A variable under `.reloc::<variable>::<type>` also records the type
@@ -95,10 +97,10 @@ Each field's type is decided in this order (strongest first).
 |---|---|---|
 | strong | source file | `::<type name>` on `.extern` / `.global` / `.EQU` / an imported TSV, `.reloctype` |
 | middle | pattern file | `.reloc::<variable>::<type name>` |
-| weak | default | the guess from the field's byte width (`.elfwidth`, the effective table) |
+| weak | default | the guess from the field's byte width (`data=`, the effective table) |
 
 - The default type of an `.extern ext` written without a type name
-  (`.elfextern`) does not count as "the source file": it does not override the
+  (`extern=`) does not count as "the source file": it does not override the
   type `.reloc` gives, and applies only to references with no `.reloc` (data and
   the like).
 - When the source's type wins over `.reloc`'s, what `.reloc` says about the value
@@ -106,7 +108,7 @@ Each field's type is decided in this order (strongest first).
   holds; only the type number changes.
 - If the type guessed from the width is PC-relative but the field holds the
   label's own value, it is swapped for the absolute type of the same width.
-  Conversely, on a machine with `.elfpcguess::1`, a guessed absolute type whose
+  Conversely, on a machine with `pcguess=1`, a guessed absolute type whose
   field does not hold the label's value is swapped for the PC-relative type of
   the same width. The replacement is the first type of the effective table, in
   declaration order, with the same width and the opposite PC-relativity.
@@ -114,16 +116,16 @@ Each field's type is decided in this order (strongest first).
 
 ### 1.4 Finding the addend
 
-The addend is found in words and then converted to the unit of `.elfunit`
+The addend is found in words and then converted to the unit of `unit=`
 (times the bytes per word for `byte`, unchanged for `word`).
 
 | Kind of field | Addend | The field itself (RELA) |
 |---|---|---|
 | data, absolute type | field value - label value | the field value |
 | data, PC-relative type | field value - label value + field position (from the section start) | the field value |
-| instruction field (a `.elffield` type) | operand value - label value + bias | the mask bits zeroed |
-| label sum and difference (`.elfdiff`, width) | the first add type: the constant part; the rest: 0 | 0 |
-| label sum and difference (`.elfdiff`, type) | the same (the constant part is operand value - the sum and difference) | the mask bits zeroed with `.elffield`, else the assembled value |
+| instruction field (a `mask=` type) | operand value - label value + bias | the mask bits zeroed |
+| label sum and difference (`diff=`, width) | the first add type: the constant part; the rest: 0 | 0 |
+| label sum and difference (`diff=`, type) | the same (the constant part is operand value - the sum and difference) | the mask bits zeroed with `mask=`, else the assembled value |
 
 A field value is the field's words read as one integer in the target byte order
 and sign-extended at the field's width.
@@ -135,24 +137,24 @@ written.
 
 - **Sections** — `.elfsection` wins over the name rules (`.text` executable,
   `.data` and `.bss` writable, `.bss` `SHT_NOBITS`, the rest allocated only).
-  `sh_link` / `sh_info` come from `.elflink`. The position in the file follows
+  `sh_link` / `sh_info` come from `link=` / `info=`. The position in the file follows
   `sh_addralign` (with 16 as the floor).
 - **Section groups** — `.elfgroup` groups come first in the section header table
   (before their members); the members and their relocation sections get
   `SHF_GROUP`.
 - **Symbol table** — section symbols, local symbols, external references, then
   exported symbols. Values are positions from the section start, in the unit of
-  `.elfunit`. Type, size, binding and visibility come from the source's
+  `unit=`. Type, size, binding and visibility come from the source's
   declarations (section 3).
-- **Relocations** — each entry is followed by its `.elfextra` companions at the
+- **Relocations** — each entry is followed by its `extra=` companions at the
   same offset. Under RELA the addend goes in the entry. Under REL it is written
-  back into the field: by the `.elfencode` function, failing that by the mask
-  and shift of `.elffield`, failing that as an integer of the field's width.
+  back into the field: by the `encode=` function, failing that by `mask=`
+  and `shift=`, failing that as an integer of the field's width.
   When several entries share an offset, only the first writes back.
-- **`r_info`** — the `.elfrinfo` function, or else the ELF default
+- **`r_info`** — the `rinfo=` function, or else the ELF default
   (`(symbol << 32) | type` for ELF64, `(symbol << 8) | type` for ELF32).
 - **DWARF** — `.debug_info` / `.debug_abbrev` / `.debug_line` and their
-  relocations (the `.elfdwarf` type; `r_info` by the same rule).
+  relocations (the `dwarf=` type; `r_info` by the same rule).
 - **CFI** — an `.eh_frame` and `.rela.eh_frame` from the source's `.cfi_*`
   (section 2.14). On a relaxing machine the local symbols `.Lcfi<n>` the table
   uses follow the local symbols.
@@ -230,8 +232,9 @@ case-insensitive. An unknown name or an attribute in the wrong place is an error
 **One item at a time.** While the pattern file is read, these lines are opened
 into the single-item declarations of the table below. The meaning is exactly the
 same; the declarations below may still be written as they are, and the two may be
-mixed. For the same item the later one wins. The rest of the text uses the names
-of the single-item declarations.
+mixed. For the same item the later one wins. The rest of the text
+and the examples use the compact names; the headings give the single-item
+declaration in parentheses.
 
 | Declaration | What it sets |
 |---|---|
@@ -265,7 +268,7 @@ of the single-item declarations.
 Common rules:
 
 - Every declaration is a difference *laid over* the built-in table selected with
-  `-m` (except under `.elfbuiltin::0`). On a machine that is in the table, only
+  `-m` (except under `builtin=0`). On a machine that is in the table, only
   what you write is replaced.
 - Wherever `<type>` is written, an `.elftype` name, a built-in name, or a type
   number (decimal or `0x` hex) may be used. Names are case-insensitive.
@@ -277,26 +280,35 @@ Common rules:
 
 ```
 .elftype::abs16::2::2          /* type 2, a 2-byte field            */
-.elftype::pcrel16::4::2::1     /* type 4, 2 bytes, PC-relative      */
+.elftype::pcrel16::4::2::pc  /* type 4, 2 bytes, PC-relative */
 ```
 
-The fourth field is the byte width (1-8) of the field the type rewrites; the
-fifth, if not 0, marks the type PC-relative. The addend calculation needs the
-width, so give it for types `.elfwidth` or `.elfextern` select and for
+The item after the number is the byte width (1-8) of the field the type rewrites;
+`pc` marks the type PC-relative. The addend calculation needs the
+width, so give it for types `data=` or `extern=` select and for
 instruction-field types. Numbers run from 1 to 2147483647. A composite type
 (three types in one entry, as on MIPS64) is a number with the three bytes packed
 in (section 2.12).
 
-### 2.2 `.elfwidth` / `.elfextern` / `.elfdwarf`
+### 2.2 `data=` / `extern=` / `dwarf=` (`.elfwidth` / `.elfextern` / `.elfdwarf`)
 
-`.elfwidth` takes any byte width from 1 to 8: on a machine whose words are not
+```
+.elf::data=abs8,abs16,abs32 extern=abs16 dwarf=abs32
+.elf::data3=abs24              /* a 3-byte field */
+```
+
+`data<n>=` takes any byte width from 1 to 8: on a machine whose words are not
 8 bits (`.bits`) a reference is a multiple of the bytes per word, and some 8-bit
 ISAs have 3-byte fields (`R_MN10300_24`). A type of 0 means "this width has no
 type", and such references get no relocation.
 
-### 2.3 `.elfheader` — ELF header fields
+### 2.3 ELF header fields (`.elfheader`)
 
-| Field | ELF header field | Default | Range |
+```
+.elf::flags=0x2a abiversion=1
+```
+
+| Name in `.elf` | ELF header field | Default | Range |
 |---|---|---|---|
 | `type` | `e_type` | 1 (`ET_REL`) | 0-0xFFFF |
 | `flags` | `e_flags` | 0 | 0-0xFFFFFFFF |
@@ -311,28 +323,27 @@ bits, the MIPS ISA and so on).
 ### 2.4 `.elfsection` — section header attributes
 
 ```
-.elfsection::.vectors::0x6           /* ALLOC+EXECINSTR, type left as is */
-.elfsection::.noinit::0x3::8         /* ALLOC+WRITE, SHT_NOBITS          */
-.elfsection::.note.axx::0::7         /* no flags, SHT_NOTE, aligned 4    */
-.elfsection::.vectors2::0x6::1::2    /* alignment written out: 2         */
-.elfsection::.rodata.str1.1::0x32::1::1::1
+.elfsection::.vectors::flags=0x6                  /* ALLOC+EXECINSTR, type left as is */
+.elfsection::.noinit::flags=0x3 type=8            /* ALLOC+WRITE, SHT_NOBITS */
+.elfsection::.note.axx::flags=0 type=7            /* no flags, SHT_NOTE, aligned 4 */
+.elfsection::.vectors2::flags=0x6 type=1 align=2  /* alignment written out: 2 */
+.elfsection::.rodata.str1.1::flags=0x32 type=1 align=1 entsize=1
                                      /* ALLOC+MERGE+STRINGS, entsize 1   */
 ```
 
 - Section names match whole and case-insensitively.
-- Without an `sh_type` the name rules stand. An `SHT_NOBITS` (8) section has only
+- Without `type=` (`sh_type`) the name rules stand. An `SHT_NOBITS` (8) section has only
   `sh_size` and no contents in the file.
-- The fourth field is `sh_addralign`, 0 or a power of two. Without it the
+- `align=` is `sh_addralign`, 0 or a power of two. Without it the
   alignment is 16, except 4 for `SHT_NOTE` (7): a note's padding follows its
   alignment and binutils reads only 4 or 8; write 8 for a note that needs it.
-- The fifth field is `sh_entsize`. An `SHF_MERGE` (0x10) section requires it so
+- `entsize=` is `sh_entsize`. An `SHF_MERGE` (0x10) section requires it so
   that the linker knows the element width (1 for a string table).
 
-### 2.5 `.elflink` — `sh_link` and `sh_info`
+### 2.5 `link=` / `info=` — `sh_link` and `sh_info` (`.elflink`)
 
 ```
-.elfsection::.meta::0x82               /* ALLOC+LINK_ORDER  */
-.elflink::.meta::.text                 /* sh_link -> .text  */
+.elfsection::.meta::flags=0x82 link=.text  /* ALLOC+LINK_ORDER, sh_link -> .text */
 ```
 
 A value is a section name (an output section, a `.rela.*` / `.rel.*`, `.symtab`,
@@ -343,7 +354,7 @@ axx fills in the `sh_link` / `sh_info` of `.rela.*` and `.symtab` itself.
 ### 2.6 `.elfgroup` — section groups
 
 ```
-.elfsection::.text.foo::0x6
+.elfsection::.text.foo::flags=0x6
 .elfgroup::.group::foo::1::.text.foo   /* COMDAT, signature foo */
 ```
 
@@ -357,10 +368,10 @@ axx fills in the `sh_link` / `sh_info` of `.rela.*` and `.symtab` itself.
 - A member that is not in the output is skipped with a warning; a group with no
   member left is not written.
 
-### 2.7 `.elffield` — instruction-field types
+### 2.7 `mask=` — instruction-field types (`.elffield`)
 
 ```
-.elffield::<type>::<mask>[::<offset>[::<shift>[::<bias>]]]
+.elftype::<type>::mask=<mask> [offset=<offset>] [shift=<shift>] [bias=<bias>]
 ```
 
 Declares that `<type>` packs its value into bit fields of an instruction word
@@ -388,11 +399,10 @@ The fields:
 - `<bias>` (default 0) is a constant added to the addend: how far ahead of the
   instruction the PC points. It is -8 for an ARM branch.
 - Because the mask is filled from the bottom up, a type whose field reorders the
-  bits of the value is written back under REL with `.elfencode` (section 2.8).
+  bits of the value is written back under REL with `encode=` (section 2.8).
 
 ```
-.elftype::rel24::10::4::1
-.elffield::rel24::0x03fffffc            /* PowerPC64 bl: the LI field */
+.elftype::rel24::10::4::pc mask=0x03fffffc  /* PowerPC64 bl: the LI field */
 
 .reloc::t::rel24
 BL !t :: .call w4(0x48000001|((t-$$)&0x3fffffc))
@@ -402,10 +412,10 @@ BL !t :: .call w4(0x48000001|((t-$$)&0x3fffffc))
 The built-in AArch64 table holds `call26`, `adrp`, the `:lo12:` types and the
 like in this form.
 
-### 2.8 `.elfencode` — write-back functions
+### 2.8 `encode=` — write-back functions (`.elfencode`)
 
 ```
-.elfencode::<type>::<function>
+.elftype::<type>::encode=<function>
 ```
 
 Under REL, the type's addend is written back into its field by a mini-language
@@ -413,31 +423,31 @@ function. The function gets (the field's value, the addend) and returns the new
 field. The field's value is the type's width of words read as an integer in the
 target byte order; the addend may be negative. Fields that need rounding, fields
 with reordered bits, fields whose bits are functions of other bits (Thumb's
-J1/J2) can all be written this way. It does the write-back even when `.elffield`
+J1/J2) can all be written this way. It does the write-back even when `mask=`
 is declared too, and is not called under RELA.
 
 ```
-.elfencode::hi16::hi16enc
+.elftype::hi16::5::4::mask=0xffff encode=hi16enc
 .func hi16enc(f, a)
 .return (f & 0xffff0000) | (((a + 0x8000) >> 16) & 0xffff)
 .endfunc
 ```
 
-### 2.9 `.elfextra` — companion relocations
+### 2.9 `extra=` — companion relocations (`.elfextra`)
 
 ```
-.elfextra::<type>::<companion>[::<symbol>]
+.elftype::<type>::extra=<companion>[,<symbol>]
 ```
 
 Every relocation of `<type>` is followed at the same offset by `<companion>`
 with addend 0. With `<symbol>` 0 (the default) its symbol index is 0; with 1 it
 is the same symbol. RISC-V's `R_RISCV_RELAX` is one.
 
-### 2.10 `.elfdiff` — sums and differences of labels
+### 2.10 `diff=` — sums and differences of labels (`.elfdiff`)
 
 ```
-.elfdiff::<width>::<add type>::<subtract type>
-.elfdiff::<type>::<add type>::<subtract type>
+.elf::diff<width>=<add type>,<subtract type>
+.elftype::<type>::diff=<add type>,<subtract type>
 ```
 
 A field whose value is labels added and subtracted (`a-b`, `a-b+c-d+4`,
@@ -446,20 +456,20 @@ A field whose value is labels added and subtracted (`a-b`, `a-b+c-d+4`,
 come first; the constant part goes in the addend of the first add type (or,
 negated, of the first subtract type when no label is added).
 
-- With a width in the first field, a data field of that width is meant. Under
+- `diff<width>=` on an `.elf` line is for data fields of that width. Under
   RELA the field is written as 0, because these types add to and subtract from
   what is in it.
-- With a type name in the first field, a field `.reloc` gives that type is meant.
-  Its position and width follow the type's `.elffield`; without one, the field is
+- `diff=` on an `.elftype` line is for a field `.reloc` gives that type.
+  Its position and width follow the type's `mask=`; without one, the field is
   the words the reference emitted, and their assembled value is kept (for a field
   such as a ULEB128, which a linker rewrites in place, keeping its length).
 - On a machine whose linker shrinks code, even a difference within one section
   needs the relocations. A sum and difference of a width with no declaration gets
   no relocation.
 
-### 2.11 `.elfunit` — the unit
+### 2.11 `unit=` — the unit (`.elfunit`)
 
-| Value | Addends | `st_value` / `st_size` |
+| `.elf::unit=` | Addends | `st_value` / `st_size` |
 |---|---|---|
 | `byte` (default) | bytes | bytes |
 | `word` | words | words |
@@ -467,10 +477,10 @@ negated, of the first subtract type when no label is added).
 `r_offset` and `sh_size` are always bytes. On a machine with 8-bit words the two
 give the same values.
 
-### 2.12 `.elfrinfo` — the layout of `r_info`
+### 2.12 `rinfo=` — the layout of `r_info` (`.elfrinfo`)
 
 ```
-.elfrinfo::<function>
+.elf::rinfo=<function>
 ```
 
 The function gets (symbol index, type number) and returns `r_info`. It lays out
@@ -478,35 +488,34 @@ the relocations of the `-g` DWARF sections too. MIPS64 puts the type in the top
 byte:
 
 ```
-.elfrinfo::rinfo64
+.elf::rinfo=rinfo64
 .func rinfo64(sym, t)
 .return sym | (((t >> 16) & 0xff) << 40) | (((t >> 8) & 0xff) << 48) | ((t & 0xff) << 56)
 .endfunc
 ```
 
-The functions of `.elfencode` and `.elfrinfo` take two arguments and return a
+The functions of `encode=` and `rinfo=` take two arguments and return a
 number; anything else is an error.
 
-### 2.13 `.elfpcguess` / `.elfbuiltin`
+### 2.13 `pcguess=` / `builtin=` (`.elfpcguess` / `.elfbuiltin`)
 
-`.elfpcguess::1` turns on the absolute-to-PC-relative swap of section 1.3 (the
-built-in m68k table sets it). `.elfbuiltin::0` builds the description from the
+`pcguess=1` turns on the absolute-to-PC-relative swap of section 1.3 (the
+built-in m68k table sets it). `builtin=0` builds the description from the
 pattern file's declarations alone, with no built-in table as the base.
 
-### 2.14 CFI — `.elfcfi` / `.elfcfiinit` / `.elfcfireg` and `.cfi_*`
+### 2.14 CFI — `.elfcfi` and `.cfi_*` (`.elfcfiinit` / `.elfcfireg`)
 
 An `.eh_frame` is built from the source's `.cfi_*` directives (written as for GNU
 as). What depends on the machine is declared in the pattern file.
 
 ```
 .elfcfi::16::1::-8                     /* RA column, code align, data align */
-.elfcfiinit::def_cfa rsp, 8            /* CIE initial instructions, in order */
-.elfcfiinit::offset rip, -8
-.elfcfireg::rsp::7                     /* register name -> DWARF number    */
-.elfcfireg::rip::16
+.elfcfi::init::def_cfa rsp, 8  /* CIE initial instructions, in order */
+.elfcfi::init::offset rip, -8
+.elfcfi::reg::rsp=7 rip=16     /* register name -> DWARF number */
 ```
 
-- The fourth field is the unit CIEs and FDEs are padded to (default: the pointer
+- The optional fourth value of `.elfcfi` is the unit CIEs and FDEs are padded to (default: the pointer
   size).
 - A CIE has the augmentation `zR` (`P` with `.cfi_personality`, `L` with
   `.cfi_lsda`, `S` with `.cfi_signal_frame`), and an FDE address is encoded
@@ -515,7 +524,7 @@ as). What depends on the machine is declared in the pattern file.
   Functions with the same settings share a CIE.
 - An advance takes the smallest of the 6-bit, 1-, 2- and 4-byte forms that fits,
   and every instruction takes the form GNU as and llvm-mc use.
-- With `.elfdiff::4` declared (a relaxing machine), the function length and the
+- With `diff4=` declared (a relaxing machine), the function length and the
   advances are written with its add and subtract types, on local symbols
   `.Lcfi<n>`. The code alignment factor must then be 1.
 - Directives the source may use: `startproc [simple]`, `endproc`, `def_cfa`,
@@ -525,13 +534,13 @@ as). What depends on the machine is declared in the pattern file.
   `window_save`, `negate_ra_state`, `escape`, `personality`, `lsda`, and
   `sections` (ignored).
 
-### 2.15 `.elfrelax` — whether the linker shrinks code
+### 2.15 `relax=` (`.elfrelax`) — whether the linker shrinks code
 
 ```
-.elfrelax::<0> / <1>
+.elf::relax=<0> / <1>
 ```
 
-With 1 (the default when an `.elfdiff` is declared) the linker may relax the
+With 1 (the default when a `diff=` is declared) the linker may relax the
 code, so every label difference is written as its add/subtract relocations, even
 one inside a section, and the CFI of 2.14 is written with relocated advances.
 With 0 (the default otherwise) nothing moves at link time: a difference whose
@@ -541,8 +550,7 @@ form — what GNU as `-mno-relax` and llvm-mc without relaxation write. A
 difference across sections, or with an external symbol, still gets its pair.
 
 ```
-.elfdiff::4::add32::sub32
-.elfrelax::0
+.elf::diff4=add32,sub32 relax=0
 ```
 
 ```
@@ -553,17 +561,17 @@ dword ext-dat      ->  R_RISCV_ADD32 ext   R_RISCV_SUB32 dat
 `riscv64.axx` and `riscv64full.axx` declare 0 (they write no `R_RISCV_RELAX`);
 `elfpair.axx`, which does, declares 1. `--elfdesc` writes it only when declared.
 
-### 2.16 `.elfresolve` — branches resolved in place
+### 2.16 `resolve` (`.elfresolve`) — branches resolved in place
 
 ```
-.elfresolve::<type>
+.elftype::<type>::resolve
 ```
 
-A field of `<type>` — a PC-relative instruction-field type with an `.elffield`
+A field of `<type>` — a PC-relative instruction-field type with a `mask=`
 (2.7) — that refers to a local label of the section being assembled gets no
 relocation: axx writes into it the value a linker would, `(label + addend + bias
 - place) >> shift`, filling the mask's bits from the bottom up, as GNU as and
-llvm-mc resolve a branch within a section. A type with an `.elfencode` function
+llvm-mc resolve a branch within a section. A type with an `encode=` function
 (2.8) is written by that function instead, given (the field, `label + addend +
 bias - place`); that is how fields whose bits are reordered are written (the
 AArch64 `adr`, the RISC-V B, J, CB and CJ formats, the RISC-V `call` over
@@ -575,11 +583,10 @@ is not a multiple of `1 << shift`, is an error, since under `-o` the pattern's
 range checks are left to the linker. Use it only for a type whose value is a
 displacement checked for range (a truncating type such as SPARC's `%pc10` would be
 reported as out of range). Nothing is resolved on a machine that relaxes
-(`.elfrelax::1`, 2.15).
+(`relax=1`, 2.15).
 
 ```
-.elffield::wdisp22::0x3fffff::0::2
-.elfresolve::wdisp22
+.elftype::wdisp22::8::4::pc mask=0x3fffff shift=2 resolve
 ```
 
 ```
@@ -596,10 +603,10 @@ start: nop
 RVC_JUMP), and `aarch64.axx` JUMP26, CALL26, CONDBR19, TSTBR14, LD_PREL_LO19 and
 ADR_PREL_LO21 — the same ones llvm-mc 19 resolves.
 
-### 2.17 `.elfanchor` — a relocation that points at the instruction
+### 2.17 `anchor` (`.elfanchor`) — a relocation that points at the instruction
 
 ```
-.elfanchor::<type>
+.elftype::<type>::anchor
 ```
 
 An extra relocation of `.reloc` (the `<type>@<offset>` list) whose type is
@@ -609,7 +616,7 @@ the RISC-V `auipc` pair, whose `%pcrel_lo` names the `auipc` that holds the
 `%pcrel_hi`:
 
 ```
-.elfanchor::pcrel_lo12_i
+.elftype::pcrel_lo12_i::anchor
 .reloc::v::pcrel_hi20::::pcrel_lo12_i@4
 LA d,!v :: .call pair_i(v-$$,d,0x13|(d<<15)|(d<<7))
 .clrreloc::v
@@ -624,12 +631,12 @@ The local symbol is named `.Lanchor<n>` (an underscore is added while the name i
 taken by a label, as for `.Lcfi<n>`), and one place gets one symbol however many
 relocations point at it. Only extra relocations are affected: a row that `.reloc`
 types `pcrel_lo12_i` directly (`%pcrel_lo(label)`) still names its label. Each
-type must have an `.elffield`, and an offset is 0-255.
+type must have a `mask=`, and an offset is 0-255.
 
-### 2.18 `.elfunaligned` — types for unaligned data
+### 2.18 `unaligned=` (`.elfunaligned`) — types for unaligned data
 
 ```
-.elfunaligned::<type>::<unaligned type>
+.elftype::<type>::unaligned=<unaligned type>
 ```
 
 In a data field (one `.reloc` does not type), when the type decided is `<type>`
@@ -637,10 +644,10 @@ and the field's offset in its section is not a multiple of the field's width,
 `<unaligned type>` is used instead. It is for machines with relocation types for
 unaligned places; `sparc.axx` gives `r64` / `r32` / `r16` the types
 `R_SPARC_UA64` / `UA32` / `UA16`, as llvm-mc does. It is looked at after the type
-is guessed from the width and after the `.elfpcguess` swap (2.13).
+is guessed from the width and after the `pcguess=` swap (2.13).
 
 ```
-.elfunaligned::r64::ua64
+.elftype::r64::32::8::unaligned=ua64
         .section .data
         WORD    ext             ; .data+0 -> R_SPARC_32
         XWORD   ext+8           ; .data+4 -> R_SPARC_UA64 (4 is not a multiple of 8)
@@ -688,7 +695,7 @@ A linker acts on them:
 | `tls` (`tls_object`) | 6 | thread-local data |
 | `gnu_ifunc` (`ifunc`) | 10 | a GNU indirect function |
 
-**`.size`.** The value is in words; under `.elfunit::byte` it is multiplied by
+**`.size`.** The value is in words; under `unit=byte` it is multiplied by
 the bytes per word for `st_size`. It is usually written as the difference to a
 label at the end of the function (`.size func::func_end-func`).
 
@@ -714,8 +721,8 @@ The bundled `elfsym.axx` / `elfsym.s` (EM_MN10300) are a worked example.
 
 | | Given | Not given |
 |---|---|---|
-| `-m` | that number is the target (over `.elfmachine`) | `.elfmachine`, failing that 62 (x86-64) |
-| `-f` | that ELF class | `.elfclass`, failing that the effective table's class (ELF64 for a machine with no table) |
+| `-m` | that number is the target (over `machine=`) | `machine=`, failing that 62 (x86-64) |
+| `-f` | that ELF class | `class=`, failing that the effective table's class (ELF64 for a machine with no table) |
 
 Because `-m` wins, one pattern file can be reused under another `e_machine`
 number. An unconventional combination (`-m 62 -f 32`, the x32 ABI layout) is
@@ -729,8 +736,8 @@ The machines with a built-in table are i386 (3), m68k (4), PowerPC (20),
 PowerPC64 (21), s390x (22), ARM (40), SuperH (42), SPARCV9 (43), x86-64 (62),
 AArch64 (183) and RISC-V (243). A table's entries are exactly the entries of the
 effective table of section 1.1, all of which can be declared. The AArch64
-instruction fields are held in the form of `.elffield`, and the m68k guess in
-the form of `.elfpcguess`.
+instruction fields are held in the form of `mask=`, and the m68k guess in
+the form of `pcguess=`.
 
 `--elfdesc` prints the description in effect (the `-m` machine's table with the
 declarations laid over it) to standard output in the compact form of
@@ -750,7 +757,7 @@ $ axx test.axx -m 4 --elfdesc
 ```
 
 Pasting this into a pattern file (or including it) gives the same ELF with no
-built-in table. The functions `.elfencode` / `.elfrinfo` name are not printed,
+built-in table. The functions `encode=` / `rinfo=` name are not printed,
 so use the output with the pattern file that defines them. For all eleven
 built-in machines, the AArch64, PowerPC64 (both byte orders) and RISC-V
 instruction sets and the bundled ELF pattern files, the output through
@@ -767,7 +774,7 @@ The policy is **never to write a broken `.o` silently**.
 - `-o` with an `-m` number that has no built-in table gives a warning.
 - A type name in a declaration that cannot be resolved is warned about once,
   when the declarations are complete.
-- An `.elfencode` / `.elfrinfo` function that does not exist, takes a different
+- An `encode=` / `rinfo=` function that does not exist, takes a different
   number of arguments or returns no number is an error.
 - For CFI, a directive outside `.cfi_startproc`, a function left open, an offset
   the data alignment factor does not divide, a `restore_state` with no
@@ -776,7 +783,7 @@ The policy is **never to write a broken `.o` silently**.
 - `-g` DWARF is written only when an absolute type is known.
 - The default ELF32 `r_info` has an 8-bit type field. A type number above 255
   would turn into another type, so it is warned about once per type (and so is a
-  symbol index that does not fit 24 bits). No warning is given when `.elfrinfo`
+  symbol index that does not fit 24 bits). No warning is given when `rinfo=`
   lays out `r_info`.
 
 ---
