@@ -794,23 +794,20 @@ image at fixed addresses is what `-b` writes.
 
 ## 8. Examples
 
+The declarations are in the compact form of section 2. The bundled test files
+(`elfgen.axx` and the others) write the same descriptions one item at a time and
+give the same `.o`.
+
 ### 8.1 EM_MSP430 (105) — a machine with no table
 
 ```
 .bits::8
-.elfmachine::105::MSP430
-.elfclass::32
-.elfrela::1
+.elf::machine=105 name=MSP430 class=32 rela=1 data=abs8,abs16,abs32 extern=abs16
+.elf::flags=0x2a abiversion=1
 .elftype::abs32::1::4
 .elftype::abs16::2::2
-.elftype::pcrel16::4::2::1
+.elftype::pcrel16::4::2::pc
 .elftype::abs8::3::1
-.elfwidth::4::abs32
-.elfwidth::2::abs16
-.elfwidth::1::abs8
-.elfextern::abs16
-.elfdwarf::abs32
-.elfheader::flags::0x2a
 
 CALL !t :: 0xb0,0x12,t,t>>8
 .reloc::t::pcrel16
@@ -822,7 +819,7 @@ DD !t :: t,t>>8,t>>16,t>>24
 ```
 
 ```
-        .extern ext1                    ; type from .elfextern
+        .extern ext1                    ; type from extern=
         .extern ext2::abs32             ; an .elftype name
         .global start
 start:
@@ -840,11 +837,20 @@ These are the bundled `elfgen.axx` / `elfgen.s`. The type priority is shown by
 
 `ppc64.axx` (big-endian, ELFv1) and `ppc64le.axx` (little-endian, ELFv2) are
 wrappers holding only the byte order and the ELF description; they include the
-instruction set, `ppc64_isa.axx`. The 64-bit PowerPC ELF ABI types are declared
-with `.elftype` and the instruction fields (`REL24`, `REL14`, the `ADDR16` family,
-`ADDR16_DS`, `D34`, `PCREL34` and so on) with `.elffield`. A 16-bit field is at
+instruction set, `ppc64_isa.axx`. The 64-bit PowerPC ELF ABI types and
+their instruction fields (`REL24`, `REL14`, the `ADDR16` family, `ADDR16_DS`,
+`D34`, `PCREL34` and so on) are declared on one `.elftype` line per type. A 16-bit field is at
 offset 2 big-endian and 0 little-endian. `.text` is 64-byte aligned through
-`.elfsection`.
+`.elfsection`. An extract from `ppc64.axx`:
+
+```
+.elf::machine=21 name=PowerPC64 class=64 pcguess=1 data=,addr16,addr32,addr64
+.elftype::rel24::10::4::pc mask=0x03fffffc shift=2 resolve
+.elftype::addr16_ha::6::2::mask=0xffff offset=2
+.elftype::addr16_lo_ds::57::2::mask=0xfffc offset=2
+.elftype::pcrel34::132::8::pc mask=0x0003ffff0000ffff
+.elfsection::.text::flags=6 type=1 align=64
+```
 
 ```
 bl      ext+8           ->  R_PPC64_REL24         ext + 8
@@ -859,12 +865,18 @@ The relocations and the linked result match GNU as 2.42.
 
 ### 8.3 ARM (40) — no table, REL instruction fields
 
-`elfrel.axx` describes ARM under `.elfbuiltin::0` and writes REL instruction
-fields back with the shift and bias of `.elffield`.
+`elfrel.axx` describes ARM under `builtin=0` and writes REL instruction
+fields back with `shift=` and `bias=`. `extern=` and `dwarf=` default to `abs32`,
+the type of the width of `class=32`.
 
 ```
-.elffield::call::0x00ffffff::0::2::-8  /* imm24, in words, PC+8 */
-.elffield::movw_abs_nc::0x000f0fff     /* imm4:imm12            */
+.elf::builtin=0 machine=40 name=ARM class=32 rela=0 flags=0x05000000 data=,,abs32
+.elftype::abs32::2::4
+.elftype::rel32::3::4::pc
+.elftype::call::28::4::pc mask=0x00ffffff shift=2 bias=-8     /* imm24, in words, PC+8 */
+.elftype::jump24::29::4::pc mask=0x00ffffff shift=2 bias=-8
+.elftype::movw_abs_nc::43::4::mask=0x000f0fff                 /* imm4:imm12 */
+.elftype::movt_abs::44::4::mask=0x000f0fff
 ```
 
 ```
@@ -880,19 +892,27 @@ with `ld.lld -m armelf`.
 
 `riscv64.axx` targets a machine whose built-in table holds only data types: it
 declares `CALL_PLT`, `BRANCH`, `JAL`, `HI20`, `LO12_I`/`_S` and the `PCREL` pair
-with `.elftype` and `.elffield`, and writes a `.o` that links with
+with `.elftype` lines carrying `mask=`, and writes a `.o` that links with
 `ld -m elf64lriscv`. RISC-V has no 8- or 16-bit absolute type, so
-`.elfwidth::1::0` and `.elfwidth::2::0` make those widths typeless.
+`data=0,0,abs32,abs64` makes those widths typeless.
 
 `elfpair.axx` includes it and adds what linker relaxation needs.
 
 ```
-.elfextra::call::relax
-.elfdiff::4::add32::sub32
-.elfdiff::8::add64::sub64
+.elf::relax=1 diff4=add32,sub32 diff8=add64,sub64
+.elftype::relax::51
+.elftype::call::extra=relax
+.elftype::set6::53::1::mask=0x3f diff=set6,sub6
+.elftype::sub6::52::1
+.elftype::set_uleb128::60::diff=set_uleb128,sub_uleb128
+.elftype::sub_uleb128::61
+.elftype::pcrel32::57::4::pc
+.elfcfi::1::1::-8
+.elfcfi::init::def_cfa sp, 0
+.elfcfi::reg::ra=1 sp=2
+.elfsection::.text.foo::flags=6
 .elfgroup::.group::foo::1::.text.foo
-.elfsection::.meta::0x82
-.elflink::.meta::.text
+.elfsection::.meta::flags=0x82 link=.text
 ```
 
 ```
@@ -912,15 +932,23 @@ difference still comes out right (the ULEB128 keeps its length, the 6-bit field
 its high bits).
 
 The same file declares CFI too (`.elfcfi::1::1::-8`, `R_RISCV_32_PCREL`); with
-`.elfdiff::4` declared, the function length and the advances are written as
+`diff4=` declared, the function length and the advances are written as
 ADD32/SUB32 on `.Lcfi<n>`. After linking, the rows sit where they do in
 llvm-mc's object linked the same way.
 
 ### 8.5 MIPS (8) — a write-back function and `r_info`
 
 `elfmips.axx` (MIPS32, REL) writes `R_MIPS_26` and `R_MIPS_LO16` back through
-`.elffield`, and `R_MIPS_HI16` through an `.elfencode` function
+`mask=`, and `R_MIPS_HI16` through an `encode=` function
 (`(addend + 0x8000) >> 16`).
+
+```
+.elf::builtin=0 machine=8 name=MIPS class=32 rela=0 flags=0x50001001 data=,,r32
+.elftype::r32::2::4
+.elftype::r26::4::4::mask=0x03ffffff shift=2
+.elftype::hi16::5::4::mask=0xffff encode=hi16enc
+.elftype::lo16::6::4::mask=0xffff
+```
 
 ```
 lui   3,%hi(ext+0x18000)    ->  3c03 0002   R_MIPS_HI16
@@ -932,12 +960,28 @@ The words and relocations match llvm-mc's, and the `.text` linked with `ld.lld`
 matches byte for byte.
 
 `elfmips64.axx` (MIPS64 n64, little-endian) puts the type in the top byte of
-`r_info` with `.elfrinfo`; `readelf -r` reads each entry as
+`r_info` with the function of `rinfo=`; `readelf -r` reads each entry as
 `R_MIPS_64/R_MIPS_NONE/R_MIPS_NONE` and so on, as it does for llvm-mc's object.
+
+```
+.elf::builtin=0 machine=8 name=MIPS class=64 rela=1 flags=0x60000001 data=,,r32,r64 rinfo=rinfo64
+.elftype::r32::2::4
+.elftype::hi16::5::4::mask=0xffff
+.elftype::lo16::6::4::mask=0xffff
+.elftype::r64::18::8
+```
 
 ### 8.6 x86-64 — CFI
 
 `elfcfi.axx` holds a few x86-64 instructions and declares CFI.
+
+```
+.elfcfi::16::1::-8
+.elfcfi::init::def_cfa rsp, 8
+.elfcfi::init::offset rip, -8
+.elfcfi::reg::rax=0 rdx=1 rcx=2 rbx=3 rsi=4 rdi=5 rbp=6 rsp=7 rip=16
+.elfsection::.eh_frame::flags=0x2 type=0x70000001
+```
 
 ```
 f:
@@ -958,8 +1002,15 @@ matches byte for byte. AArch64 (`R_AARCH64_PREL32`) matches too.
 
 ### 8.7 A machine with 16-bit words — the unit
 
-`elfword.axx` is a toy machine with `.bits::16`; `.elfunit::word` makes the
+`elfword.axx` is a toy machine with `.bits::16`; `unit=word` makes the
 addends and symbol values word counts.
+
+```
+.elf::builtin=0 machine=0x5757 name=W16 class=32 rela=1 unit=word data=,abs16,abs32
+.elftype::abs32::1::4
+.elftype::abs16::2::2
+.elftype::jmp12::3::2::mask=0x0fff
+```
 
 ```
 j   f+3      ->  jmp12  f + 3      (f + 6 under byte)

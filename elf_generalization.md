@@ -743,23 +743,19 @@ axx が出すのは再配置可能オブジェクト（`ET_REL`）です。`bina
 
 ## 8. 例
 
+宣言は 2 節のまとめ書きで書いてあります。同梱のテスト用ファイル（`elfgen.axx` など）は同じ記述を
+1 項目ずつの宣言で書いたもので、出る `.o` は同じです。
+
 ### 8.1 EM_MSP430 (105) — 表の無い機種
 
 ```
 .bits::8
-.elfmachine::105::MSP430
-.elfclass::32
-.elfrela::1
+.elf::machine=105 name=MSP430 class=32 rela=1 data=abs8,abs16,abs32 extern=abs16
+.elf::flags=0x2a abiversion=1
 .elftype::abs32::1::4
 .elftype::abs16::2::2
-.elftype::pcrel16::4::2::1
+.elftype::pcrel16::4::2::pc
 .elftype::abs8::3::1
-.elfwidth::4::abs32
-.elfwidth::2::abs16
-.elfwidth::1::abs8
-.elfextern::abs16
-.elfdwarf::abs32
-.elfheader::flags::0x2a
 
 CALL !t :: 0xb0,0x12,t,t>>8
 .reloc::t::pcrel16
@@ -771,7 +767,7 @@ DD !t :: t,t>>8,t>>16,t>>24
 ```
 
 ```
-        .extern ext1                    ; 型は .elfextern から
+        .extern ext1                    ; 型は extern= から
         .extern ext2::abs32             ; .elftype の名前
         .global start
 start:
@@ -789,10 +785,18 @@ start:
 
 `ppc64.axx`（ビッグエンディアン、ELFv1）と `ppc64le.axx`（リトルエンディアン、
 ELFv2）はバイト順と ELF の記述だけを持つラッパーで、命令セット本体の
-`ppc64_isa.axx` を取り込みます。64 ビット PowerPC ELF ABI の型を `.elftype` で、
-命令欄（`REL24`、`REL14`、`ADDR16` 系、`ADDR16_DS`、`D34`、`PCREL34` など）を
-`.elffield` で与えます。16 ビット欄のオフセットはビッグエンディアンで 2、
-リトルエンディアンで 0 です。`.text` は `.elfsection` で 64 バイト整列です。
+`ppc64_isa.axx` を取り込みます。64 ビット PowerPC ELF ABI の型と命令欄（`REL24`、`REL14`、
+`ADDR16` 系、`ADDR16_DS`、`D34`、`PCREL34` など）を、型ごとに 1 行の `.elftype` で与えます。16 ビット欄のオフセットはビッグエンディアンで 2、
+リトルエンディアンで 0 です。`.text` は `.elfsection` で 64 バイト整列です。`ppc64.axx` から抜き出すと次のとおりです。
+
+```
+.elf::machine=21 name=PowerPC64 class=64 pcguess=1 data=,addr16,addr32,addr64
+.elftype::rel24::10::4::pc mask=0x03fffffc shift=2 resolve
+.elftype::addr16_ha::6::2::mask=0xffff offset=2
+.elftype::addr16_lo_ds::57::2::mask=0xfffc offset=2
+.elftype::pcrel34::132::8::pc mask=0x0003ffff0000ffff
+.elfsection::.text::flags=6 type=1 align=64
+```
 
 ```
 bl      ext+8           ->  R_PPC64_REL24         ext + 8
@@ -807,12 +811,17 @@ GNU as 2.42 とリロケーション・リンク結果が一致します。
 
 ### 8.3 ARM (40) — 表なし、REL の命令欄
 
-`elfrel.axx` は `.elfbuiltin::0` で ARM を記述し、REL の命令欄を `.elffield` の
-シフトと補正で書き戻します。
+`elfrel.axx` は `builtin=0` で ARM を記述し、REL の命令欄を `shift=` と `bias=` で
+書き戻します。`extern=` と `dwarf=` は `class=32` の幅の型 `abs32` になります。
 
 ```
-.elffield::call::0x00ffffff::0::2::-8  /* imm24、語単位、PC+8 */
-.elffield::movw_abs_nc::0x000f0fff     /* imm4:imm12          */
+.elf::builtin=0 machine=40 name=ARM class=32 rela=0 flags=0x05000000 data=,,abs32
+.elftype::abs32::2::4
+.elftype::rel32::3::4::pc
+.elftype::call::28::4::pc mask=0x00ffffff shift=2 bias=-8     /* imm24、語単位、PC+8 */
+.elftype::jump24::29::4::pc mask=0x00ffffff shift=2 bias=-8
+.elftype::movw_abs_nc::43::4::mask=0x000f0fff                 /* imm4:imm12 */
+.elftype::movt_abs::44::4::mask=0x000f0fff
 ```
 
 ```
@@ -827,20 +836,28 @@ movw r1,%lo16(dat+0x12345) ->  e302 1345   R_ARM_MOVW_ABS_NC
 ### 8.4 RISC-V (243) — 命令欄、添え物、ラベル差、グループ
 
 `riscv64.axx` は組み込みの表がデータ型しか持たない機種で、`CALL_PLT`・`BRANCH`・
-`JAL`・`HI20`・`LO12_I`/`_S`・`PCREL` 対を `.elftype` と `.elffield` で与え、
+`JAL`・`HI20`・`LO12_I`/`_S`・`PCREL` 対を `mask=` つきの `.elftype` で与え、
 `ld -m elf64lriscv` でリンクできる `.o` を出します。RISC-V には 8・16 ビットの
-絶対型が無いので、`.elfwidth::1::0` と `.elfwidth::2::0` でその幅を「型なし」に
+絶対型が無いので、`data=0,0,abs32,abs64` でその幅を「型なし」に
 しています。
 
 `elfpair.axx` はこれを取り込み、リンカ緩和に要るものを足します。
 
 ```
-.elfextra::call::relax
-.elfdiff::4::add32::sub32
-.elfdiff::8::add64::sub64
+.elf::relax=1 diff4=add32,sub32 diff8=add64,sub64
+.elftype::relax::51
+.elftype::call::extra=relax
+.elftype::set6::53::1::mask=0x3f diff=set6,sub6
+.elftype::sub6::52::1
+.elftype::set_uleb128::60::diff=set_uleb128,sub_uleb128
+.elftype::sub_uleb128::61
+.elftype::pcrel32::57::4::pc
+.elfcfi::1::1::-8
+.elfcfi::init::def_cfa sp, 0
+.elfcfi::reg::ra=1 sp=2
+.elfsection::.text.foo::flags=6
 .elfgroup::.group::foo::1::.text.foo
-.elfsection::.meta::0x82
-.elflink::.meta::.text
+.elfsection::.meta::flags=0x82 link=.text
 ```
 
 ```
@@ -859,14 +876,22 @@ adv6  lend-_start        ->  R_RISCV_SET6 lend + 0,    R_RISCV_SUB6 _start
 正しくなります（ULEB128 は長さを保ち、6 ビットの欄は上位ビットを保ちます）。
 
 同じファイルは CFI も宣言していて（`.elfcfi::1::1::-8`、`R_RISCV_32_PCREL`）、
-`.elfdiff::4` があるので、関数の長さと位置の進みは `.Lcfi<n>` に対する
+`diff4=` があるので、関数の長さと位置の進みは `.Lcfi<n>` に対する
 ADD32/SUB32 で書かれます。リンク後の表は、llvm-mc の出力をリンクしたものと同じ
 位置になります。
 
 ### 8.5 MIPS (8) — 書き戻し関数と `r_info`
 
-`elfmips.axx`（MIPS32、REL）は `R_MIPS_26` と `R_MIPS_LO16` を `.elffield`、
-`R_MIPS_HI16` を `.elfencode` の関数（`(加数 + 0x8000) >> 16`）で書き戻します。
+`elfmips.axx`（MIPS32、REL）は `R_MIPS_26` と `R_MIPS_LO16` を `mask=` の欄へ、
+`R_MIPS_HI16` を `encode=` の関数（`(加数 + 0x8000) >> 16`）で書き戻します。
+
+```
+.elf::builtin=0 machine=8 name=MIPS class=32 rela=0 flags=0x50001001 data=,,r32
+.elftype::r32::2::4
+.elftype::r26::4::4::mask=0x03ffffff shift=2
+.elftype::hi16::5::4::mask=0xffff encode=hi16enc
+.elftype::lo16::6::4::mask=0xffff
+```
 
 ```
 lui   3,%hi(ext+0x18000)    ->  3c03 0002   R_MIPS_HI16
@@ -877,13 +902,29 @@ jal   ext+8                 ->  0c00 0002   R_MIPS_26
 命令語・リロケーションは llvm-mc と一致し、`ld.lld` でリンクした `.text` も
 バイト単位で一致します。
 
-`elfmips64.axx`（MIPS64 n64、リトルエンディアン）は `.elfrinfo` で型を `r_info` の
+`elfmips64.axx`（MIPS64 n64、リトルエンディアン）は `rinfo=` の関数で型を `r_info` の
 最上位バイトに置き、`readelf -r` が各項目を `R_MIPS_64/R_MIPS_NONE/R_MIPS_NONE`
 のように llvm-mc の出力と同じに読みます。
+
+```
+.elf::builtin=0 machine=8 name=MIPS class=64 rela=1 flags=0x60000001 data=,,r32,r64 rinfo=rinfo64
+.elftype::r32::2::4
+.elftype::hi16::5::4::mask=0xffff
+.elftype::lo16::6::4::mask=0xffff
+.elftype::r64::18::8
+```
 
 ### 8.6 x86-64 — CFI
 
 `elfcfi.axx` は x86-64 の命令をいくつかだけ持ち、CFI を宣言します。
+
+```
+.elfcfi::16::1::-8
+.elfcfi::init::def_cfa rsp, 8
+.elfcfi::init::offset rip, -8
+.elfcfi::reg::rax=0 rdx=1 rcx=2 rbx=3 rsi=4 rdi=5 rbp=6 rsp=7 rip=16
+.elfsection::.eh_frame::flags=0x2 type=0x70000001
+```
 
 ```
 f:
@@ -904,8 +945,15 @@ f:
 
 ### 8.7 1 ワード 16 ビットの機種 — 単位
 
-`elfword.axx` は `.bits::16` の架空の機種で、`.elfunit::word` により加数と
+`elfword.axx` は `.bits::16` の架空の機種で、`unit=word` により加数と
 シンボル値をワードで書きます。
+
+```
+.elf::builtin=0 machine=0x5757 name=W16 class=32 rela=1 unit=word data=,abs16,abs32
+.elftype::abs32::1::4
+.elftype::abs16::2::2
+.elftype::jmp12::3::2::mask=0x0fff
+```
 
 ```
 j   f+3      ->  jmp12  f + 3      (byte なら f + 6)
