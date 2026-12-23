@@ -63,7 +63,7 @@ bind mt-named-find-impl mt-named-find
 
 : ml-add ( list crt csym -- list' ) { l crt cs }
   l 0= if 3 cells allocate throw to l 0 l ! else
-    l @ 2* 1+ 1+ cells l swap resize throw to l then
+    l @ 1+ 2* 1+ cells l swap resize throw to l then
   l @ { n }
   crt l n 2* 1+ cells + !  cs l n 2* 2 + cells + !
   n 1+ l !  l ;

@@ -70,13 +70,13 @@ gforth faxx.fs patfile/z80.axx asmsrc/z80.s -b out.bin
 
 3 つは同じ入力に対して**バイト単位で同一の出力**を生成することを意図しています。
 同梱のパターンファイル、テストソース、`test1` スクリプトは、Paxx と Caxx について
-まさにそれを検証するために存在します。`test1` は同梱の 263 組のパターン/ソースの対を
-両方でアセンブルし（片側 391 回の実行）、結果を `cmp` します。`-b` のイメージのほか、
+まさにそれを検証するために存在します。`test1` は同梱の 266 組のパターン/ソースの対を
+両方でアセンブルし（片側 396 回の実行）、結果を `cmp` します。`-b` のイメージのほか、
 `-V` の翻訳テキスト（`.textmode` の組、`exprmiss.axx`、`regress.axx`）、標準エラーへ
 出た `.echo` の行（`echo.axx`、`ministr.axx`）、`_err.s` と回帰テストの診断、
 リロケーションのテストの ELF オブジェクト、`--elfdesc` の出力も比べます。中核の 16 組は
 `-o`・`-m 3 -f 32 -o`・`-g -o`・`-v`・`-V` でも走らせるので、ELF32/ELF64 の
-オブジェクト、DWARF、リスティング、テキスト出力の経路も比較されます（全 430 組）。
+オブジェクト、DWARF、リスティング、テキスト出力の経路も比較されます（全 435 組）。
 一覧は付録 B にあります。
 
 Faxx は `test1` では走りません。この文書で「両方の実装」と書くときは、`test1` が
@@ -1829,6 +1829,67 @@ SuperH(42) SPARCV9(43) x86-64(62) AArch64(183) RISC-V(243) — のリロケー�
 番号を組み込みで持っています。それ以外の `e_machine` でも、ELF オブジェクトを
 どう書くかをパターンファイルに宣言すれば `-o` で出せます。
 
+ELF の記述は 5 つの宣言で書けます。1 つの型の性質は、その型の行に並べます。
+
+| 宣言 | 書くもの |
+|---|---|
+| `.elf::<名前=値> ...` | 機種全体の設定 |
+| `.elftype::<名前>::<番号>[::<幅>][::<性質> ...]` | リロケーション型と、その性質の全部 |
+| `.elfsection::<名前>::<名前=値> ...` | セクションヘッダの属性 |
+| `.elfgroup::<名前>::<署名>::<フラグ>::<メンバー>[,...]` | セクショングループ |
+| `.elfcfi::...`、`.elfcfi::init::<命令>`、`.elfcfi::reg::<レジスタ=番号> ...` | CFI の CIE の欄、初期命令、レジスタ名 |
+
+```
+.elf::machine=21 name=PowerPC64 class=64 pcguess=1 data=,addr16,addr32,addr64
+.elftype::addr16::3::2::mask=0xffff offset=2
+.elftype::addr32::1::4
+.elftype::addr64::38::8
+.elftype::rel24::10::4::pc mask=0x03fffffc shift=2 resolve
+.elfsection::.text::flags=6 type=1 align=64
+```
+
+**`.elf` の名前。** 1 行にいくつ並べても、何行に分けても構いません。
+
+| 名前 | 書くもの | 1 項目の宣言 |
+|---|---|---|
+| `machine=` `name=` | `e_machine` の番号と、診断に出す名前（`name=` は `machine=` と同じ行に書く） | `.elfmachine` |
+| `class=` `rela=` | `32` / `64`、`1` / `0` | `.elfclass` `.elfrela` |
+| `data=<1>,<2>,<4>,<8>` | 幅 1・2・4・8 バイトのデータの既定の型。空の項目は何も変えず、`0` は「型が無い」 | `.elfwidth` |
+| `data<n>=` | 幅 n（1〜8）の既定の型 | `.elfwidth::<n>` |
+| `extern=` `dwarf=` | 型名の無い `.extern` の型、`-g` の絶対参照の型 | `.elfextern` `.elfdwarf` |
+| `diff<n>=<足す型>,<引く型>` | 幅 n のラベルの和と差 | `.elfdiff::<n>` |
+| `flags=` `type=` `version=` `entry=` `osabi=` `abiversion=` | ELF ヘッダの欄 | `.elfheader` |
+| `pcguess=` `relax=` `builtin=` `unit=` `rinfo=` | それぞれの設定 | `.elfpcguess` `.elfrelax` `.elfbuiltin` `.elfunit` `.elfrinfo` |
+
+`class=` と同じ行の `data=`（`data4=` / `data8=`）がクラスの幅（32 なら 4、64 なら 8 バイト）の
+型を決めていれば、その型が `extern=` と `dwarf=` の既定になります。違う型にするときだけ書きます。
+
+**`.elftype` の性質。**
+
+| 性質 | 書くもの | 1 項目の宣言 |
+|---|---|---|
+| `pc` | PC 相対の型 | `.elftype` の第 5 欄の 1 |
+| `mask=` `offset=` `shift=` `bias=` | 命令語の中の欄（後の 3 つは `mask=` と一緒に書く。省略時 0） | `.elffield` |
+| `resolve` | 同じセクションの局所ラベルへの参照を axx が解決する | `.elfresolve` |
+| `anchor` | 行の最初のリロケーションの位置の局所シンボルを指す | `.elfanchor` |
+| `encode=<関数>[,1]` | 欄へ書き戻す関数 | `.elfencode` |
+| `extra=<添える型>[,1]` | 添えるリロケーション（いくつでも） | `.elfextra` |
+| `diff=<足す型>,<引く型>` | この型の欄のラベルの和と差 | `.elfdiff` |
+| `unaligned=<型>` | 境界に合わない位置で代わりに使う型 | `.elfunaligned` |
+
+番号を書かずに `.elftype::<型>::<性質> ...` とすると、組み込みの表や前の行にある型へ性質だけを
+足します（`.elftype::call26::mask=0x3ffffff shift=2 resolve`。`pc` は番号のある行にだけ書けます）。
+
+**`.elfsection` の名前**は `flags=` `type=` `align=` `entsize=` と、`.elflink` にあたる `link=` `info=` です。
+
+**書き方の決まり。** 並びは空白で区切り、`=` の前後と値の中に空白は置きません。空白のある値は
+`name="My CPU"` のように `"` で囲みます。名前の大小は区別しません。知らない名前や置き場所の違う
+性質は誤りです（*.elftype: unknown or misplaced attribute 'frob'.*）。
+
+**1 項目ずつの宣言。** まとめ書きは、パターンファイルを読むときに下の表の 1 項目 1 行の宣言へ
+開かれます。意味はまったく同じで、下の表の宣言もそのまま書け、混ぜても構いません。同じ項目は
+後に書いた方が勝ちます。この先の説明は 1 項目の宣言の名前で書いてあります。
+
 | 宣言 | 決めるもの |
 |---|---|
 | `.elfmachine::<番号>[::<名前>]` | `e_machine` の番号（と診断に出す名前） |
@@ -2233,23 +2294,18 @@ axx が 11 機種ぶん持っている組み込みの表（2.2 節）は、パ�
 `R_MIPS_PC32`（と n64 の組み合わせ型 `R_MIPS_PC32` / `R_MIPS_64`）のために 1 にしています。
 
 **`--elfdesc`。** いま有効な記述 — `-m` の機種の組み込みの表に、パターンファイルの
-宣言を重ねたもの — を、先頭に `.elfbuiltin::0` を置いた宣言の並びとして標準出力へ
+宣言を重ねたもの — を、`.elf::builtin=0` で始まる 3.7.7 節のまとめ書きの宣言の並びとして標準出力へ
 書き出し、アセンブルせずに終わります。ソースファイルは要りません。
 
 ```
-$ axx aarch64.axx -m 183 --elfdesc
-.elfbuiltin::0
-.elfmachine::183::AArch64
-.elfclass::64
-.elfrela::1
+$ axx any.axx -m 183 --elfdesc
+.elf::builtin=0 machine=183 name=AArch64 class=64 rela=1 pcguess=0 unit=byte
+.elf::data2=pc16 data4=pc32 data8=abs64 extern=pc32 dwarf=abs64
 .elftype::abs64::257::8
 .elftype::abs32::258::4
 ...
-.elfwidth::8::abs64
-.elfextern::pc32
-.elfdwarf::abs64
-.elfpcguess::0
-.elffield::movw_uabs_g0::0x1fffe0::0::0::0
+.elftype::movw_uabs_g0::263::4::mask=0x1fffe0
+.elftype::call26::283::4::mask=0x3ffffff
 ...
 ```
 
@@ -6354,11 +6410,11 @@ x86_64 パターンファイルは
 |---|---|---|---|---|
 | **x86_64.axx** | 4.2 MB | 28,659 | **hello.s**、**bsection.s**、**x86_64_reloc.s**、**x86_64_rex.s**、**x86_64_avx.s**、**x86_64_err.s**、**reloctype.s**、**multistmt_elf.s**、**refrtype.s**、**refrtype_err.s** | x86_64-v3: セグメントアドレッシング、AVX/AVX2、BMI1/BMI2、x87、EVEX/AVX-512。AVX 以降は llvm-mc と照合（表の後の注） |
 | **x86_64m.axx** | 1.0 MB | 6,531（展開後 28,791） | **hello.s**、**x86_64_reloc.s**、**x86_64_rex.s**、**x86_64_avx.s**、**x86_64_err.s** | マクロで書かれた x86_64-v3。Brainfuck デモでも使用。展開結果は `x86_64.axx` と同じパターンの集合（重複行を除けば一致） |
-| **aarch64.axx** | 352 KB | 2,112（展開後 9,431） | **aarch64.s**、**aarch64_reloc.s**、**aarch64_edge.s**、**aarch64_err.s** | AArch64 (A64): データ処理、分岐、例外生成、ヒント、バリア、システムレジスタと SYS 別名、ロード／ストア、LSE アトミック、スカラ浮動小数点、Advanced SIMD（LD1〜LD4 / ST1〜ST4 の構造アクセスを含む）、暗号、スカラ拡張（PAuth・MTE・MOPS・FCMA・ドット積・BFloat16・行列積・LS64）。さらに SVE・SVE2（算術、シフト、比較、述語、要素数、置換、リダクション、ギャザー／スキャッタを含むロード／ストア一式、拡幅・縮小群、複素演算、SVE2 暗号）、SME（ストリーミングモード、ZA 配列、整数・浮動小数点・BFloat16 の外積）、SME2（述語カウンタレジスタ、ZT0 参照表、Z レジスタのマルチベクタ演算、ZA への累算、連続形と跨ぎ形のマルチベクタロード／ストア）。GNU 式のリロケーション修飾子（`:lo12:`・`:pg_hi21:`・`:abs_g0:`〜`:abs_g3:`・`:prel_g0:`〜`:prel_g3:`・`:got:`／`:got_lo12:`）は `-o` でリンカ向けのリロケーションとして出し、`-b` では axx 自身が解決する。`-o` では `-m` なしで AArch64 のオブジェクトになり、同じセクションの局所ラベルへの分岐・`adr`・リテラルの `ldr` はその場で解決し、データの命令（`.byte` `.hword` `.word` `.quad` `.xword` など）は ABS / PREL のリロケーションを持つ（`aarch64_reloc.s`、llvm-mc 19 と照合）。マクロ層で記述 |
+| **aarch64.axx** | 352 KB | 2,102（展開後 9,431） | **aarch64.s**、**aarch64_reloc.s**、**aarch64_edge.s**、**aarch64_err.s** | AArch64 (A64): データ処理、分岐、例外生成、ヒント、バリア、システムレジスタと SYS 別名、ロード／ストア、LSE アトミック、スカラ浮動小数点、Advanced SIMD（LD1〜LD4 / ST1〜ST4 の構造アクセスを含む）、暗号、スカラ拡張（PAuth・MTE・MOPS・FCMA・ドット積・BFloat16・行列積・LS64）。さらに SVE・SVE2（算術、シフト、比較、述語、要素数、置換、リダクション、ギャザー／スキャッタを含むロード／ストア一式、拡幅・縮小群、複素演算、SVE2 暗号）、SME（ストリーミングモード、ZA 配列、整数・浮動小数点・BFloat16 の外積）、SME2（述語カウンタレジスタ、ZT0 参照表、Z レジスタのマルチベクタ演算、ZA への累算、連続形と跨ぎ形のマルチベクタロード／ストア）。GNU 式のリロケーション修飾子（`:lo12:`・`:pg_hi21:`・`:abs_g0:`〜`:abs_g3:`・`:prel_g0:`〜`:prel_g3:`・`:got:`／`:got_lo12:`）は `-o` でリンカ向けのリロケーションとして出し、`-b` では axx 自身が解決する。`-o` では `-m` なしで AArch64 のオブジェクトになり、同じセクションの局所ラベルへの分岐・`adr`・リテラルの `ldr` はその場で解決し、データの命令（`.byte` `.hword` `.word` `.quad` `.xword` など）は ABS / PREL のリロケーションを持つ（`aarch64_reloc.s`、llvm-mc 19 と照合）。マクロ層で記述 |
 | **aarch64_logical.axx** | 9.5 KB | 76（展開後 82） | **aarch64_logical_mini_demo.s** | 同じ AArch64 論理（即値）グループのマクロ層版。行を `!def` で生成し、ビットマスク即値は `binary_list` の式で符号化する |
 | **aarch64_logical_mini.axx** | 9.2 KB | 86 | **aarch64_logical_mini_demo.s** | AArch64 論理（即値）: AND/ORR/EOR/ANDS/TST、32 ビットと 64 ビット。ビットマスク即値をミニ言語（3.15 節）でエンコード |
-| **ppc64.axx** | 2.8 KB | 53（＋ `ppc64_isa.axx`） | **ppc64.s**、**ppc64_reloc2.s** ほか | PowerPC64 ビッグエンディアン (ELFv1)。バイト順と ELF 記述（`.elftype`／`.elffield`／`.elfpcguess`／`.elfsection`）を決めて `ppc64_isa.axx` を include する |
-| **ppc64le.axx** | 2.8 KB | 54（＋ `ppc64_isa.axx`） | **ppc64.s**、**ppc64_reloc2.s** ほか | 同じくリトルエンディアン (ELFv2) |
+| **ppc64.axx** | 2.5 KB | 26（＋ `ppc64_isa.axx`） | **ppc64.s**、**ppc64_reloc2.s** ほか | PowerPC64 ビッグエンディアン (ELFv1)。バイト順と ELF 記述（`.elftype`／`.elffield`／`.elfpcguess`／`.elfsection`）を決めて `ppc64_isa.axx` を include する |
+| **ppc64le.axx** | 2.4 KB | 26（＋ `ppc64_isa.axx`） | **ppc64.s**、**ppc64_reloc2.s** ほか | 同じくリトルエンディアン (ELFv2) |
 | **ppc64_isa.axx** | 96 KB | 454（展開後 4,776） | — | `ppc64.axx` / `ppc64le.axx` が共有する Power ISA v3.1 (POWER10) の命令セット本体。axx に直接渡さない。固定小数点、拡張ニーモニックを含む分岐、浮動小数点、十進浮動小数点、VMX、VSX、四倍精度、前置形マスク付きを含む MMA、前置命令（64 バイト境界を跨ぐ前置命令の前には nop を入れる）。マクロ層とミニ言語で記述 |
 | **mips.axx** | 919 B | 1（＋ `mips_isa.axx`） | **mips.s**、**mips_ase.s**、**mips_reloc2.s**、**mips_err.s** | MIPS ビッグエンディアン、o32（ELF32、REL）、Release 5 まで。バイト順と ABI とリリースを決めて `mips_isa.axx` を include する |
 | **mipsel.axx** | 926 B | 1（＋ `mips_isa.axx`） | **mips.s**、**mips_ase.s**、**mips_reloc2.s** | 同じくリトルエンディアン、o32 |
@@ -6368,10 +6424,10 @@ x86_64 パターンファイルは
 | **mipsr6el.axx** | 938 B | 1（＋ `mips_isa.axx`） | **mipsr6.s** | 同じくリトルエンディアン、o32 |
 | **mips64r6.axx** | 938 B | 1（＋ `mips_isa.axx`） | **mipsr6.s** | MIPS64 Release 6、ビッグエンディアン、n64 |
 | **mips64r6el.axx** | 945 B | 1（＋ `mips_isa.axx`） | **mipsr6.s** | 同じくリトルエンディアン、n64 |
-| **mips_isa.axx** | 79 KB | 155（展開後 約 5,000、Release 6 では約 3,570） | — | 上の 8 つが共有する MIPS の命令セット本体。axx に直接渡さない。MIPS I から MIPS64 Release 6 まで: 整数命令一式（Release 2 のビット欄・バイト入れ替え命令を含む）、特権命令（COP0、TLB）、FPU（S・D・W・L・PS の各形式、16 種の `c.cond`、COP1X）、COP2、MIPS I の COP3、GNU の疑似命令（`li`・`dli`・`la`・`dla`・`move`・`b` など、`$at` を使わない範囲）、リロケーション修飾子（`%hi`・`%lo`・`%higher`・`%highest`・`%gp_rel`・`%got` 系・`%call16` 系・TLS 系・`%pcrel_hi` / `%pcrel_lo`）。拡張は DSP（Release 1・2、R6 では Release 3）、MSA、MT、VZ、EVA、MIPS-3D、SmartMIPS、MCU、XPA、CRC、GINV。前置きファイルの `R6()` が 1 なら Release 6 で消えた命令（分岐 likely、HI / LO の乗除算、`lwl` 系、`movz` 系、FP の条件コード、PS、COP1X など）を外し、`clz`・`ll` / `sc`・`cache` / `pref`・`lwc2` 系・`jr` などを Release 6 の符号で出し、新命令（コンパクト分岐、`aui` 系、PC 相対の `lwpc` / `auipc` 系、3 オペランドの乗除算、`cmp.cond.fmt`、`maddf` などの FPU 命令）を足す。構文は `.set noreorder` / `.set noat` の GNU as。microMIPS / MIPS16e（圧縮符号）、MDMX、ベンダー拡張は含まない。`-o` では o32 は REL（加数を欄に書き戻す）、n64 は RELA（`r_info` に 3 つの型）で出し、Release 6 の PC 相対リロケーション（`R_MIPS_PC21_S2`・`PC26_S2`・`PC19_S2`・`PC18_S3`・`PCHI16`・`PCLO16`）も出す。マクロ層とミニ言語で記述 |
-| **sparc.axx** | 55 KB | 243（展開後 7,982） | **sparc.s**、**sparc_reloc.s**、**sparc_reloc2.s**、**bf_sparc.s**、**sparc_err.s** | SPARC V7 / V8 / V9 と VIS 1〜3。整数・シフト・`sethi`、Bicc / BPcc / FBfcc / FBPfcc / BPr / V8 の CBccc（`,a` と `,pt` / `,pn`）、`call`・`jmpl`・`return`・Tcc、movcc / movr / fmovcc / fmovr、整数と浮動小数点のロード／ストア一式（代替空間の ASI 番号・`#ASI_*` 名・`%asi`、`casa` / `casxa`、`prefetch`）、FPop1 / FPop2 の全命令（s・d・q、変換、`fcmp`、UltraSPARC Architecture 2007 の `fnadd` 系）、積和（`fmadd` 系）、`rd` / `wr`・`rdpr` / `wrpr`・V8 の `%psr` 系・UA2005 の `rdhpr` / `wrhpr`、`membar`（`#StoreLoad` などの名前）、V8 のコプロセッサ、LEON の `umac` / `smac` / `pwr`、合成命令（`cmp`・`mov`・`set` / `setuw` / `setsw` / `setx`・`clr` 系・`inc` 系など）、修飾子（`%hi`・`%lo`・`%hh`・`%hm`・`%h44`・`%m44`・`%l44`・`%hix`・`%lox`・`%pc22`・`%pc10`・GOT 系・TLS 系）。`-o` は ELF64 SPARCV9（RELA）。llvm-mc 19 とバイト単位で照合し、llvm-mc に無い行は仕様書の符号と照合した。マクロ層とミニ言語で記述 |
+| **mips_isa.axx** | 79 KB | 133（展開後 約 5,000、Release 6 では約 3,570） | — | 上の 8 つが共有する MIPS の命令セット本体。axx に直接渡さない。MIPS I から MIPS64 Release 6 まで: 整数命令一式（Release 2 のビット欄・バイト入れ替え命令を含む）、特権命令（COP0、TLB）、FPU（S・D・W・L・PS の各形式、16 種の `c.cond`、COP1X）、COP2、MIPS I の COP3、GNU の疑似命令（`li`・`dli`・`la`・`dla`・`move`・`b` など、`$at` を使わない範囲）、リロケーション修飾子（`%hi`・`%lo`・`%higher`・`%highest`・`%gp_rel`・`%got` 系・`%call16` 系・TLS 系・`%pcrel_hi` / `%pcrel_lo`）。拡張は DSP（Release 1・2、R6 では Release 3）、MSA、MT、VZ、EVA、MIPS-3D、SmartMIPS、MCU、XPA、CRC、GINV。前置きファイルの `R6()` が 1 なら Release 6 で消えた命令（分岐 likely、HI / LO の乗除算、`lwl` 系、`movz` 系、FP の条件コード、PS、COP1X など）を外し、`clz`・`ll` / `sc`・`cache` / `pref`・`lwc2` 系・`jr` などを Release 6 の符号で出し、新命令（コンパクト分岐、`aui` 系、PC 相対の `lwpc` / `auipc` 系、3 オペランドの乗除算、`cmp.cond.fmt`、`maddf` などの FPU 命令）を足す。構文は `.set noreorder` / `.set noat` の GNU as。microMIPS / MIPS16e（圧縮符号）、MDMX、ベンダー拡張は含まない。`-o` では o32 は REL（加数を欄に書き戻す）、n64 は RELA（`r_info` に 3 つの型）で出し、Release 6 の PC 相対リロケーション（`R_MIPS_PC21_S2`・`PC26_S2`・`PC19_S2`・`PC18_S3`・`PCHI16`・`PCLO16`）も出す。マクロ層とミニ言語で記述 |
+| **sparc.axx** | 55 KB | 217（展開後 7,982） | **sparc.s**、**sparc_reloc.s**、**sparc_reloc2.s**、**bf_sparc.s**、**sparc_err.s** | SPARC V7 / V8 / V9 と VIS 1〜3。整数・シフト・`sethi`、Bicc / BPcc / FBfcc / FBPfcc / BPr / V8 の CBccc（`,a` と `,pt` / `,pn`）、`call`・`jmpl`・`return`・Tcc、movcc / movr / fmovcc / fmovr、整数と浮動小数点のロード／ストア一式（代替空間の ASI 番号・`#ASI_*` 名・`%asi`、`casa` / `casxa`、`prefetch`）、FPop1 / FPop2 の全命令（s・d・q、変換、`fcmp`、UltraSPARC Architecture 2007 の `fnadd` 系）、積和（`fmadd` 系）、`rd` / `wr`・`rdpr` / `wrpr`・V8 の `%psr` 系・UA2005 の `rdhpr` / `wrhpr`、`membar`（`#StoreLoad` などの名前）、V8 のコプロセッサ、LEON の `umac` / `smac` / `pwr`、合成命令（`cmp`・`mov`・`set` / `setuw` / `setsw` / `setx`・`clr` 系・`inc` 系など）、修飾子（`%hi`・`%lo`・`%hh`・`%hm`・`%h44`・`%m44`・`%l44`・`%hix`・`%lox`・`%pc22`・`%pc10`・GOT 系・TLS 系）。`-o` は ELF64 SPARCV9（RELA）。llvm-mc 19 とバイト単位で照合し、llvm-mc に無い行は仕様書の符号と照合した。マクロ層とミニ言語で記述 |
 | **6809.axx** | 138 KB | 1,950 | **6809.s**、**6809_edge.s**、**6809_err.s** | Motorola 6809 |
-| **68000.axx** | 59 KB | 457 | **68000.s**、**68000_reloc.s**、**68000_err.s** | Motorola 68000。`-o` は `-m` なしで ELF32 M68K（RELA）。型を書かない `.extern` は `R_68K_32`、同じセクションへの 16 / 8 ビットの PC 相対は axx が解決する |
+| **68000.axx** | 59 KB | 456 | **68000.s**、**68000_reloc.s**、**68000_err.s** | Motorola 68000。`-o` は `-m` なしで ELF32 M68K（RELA）。型を書かない `.extern` は `R_68K_32`、同じセクションへの 16 / 8 ビットの PC 相対は axx が解決する |
 | **6800.axx** | 20 KB | 271 | **6800.s**、**6800_edge.s**、**6800_err.s** | Motorola 6800 |
 | **6502.axx** | 15 KB | 202 | **6502.s**、**6502_edge.s**、**6502_err.s** | MOS 6502 |
 | **z80.axx** | 8.8 KB | 283 | **z80.s**、**z80_err.s**、**import_test.s**、**import_test_err.s**、**listinc.s**、**labelc_err.s**、**dirjunk_err.s**、**multistmt.s**、**multistmt_err.s**、**charhex.s**、**bigexport.s**、**bigorg_err.s** | Zilog Z80 |
@@ -6406,6 +6462,9 @@ x86_64 パターンファイルは
 | **vliwnop_err.axx** | 426 B | 3 | **vliwlongn.s** | `.vliw` の NOP の式の誤りを報告する（4.1 節）。テスト専用 |
 | **minithen_err.axx** | 340 B | 7 | **minidiag_err.s** | `.then` で終わらない `.if` の診断は語を引用する（3.15 節）。テスト専用 |
 | **epicidx_err.axx** | 451 B | 6 | **vliwunord.s** | `.epic` のインデックスコードは 32 ビットの符号付きとして比べ、`1<<64` はどれにも当たらない（4.2 節）。テスト専用 |
+| **elfattr.axx** | 2.2 KB | 28 | **elfpair.s** | ELF 宣言のまとめ書き（3.7.7 節）。`elfpair.axx` と同じ記述を `.elf` と性質を並べた `.elftype` などで書いたもので、同じ `.o` になる。`riscv64.axx` を取り込む。テスト専用 |
+| **elfattr_err.axx** | 609 B | 12 | **elfattr_err.s** | まとめ書きの知らない性質・置き場所の違い・値の誤り（3.7.7 節）。テスト専用 |
+| **elfextra.axx** | 467 B | 8 | — | 1 つの型に 2 つ以上添えるリロケーション（3.7.7 節）。`--elfdesc` で見る。テスト専用 |
 | **elfdecl_err.axx** | 616 B | 9 | **elfdecl_err.s** | ELF 宣言の数の欄の式の後ろの文字・欠けた因子と、そこに書いた未定義の名前（3.7.7 節）。テスト専用 |
 | **subval_err.axx** | 402 B | 8 | **subval_err.s** | `.sub` の値の並びの要素の後ろの文字と欠けた因子（3.7.2 節）。テスト専用 |
 | **minichar_err.axx**・**miniif_err.axx** | 313 B・322 B | 4・4 | **minidiag_err.s** | ミニ言語は読めない文字や式に書けない語を Python の `repr()` の形で引用する（3.15 節）。テスト専用 |
@@ -6420,16 +6479,16 @@ x86_64 パターンファイルは
 | **elfword.axx** | 1.6 KB | 24 | **elfword.s** | 加数とシンボル値の単位（`.elfunit::word`）。1 ワード 16 ビットの架空の機種（3.7.10 節）。テスト専用 |
 | **elfrel.axx** | 4.1 KB | 41 | **elfrel.s** | `.elfbuiltin::0` で組み込みの表を使わずに書いた ARM（EM_ARM）の記述と、REL の命令フィールド型（`.elffield` のシフトと補正、3.7.7・3.7.9 節）。命令語とリロケーションは llvm-mc と一致。テスト専用 |
 | **elfsym.axx** | 2.8 KB | 23 | **elfsym.s** | ソース側の ELF シンボル属性（`.type`・`.size`・`.weak`・`.hidden`・`.protected`・`.internal`・`.other`・`.comm`、5.6.1 節）と、2 の冪でない欄の幅（`.elfwidth::3`）・セクションの要素長（`.elfsection` の第 5 欄、3.7.7 節）。機種は組み込みの表に無い EM_MN10300。テスト専用 |
-| **riscv64.axx** | 13 KB | 137 | **riscv64.s**、**riscv64_reloc2.s** | RV64I の基本整数命令（U/I/S/B/J/R 形式、ロード／ストア、分岐、ジャンプ、`call`、`li`/`mv`/`j`/`ret`/`nop`、`ecall`/`ebreak`）。C・M・A・F/D 拡張、CSR、fence 群は含みません。組み込みの EM_RISCV 表はデータ型しか持たないので、`CALL_PLT`・`BRANCH`・`JAL`・`HI20`・`LO12_I`/`_S`・`PCREL` 対を `.elftype`／`.elffield`／`.reloc` で宣言する実例でもあります（3.7.5〜3.7.7 節）。`ld -m elf64lriscv` でリンクでき、動きます |
-| **riscv64full.axx** | 78 KB | 281（展開後 3,585） | **riscv64full.s**、**riscv64full_reloc.s**、**riscv64full_reloc2.s**、**riscv64full_edge.s**、**riscv64full_err.s** | RISC-V RV64 の全体: I、M、A（Zabha・Zacas・Zawrs を含む）、F、D、Q、Zfh、Zfa、C（Zca・Zcd・Zcb・Zcmp・Zcmt・Zcmop）、Zba / Zbb / Zbc / Zbs、Zbkb / Zbkc / Zbkx、Zknd / Zkne / Zknh / Zksed / Zksh、Zicond、Zicbom / Zicboz / Zicbop、Zihintntl、Zimop、Zicfiss / Zicfilp、CSR 名つきの Zicsr、特権命令と H 拡張、V 1.0（Zvbb・Zvbc・Zvkg・Zvkned・Zvknh・Zvksed・Zvksh と bf16 の部分を含む）。GNU の疑似命令（任意の 64 ビット定数の `li`、`call`、`tail`、`la`、グローバルのロード／ストアなど）と、丸めモードや `v0.t` マスクの省略可能な指定にも対応します。`riscv64.axx` の上位版で、命令が持つ RISC-V psABI のリロケーションを宣言します。llvm-mc 18 とバイト単位で照合し、`-o` のリロケーションとリンク後のイメージも LLVM のものと照合しました。LLVM 18 に無い部分（Q、Zabha、`vwsll`、`mnret`、`c.ntl.*`、`c.sspush`）は仕様書から起こしています。`riscv64full.s` は各行の実行例、`riscv64full_reloc.s` と `riscv64full_reloc2.s`（`la` / `lla` とグローバルのロード／ストア、PC 相対のデータ、ラベル差。llvm-mc 19 と照合）は `-o` 用 |
+| **riscv64.axx** | 12 KB | 112 | **riscv64.s**、**riscv64_reloc2.s** | RV64I の基本整数命令（U/I/S/B/J/R 形式、ロード／ストア、分岐、ジャンプ、`call`、`li`/`mv`/`j`/`ret`/`nop`、`ecall`/`ebreak`）。C・M・A・F/D 拡張、CSR、fence 群は含みません。組み込みの EM_RISCV 表はデータ型しか持たないので、`CALL_PLT`・`BRANCH`・`JAL`・`HI20`・`LO12_I`/`_S`・`PCREL` 対を `.elftype`／`.elffield`／`.reloc` で宣言する実例でもあります（3.7.5〜3.7.7 節）。`ld -m elf64lriscv` でリンクでき、動きます |
+| **riscv64full.axx** | 77 KB | 242（展開後 3,585） | **riscv64full.s**、**riscv64full_reloc.s**、**riscv64full_reloc2.s**、**riscv64full_edge.s**、**riscv64full_err.s** | RISC-V RV64 の全体: I、M、A（Zabha・Zacas・Zawrs を含む）、F、D、Q、Zfh、Zfa、C（Zca・Zcd・Zcb・Zcmp・Zcmt・Zcmop）、Zba / Zbb / Zbc / Zbs、Zbkb / Zbkc / Zbkx、Zknd / Zkne / Zknh / Zksed / Zksh、Zicond、Zicbom / Zicboz / Zicbop、Zihintntl、Zimop、Zicfiss / Zicfilp、CSR 名つきの Zicsr、特権命令と H 拡張、V 1.0（Zvbb・Zvbc・Zvkg・Zvkned・Zvknh・Zvksed・Zvksh と bf16 の部分を含む）。GNU の疑似命令（任意の 64 ビット定数の `li`、`call`、`tail`、`la`、グローバルのロード／ストアなど）と、丸めモードや `v0.t` マスクの省略可能な指定にも対応します。`riscv64.axx` の上位版で、命令が持つ RISC-V psABI のリロケーションを宣言します。llvm-mc 18 とバイト単位で照合し、`-o` のリロケーションとリンク後のイメージも LLVM のものと照合しました。LLVM 18 に無い部分（Q、Zabha、`vwsll`、`mnret`、`c.ntl.*`、`c.sspush`）は仕様書から起こしています。`riscv64full.s` は各行の実行例、`riscv64full_reloc.s` と `riscv64full_reloc2.s`（`la` / `lla` とグローバルのロード／ストア、PC 相対のデータ、ラベル差。llvm-mc 19 と照合）は `-o` 用 |
 | **endsub.axx** | 1.2 KB | 20 | **endsub.s** | `.sub` ブロックを `.endsub` で閉じる（3.7.2 節）。テスト専用 |
 | **intel2att.axx** | 12 KB | 60（展開後 3,437） | **intel2att.s** | x86-64 Intel 記法 → AT&T 記法 のソース翻訳器。`.textmode`・`!Y`・`!L`・マクロ層でのパターン生成（3.18 節）。翻訳結果は GNU as に通る |
 | **a64tox64_axx.axx** | 32 KB | 152（展開後 1,903） | **bf_aarch64.s** | AArch64 → x86_64 のソース翻訳器。出力は `x86_64.axx` でアセンブルできる記法。ランタイム `a64rt_axx.s`（Linux）・`a64rt_axx_freebsd.s`（FreeBSD）と宣言 `a64ext.s` を使う（3.18 節） |
 | **structx64.axx** | 7.6 KB | 29（展開後 83） | **sample.sx**、**structx64.sx**、**structx64_err.sx** | x86_64 の構造化アセンブリ（`IF`・`WHILE`・`REPEAT`・`BREAK`・`CONTINUE`）→ 命令形アセンブリ の翻訳器。出力は `x86_64.axx` でアセンブルできる。ブロックのスタックをミニ言語のグローバルで持ち、`.call` が返す複数行の文字列で出す（3.18 節）。`structx64.sx` は全構文・10 個の演算子・オペランドの書き方・入れ子を並べ、`test1` は `-V` の翻訳テキストと、それを `x86_64.axx` で組んだ `-b` のイメージを比べる。`structx64_err.sx` は対応の誤り（コード 90〜94）の診断 |
 | **epicsketch.axx** | 542 B | 16 | **vliw.s**、**vliwcont.s**、**vliwint.s** | Itanium 風 EPIC のスケッチ（`.epic` の索引とテンプレート）。テスト専用（以前の `itanium.axx`） |
-| **hexagon.axx** | 526 KB | 6,635 | **hexagon.s**、**hexagon_reloc.s**、**hexagon_err.s**、**hexagon_dup.s**、**hexagon_dup_err.s** | Qualcomm Hexagon V5〜V73 のスカラー命令（HVX を除く）。1,688 命令・別名 147・擬似命令 21、`!!` のパケット・parse bits・定数拡張子・new-value・`:endloop`、`.vliwsub` による明示の duplex `!!&` とその定数拡張子（4.9 節）。`-o` は ELF32（RELA、`R_HEX_*`）。LLVM 19 の命令表から生成し、全行を llvm-mc 19 と照合、ld.lld 19 でリンク |
-| **c6000.axx** | 1,398 KB | 6,078 | **c6000.s**、**c6000_reloc.s**、**c6000_op.s**、**c6000_err.s**、**c6000_compact.s**、**c6000_compact_err.s** | TI TMS320C6000（C674x。C62x・C64x・C64x+・C67x・C67x+ の 32 ビット命令と C64x+ の compact の 16 ビット命令）。415 項目・235 ニーモニック、`!!` の実行パケット・p ビット・述語・PREFER の順位・SPLOOP の ii・SPMASK、gas の `$GOT` などの演算子、機能単位の重複の検査、`.compact` のヘッダ付きフェッチパケット（4.10 節）。`-o` は ELF32（RELA、`R_C6000_*`）。binutils 2.43.1 の命令表から生成し、全行を tic6x-elf-as 2.43.1 と照合、tic6x-elf-ld でリンク |
-| **itanium.axx** | 1,057 KB | 8,790 | **itanium.s**、**itanium_reloc.s**、**itanium_err.s** | Intel Itanium（IA-64）の全命令。`.vliw` の負の命令ビット数でスロット 0 を下位に、`.epic` の索引の集合と束の途中の停止でテンプレートを決める（30 行）。述語 `(p6)`、`in`・`loc`・`out`（`alloc` の大きさをミニ言語のグローバルで覚える）、gas の `@gprel` などの演算子、`data1`〜`data8`（4.11 節）。`-o` は ELF64（RELA、`R_IA64_*`）で、位置はバンドルの番地＋スロットの番号。binutils 2.43.1 の命令表から生成し、全行を ia64-linux-gnu-as 2.43.1 と照合、ia64-linux-gnu-ld でリンク |
+| **hexagon.axx** | 526 KB | 6,598 | **hexagon.s**、**hexagon_reloc.s**、**hexagon_err.s**、**hexagon_dup.s**、**hexagon_dup_err.s** | Qualcomm Hexagon V5〜V73 のスカラー命令（HVX を除く）。1,688 命令・別名 147・擬似命令 21、`!!` のパケット・parse bits・定数拡張子・new-value・`:endloop`、`.vliwsub` による明示の duplex `!!&` とその定数拡張子（4.9 節）。`-o` は ELF32（RELA、`R_HEX_*`）。LLVM 19 の命令表から生成し、全行を llvm-mc 19 と照合、ld.lld 19 でリンク |
+| **c6000.axx** | 1,397 KB | 6,041 | **c6000.s**、**c6000_reloc.s**、**c6000_op.s**、**c6000_err.s**、**c6000_compact.s**、**c6000_compact_err.s** | TI TMS320C6000（C674x。C62x・C64x・C64x+・C67x・C67x+ の 32 ビット命令と C64x+ の compact の 16 ビット命令）。415 項目・235 ニーモニック、`!!` の実行パケット・p ビット・述語・PREFER の順位・SPLOOP の ii・SPMASK、gas の `$GOT` などの演算子、機能単位の重複の検査、`.compact` のヘッダ付きフェッチパケット（4.10 節）。`-o` は ELF32（RELA、`R_C6000_*`）。binutils 2.43.1 の命令表から生成し、全行を tic6x-elf-as 2.43.1 と照合、tic6x-elf-ld でリンク |
+| **itanium.axx** | 1,056 KB | 8,749 | **itanium.s**、**itanium_reloc.s**、**itanium_err.s** | Intel Itanium（IA-64）の全命令。`.vliw` の負の命令ビット数でスロット 0 を下位に、`.epic` の索引の集合と束の途中の停止でテンプレートを決める（30 行）。述語 `(p6)`、`in`・`loc`・`out`（`alloc` の大きさをミニ言語のグローバルで覚える）、gas の `@gprel` などの演算子、`data1`〜`data8`（4.11 節）。`-o` は ELF64（RELA、`R_IA64_*`）で、位置はバンドルの番地＋スロットの番号。binutils 2.43.1 の命令表から生成し、全行を ia64-linux-gnu-as 2.43.1 と照合、ia64-linux-gnu-ld でリンク |
 | **vliw.axx** | 192 B | 10 | **vliw.s**、**vliwcont.s**、**vliwint.s**、**vliw_err.s** | 非 EPIC VLIW。テスト専用 |
 | **vliwslot.axx** | 787 B | 10 | **vliwslot.s** | スロットの番号 `!!#`（4.5 節）。非 EPIC で、Hexagon の parse bits と TI C6000 の p ビットの形。テスト専用 |
 | **vliwslote.axx** | 828 B | 14 | **vliwslot.s** | スロットの番号 `!!#` の EPIC 版。テンプレートの式の中では 0。テスト専用 |
@@ -6630,6 +6689,9 @@ AH / CH / DH / BH がエラーになることを、標準エラーの診断で�
 `multistmt_elf.s`（`x86_64.axx`）は並べた文のリロケーションと行末までの `.extern`・`.equ` を
 `-o` の ELF オブジェクトで、`multistmt_text.s`（`textmode.axx`）は文ごとの行と字下げを `-V` の
 翻訳テキストで、`multistmt_err.s`（`z80.axx`）は文ごとの診断を標準エラーで比較します。
+`elfpair.s` は ELF 宣言のまとめ書き（3.7.7 節）を `elfattr.axx` の `-o` の ELF と `--elfdesc` で、さらに
+1 項目ずつ書いた `elfpair.axx` の ELF とも比較し、`elfattr_err.s`（`elfattr_err.axx`）はその誤りの診断を比較します。
+`elfextra.axx` は 1 つの型に 2 つ以上添えるリロケーションを `--elfdesc` で比較します。
 `refrtype.s`（`x86_64.axx`）は参照ごとのリロケーションタイプ `名前@型名`（5.6.2 節）を `-o` の ELF
 オブジェクトと `-b` の像で、`refrtypep.s`（`refrtype.axx`）はパターンが式の変数の直後に書いた `@` が
 パターンの文字のままであることを `-o` の ELF オブジェクトで、`refrtype_err.s`（`x86_64.axx`）は
@@ -6680,7 +6742,7 @@ NOP の命令（4.6 節）を `-b` の像で、`vliwpack.axx` では埋めた後
 `-b` だけでは一度も比較されない経路を通すために、`-o`（ELF64）、`-m 3 -f 32 -o`
 （ELF32）、`-g -o`（DWARF 付き）、`-v`（リスティング）、`-V`（テキスト出力）
 でも走らせて突き合わせます（`-o` の ELF はパターンの機種のもので、`.elfmachine` が無ければ x86-64 の ELF64）。`elfcfi` は ELF32（`-m 3 -f 32`、REL）でも比較します。
-比較は全部で 430 組です。
+比較は全部で 435 組です。
 
 `-g` を比較するときは、両実装を必ず同じディレクトリで走らせてください。DWARF は
 `DW_AT_comp_dir` にカレントディレクトリを埋めるので、別の場所で走らせると中身が
@@ -6715,8 +6777,8 @@ NOP の命令（4.6 節）を `-b` の像で、`vliwpack.axx` では埋めた後
 | `format_of_exp_imp_file` | エクスポート/インポートファイル形式 |
 | `axx.1.gz` | man ページ |
 
-`test1` は同梱の 263 組のパターン/ソースの対を Paxx と Caxx でアセンブルし、結果を比較します
-（比較は全部で 430 組。何を比べるかは付録 B にあります）。
+`test1` は同梱の 266 組のパターン/ソースの対を Paxx と Caxx でアセンブルし、結果を比較します
+（比較は全部で 435 組。何を比べるかは付録 B にあります）。
 
 ### C.2 外部
 

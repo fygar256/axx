@@ -8,6 +8,7 @@ s" expr2.fs" included
 s" symtab.fs" included
 s" patfile.fs" included
 s" patfile2.fs" included
+s" elfexp.fs" included
 s" dirs.fs" included
 s" dirs2.fs" included
 s" dirs3.fs" included

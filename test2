@@ -378,6 +378,13 @@ caxx $P/x86_64.axx $TS/refrtype.s -o b386
 caxx $P/x86_64.axx $TS/refrtype.s -b b387
 caxx $TP/refrtype.axx $TS/refrtypep.s -o b388
 caxx $P/x86_64.axx $TS/refrtype_err.s -o b389 2> b389e
+# ELF 宣言のまとめ書き（.elf と性質を並べた .elftype など）。392 は 1 項目ずつ書いた elfpair.axx の
+# ELF（caxx 側）と、まとめて書いた elfattr.axx の ELF（paxx 側）を比べる。
+caxx $TP/elfattr.axx $TS/elfpair.s -o b390
+caxx $TP/elfattr.axx --elfdesc > b391
+caxx $TP/elfpair.axx $TS/elfpair.s -o b392
+caxx $TP/elfattr_err.axx $TS/elfattr_err.s -o b393 2> b393e
+caxx $TP/elfextra.axx --elfdesc > b394
 
 # 中核 16 組を他のオプションでも突き合わせる。-b だけでは ELF 出力・DWARF・
 # リスティング・テキスト出力の経路が一度も比較されない。
@@ -786,6 +793,11 @@ faxx $P/x86_64.axx $TS/refrtype.s -o a386
 faxx $P/x86_64.axx $TS/refrtype.s -b a387
 faxx $TP/refrtype.axx $TS/refrtypep.s -o a388
 faxx $P/x86_64.axx $TS/refrtype_err.s -o a389 2> a389e
+faxx $TP/elfattr.axx $TS/elfpair.s -o a390
+faxx $TP/elfattr.axx --elfdesc > a391
+faxx $TP/elfattr.axx $TS/elfpair.s -o a392
+faxx $TP/elfattr_err.axx $TS/elfattr_err.s -o a393 2> a393e
+faxx $TP/elfextra.axx --elfdesc > a394
 
 faxx $P/4004.axx $S/4004.s -o a31
 faxx $P/z80.axx $S/z80.s -o a32
@@ -1150,6 +1162,11 @@ check a386 b386
 check a387 b387
 check a388 b388
 check a389e b389e
+check a390 b390
+check a391 b391
+check a392 b392
+check a393e b393e
+check a394 b394
 
 if [ $FAIL -eq 0 ]; then
     echo "test all passed"

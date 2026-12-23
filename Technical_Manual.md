@@ -72,15 +72,15 @@ above.
 All three are intended to produce **byte-identical output** for the same input.
 The bundled pattern files, test sources and the `test1` script exist to check
 exactly that for Paxx and Caxx: `test1` assembles all two hundred and
-sixty-three bundled pattern/source pairs with both and `cmp`s the results, three
-hundred and ninety-one runs on each side. Besides the `-b` images it compares the translated
+sixty-six bundled pattern/source pairs with both and `cmp`s the results, three
+hundred and ninety-six runs on each side. Besides the `-b` images it compares the translated
 text of `-V` (the `.textmode` pairs, `exprmiss.axx`, `regress.axx`), the `.echo`
 lines written to standard error (`echo.axx`, `ministr.axx`), the diagnostics of
 the `_err.s` files and of the regression tests, the ELF objects of the
 relocation tests and the `--elfdesc` output. The sixteen core pairs are run
 under `-o`, `-m 3 -f 32 -o`, `-g -o`, `-v` and `-V` as well, so the ELF32 and
 ELF64 objects, the DWARF, the listing and the text output are compared too, for
-four hundred and thirty comparisons in all. Appendix B lists them.
+four hundred and thirty-five comparisons in all. Appendix B lists them.
 
 Faxx is not run by `test1`. Where this manual says "both implementations" it
 means Paxx and Caxx, the pair `test1` checks; Faxx follows the same rules,
@@ -1980,6 +1980,74 @@ SPARCV9(43), x86-64(62), AArch64(183) and RISC-V(243). Any other `e_machine`
 can be written with `-o` as well, as long as the pattern file says what the
 ELF object should look like.
 
+Five declarations write the whole ELF description. Everything about a type goes
+on the line of that type.
+
+| Declaration | What it writes |
+|---|---|
+| `.elf::<name=value> ...` | the settings of the machine |
+| `.elftype::<name>::<number>[::<width>][::<attribute> ...]` | a relocation type and all its attributes |
+| `.elfsection::<name>::<name=value> ...` | the attributes of a section header |
+| `.elfgroup::<name>::<signature>::<flags>::<member>[,...]` | a section group |
+| `.elfcfi::...`, `.elfcfi::init::<instruction>`, `.elfcfi::reg::<register=number> ...` | the CIE fields of the CFI, its initial instructions, register names |
+
+```
+.elf::machine=21 name=PowerPC64 class=64 pcguess=1 data=,addr16,addr32,addr64
+.elftype::addr16::3::2::mask=0xffff offset=2
+.elftype::addr32::1::4
+.elftype::addr64::38::8
+.elftype::rel24::10::4::pc mask=0x03fffffc shift=2 resolve
+.elfsection::.text::flags=6 type=1 align=64
+```
+
+**The names of `.elf`.** Put any number on a line, over any number of lines.
+
+| Name | What it writes | Single-item declaration |
+|---|---|---|
+| `machine=` `name=` | the `e_machine` number and the name used in diagnostics (`name=` goes on the line of `machine=`) | `.elfmachine` |
+| `class=` `rela=` | `32` / `64`, `1` / `0` | `.elfclass` `.elfrela` |
+| `data=<1>,<2>,<4>,<8>` | the default types of data 1, 2, 4 and 8 bytes wide; an empty item changes nothing, `0` means "no type" | `.elfwidth` |
+| `data<n>=` | the default type for width n (1-8) | `.elfwidth::<n>` |
+| `extern=` `dwarf=` | the type of `.extern` with no type name, the absolute type of `-g` | `.elfextern` `.elfdwarf` |
+| `diff<n>=<add>,<subtract>` | sums and differences of labels of width n | `.elfdiff::<n>` |
+| `flags=` `type=` `version=` `entry=` `osabi=` `abiversion=` | the fields of the ELF header | `.elfheader` |
+| `pcguess=` `relax=` `builtin=` `unit=` `rinfo=` | the setting of that name | `.elfpcguess` `.elfrelax` `.elfbuiltin` `.elfunit` `.elfrinfo` |
+
+When `data=` (or `data4=` / `data8=`) on the same line as `class=` gives the type
+of the class's width (4 bytes for 32, 8 for 64), that type is also the default of
+`extern=` and `dwarf=`. Write them only when they differ.
+
+**The attributes of `.elftype`.**
+
+| Attribute | What it writes | Single-item declaration |
+|---|---|---|
+| `pc` | the type is PC-relative | a 1 in the fifth field of `.elftype` |
+| `mask=` `offset=` `shift=` `bias=` | the field within the instruction (the last three go with `mask=`; 0 when left out) | `.elffield` |
+| `resolve` | axx resolves a reference to a local label of the same section | `.elfresolve` |
+| `anchor` | names the local symbol on the row's first relocation | `.elfanchor` |
+| `encode=<function>[,1]` | the function that writes the field | `.elfencode` |
+| `extra=<type>[,1]` | a companion relocation (any number) | `.elfextra` |
+| `diff=<add>,<subtract>` | sums and differences of labels in fields of this type | `.elfdiff` |
+| `unaligned=<type>` | the type used instead at an unaligned place | `.elfunaligned` |
+
+`.elftype::<type>::<attribute> ...`, with no number, adds attributes to a type of
+the built-in table or of an earlier line
+(`.elftype::call26::mask=0x3ffffff shift=2 resolve`; `pc` needs a line with the number).
+
+**The names of `.elfsection`** are `flags=` `type=` `align=` `entsize=`, and
+`link=` `info=` for what `.elflink` writes.
+
+**Spelling.** Items are separated by blanks, with no blank around `=` or inside a
+value; a value with blanks is quoted, as in `name="My CPU"`. Names are
+case-insensitive. An unknown name or an attribute in the wrong place is an error
+(*.elftype: unknown or misplaced attribute 'frob'.*).
+
+**One item at a time.** While the pattern file is read, these lines are opened
+into the single-item declarations of the table below. The meaning is exactly the
+same; the declarations below may still be written as they are, and the two may be
+mixed. For the same item the later one wins. The rest of the text uses the names
+of the single-item declarations.
+
 | Declaration | What it sets |
 |---|---|
 | `.elfmachine::<number>[::<name>]` | the `e_machine` number (and the name used in diagnostics) |
@@ -2413,23 +2481,18 @@ and `riscv64full.axx` for the `ADD` / `SUB` pairs, and `mips_isa.axx` for
 
 **`--elfdesc`.** Prints the description in effect — the built-in table of the
 `-m` machine with the pattern file's declarations laid over it — to standard
-output as a run of declarations headed by `.elfbuiltin::0`, and stops without
+output in the compact form of section 3.7.7, headed by `.elf::builtin=0`, and stops without
 assembling. No source file is needed.
 
 ```
-$ axx aarch64.axx -m 183 --elfdesc
-.elfbuiltin::0
-.elfmachine::183::AArch64
-.elfclass::64
-.elfrela::1
+$ axx any.axx -m 183 --elfdesc
+.elf::builtin=0 machine=183 name=AArch64 class=64 rela=1 pcguess=0 unit=byte
+.elf::data2=pc16 data4=pc32 data8=abs64 extern=pc32 dwarf=abs64
 .elftype::abs64::257::8
 .elftype::abs32::258::4
 ...
-.elfwidth::8::abs64
-.elfextern::pc32
-.elfdwarf::abs64
-.elfpcguess::0
-.elffield::movw_uabs_g0::0x1fffe0::0::0::0
+.elftype::movw_uabs_g0::263::4::mask=0x1fffe0
+.elftype::call26::283::4::mask=0x3ffffff
 ...
 ```
 
@@ -7099,11 +7162,11 @@ The x86_64 pattern file is also maintained separately at
 |---|---|---|---|---|
 | **x86_64.axx** | 4.2 MB | 28,659 | **hello.s**, **bsection.s**, **x86_64_reloc.s**, **x86_64_rex.s**, **x86_64_avx.s**, **x86_64_err.s**, **reloctype.s**, **multistmt_elf.s**, **refrtype.s**, **refrtype_err.s** | x86_64-v3: segment addressing, AVX/AVX2, BMI1/BMI2, x87, EVEX/AVX-512. From AVX on checked against llvm-mc (see the note after the table) |
 | **x86_64m.axx** | 1.0 MB | 6,531 (28,791 expanded) | **hello.s**, **x86_64_reloc.s**, **x86_64_rex.s**, **x86_64_avx.s**, **x86_64_err.s** | x86_64-v3 written with macros. Also used by the Brainfuck demo. Expands to the same set of rows as `x86_64.axx` (identical once duplicate rows are dropped) |
-| **aarch64.axx** | 352 KB | 2,112 (9,431 expanded) | **aarch64.s**, **aarch64_reloc.s**, **aarch64_edge.s**, **aarch64_err.s** | AArch64 (A64): data processing, branches, exception generation, hints, barriers, system registers and SYS aliases, loads and stores, LSE atomics, scalar floating point, Advanced SIMD (vector and scalar) including the LD1-LD4 / ST1-ST4 structure accesses, cryptography, and the scalar extensions (PAuth, MTE, MOPS, FCMA, dot product, BFloat16, matrix multiply, LS64), and the GNU-style relocation modifiers `:lo12:`, `:pg_hi21:`, `:abs_g0:`-`:abs_g3:`, `:prel_g0:`-`:prel_g3:` and `:got:` / `:got_lo12:`, which with `-o` are emitted as relocations for the linker to fill in (`R_AARCH64_ADR_PREL_PG_HI21`, `ADD_ABS_LO12_NC`, the `LDST*_ABS_LO12_NC` family, `MOVW_UABS_G*` / `MOVW_PREL_G*`, `ADR_GOT_PAGE` and `LD64_GOT_LO12_NC`) and which with `-b` axx resolves itself, reading the GOT pair as naming the slot. With `-o` it is an AArch64 object without `-m`; a branch, `adr` or literal `ldr` to a local label of the same section is resolved in place, and the data directives (`.byte` `.hword` `.word` `.quad` `.xword` ...) take ABS / PREL relocations (`aarch64_reloc.s`, checked against llvm-mc 19). Also SVE and SVE2 -- arithmetic, shifts, compares, predicates, element counts, permutes, reductions, the whole load/store family (contiguous, replicating, non-fault, first-fault, gather, scatter, prefetch), the widening and narrowing groups, complex arithmetic and the SVE2 cryptography -- SME: streaming mode, the ZA array, and the integer, floating-point and BFloat16 outer products -- and SME2: the predicate-as-counter registers, the ZT0 lookup table, the multi-vector operations on Z registers, accumulation into the ZA array, and the multi-vector loads and stores in both their consecutive and strided forms |
+| **aarch64.axx** | 352 KB | 2,102 (9,431 expanded) | **aarch64.s**, **aarch64_reloc.s**, **aarch64_edge.s**, **aarch64_err.s** | AArch64 (A64): data processing, branches, exception generation, hints, barriers, system registers and SYS aliases, loads and stores, LSE atomics, scalar floating point, Advanced SIMD (vector and scalar) including the LD1-LD4 / ST1-ST4 structure accesses, cryptography, and the scalar extensions (PAuth, MTE, MOPS, FCMA, dot product, BFloat16, matrix multiply, LS64), and the GNU-style relocation modifiers `:lo12:`, `:pg_hi21:`, `:abs_g0:`-`:abs_g3:`, `:prel_g0:`-`:prel_g3:` and `:got:` / `:got_lo12:`, which with `-o` are emitted as relocations for the linker to fill in (`R_AARCH64_ADR_PREL_PG_HI21`, `ADD_ABS_LO12_NC`, the `LDST*_ABS_LO12_NC` family, `MOVW_UABS_G*` / `MOVW_PREL_G*`, `ADR_GOT_PAGE` and `LD64_GOT_LO12_NC`) and which with `-b` axx resolves itself, reading the GOT pair as naming the slot. With `-o` it is an AArch64 object without `-m`; a branch, `adr` or literal `ldr` to a local label of the same section is resolved in place, and the data directives (`.byte` `.hword` `.word` `.quad` `.xword` ...) take ABS / PREL relocations (`aarch64_reloc.s`, checked against llvm-mc 19). Also SVE and SVE2 -- arithmetic, shifts, compares, predicates, element counts, permutes, reductions, the whole load/store family (contiguous, replicating, non-fault, first-fault, gather, scatter, prefetch), the widening and narrowing groups, complex arithmetic and the SVE2 cryptography -- SME: streaming mode, the ZA array, and the integer, floating-point and BFloat16 outer products -- and SME2: the predicate-as-counter registers, the ZT0 lookup table, the multi-vector operations on Z registers, accumulation into the ZA array, and the multi-vector loads and stores in both their consecutive and strided forms |
 | **aarch64_logical.axx** | 9.5 KB | 76 (82 expanded) | **aarch64_logical_mini_demo.s** | The macro-layer version of the same AArch64 logical (immediate) group: the rows are generated with `!def`, and the bitmask immediate is encoded in a `binary_list` expression |
 | **aarch64_logical_mini.axx** | 9.2 KB | 86 | **aarch64_logical_mini_demo.s** | AArch64 logical (immediate): AND/ORR/EOR/ANDS/TST, 32- and 64-bit. Encodes the bitmask immediate with the mini language (section 3.15) |
-| **ppc64.axx** | 2.8 KB | 53 (plus `ppc64_isa.axx`) | **ppc64.s**, **ppc64_reloc2.s** and others | PowerPC64 big-endian (ELFv1): sets the byte order and the ELF description (`.elftype` / `.elffield` / `.elfpcguess` / `.elfsection`), then includes `ppc64_isa.axx` |
-| **ppc64le.axx** | 2.8 KB | 54 (plus `ppc64_isa.axx`) | **ppc64.s**, **ppc64_reloc2.s** and others | The same for little-endian PowerPC64 (ELFv2) |
+| **ppc64.axx** | 2.5 KB | 26 (plus `ppc64_isa.axx`) | **ppc64.s**, **ppc64_reloc2.s** and others | PowerPC64 big-endian (ELFv1): sets the byte order and the ELF description (`.elftype` / `.elffield` / `.elfpcguess` / `.elfsection`), then includes `ppc64_isa.axx` |
+| **ppc64le.axx** | 2.4 KB | 26 (plus `ppc64_isa.axx`) | **ppc64.s**, **ppc64_reloc2.s** and others | The same for little-endian PowerPC64 (ELFv2) |
 | **ppc64_isa.axx** | 96 KB | 454 (4,776 expanded) | -- | The PowerPC64 instruction set (Power ISA v3.1, POWER10) shared by `ppc64.axx` and `ppc64le.axx`; not passed to axx directly. Fixed point, branches with the extended mnemonics, floating point, decimal floating point, VMX, VSX, quad precision, MMA including the prefixed masked forms, and the prefixed instructions, with a nop inserted before one that would cross a 64-byte boundary. Written with the macro layer and the mini language |
 | **mips.axx** | 919 B | 1 (plus `mips_isa.axx`) | **mips.s**, **mips_ase.s**, **mips_reloc2.s**, **mips_err.s** | MIPS big-endian, o32 (ELF32, REL), up to Release 5: sets the byte order, the ABI and the release, then includes `mips_isa.axx` |
 | **mipsel.axx** | 926 B | 1 (plus `mips_isa.axx`) | **mips.s**, **mips_ase.s**, **mips_reloc2.s** | The same for little-endian, o32 |
@@ -7113,10 +7176,10 @@ The x86_64 pattern file is also maintained separately at
 | **mipsr6el.axx** | 938 B | 1 (plus `mips_isa.axx`) | **mipsr6.s** | The same for little-endian, o32 |
 | **mips64r6.axx** | 938 B | 1 (plus `mips_isa.axx`) | **mipsr6.s** | MIPS64 Release 6, big-endian, n64 |
 | **mips64r6el.axx** | 945 B | 1 (plus `mips_isa.axx`) | **mipsr6.s** | The same for little-endian, n64 |
-| **mips_isa.axx** | 79 KB | 155 (about 5,000 expanded, about 3,570 under Release 6) | -- | The MIPS instruction set shared by the eight files above; not passed to axx directly. MIPS I to MIPS64 Release 6: the whole integer set (with the Release 2 bit-field and byte-swap instructions), the privileged instructions (COP0, TLB), the FPU (the S, D, W, L and PS formats, the sixteen `c.cond` compares, COP1X), COP2, the coprocessor 3 forms of MIPS I, the GNU pseudo-instructions that need no `$at` (`li`, `dli`, `la`, `dla`, `move`, `b` ...) and the relocation modifiers (`%hi`, `%lo`, `%higher`, `%highest`, `%gp_rel`, the `%got` and `%call16` families, the TLS ones, `%pcrel_hi` / `%pcrel_lo`). The extensions DSP (Release 1 and 2, Release 3 under R6), MSA, MT, VZ, EVA, MIPS-3D, SmartMIPS, MCU, XPA, CRC and GINV. When the front file sets `R6()` to 1, the instructions Release 6 removes (branch likely, multiply and divide on HI / LO, the `lwl` family, the `movz` family, the FP condition codes, PS, COP1X ...) are left out, `clz`, `ll` / `sc`, `cache` / `pref`, the `lwc2` family, `jr` ... take their Release 6 encodings, and the new instructions are added (the compact branches, the `aui` family, the PC-relative `lwpc` / `auipc` family, the three-register multiply and divide, `cmp.cond.fmt`, `maddf` and the other FPU ones). The syntax is that of GNU as under `.set noreorder` / `.set noat`. No microMIPS / MIPS16e (the compressed encodings), MDMX or vendor extensions. Under `-o`, o32 is REL (the addend written back into the field) and n64 is RELA (three types per `r_info`), with the PC-relative relocations of Release 6 (`R_MIPS_PC21_S2`, `PC26_S2`, `PC19_S2`, `PC18_S3`, `PCHI16`, `PCLO16`). Written with the macro layer and the mini language |
-| **sparc.axx** | 55 KB | 243 (7,982 expanded) | **sparc.s**, **sparc_reloc.s**, **sparc_reloc2.s**, **bf_sparc.s**, **sparc_err.s** | SPARC V7 / V8 / V9 and VIS 1-3: the integer set, the shifts and `sethi`; Bicc / BPcc / FBfcc / FBPfcc / BPr and the V8 CBccc (with `,a` and `,pt` / `,pn`), `call`, `jmpl`, `return` and Tcc; movcc / movr / fmovcc / fmovr; every integer and floating point load and store (the alternate space forms with an ASI number, a `#ASI_*` name or `%asi`, `casa` / `casxa`, `prefetch`); every FPop1 / FPop2 (s, d, q, the conversions, `fcmp`, the UltraSPARC Architecture 2007 `fnadd` family) and the fused multiply-add (`fmadd` ...); `rd` / `wr`, `rdpr` / `wrpr`, the V8 `%psr` family and the UA2005 `rdhpr` / `wrhpr`; `membar` (with the `#StoreLoad` ... names); the V8 coprocessor; the LEON `umac` / `smac` / `pwr`; the synthetic instructions (`cmp`, `mov`, `set` / `setuw` / `setsw` / `setx`, the `clr` family, the `inc` family ...); the operand modifiers (`%hi`, `%lo`, `%hh`, `%hm`, `%h44`, `%m44`, `%l44`, `%hix`, `%lox`, `%pc22`, `%pc10`, the GOT and TLS ones). `-o` writes ELF64 SPARCV9 (RELA). Checked byte-for-byte against llvm-mc 19, and the rows llvm-mc does not have against the encodings of the manuals. Written with the macro layer and the mini language |
+| **mips_isa.axx** | 79 KB | 133 (about 5,000 expanded, about 3,570 under Release 6) | -- | The MIPS instruction set shared by the eight files above; not passed to axx directly. MIPS I to MIPS64 Release 6: the whole integer set (with the Release 2 bit-field and byte-swap instructions), the privileged instructions (COP0, TLB), the FPU (the S, D, W, L and PS formats, the sixteen `c.cond` compares, COP1X), COP2, the coprocessor 3 forms of MIPS I, the GNU pseudo-instructions that need no `$at` (`li`, `dli`, `la`, `dla`, `move`, `b` ...) and the relocation modifiers (`%hi`, `%lo`, `%higher`, `%highest`, `%gp_rel`, the `%got` and `%call16` families, the TLS ones, `%pcrel_hi` / `%pcrel_lo`). The extensions DSP (Release 1 and 2, Release 3 under R6), MSA, MT, VZ, EVA, MIPS-3D, SmartMIPS, MCU, XPA, CRC and GINV. When the front file sets `R6()` to 1, the instructions Release 6 removes (branch likely, multiply and divide on HI / LO, the `lwl` family, the `movz` family, the FP condition codes, PS, COP1X ...) are left out, `clz`, `ll` / `sc`, `cache` / `pref`, the `lwc2` family, `jr` ... take their Release 6 encodings, and the new instructions are added (the compact branches, the `aui` family, the PC-relative `lwpc` / `auipc` family, the three-register multiply and divide, `cmp.cond.fmt`, `maddf` and the other FPU ones). The syntax is that of GNU as under `.set noreorder` / `.set noat`. No microMIPS / MIPS16e (the compressed encodings), MDMX or vendor extensions. Under `-o`, o32 is REL (the addend written back into the field) and n64 is RELA (three types per `r_info`), with the PC-relative relocations of Release 6 (`R_MIPS_PC21_S2`, `PC26_S2`, `PC19_S2`, `PC18_S3`, `PCHI16`, `PCLO16`). Written with the macro layer and the mini language |
+| **sparc.axx** | 55 KB | 217 (7,982 expanded) | **sparc.s**, **sparc_reloc.s**, **sparc_reloc2.s**, **bf_sparc.s**, **sparc_err.s** | SPARC V7 / V8 / V9 and VIS 1-3: the integer set, the shifts and `sethi`; Bicc / BPcc / FBfcc / FBPfcc / BPr and the V8 CBccc (with `,a` and `,pt` / `,pn`), `call`, `jmpl`, `return` and Tcc; movcc / movr / fmovcc / fmovr; every integer and floating point load and store (the alternate space forms with an ASI number, a `#ASI_*` name or `%asi`, `casa` / `casxa`, `prefetch`); every FPop1 / FPop2 (s, d, q, the conversions, `fcmp`, the UltraSPARC Architecture 2007 `fnadd` family) and the fused multiply-add (`fmadd` ...); `rd` / `wr`, `rdpr` / `wrpr`, the V8 `%psr` family and the UA2005 `rdhpr` / `wrhpr`; `membar` (with the `#StoreLoad` ... names); the V8 coprocessor; the LEON `umac` / `smac` / `pwr`; the synthetic instructions (`cmp`, `mov`, `set` / `setuw` / `setsw` / `setx`, the `clr` family, the `inc` family ...); the operand modifiers (`%hi`, `%lo`, `%hh`, `%hm`, `%h44`, `%m44`, `%l44`, `%hix`, `%lox`, `%pc22`, `%pc10`, the GOT and TLS ones). `-o` writes ELF64 SPARCV9 (RELA). Checked byte-for-byte against llvm-mc 19, and the rows llvm-mc does not have against the encodings of the manuals. Written with the macro layer and the mini language |
 | **6809.axx** | 138 KB | 1,950 | **6809.s**, **6809_edge.s**, **6809_err.s** | Motorola 6809 |
-| **68000.axx** | 59 KB | 457 | **68000.s**, **68000_reloc.s**, **68000_err.s** | Motorola 68000. `-o` writes ELF32 M68K (RELA) without `-m`. An `.extern` with no type is `R_68K_32`; 16 / 8 bit PC relative references within the section are resolved by axx |
+| **68000.axx** | 59 KB | 456 | **68000.s**, **68000_reloc.s**, **68000_err.s** | Motorola 68000. `-o` writes ELF32 M68K (RELA) without `-m`. An `.extern` with no type is `R_68K_32`; 16 / 8 bit PC relative references within the section are resolved by axx |
 | **6800.axx** | 20 KB | 271 | **6800.s**, **6800_edge.s**, **6800_err.s** | Motorola 6800 |
 | **6502.axx** | 15 KB | 202 | **6502.s**, **6502_edge.s**, **6502_err.s** | MOS 6502 |
 | **z80.axx** | 8.8 KB | 283 | **z80.s**, **z80_err.s**, **import_test.s**, **import_test_err.s**, **listinc.s**, **labelc_err.s**, **dirjunk_err.s**, **multistmt.s**, **multistmt_err.s**, **charhex.s**, **bigexport.s**, **bigorg_err.s** | Zilog Z80 |
@@ -7151,6 +7214,9 @@ The x86_64 pattern file is also maintained separately at
 | **vliwnop_err.axx** | 426 B | 3 | **vliwlongn.s** | An error in the `.vliw` NOP expression is reported (section 4.1); test only |
 | **minithen_err.axx** | 340 B | 7 | **minidiag_err.s** | The diagnostic of an `.if` that does not end with `.then` quotes the word (section 3.15); test only |
 | **epicidx_err.axx** | 451 B | 6 | **vliwunord.s** | `.epic` index codes are compared as 32-bit signed integers; `1<<64` matches no index code (section 4.2); test only |
+| **elfattr.axx** | 2.2 KB | 28 | **elfpair.s** | The compact ELF declarations (section 3.7.7): the description of `elfpair.axx` written with `.elf` and `.elftype` lines carrying attributes, giving the same `.o`; includes `riscv64.axx`; test only |
+| **elfattr_err.axx** | 609 B | 12 | **elfattr_err.s** | Unknown or misplaced attributes and bad values in the compact ELF declarations (section 3.7.7); test only |
+| **elfextra.axx** | 467 B | 8 | -- | Two or more companion relocations on one type (section 3.7.7), seen with `--elfdesc`; test only |
 | **elfdecl_err.axx** | 616 B | 9 | **elfdecl_err.s** | Text after the expression or a missing operand in a number field of an ELF declaration, and an undefined name there (section 3.7.7); test only |
 | **subval_err.axx** | 402 B | 8 | **subval_err.s** | Text after an element or a missing operand in a `.sub` value list (section 3.7.2); test only |
 | **minichar_err.axx**, **miniif_err.axx** | 313 B, 322 B | 4, 4 | **minidiag_err.s** | The mini language quotes an unreadable character or a word that cannot be used in an expression as Python's `repr()` does (section 3.15); test only |
@@ -7165,16 +7231,16 @@ The x86_64 pattern file is also maintained separately at
 | **elfword.axx** | 1.6 KB | 24 | **elfword.s** | the unit of addends and symbol values (`.elfunit::word`) on a toy machine with 16-bit words (3.7.10); test only |
 | **elfrel.axx** | 4.1 KB | 41 | **elfrel.s** | ARM (EM_ARM) described with `.elfbuiltin::0`, without the built-in table, and the REL instruction-field types (the shift and bias of `.elffield`; 3.7.7, 3.7.9). The instruction words and relocations match llvm-mc; test only |
 | **elfsym.axx** | 2.8 KB | 23 | **elfsym.s** | the ELF symbol attributes written from the source (`.type`, `.size`, `.weak`, `.hidden`, `.protected`, `.internal`, `.other`, `.comm`; 5.6.1), together with a field width that is not a power of two (`.elfwidth::3`) and a section element size (the fifth field of `.elfsection`; 3.7.7). The machine is EM_MN10300, which is not in the built-in table; test only |
-| **riscv64.axx** | 13 KB | 137 | **riscv64.s**, **riscv64_reloc2.s** | RV64I, the base integer instruction set (U/I/S/B/J/R formats, loads and stores, branches, jumps, `call`, `li`/`mv`/`j`/`ret`/`nop`, `ecall`/`ebreak`). No C, M, A or F/D extension, no CSR instructions, no fence group. It is also the worked example of declaring what axx has no built-in numbers for: the built-in EM_RISCV table holds only the data types, so `CALL_PLT`, `BRANCH`, `JAL`, `HI20`, `LO12_I`/`_S` and the `PCREL` pair come from `.elftype` / `.elffield` / `.reloc` (3.7.5-3.7.7). It links with `ld -m elf64lriscv` and runs |
-| **riscv64full.axx** | 78 KB | 281 (3,585 expanded) | **riscv64full.s**, **riscv64full_reloc.s**, **riscv64full_reloc2.s**, **riscv64full_edge.s**, **riscv64full_err.s** | RISC-V RV64 in full: I, M, A (with Zabha, Zacas, Zawrs), F, D, Q, Zfh, Zfa, C (Zca, Zcd, Zcb, Zcmp, Zcmt, Zcmop), Zba / Zbb / Zbc / Zbs, Zbkb / Zbkc / Zbkx, Zknd / Zkne / Zknh / Zksed / Zksh, Zicond, Zicbom / Zicboz / Zicbop, Zihintntl, Zimop, Zicfiss / Zicfilp, Zicsr with the CSR names, the privileged and H instructions, and V 1.0 with Zvbb, Zvbc, Zvkg, Zvkned, Zvknh, Zvksed, Zvksh and the bf16 parts; the GNU pseudo-instructions (`li` of any 64-bit constant, `call`, `tail`, `la`, the global loads and stores ...); optional rounding modes and `v0.t` masks. A superset of `riscv64.axx` that declares the RISC-V psABI relocations the instructions carry. Checked against llvm-mc 18 byte for byte, its `-o` relocations and linked images against LLVM's; the part of the ISA that LLVM 18 does not have (Q, Zabha, `vwsll`, `mnret`, `c.ntl.*`, `c.sspush`) is from the specifications. `riscv64full.s` exercises the rows; `riscv64full_reloc.s` and `riscv64full_reloc2.s` (`la` / `lla` and the global loads and stores, PC-relative data and label differences, checked against llvm-mc 19) are for `-o` |
+| **riscv64.axx** | 12 KB | 112 | **riscv64.s**, **riscv64_reloc2.s** | RV64I, the base integer instruction set (U/I/S/B/J/R formats, loads and stores, branches, jumps, `call`, `li`/`mv`/`j`/`ret`/`nop`, `ecall`/`ebreak`). No C, M, A or F/D extension, no CSR instructions, no fence group. It is also the worked example of declaring what axx has no built-in numbers for: the built-in EM_RISCV table holds only the data types, so `CALL_PLT`, `BRANCH`, `JAL`, `HI20`, `LO12_I`/`_S` and the `PCREL` pair come from `.elftype` / `.elffield` / `.reloc` (3.7.5-3.7.7). It links with `ld -m elf64lriscv` and runs |
+| **riscv64full.axx** | 77 KB | 242 (3,585 expanded) | **riscv64full.s**, **riscv64full_reloc.s**, **riscv64full_reloc2.s**, **riscv64full_edge.s**, **riscv64full_err.s** | RISC-V RV64 in full: I, M, A (with Zabha, Zacas, Zawrs), F, D, Q, Zfh, Zfa, C (Zca, Zcd, Zcb, Zcmp, Zcmt, Zcmop), Zba / Zbb / Zbc / Zbs, Zbkb / Zbkc / Zbkx, Zknd / Zkne / Zknh / Zksed / Zksh, Zicond, Zicbom / Zicboz / Zicbop, Zihintntl, Zimop, Zicfiss / Zicfilp, Zicsr with the CSR names, the privileged and H instructions, and V 1.0 with Zvbb, Zvbc, Zvkg, Zvkned, Zvknh, Zvksed, Zvksh and the bf16 parts; the GNU pseudo-instructions (`li` of any 64-bit constant, `call`, `tail`, `la`, the global loads and stores ...); optional rounding modes and `v0.t` masks. A superset of `riscv64.axx` that declares the RISC-V psABI relocations the instructions carry. Checked against llvm-mc 18 byte for byte, its `-o` relocations and linked images against LLVM's; the part of the ISA that LLVM 18 does not have (Q, Zabha, `vwsll`, `mnret`, `c.ntl.*`, `c.sspush`) is from the specifications. `riscv64full.s` exercises the rows; `riscv64full_reloc.s` and `riscv64full_reloc2.s` (`la` / `lla` and the global loads and stores, PC-relative data and label differences, checked against llvm-mc 19) are for `-o` |
 | **endsub.axx** | 1.2 KB | 20 | **endsub.s** | closing a `.sub` block with `.endsub` (3.7.2); test only |
 | **intel2att.axx** | 12 KB | 60 (3,437 expanded) | **intel2att.s** | x86-64 Intel to AT&T source translator; `.textmode`, `!Y`, `!L` and macro-layer pattern generation (3.18). The translated text assembles with GNU as |
 | **a64tox64_axx.axx** | 32 KB | 152 (1,903 expanded) | **bf_aarch64.s** | AArch64 to x86_64 source translator whose output `x86_64.axx` assembles; uses the runtimes `a64rt_axx.s` (Linux) and `a64rt_axx_freebsd.s` (FreeBSD) and the declaration file `a64ext.s` (3.18) |
 | **structx64.axx** | 7.6 KB | 29 (83 expanded) | **sample.sx**, **structx64.sx**, **structx64_err.sx** | x86_64 structured assembly (`IF`, `WHILE`, `REPEAT`, `BREAK`, `CONTINUE`) to imperative assembly translator whose output `x86_64.axx` assembles; keeps the block stack in mini-language globals and writes multi-line strings returned by `.call` (3.18). `structx64.sx` lays out every construct, the 10 operators, the operand forms and nesting; `test1` compares the translated text of `-V` and the `-b` image `x86_64.axx` assembles from it. `structx64_err.sx` holds the diagnostics of mismatched blocks (codes 90 to 94) |
 | **epicsketch.axx** | 542 B | 16 | **vliw.s**, **vliwcont.s**, **vliwint.s** | Sketch of an Itanium-style EPIC (`.epic` indexes and templates); test only (formerly `itanium.axx`) |
-| **hexagon.axx** | 526 KB | 6,635 | **hexagon.s**, **hexagon_reloc.s**, **hexagon_err.s**, **hexagon_dup.s**, **hexagon_dup_err.s** | Qualcomm Hexagon V5 to V73 scalar instructions (not HVX): 1,688 instructions, 147 aliases and 21 pseudo instructions, packets with `!!`, parse bits, constant extenders, new-value operands, `:endloop` and explicit duplexes `!!&` through `.vliwsub` with their constant extenders (section 4.9). `-o` gives ELF32 (RELA, `R_HEX_*`). Generated from the LLVM 19 instruction tables, every row checked against llvm-mc 19, linked with ld.lld 19 |
-| **c6000.axx** | 1,398 KB | 6,078 | **c6000.s**, **c6000_reloc.s**, **c6000_op.s**, **c6000_err.s**, **c6000_compact.s**, **c6000_compact_err.s** | TI TMS320C6000 (C674x: the 32-bit instructions of the C62x, C64x, C64x+, C67x and C67x+, and the compact 16-bit instructions of the C64x+): 415 entries and 235 mnemonics, execute packets with `!!`, the p bit, predicates, PREFER ranks, the SPLOOP ii and SPMASK, gas's operators such as `$GOT`, the check for a functional unit used twice, and the header-based fetch packets of `.compact` (section 4.10). `-o` gives ELF32 (RELA, `R_C6000_*`). Generated from the binutils 2.43.1 instruction table, every line checked against tic6x-elf-as 2.43.1, linked with tic6x-elf-ld |
-| **itanium.axx** | 1,057 KB | 8,790 | **itanium.s**, **itanium_reloc.s**, **itanium_err.s** | All the Intel Itanium (IA-64) instructions. A negative instruction-bit count in `.vliw` puts slot 0 at the bottom, and `.epic` index sets with stops inside a bundle choose the template (30 lines). Predicates `(p6)`, `in`/`loc`/`out` (the sizes of `alloc` kept in mini-language globals), gas operators such as `@gprel`, `data1`-`data8` (section 4.11). `-o` is ELF64 (RELA, `R_IA64_*`), positioned at the bundle's address plus the slot number. Generated from the binutils 2.43.1 tables, every line checked against ia64-linux-gnu-as 2.43.1, linked with ia64-linux-gnu-ld |
+| **hexagon.axx** | 526 KB | 6,598 | **hexagon.s**, **hexagon_reloc.s**, **hexagon_err.s**, **hexagon_dup.s**, **hexagon_dup_err.s** | Qualcomm Hexagon V5 to V73 scalar instructions (not HVX): 1,688 instructions, 147 aliases and 21 pseudo instructions, packets with `!!`, parse bits, constant extenders, new-value operands, `:endloop` and explicit duplexes `!!&` through `.vliwsub` with their constant extenders (section 4.9). `-o` gives ELF32 (RELA, `R_HEX_*`). Generated from the LLVM 19 instruction tables, every row checked against llvm-mc 19, linked with ld.lld 19 |
+| **c6000.axx** | 1,397 KB | 6,041 | **c6000.s**, **c6000_reloc.s**, **c6000_op.s**, **c6000_err.s**, **c6000_compact.s**, **c6000_compact_err.s** | TI TMS320C6000 (C674x: the 32-bit instructions of the C62x, C64x, C64x+, C67x and C67x+, and the compact 16-bit instructions of the C64x+): 415 entries and 235 mnemonics, execute packets with `!!`, the p bit, predicates, PREFER ranks, the SPLOOP ii and SPMASK, gas's operators such as `$GOT`, the check for a functional unit used twice, and the header-based fetch packets of `.compact` (section 4.10). `-o` gives ELF32 (RELA, `R_C6000_*`). Generated from the binutils 2.43.1 instruction table, every line checked against tic6x-elf-as 2.43.1, linked with tic6x-elf-ld |
+| **itanium.axx** | 1,056 KB | 8,749 | **itanium.s**, **itanium_reloc.s**, **itanium_err.s** | All the Intel Itanium (IA-64) instructions. A negative instruction-bit count in `.vliw` puts slot 0 at the bottom, and `.epic` index sets with stops inside a bundle choose the template (30 lines). Predicates `(p6)`, `in`/`loc`/`out` (the sizes of `alloc` kept in mini-language globals), gas operators such as `@gprel`, `data1`-`data8` (section 4.11). `-o` is ELF64 (RELA, `R_IA64_*`), positioned at the bundle's address plus the slot number. Generated from the binutils 2.43.1 tables, every line checked against ia64-linux-gnu-as 2.43.1, linked with ia64-linux-gnu-ld |
 | **vliw.axx** | 192 B | 10 | **vliw.s**, **vliwcont.s**, **vliwint.s**, **vliw_err.s** | Non-EPIC VLIW; test only |
 | **vliwslot.axx** | 787 B | 10 | **vliwslot.s** | The slot number `!!#` (section 4.5) in a non-EPIC VLIW, with Hexagon-style parse bits and a TI C6000-style p bit; test only |
 | **vliwslote.axx** | 828 B | 14 | **vliwslot.s** | The EPIC version of the `!!#` test; `!!#` is 0 in the template expression; test only |
@@ -7406,6 +7472,11 @@ and the `.extern` / `.equ` that run to the end of the line by the `-o` object,
 the `multistmt_text.s` pair (`textmode.axx`) the line and indentation of each
 statement by the `-V` text, and the `multistmt_err.s` pair (`z80.axx`) the
 diagnostics made per statement on standard error.
+The `elfpair.s` pairs with `elfattr.axx` compare the compact ELF declarations
+(section 3.7.7) by the `-o` object, by `--elfdesc`, and against the object of
+`elfpair.axx`, which writes the same description one item at a time; the
+`elfattr_err.s` pair (`elfattr_err.axx`) compares the diagnostics of their errors. `elfextra.axx` compares two or more
+companion relocations on one type by `--elfdesc`.
 The `refrtype.s` pair (`x86_64.axx`) compares the per-reference relocation types
 `name@type` (5.6.2) by the `-o` object and the `-b` image, the `refrtypep.s`
 pair (`refrtype.axx`) checks by the `-o` object that an `@` a pattern writes
@@ -7460,7 +7531,7 @@ The sixteen core pairs (`4004` `z80` `6502` `6800` `6809` `8080` `8048` `8051`
 `68000` `vliw` `epicsketch` `x86_64` `x86_64m` `bf` `8080toz80` `aarch64`) are run
 under `-o` (the ELF of the pattern's machine; x86-64 ELF64 when it has no `.elfmachine`), `-m 3 -f 32 -o` (ELF32), `-g -o` (with DWARF), `-v` (the
 listing) and `-V` (the text output) as well, to exercise the paths `-b` alone
-never compares, for four hundred and thirty comparisons in all.
+never compares, for four hundred and thirty-five comparisons in all.
 
 When comparing under `-g`, run both implementations in the same directory: DWARF
 records the working directory in `DW_AT_comp_dir`, so running them in different
@@ -7497,8 +7568,8 @@ reflects where the work has gone, not the limit of what axx can describe.
 | `format_of_exp_imp_file` | Export/import file format |
 | `axx.1.gz` | Man page |
 
-`test1` assembles all two hundred and sixty-three bundled pattern/source pairs
-with Paxx and Caxx and compares the results, four hundred and thirty comparisons
+`test1` assembles all two hundred and sixty-six bundled pattern/source pairs
+with Paxx and Caxx and compares the results, four hundred and thirty-five comparisons
 in all (Appendix B lists what each pair compares).
 
 ### C.2 External

@@ -86,7 +86,7 @@
 /* axx places on the auipc (.Lanchor<n>), as GNU as and llvm-mc do. In
 /* data, a difference of labels across sections and a value written as
 /* label-$$ are ADD32 / SUB32 or ADD64 / SUB64 pairs, and a difference
-/* inside one section is a constant (.elfrelax::0: no relaxation).
+/* inside one section is a constant (relax=0: no relaxation).
 /*
 /* Limits of a one-row-one-instruction model
 /*   - R_RISCV_RELAX is not emitted, so a linker does not relax.
@@ -98,7 +98,7 @@
 /*     GNU as -mno-relax and llvm-mc resolve themselves (the linked
 /*     image is the same). A branch, j, jal, call, tail, c.j, c.beqz or
 /*     c.bnez to a local label of the same section is resolved here, as
-/*     they do (.elfresolve). call, tail and jump are one relocation
+/*     they do (resolve). call, tail and jump are one relocation
 /*     over the auipc + jalr pair.
 /*   - a 2- or 1-byte difference of labels across sections (half / db)
 /*     gets no relocation: no ADD16 / ADD8 pair is declared, so that an
@@ -136,10 +136,8 @@
 /* =================================================================== */
 
 .bits::8
-.elfmachine::243::RISC-V
-.elfclass::64
-.elfrela::1
-/* .elfheader::flags::5 would mark RVC + the double-float ABI. It is left
+.elf::machine=243 name=RISC-V class=64 rela=1 pcguess=1 relax=0
+/* .elf::flags=5 would mark RVC + the double-float ABI. It is left
 /* at 0 so the object mixes with any other; set it for your own ABI. */
 
 .error::2::"branch or jump target out of range, or not a multiple of 2"
@@ -148,87 +146,55 @@
 .error::8::"displacement out of range or not suitably aligned"
 .error::10::"shift amount, mask or field value out of range"
 
-/* --- relocation types of the RISC-V psABI ------------------------- */
-/*     name             number width pc-relative                      */
-.elftype::branch::16::4::1          /* R_RISCV_BRANCH                  */
-.elftype::jal::17::4::1             /* R_RISCV_JAL                     */
-.elftype::call::19::8::1            /* R_RISCV_CALL_PLT (auipc + jalr)  */
-.elftype::got_hi20::20::4::1        /* R_RISCV_GOT_HI20                */
-.elftype::tls_got_hi20::21::4::1    /* R_RISCV_TLS_GOT_HI20            */
-.elftype::tls_gd_hi20::22::4::1     /* R_RISCV_TLS_GD_HI20             */
-.elftype::pcrel_hi20::23::4::1      /* R_RISCV_PCREL_HI20              */
-.elftype::pcrel_lo12_i::24::4::1    /* R_RISCV_PCREL_LO12_I            */
-.elftype::pcrel_lo12_s::25::4::1    /* R_RISCV_PCREL_LO12_S            */
-.elftype::hi20::26::4               /* R_RISCV_HI20  (lui)             */
-.elftype::lo12_i::27::4             /* R_RISCV_LO12_I                  */
-.elftype::lo12_s::28::4             /* R_RISCV_LO12_S                  */
-.elftype::tprel_hi20::29::4         /* R_RISCV_TPREL_HI20              */
-.elftype::tprel_lo12_i::30::4       /* R_RISCV_TPREL_LO12_I            */
-.elftype::tprel_lo12_s::31::4       /* R_RISCV_TPREL_LO12_S            */
-.elftype::rvc_branch::44::2::1      /* R_RISCV_RVC_BRANCH              */
-.elftype::rvc_jump::45::2::1        /* R_RISCV_RVC_JUMP                */
-
 /* --- which bits of the instruction the linker writes -------------- */
-.elffield::hi20::0xfffff000
-.elffield::got_hi20::0xfffff000
-.elffield::tls_got_hi20::0xfffff000
-.elffield::tls_gd_hi20::0xfffff000
-.elffield::pcrel_hi20::0xfffff000
-.elffield::tprel_hi20::0xfffff000
-.elffield::jal::0xfffff000::0::1      /* J-type, scattered           */
-.elffield::lo12_i::0xfff00000         /* I-type imm[11:0]            */
-.elffield::pcrel_lo12_i::0xfff00000
-.elffield::tprel_lo12_i::0xfff00000
-.elffield::lo12_s::0xfe000f80         /* S-type, split               */
-.elffield::pcrel_lo12_s::0xfe000f80
-.elffield::tprel_lo12_s::0xfe000f80
-.elffield::branch::0xfe000f80::0::1   /* B-type, split               */
-.elffield::rvc_branch::0x1c7c::0::1   /* CB-type, scattered          */
-.elffield::rvc_jump::0x1ffc::0::1     /* CJ-type, scattered          */
 /* a %pcrel_lo written by la / lla and the global forms (the extra
 /* relocation of .reloc) names the local symbol axx places on the auipc */
-.elfanchor::pcrel_lo12_i
-.elfanchor::pcrel_lo12_s
 /* a call is two words: auipc's U field, then jalr's I field, read as
 /* one little-endian 8-byte integer */
-.elffield::call::0xfff00000fffff000
-
-/* --- data references (the built-in table already has these) ------- */
-.elfwidth::8::abs64            /* R_RISCV_64                      */
-.elfwidth::4::abs32            /* R_RISCV_32                      */
-.elfwidth::2::0                /* no absolute 16-bit type exists  */
-.elfwidth::1::0                /* no absolute 8-bit type exists   */
-.elfextern::abs64
-.elfdwarf::abs64
-
-/* --- differences of labels and PC-relative data ------------------- */
-/* A 4- or 8-byte difference of labels in different sections, or with
-/* an external one (dword ext-dat), is an ADD/SUB pair; one that stays
-/* inside a section is a constant, since this linker does not shrink
-/* code (.elfrelax::0). Data written as label-$$ is the label added
-/* and a local symbol axx places on the field subtracted (.elfpcguess),
-/* as llvm-mc writes .word / .quad ext-. (manual 3.7.9, 3.7.10).      */
-.elftype::add32::35            /* R_RISCV_ADD32                     */
-.elftype::add64::36            /* R_RISCV_ADD64                     */
-.elftype::sub32::39            /* R_RISCV_SUB32                     */
-.elftype::sub64::40            /* R_RISCV_SUB64                     */
-.elfdiff::4::add32::sub32
-.elfdiff::8::add64::sub64
-.elfpcguess::1
-.elfrelax::0                   /* the linker does not shrink code */
-
 /* --- resolved in place --------------------------------------------- */
 /* A branch, jump or call to a local label of the same section is
 /* resolved here with no relocation, as GNU as -mno-relax and llvm-mc
 /* do (manual 3.7.7); a global or weak target keeps its relocation. The
 /* B / J / CB / CJ fields reorder the bits of the offset and a call
-/* splits it over auipc + jalr, so .elfencode functions write them. */
-.elfresolve::branch
-.elfresolve::jal
-.elfresolve::call
-.elfencode::branch::benc
-.elfencode::jal::jenc
-.elfencode::call::callenc
+/* splits it over auipc + jalr, so the encode= functions write them. */
+/* --- relocation types of the RISC-V psABI ------------------------- */
+/*     name             number width pc-relative                      */
+.elftype::branch::16::4::pc mask=0xfe000f80 shift=1 resolve encode=benc   /* R_RISCV_BRANCH */
+.elftype::jal::17::4::pc mask=0xfffff000 shift=1 resolve encode=jenc      /* R_RISCV_JAL */
+.elftype::call::19::8::pc mask=0xfff00000fffff000 resolve encode=callenc  /* R_RISCV_CALL_PLT (auipc + jalr) */
+.elftype::got_hi20::20::4::pc mask=0xfffff000                             /* R_RISCV_GOT_HI20 */
+.elftype::tls_got_hi20::21::4::pc mask=0xfffff000                         /* R_RISCV_TLS_GOT_HI20 */
+.elftype::tls_gd_hi20::22::4::pc mask=0xfffff000                          /* R_RISCV_TLS_GD_HI20 */
+.elftype::pcrel_hi20::23::4::pc mask=0xfffff000                           /* R_RISCV_PCREL_HI20 */
+.elftype::pcrel_lo12_i::24::4::pc mask=0xfff00000 anchor                  /* R_RISCV_PCREL_LO12_I */
+.elftype::pcrel_lo12_s::25::4::pc mask=0xfe000f80 anchor                  /* R_RISCV_PCREL_LO12_S */
+.elftype::hi20::26::4::mask=0xfffff000                                    /* R_RISCV_HI20  (lui) */
+.elftype::lo12_i::27::4::mask=0xfff00000                                  /* R_RISCV_LO12_I */
+.elftype::lo12_s::28::4::mask=0xfe000f80                                  /* R_RISCV_LO12_S */
+.elftype::tprel_hi20::29::4::mask=0xfffff000                              /* R_RISCV_TPREL_HI20 */
+.elftype::tprel_lo12_i::30::4::mask=0xfff00000                            /* R_RISCV_TPREL_LO12_I */
+.elftype::tprel_lo12_s::31::4::mask=0xfe000f80                            /* R_RISCV_TPREL_LO12_S */
+.elftype::rvc_branch::44::2::pc mask=0x1c7c shift=1 resolve encode=cbenc  /* R_RISCV_RVC_BRANCH */
+.elftype::rvc_jump::45::2::pc mask=0x1ffc shift=1 resolve encode=cjenc    /* R_RISCV_RVC_JUMP */
+
+
+/* --- data references ----------------------------------------------- */
+/* R_RISCV_32 / R_RISCV_64; no absolute 8- or 16-bit type exists (0)  */
+.elf::class=64 data=0,0,abs32,abs64
+
+/* --- differences of labels and PC-relative data ------------------- */
+/* A 4- or 8-byte difference of labels in different sections, or with
+/* an external one (dword ext-dat), is an ADD/SUB pair; one that stays
+/* inside a section is a constant, since this linker does not shrink
+/* code (relax=0). Data written as label-$$ is the label added
+/* and a local symbol axx places on the field subtracted (pcguess=1),
+/* as llvm-mc writes .word / .quad ext-. (manual 3.7.9, 3.7.10).      */
+.elftype::add32::35                                                       /* R_RISCV_ADD32 */
+.elftype::add64::36                                                       /* R_RISCV_ADD64 */
+.elftype::sub32::39                                                       /* R_RISCV_SUB32 */
+.elftype::sub64::40                                                       /* R_RISCV_SUB64 */
+.elf::diff4=add32,sub32 diff8=add64,sub64
+
 .func benc(f, a)
 .return (f & 0x01fff07f) | (((a >> 12) & 1) << 31) | (((a >> 5) & 0x3f) << 25) | (((a >> 1) & 0xf) << 8) | (((a >> 11) & 1) << 7)
 .endfunc
@@ -239,10 +205,6 @@
 .func callenc(f, a)
 .return (f & 0x000fffff00000fff) | ((((a + 0x800) >> 12) & 0xfffff) << 12) | ((a & 0xfff) << 52)
 .endfunc
-.elfresolve::rvc_branch
-.elfresolve::rvc_jump
-.elfencode::rvc_branch::cbenc
-.elfencode::rvc_jump::cjenc
 .func cbenc(f, a)
 .return (f & 0xe383) | (((a >> 8) & 1) << 12) | (((a >> 3) & 3) << 10) | (((a >> 6) & 3) << 5) | (((a >> 1) & 3) << 3) | (((a >> 5) & 1) << 2)
 .endfunc
@@ -791,7 +753,7 @@ JUMP !v,s :: .call call8(v-$$,0,s)
 /* la / lla: auipc + addi. The offset is worked out here for -b; under -o
 /* the auipc carries R_RISCV_PCREL_HI20 against the symbol and the addi
 /* R_RISCV_PCREL_LO12_I against a local symbol axx places on the auipc
-/* (the extra relocation of .reloc and .elfanchor), as GNU as and llvm-mc
+/* (the extra relocation of .reloc and anchor), as GNU as and llvm-mc
 /* write. */
 .reloc::v::pcrel_hi20::::pcrel_lo12_i@4
 LA d,!v :: .call pair_i(v-$$,d,0x13|(d<<15)|(d<<7))

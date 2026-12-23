@@ -317,7 +317,7 @@ def _bracket_caps(pat_text):
 # 位置によらず効き方が変わらないディレクティブ（_pat_hoist_scan() が先に処理する）。
 _HOIST_TEXT_ONLY = ('.check', '.clrcheck', '.reloc', '.clrreloc', '.as',
                     '.symbolc', '.passthru', '.eol', '.textmode',
-                    '.elfmachine', '.elfclass', '.elfrela', '.elfwidth',
+                    '.elf', '.elfmachine', '.elfclass', '.elfrela', '.elfwidth',
                     '.elfextern', '.elfdwarf', '.elfheader', '.elfsection',
                     '.elffield', '.elfpcguess', '.elfrelax', '.elfanchor', '.elfresolve',
                     '.elfbuiltin', '.elfextra',
@@ -5635,6 +5635,11 @@ class DirectiveProcessor:
             self._elf_decl_set(attr, t)
         return True
 
+    def elf_processing(self, i):
+        """読み込みで開けなかった性質の行（_elf_expand_row()）。caxx.c の dir_elf()。"""
+        self.state.diag(f" error - {i[1]}: unknown or misplaced attribute '{i[2]}'.", set_error=True)
+        return True
+
     def elfmachine_processing(self, i):
         """`.elfmachine` — e_machine の既定値（`-m` より弱い）。"""
         num, nm = self._elf_decl_fields(i)
@@ -6318,7 +6323,7 @@ _PAT_DIRECTIVE_HANDLERS = {
     '.as': 'as_processing', '.epic': 'epic',
 }
 # ELF 記述の宣言（ソースを読む前に register_elfdecls() が先に通す）。
-_ELF_DECLS = ('.elftype', '.elfmachine', '.elfclass', '.elfrela', '.elfwidth', '.elfextern',
+_ELF_DECLS = ('.elf', '.elftype', '.elfmachine', '.elfclass', '.elfrela', '.elfwidth', '.elfextern',
               '.elfdwarf', '.elfheader', '.elfsection', '.elffield', '.elfpcguess', '.elfrelax',
               '.elfanchor', '.elfresolve', '.elfbuiltin', '.elfextra', '.elfdiff', '.elfencode',
               '.elfrinfo', '.elfunit', '.elflink', '.elfgroup', '.elfcfi', '.elfcfiinit',
@@ -6335,6 +6340,152 @@ _SETSYM_MISS = object()
 def _pat_is_directive(i):
     """そのパターン行がディレクティブか。"""
     return bool(i) and i[0] in _PAT_DIRECTIVES
+
+
+# 性質を並べて書ける ELF 宣言（読み込みのときに 1 項目 1 行の宣言へ開く）。
+_ELF_COMPACT = {'.elf': 0, '.elftype': 1, '.elfsection': 2, '.elfcfi': 3}
+_ELF_PLAIN_KEYS = ('class', 'rela', 'builtin', 'pcguess', 'relax', 'unit', 'rinfo',
+                   'extern', 'dwarf')
+_ELF_HDR_KEYS = ('type', 'flags', 'version', 'entry', 'osabi', 'abiversion')
+
+
+def _elf_attrs(fields):
+    """空白で区切った `名前` / `名前=値` の並びを [(綴り, 名前, 値か None)] にする。
+
+    `"` の中の空白では切らず、値全体を囲む `"` は外す。名前は小文字にそろえる。
+    """
+    out = []
+    for f in fields:
+        i, n = 0, len(f)
+        while i < n:
+            if f[i] in ' \t':
+                i += 1
+                continue
+            st, quoted = i, False
+            while i < n and (quoted or f[i] not in ' \t'):
+                if f[i] == '"':
+                    quoted = not quoted
+                i += 1
+            tok = f[st:i]
+            key, eq, val = tok.partition('=')
+            if len(val) >= 2 and val[0] == '"' and val[-1] == '"':
+                val = val[1:-1]
+            out.append((tok, key.translate(_ALOWER), val if eq else None))
+    return out
+
+
+def _elf_attr_field(row):
+    """性質の並びが始まる欄（第 3 欄以降で英字から始まる最初の欄。無ければ 6）。"""
+    for k in range(2, 6):
+        c = row[k].lstrip(' \t')[:1]
+        if 'a' <= c <= 'z' or 'A' <= c <= 'Z':
+            return k
+    return 6
+
+
+def _elf_expand_row(row):
+    """`.elf` と、性質を並べた `.elftype` / `.elfsection` / `.elfcfi` を 1 項目 1 行の宣言の並びに開く。
+
+    知らない性質は `.elf` の行に残し、elf_processing() が誤りにする。caxx.c の elf_expand_row()、
+    faxx の elf-expand と同じ規則である。
+    """
+    out = []
+
+    def put(*f):
+        out.append((list(f) + [''] * 6)[:6])
+
+    kind = _ELF_COMPACT[row[0]]
+    if kind == 0:
+        attrs = _elf_attrs(row[1:])
+        given = {k: v for _t, k, v in attrs if v is not None}
+        data = {}
+        for tok, k, v in attrs:
+            if v is None:
+                put('.elf', '.elf', tok)
+            elif k == 'machine':
+                put('.elfmachine', v, given.get('name', ''))
+            elif k == 'name' and 'machine' in given:
+                pass
+            elif k in _ELF_PLAIN_KEYS:
+                put('.elf' + k, v)
+            elif k in _ELF_HDR_KEYS:
+                put('.elfheader', k, v)
+            elif k == 'data' and v.count(',') <= 3:
+                for n, t in enumerate(v.split(',')):
+                    if t:
+                        put('.elfwidth', str(1 << n), t)
+                        data[1 << n] = t
+            elif len(k) == 5 and k[:4] == 'data' and '1' <= k[4] <= '8':
+                put('.elfwidth', k[4], v)
+                data[int(k[4])] = v
+            elif len(k) == 5 and k[:4] == 'diff' and '1' <= k[4] <= '8':
+                a, _c, b = v.partition(',')
+                put('.elfdiff', k[4], a, b)
+            else:
+                put('.elf', '.elf', tok)
+        # `class=` と同じ行にその幅のデータの型があれば、外部参照と DWARF の既定の型にもなる。
+        t = data.get({'32': 4, '64': 8}.get(given.get('class')), '')
+        if t and t != '0':
+            for k in ('extern', 'dwarf'):
+                if k not in given:
+                    put('.elf' + k, t)
+        return out
+
+    ty = row[1]
+    if kind == 3:
+        sub = ty.strip(' \t').translate(_ALOWER)
+        if sub == 'init':
+            put('.elfcfiinit', row[2])
+        elif sub == 'reg':
+            for tok, k, v in _elf_attrs(row[2:]):
+                if v is None:
+                    put('.elf', '.elfcfi', tok)
+                else:
+                    put('.elfcfireg', k, v)
+        else:
+            return [row]
+        return out
+
+    n = _elf_attr_field(row)
+    if n == 6 or not ty:
+        return [row]
+    attrs = _elf_attrs(row[n:])
+    given = {k: v for _t, k, v in attrs if v is not None}
+    base = row[:n] + [''] * (6 - n)
+    if kind == 2:
+        for k, key in ((2, 'flags'), (3, 'type'), (4, 'align'), (5, 'entsize')):
+            if key in given:
+                base[k] = given[key]
+        if any(base[2:]):
+            out.append(base)
+        if 'link' in given or 'info' in given:
+            put('.elflink', ty, given.get('link', ''), given.get('info', ''))
+        for tok, k, v in attrs:
+            if v is None or k not in ('flags', 'type', 'align', 'entsize', 'link', 'info'):
+                put('.elf', '.elfsection', tok)
+        return out
+
+    if n > 2:
+        if any(k == 'pc' and v is None for _t, k, v in attrs):
+            base[4] = '1'
+        out.append(base)
+    if 'mask' in given:
+        put('.elffield', ty, given['mask'], given.get('offset', ''), given.get('shift', ''),
+            given.get('bias', ''))
+    for tok, k, v in attrs:
+        if v is None:
+            if k in ('resolve', 'anchor'):
+                put('.elf' + k, ty)
+            elif k != 'pc' or n == 2:
+                put('.elf', '.elftype', tok)
+        elif k in ('encode', 'diff', 'extra'):
+            a, _c, b = v.partition(',')
+            put('.elf' + k, ty, a, b)
+        elif k == 'unaligned':
+            put('.elfunaligned', ty, v)
+        elif k != 'mask' and not (k in ('offset', 'shift', 'bias') and 'mask' in given):
+            put('.elf', '.elftype', tok)
+    return out
 
 
 # テキスト置換モードでバイトを出さずに綴りだけ通す組み込みディレクティブ。
@@ -7191,7 +7342,11 @@ class PatternFileReader:
                 diag(f" warning - pattern line has more than 6 fields "
                      f"(extra fields ignored): {l[6:]!r}", set_error=False)
             # 2 欄なら 2 つ目は binary_list（第 3 欄）。
-            w.append([l[0], '', l[1], '', '', ''] if len(l) == 2 else (l + [''] * 6)[:6])
+            row = [l[0], '', l[1], '', '', ''] if len(l) == 2 else (l + [''] * 6)[:6]
+            if row[0] in _ELF_COMPACT:
+                w.extend(_elf_expand_row(row))
+            else:
+                w.append(row)
 
         if comments.open:
             diag(f" warning - pattern file '{fn}' ends while a /* ... */ comment "
@@ -14293,7 +14448,7 @@ class Assembler:
         self.check_elfdecls()
 
     def elf_desc_text(self):
-        """`--elfdesc` — 実効の ELF マシン記述を `.elfbuiltin::0` から始まる宣言の形で返す。
+        """`--elfdesc` — 実効の ELF マシン記述を `.elf::builtin=0` から始まる宣言の形で返す。
 
         組み込みの表なしで同じ ELF が出る。型は名前（無ければ番号）。caxx.c の elf_desc_print() と同じ。
         """
@@ -14308,76 +14463,93 @@ class Assembler:
                 return nm
             return str(rt)
 
-        out = ['.elfbuiltin::0']
         nm = tbl['name']
+        l = ".elf::builtin=0 machine=%d" % e.machine
         if nm and nm != "machine %d" % e.machine:
-            out.append(".elfmachine::%d::%s" % (e.machine, nm))
-        else:
-            out.append(".elfmachine::%d" % e.machine)
-        out.append(".elfclass::%d" % (64 if tbl['elfclass'] == 2 else 32))
-        out.append(".elfrela::%d" % (1 if tbl['is_rela'] else 0))
-        for tn, rt in named.items():
-            w = tbl['reloc_bytes'].get(rt, 0)
-            pc = rt in tbl['pc_rel']
-            line = ".elftype::%s::%d" % (tn, rt)
-            if w or pc:
-                line += "::%s" % (str(w) if w else '')
-            if pc:
-                line += "::1"
-            out.append(line)
+            l += ' name="%s"' % nm if ' ' in nm else ' name=' + nm
+        l += " class=%d rela=%d pcguess=%d" % (64 if tbl['elfclass'] == 2 else 32,
+                                               1 if tbl['is_rela'] else 0,
+                                               1 if tbl['pcrel_guess'] else 0)
+        if e.decl_relax is not None:
+            l += " relax=%d" % e.decl_relax
+        l += " unit=%s" % tbl['unit']
+        if tbl['rinfo']:
+            l += " rinfo=%s" % tbl['rinfo']
+        out = [l]
+        l = ".elf::"
         # 型 0（その幅には型が無い）は書かない。
         for nb in sorted(tbl['width_guess']):
             if tbl['width_guess'][nb]:
-                out.append(".elfwidth::%d::%s" % (nb, tname(tbl['width_guess'][nb])))
-        out.append(".elfextern::%s" % tname(tbl['extern_default']))
-        out.append(".elfdwarf::%s" % tname(tbl['dwarf_abs']))
-        out.append(".elfpcguess::%d" % (1 if tbl['pcrel_guess'] else 0))
-        if e.decl_relax is not None:
-            out.append(".elfrelax::%d" % e.decl_relax)
-        out += [".elfanchor::%s" % t for t in e.decl_anchor]
-        out += [".elfresolve::%s" % t for t in e.decl_resolve]
-        for rt in sorted(tbl['unaligned']):
-            out.append(".elfunaligned::%s::%s" % (tname(rt), tname(tbl['unaligned'][rt])))
-        out.append(".elfunit::%s" % tbl['unit'])
-        for w in sorted(tbl['diff']):
-            ra, rb = tbl['diff'][w]
-            out.append(".elfdiff::%d::%s::%s" % (w, tname(ra), tname(rb)))
-        for rt in sorted(tbl['diff_t']):
-            ra, rb = tbl['diff_t'][rt]
-            out.append(".elfdiff::%s::%s::%s" % (tname(rt), tname(ra), tname(rb)))
-        for rt in sorted(tbl['extra']):
-            for crt, csym in tbl['extra'][rt]:
-                out.append(".elfextra::%s::%s::%d" % (tname(rt), tname(crt), csym))
-        for rt in sorted(tbl['encode']):
-            out.append(".elfencode::%s::%s%s" % (tname(rt), tbl['encode'][rt],
-                                                 '::1' if rt in tbl['encode_rng'] else ''))
-        if tbl['rinfo']:
-            out.append(".elfrinfo::%s" % tbl['rinfo'])
+                l += "data%d=%s " % (nb, tname(tbl['width_guess'][nb]))
+        out.append(l + "extern=%s dwarf=%s" % (tname(tbl['extern_default']), tname(tbl['dwarf_abs'])))
+        if tbl['diff']:
+            out.append(".elf::" + ' '.join("diff%d=%s,%s" % (w, tname(tbl['diff'][w][0]), tname(tbl['diff'][w][1]))
+                                           for w in sorted(tbl['diff'])))
+        hdr = [k for k in _ELF_HDR_KEYS if k in e.decl_hdr]
+        if hdr:
+            out.append(".elf::" + ' '.join("%s=0x%x" % (k, e.decl_hdr[k]) for k in hdr))
+
+        def attrs(rt):
+            a = ''
+            if rt in tbl['field']:
+                m, off, sh, bias = tbl['field'][rt]
+                a += " mask=0x%x" % m
+                for k, v in (('offset', off), ('shift', sh), ('bias', bias)):
+                    if v:
+                        a += " %s=%d" % (k, v)
+            if rt in tbl['resolve']:
+                a += " resolve"
+            if rt in tbl['anchor']:
+                a += " anchor"
+            if rt in tbl['unaligned']:
+                a += " unaligned=%s" % tname(tbl['unaligned'][rt])
+            if rt in tbl['diff_t']:
+                a += " diff=%s,%s" % (tname(tbl['diff_t'][rt][0]), tname(tbl['diff_t'][rt][1]))
+            for crt, csym in tbl['extra'].get(rt, ()):
+                a += " extra=%s%s" % (tname(crt), ",1" if csym else '')
+            if rt in tbl['encode']:
+                a += " encode=%s%s" % (tbl['encode'][rt], ',1' if rt in tbl['encode_rng'] else '')
+            return a
+
+        for tn, rt in named.items():
+            w = tbl['reloc_bytes'].get(rt, 0)
+            line = ".elftype::%s::%d" % (tn, rt)
+            if w:
+                line += "::%d" % w
+            # 同じ番号の別名には、幅と PC 相対だけを書く。
+            a = (" pc" if rt in tbl['pc_rel'] else '') + (attrs(rt) if tname(rt) == tn else '')
+            out.append(line + ("::" + a[1:] if a else ''))
+        # 名前の無い型の性質は番号で書く。
+        rts = set()
+        for k in ('field', 'resolve', 'anchor', 'unaligned', 'diff_t', 'extra', 'encode'):
+            rts.update(tbl[k])
+        for rt in sorted(rts):
+            if tname(rt) == str(rt):
+                a = attrs(rt)
+                if a:
+                    out.append(".elftype::%d::%s" % (rt, a[1:]))
         if e.decl_cfi is not None:
             ra, ca, da, pad = e.decl_cfi
             out.append(".elfcfi::%d::%d::%d%s" % (ra, ca, da, ("::%d" % pad) if pad else ''))
         for t in e.decl_cfiinit:
-            out.append(".elfcfiinit::%s" % t)
-        for nm in sorted(e.decl_cfireg):
-            out.append(".elfcfireg::%s::%d" % (nm, e.decl_cfireg[nm]))
-        for rt in sorted(tbl['field']):
-            m, off, sh, bias = tbl['field'][rt]
-            out.append(".elffield::%s::0x%x::%d::%d::%d" % (tname(rt), m, off, sh, bias))
-        for fld in ('type', 'flags', 'version', 'entry', 'osabi', 'abiversion'):
-            if fld in e.decl_hdr:
-                out.append(".elfheader::%s::0x%x" % (fld, e.decl_hdr[fld]))
-        for sn in sorted(e.decl_sec):
-            d = e.decl_sec[sn]
-            line = ".elfsection::%s::0x%x" % (sn, d[0])
-            rest = [d[k] if len(d) > k else None for k in (1, 2, 3)]
-            while rest and rest[-1] is None:
-                rest.pop()
-            for v in rest:
-                line += "::" + ('' if v is None else "%d" % v)
-            out.append(line)
-        for sn in sorted(e.decl_link):
-            lk, inf = e.decl_link[sn]
-            out.append(".elflink::%s::%s%s" % (sn, lk, ("::" + inf) if inf else ''))
+            out.append(".elfcfi::init::%s" % t)
+        if e.decl_cfireg:
+            out.append(".elfcfi::reg::" + ' '.join("%s=%d" % (nm, e.decl_cfireg[nm])
+                                                   for nm in sorted(e.decl_cfireg)))
+        for sn in sorted(set(e.decl_sec) | set(e.decl_link)):
+            line = ".elfsection::%s::" % sn
+            a = ''
+            if sn in e.decl_sec:
+                d = e.decl_sec[sn]
+                a += " flags=0x%x" % d[0]
+                for k, key in ((1, 'type'), (2, 'align'), (3, 'entsize')):
+                    if d[k] is not None:
+                        a += " %s=%d" % (key, d[k])
+            if sn in e.decl_link:
+                for key, v in zip(('link', 'info'), e.decl_link[sn]):
+                    if v or key == 'link':
+                        a += ' %s="%s"' % (key, v) if ' ' in v else ' %s=%s' % (key, v)
+            out.append(line + a[1:])
         for (gn, sig, fl, mem) in e.decl_group.values():
             out.append(".elfgroup::%s::%s::0x%x::%s" % (gn, sig, fl, ','.join(mem)))
         return '\n'.join(out) + '\n'
@@ -15933,7 +16105,7 @@ class Assembler:
                         help='Print the effective ELF machine description (the '
                              'built-in table of the -m machine with the pattern '
                              'file\'s .elf* declarations laid over it) as pattern-'
-                             'file declarations headed by .elfbuiltin::0, and exit '
+                             'file declarations headed by .elf::builtin=0, and exit '
                              'without assembling. Pasting the output into a pattern '
                              'file reproduces the same ELF output with no built-in '
                              'table (manual 3.7.9).')

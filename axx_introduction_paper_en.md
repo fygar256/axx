@@ -248,11 +248,18 @@ At the time of the previous edition, ELF64 relocatable object output via `-o` wo
 - **Machine-dependent knowledge** — relocation types, ELF class, RELA/REL, ELF header fields, section header attributes, the shape of fields within instruction words, paired and accompanying relocations, the layout of `r_info`, the unit of addends, section groups, and CIE fields for CFI. These are declared in the **pattern file**.
 - **Program-dependent knowledge** — symbol type, size, binding, visibility, common symbols, and per-function CFI (`.cfi_*`). These are declared in the **source file**.
 
-The code that writes ELF contains no processing that branches on the machine number. axx has built-in tables for eleven machines — i386, M68K, PowerPC, PowerPC64, s390x, ARM, SuperH, SPARCV9, x86-64, AArch64 and RISC-V — but these are merely declarations written in advance, and with `.elfbuiltin::0` an ELF can be built from declarations alone without using the tables. `--elfdesc` writes out the effective description, combining built-in tables and declarations, in the form of pattern-file declarations. The implementation itself thus provides a way to confirm that tables and declarations have the same expressive power.
+The code that writes ELF contains no processing that branches on the machine number. axx has built-in tables for eleven machines — i386, M68K, PowerPC, PowerPC64, s390x, ARM, SuperH, SPARCV9, x86-64, AArch64 and RISC-V — but these are merely declarations written in advance, and with `.elf::builtin=0` an ELF can be built from declarations alone without using the tables. `--elfdesc` writes out the effective description, combining built-in tables and declarations, in the form of pattern-file declarations. The implementation itself thus provides a way to confirm that tables and declarations have the same expressive power.
 
 ### 7.2 The vocabulary of declarations
 
-The declarations are designed as a small vocabulary corresponding one-to-one with the individual elements of ELF.
+Five declarations write a description: `.elf` for the settings of the machine, `.elftype` for a relocation type with all its attributes on one line, and `.elfsection`, `.elfgroup` and `.elfcfi` for the rest.
+
+```
+.elf::machine=21 name=PowerPC64 class=64 pcguess=1 data=,addr16,addr32,addr64
+.elftype::rel24::10::4::pc mask=0x03fffffc shift=2 resolve
+```
+
+While the pattern file is read they are opened into the following small vocabulary, which corresponds one-to-one with the individual elements of ELF and may also be written directly.
 
 | Declaration | Describes |
 |---|---|

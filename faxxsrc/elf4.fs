@@ -95,121 +95,138 @@ bind register-elfdecls-impl register-elfdecls
   nu if na nu slower reloc-named-t if rt = else false then else false then
   if na nu else rt n>s then ;
 : dnl ( -- ) 10 emit ;
+variable dsep                                    \ 0 なら次の性質は頭の綴り、ほかは空白のあと
+variable dlead-a  variable dlead-u
+: dlead! ( a u -- ) dlead-u ! dlead-a !  0 dsep ! ;
+: dsp ( -- ) dsep @ if s"  " ou then  dsep @ 0= if dlead-a @ dlead-u @ ou then  1 dsep +! ;
+: dval ( a u -- ) { a u }                        \ 空白のある値は " で囲む
+  a u 32 has-ch? { q }
+  q if 34 emit then  a u ou  q if 34 emit then ;
+: dnz ( n a u -- ) { n a u } n if a u ou n n>s ou then ;
+\ 型 rt の性質を並べる。順は axx.py の elf_desc_text() の attrs()
+: desc-at-field ( rt -- ) rtk mt-field om-find { sl }
+  sl if
+    dsp s" mask=0x" ou sl @ hexs ou
+    sl cell+ @ s"  offset=" dnz  sl 2 cells + @ s"  shift=" dnz  sl 3 cells + @ s"  bias=" dnz
+  then ;
+: desc-at-pair ( rt -- ) rtk mt-diff-t om-find { sl }
+  sl if dsp s" diff=" ou sl @ tname ou s" ," ou sl cell+ @ tname ou then ;
+: desc-at-extra ( rt -- ) rtk mt-extra om-find { sl }
+  sl if
+    sl @ { l }
+    l ml-n 0 ?do dsp s" extra=" ou l i ml-crt tname ou l i ml-sym if s" ,1" ou then loop
+  then ;
+: desc-at-encode ( rt -- ) rtk mt-encode om-find { sl }
+  sl if dsp s" encode=" ou sl dstr@ ou sl 2 cells + @ if s" ,1" ou then then ;
+: desc-attrs ( rt -- ) { rt }
+  rt desc-at-field
+  rt rtk mt-resolve om-find if dsp s" resolve" ou then
+  rt rtk mt-anchor om-find if dsp s" anchor" ou then
+  rt rtk mt-unal om-find { sl }
+  sl if dsp s" unaligned=" ou sl @ tname ou then
+  rt desc-at-pair  rt desc-at-extra  rt desc-at-encode ;
+: desc-type1 ( na nu rt -- ) { na nu rt }
+  rt mt-bytes@ 0 max { w }
+  s" .elftype::" ou na nu ou s" ::" ou rt n>s ou
+  w if s" ::" ou w n>s ou then
+  s" ::" dlead!
+  rt mt-pc? if dsp s" pc" ou then
+  \ 同じ番号の別名には、幅と PC 相対だけを書く
+  rt tname na nu str=cs if rt desc-attrs then
+  dnl ;
 : desc-types ( -- )
   mt-named om-used 0 ?do
-    i mt-named om-live? if
-      i mt-named om-key { na nu }
-      i mt-named om-val @ { rt }
-      rt mt-bytes@ 0 max { w }
-      rt mt-pc? { pc }
-      s" .elftype::" ou na nu ou s" ::" ou rt n>s ou
-      w 0<> pc or if s" ::" ou w if w n>s ou then then
-      pc if s" ::1" ou then
-      dnl
-    then
+    i mt-named om-live? if i mt-named om-key i mt-named om-val @ desc-type1 then
   loop ;
-: desc-main ( -- )
-  s" .elfbuiltin::0" ou dnl
-  mt-name { na nu }
-  na nu mb-reset s" machine " mb+ elf-machine @ mb-n mb-get str=cs 0= nu 0<> and if
-    s" .elfmachine::" ou elf-machine @ n>s ou s" ::" ou na nu ou
-  else s" .elfmachine::" ou elf-machine @ n>s ou then dnl
-  s" .elfclass::" ou mt-class@ 2 = if s" 64" else s" 32" then ou dnl
-  s" .elfrela::" ou mt-rela? if s" 1" else s" 0" then ou dnl
-  desc-types
-  9 1 ?do i mt-wg@ ?dup if s" .elfwidth::" ou i n>s ou s" ::" ou tname ou dnl then loop
-  s" .elfextern::" ou mt-extern tname ou dnl
-  s" .elfdwarf::" ou mt-dwarf@ tname ou dnl
-  s" .elfpcguess::" ou mt-pcg? if s" 1" else s" 0" then ou dnl
-  d-relax @ 0>= if s" .elfrelax::" ou d-relax @ n>s ou dnl then
-  d-anchor om-used 0 ?do i d-anchor om-live? if s" .elfanchor::" ou i d-anchor om-key ou dnl then loop
-  d-resolve om-used 0 ?do i d-resolve om-live? if s" .elfresolve::" ou i d-resolve om-key ou dnl then loop ;
-: desc-unal ( -- )
-  mt-unal sort-om-num { ar n }
+\ 名前の無い型の性質は番号で書く (番号の小さい順)
+1 lazy-om desc-rts
+: desc-collect ( om -- ) { om }
+  om om-used 0 ?do i om om-live? if i om om-key desc-rts om-put drop then loop ;
+: desc-nameless ( -- )
+  desc-rts om-clear
+  mt-field desc-collect  mt-resolve desc-collect  mt-anchor desc-collect  mt-unal desc-collect
+  mt-diff-t desc-collect  mt-extra desc-collect  mt-encode desc-collect
+  desc-rts sort-om-num { ar n }
   n 0 ?do
-    ar i cells + @ { ix }
-    ix mt-unal om-key parse-int0 drop { rt }
-    s" .elfunaligned::" ou rt tname ou s" ::" ou ix mt-unal om-val @ tname ou dnl
+    ar i cells + @ desc-rts om-key sdup { ka ku }
+    ka ku parse-int0 drop { rt }
+    rt tname ka ku str=cs if
+      s" .elftype::" ka ku sconcat s" ::" sconcat dlead!
+      rt desc-attrs
+      dsep @ if dnl then
+    then
   loop ar free throw ;
+: desc-main ( -- )
+  s" .elf::builtin=0 machine=" ou elf-machine @ n>s ou
+  mt-name { na nu }
+  na nu mb-reset s" machine " mb+ elf-machine @ mb-n mb-get str=cs 0= nu 0<> and if s"  name=" ou na nu dval then
+  s"  class=" ou mt-class@ 2 = 32 and 32 + n>s ou
+  s"  rela=" ou mt-rela? 1 and n>s ou
+  s"  pcguess=" ou mt-pcg? 1 and n>s ou
+  d-relax @ 0>= if s"  relax=" ou d-relax @ n>s ou then
+  s"  unit=" ou mt-word-unit? { wu }
+  wu if s" word" ou then  wu 0= if s" byte" ou then
+  mt-rinfo-u @ if s"  rinfo=" ou mt-rinfo-a @ mt-rinfo-u @ ou then
+  dnl
+  s" .elf::" ou
+  9 1 ?do
+    i mt-wg@ { rt }
+    rt if s" data" ou i n>s ou s" =" ou rt tname ou s"  " ou then
+  loop
+  s" extern=" ou mt-extern tname ou s"  dwarf=" ou mt-dwarf@ tname ou dnl ;
 : desc-diff ( -- )
   mt-diff sort-om-num { ar n }
+  s" .elf::" dlead!
   n 0 ?do
     ar i cells + @ { ix }
-    s" .elfdiff::" ou ix mt-diff om-key ou s" ::" ou ix mt-diff om-val @ tname ou s" ::" ou ix mt-diff om-val cell+ @ tname ou dnl
+    dsp s" diff" ou ix mt-diff om-key ou s" =" ou ix mt-diff om-val @ tname ou s" ," ou ix mt-diff om-val cell+ @ tname ou
   loop ar free throw
-  mt-diff-t sort-om-num to n to ar
-  n 0 ?do
-    ar i cells + @ { ix }
-    s" .elfdiff::" ou ix mt-diff-t om-key parse-int0 drop tname ou s" ::" ou
-    ix mt-diff-t om-val @ tname ou s" ::" ou ix mt-diff-t om-val cell+ @ tname ou dnl
-  loop ar free throw ;
-: desc-extra ( -- )
-  mt-extra sort-om-num { ar n }
-  n 0 ?do
-    ar i cells + @ { ix }
-    ix mt-extra om-key parse-int0 drop { rt }
-    ix mt-extra om-val @ { l }
-    l ml-n 0 ?do
-      s" .elfextra::" ou rt tname ou s" ::" ou l i ml-crt tname ou s" ::" ou l i ml-sym n>s ou dnl
-    loop
-  loop ar free throw ;
-: desc-encode ( -- )
-  mt-encode sort-om-num { ar n }
-  n 0 ?do
-    ar i cells + @ { ix }
-    s" .elfencode::" ou ix mt-encode om-key parse-int0 drop tname ou s" ::" ou ix mt-encode om-val dstr@ ou
-    ix mt-encode om-val 2 cells + @ if s" ::1" ou then dnl
-  loop ar free throw ;
+  dsep @ if dnl then ;
+: desc-hdr1 ( a u -- ) { a u }
+  a u d-hdr om-find { sl }
+  sl if dsp a u ou s" =0x" ou sl @ hexs ou then ;
+: desc-hdr ( -- )
+  s" .elf::" dlead!
+  s" type" desc-hdr1  s" flags" desc-hdr1  s" version" desc-hdr1
+  s" entry" desc-hdr1  s" osabi" desc-hdr1  s" abiversion" desc-hdr1
+  dsep @ if dnl then ;
 : desc-cfi ( -- )
   d-cfi? @ if
     s" .elfcfi::" ou d-cfi-ra @ n>s ou s" ::" ou d-cfi-ca @ n>s ou s" ::" ou d-cfi-da @ n>s ou
     d-cfi-pad @ if s" ::" ou d-cfi-pad @ n>s ou then dnl
   then
-  d-cfiinit om-used 0 ?do i d-cfiinit om-live? if s" .elfcfiinit::" ou i d-cfiinit om-key ou dnl then loop
+  d-cfiinit om-used 0 ?do i d-cfiinit om-live? if s" .elfcfi::init::" ou i d-cfiinit om-key ou dnl then loop
   d-cfireg sort-om { ar n }
+  s" .elfcfi::reg::" dlead!
   n 0 ?do
     ar i cells + @ { ix }
-    s" .elfcfireg::" ou ix d-cfireg om-key ou s" ::" ou ix d-cfireg om-val @ n>s ou dnl
-  loop ar free throw ;
-: desc-fields ( -- )
-  mt-field sort-om-num { ar n }
-  n 0 ?do
-    ar i cells + @ { ix }
-    ix mt-field om-val { sl }
-    s" .elffield::" ou ix mt-field om-key parse-int0 drop tname ou s" ::0x" ou sl @ hexs ou
-    s" ::" ou sl cell+ @ n>s ou s" ::" ou sl 2 cells + @ n>s ou s" ::" ou sl 3 cells + @ n>s ou dnl
-  loop ar free throw ;
-: desc-hdr ( -- )
-  s" type" d-hdr om-find ?dup if s" .elfheader::type::0x" ou @ hexs ou dnl then
-  s" flags" d-hdr om-find ?dup if s" .elfheader::flags::0x" ou @ hexs ou dnl then
-  s" version" d-hdr om-find ?dup if s" .elfheader::version::0x" ou @ hexs ou dnl then
-  s" entry" d-hdr om-find ?dup if s" .elfheader::entry::0x" ou @ hexs ou dnl then
-  s" osabi" d-hdr om-find ?dup if s" .elfheader::osabi::0x" ou @ hexs ou dnl then
-  s" abiversion" d-hdr om-find ?dup if s" .elfheader::abiversion::0x" ou @ hexs ou dnl then ;
+    dsp ix d-cfireg om-key ou s" =" ou ix d-cfireg om-val @ n>s ou
+  loop ar free throw
+  dsep @ if dnl then ;
+\ セクションの属性と結び (link= / info=) を、名前の順に 1 行ずつ
+1 lazy-om desc-sns
+: desc-snames ( om -- ) { om }
+  om om-used 0 ?do i om om-live? if i om om-key desc-sns om-put drop then loop ;
+: desc-opt ( n a u -- ) { n a u } n 0>= if a u ou n n>s ou then ;
+: desc-sec1 ( na nu -- ) { na nu }
+  s" .elfsection::" na nu sconcat s" ::" sconcat dlead!
+  na nu d-sec om-find { sl }
+  sl if
+    dsp s" flags=0x" ou sl @ hexs ou
+    sl cell+ @ s"  type=" desc-opt  sl 2 cells + @ s"  align=" desc-opt  sl 3 cells + @ s"  entsize=" desc-opt
+  then
+  na nu d-link om-find { lk }
+  lk if
+    dsp s" link=" ou lk dstr@ dval
+    lk 2 cells + dstr@ { ia iu }
+    iu if s"  info=" ou ia iu dval then
+  then
+  dnl ;
 : desc-sec ( -- )
-  d-sec sort-om { ar n }
-  n 0 ?do
-    ar i cells + @ { ix }
-    ix d-sec om-val { sl }
-    s" .elfsection::" ou ix d-sec om-key ou s" ::0x" ou sl @ hexs ou
-    3 { last }
-    3 0 ?do sl i 1+ cells + @ 0>= if i to last then loop
-    \ 末尾の None は書かない
-    -1 to last
-    3 0 ?do sl i 1+ cells + @ 0>= if i to last then loop
-    last 1+ 0 ?do
-      s" ::" ou sl i 1+ cells + @ dup 0>= if n>s ou else drop then
-    loop
-    dnl
-  loop ar free throw ;
-: desc-link ( -- )
-  d-link sort-om { ar n }
-  n 0 ?do
-    ar i cells + @ { ix }
-    ix d-link om-val { sl }
-    s" .elflink::" ou ix d-link om-key ou s" ::" ou sl dstr@ ou
-    sl 2 cells + dstr@ dup if s" ::" ou ou else 2drop then dnl
-  loop ar free throw ;
+  desc-sns om-clear  d-sec desc-snames  d-link desc-snames
+  desc-sns sort-om { ar n }
+  n 0 ?do ar i cells + @ desc-sns om-key desc-sec1 loop
+  ar free throw ;
 : desc-group ( -- )
   d-group om-used 0 ?do
     i d-group om-live? if
@@ -220,12 +237,7 @@ bind register-elfdecls-impl register-elfdecls
   loop ;
 : elf-desc-impl ( -- )
   mach-table
-  desc-main
-  desc-unal
-  s" .elfunit::" ou mt-word-unit? if s" word" else s" byte" then ou dnl
-  desc-diff desc-extra desc-encode
-  mt-rinfo-u @ if s" .elfrinfo::" ou mt-rinfo-a @ mt-rinfo-u @ ou dnl then
-  desc-cfi desc-fields desc-hdr desc-sec desc-link desc-group ;
+  desc-main desc-diff desc-hdr desc-types desc-nameless desc-cfi desc-sec desc-group ;
 bind elf-desc-impl elf-desc-out
 
 \ ---- オプション (-m -f --osabi) ----

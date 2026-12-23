@@ -53,43 +53,25 @@
 /* ---- -o の ELF（ELF32、RELA、EM_TI_C6000 = 140）。型の番号は include/elf/tic6x.h。
 /* 命令欄の型はリンカがフェッチパケットの頭から数えるので、axx には PC 相対と言わない
 /* （加数は gas と同じく「オペランド − ラベル」）。
-.elfmachine::140::TIC6X
-.elfclass::32
-.elfrela::1
-.elftype::abs32::1::4
-.elftype::abs16::2::2
-.elftype::abs8::3::1
-.elfwidth::4::abs32
-.elfwidth::2::abs16
-.elfwidth::1::abs8
-.elfdwarf::abs32
-.elfsection::.text::0x6::1::32
-.elftype::pcr_s21::4::4
-.elftype::pcr_s12::5::4
-.elftype::pcr_s10::6::4
-.elftype::pcr_s7::7::4
-.elftype::abs_s16::8::4
-.elftype::abs_l16::9::4
-.elftype::abs_h16::10::4
-.elftype::sbr_u15_b::11::4
-.elftype::sbr_u15_h::12::4
-.elftype::sbr_u15_w::13::4
-.elffield::pcr_s21::0x0fffff80::0::2
-.elffield::pcr_s12::0x0fff0000::0::2
-.elffield::pcr_s10::0x007fe000::0::2
-.elffield::pcr_s7::0x007f0000::0::2
+.elf::machine=140 name=TIC6X class=32 rela=1 data=abs8,abs16,abs32 extern=0 dwarf=abs32
 /* セクションの中の局所ラベルへの分岐は gas と同じくその場で解決する。欄の値は pcw() が
 /* 命令の本当の番地のフェッチパケットの頭から数えて組んだまま残す（pcchk() は欄をそのまま
 /* 返す。整列と範囲は pcw() が見ている）。第 3 欄の 1 で、axx の「的 − 欄の位置」での範囲の
 /* 検査をせず pcchk() に任せる。
-.elfresolve::pcr_s21
-.elfresolve::pcr_s12
-.elfresolve::pcr_s10
-.elfresolve::pcr_s7
-.elfencode::pcr_s21::pce21::1
-.elfencode::pcr_s12::pce12::1
-.elfencode::pcr_s10::pce10::1
-.elfencode::pcr_s7::pce7::1
+.elftype::abs32::1::4
+.elftype::abs16::2::2
+.elftype::abs8::3::1
+.elfsection::.text::flags=0x6 type=1 align=32
+.elftype::pcr_s21::4::4::mask=0x0fffff80 shift=2 resolve encode=pce21,1
+.elftype::pcr_s12::5::4::mask=0x0fff0000 shift=2 resolve encode=pce12,1
+.elftype::pcr_s10::6::4::mask=0x007fe000 shift=2 resolve encode=pce10,1
+.elftype::pcr_s7::7::4::mask=0x007f0000 shift=2 resolve encode=pce7,1
+.elftype::abs_s16::8::4::mask=0x007fff80
+.elftype::abs_l16::9::4::mask=0x007fff80
+.elftype::abs_h16::10::4::mask=0x007fff80 shift=16
+.elftype::sbr_u15_b::11::4::mask=0x007fff00
+.elftype::sbr_u15_h::12::4::mask=0x007fff00 shift=1
+.elftype::sbr_u15_w::13::4::mask=0x007fff00 shift=2
 .func pcchk(f, a, pos, wd)
 .return f
 .endfunc
@@ -105,39 +87,20 @@
 .func pce7(f, a)
 .return .call pcchk(f, a, 16, 7)
 .endfunc
-.elffield::abs_s16::0x007fff80
-.elffield::abs_l16::0x007fff80
-.elffield::abs_h16::0x007fff80::0::16
-.elffield::sbr_u15_b::0x007fff00
-.elffield::sbr_u15_h::0x007fff00::0::1
-.elffield::sbr_u15_w::0x007fff00::0::2
 /* $ 演算子の型（gas の tic6x_fix_new_exp と md_apply_fix）
-.elftype::sbr_s16::14::4
-.elftype::sbr_l16_b::15::4
-.elftype::sbr_l16_h::16::4
-.elftype::sbr_l16_w::17::4
-.elftype::sbr_h16_b::18::4
-.elftype::sbr_h16_h::19::4
-.elftype::sbr_h16_w::20::4
-.elftype::sbr_got_u15_w::21::4
-.elftype::sbr_got_l16_w::22::4
-.elftype::sbr_got_h16_w::23::4
-.elftype::dsbt_index::24::4
-.elftype::pcr_h16::29::4
-.elftype::pcr_l16::30::4
-.elffield::sbr_s16::0x007fff80
-.elffield::sbr_l16_b::0x007fff80
-.elffield::sbr_l16_h::0x007fff80::0::1
-.elffield::sbr_l16_w::0x007fff80::0::2
-.elffield::sbr_h16_b::0x007fff80::0::16
-.elffield::sbr_h16_h::0x007fff80::0::17
-.elffield::sbr_h16_w::0x007fff80::0::18
-.elffield::sbr_got_u15_w::0x007fff00::0::2
-.elffield::sbr_got_l16_w::0x007fff80::0::2
-.elffield::sbr_got_h16_w::0x007fff80::0::18
-.elffield::dsbt_index::0x007fff00::0::2
-.elffield::pcr_l16::0x007fff80
-.elffield::pcr_h16::0x007fff80::0::16
+.elftype::sbr_s16::14::4::mask=0x007fff80
+.elftype::sbr_l16_b::15::4::mask=0x007fff80
+.elftype::sbr_l16_h::16::4::mask=0x007fff80 shift=1
+.elftype::sbr_l16_w::17::4::mask=0x007fff80 shift=2
+.elftype::sbr_h16_b::18::4::mask=0x007fff80 shift=16
+.elftype::sbr_h16_h::19::4::mask=0x007fff80 shift=17
+.elftype::sbr_h16_w::20::4::mask=0x007fff80 shift=18
+.elftype::sbr_got_u15_w::21::4::mask=0x007fff00 shift=2
+.elftype::sbr_got_l16_w::22::4::mask=0x007fff80 shift=2
+.elftype::sbr_got_h16_w::23::4::mask=0x007fff80 shift=18
+.elftype::dsbt_index::24::4::mask=0x007fff00 shift=2
+.elftype::pcr_h16::29::4::mask=0x007fff80 shift=16
+.elftype::pcr_l16::30::4::mask=0x007fff80
 
 /* 述語（creg << 1 | z）
 .sub::pred

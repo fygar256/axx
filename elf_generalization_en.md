@@ -165,6 +165,74 @@ written.
 
 ## 2. Declarations (pattern file)
 
+Five declarations write the whole ELF description. Everything about a type goes
+on the line of that type.
+
+| Declaration | What it writes |
+|---|---|
+| `.elf::<name=value> ...` | the settings of the machine |
+| `.elftype::<name>::<number>[::<width>][::<attribute> ...]` | a relocation type and all its attributes |
+| `.elfsection::<name>::<name=value> ...` | the attributes of a section header |
+| `.elfgroup::<name>::<signature>::<flags>::<member>[,...]` | a section group |
+| `.elfcfi::...`, `.elfcfi::init::<instruction>`, `.elfcfi::reg::<register=number> ...` | the CIE fields of the CFI, its initial instructions, register names |
+
+```
+.elf::machine=21 name=PowerPC64 class=64 pcguess=1 data=,addr16,addr32,addr64
+.elftype::addr16::3::2::mask=0xffff offset=2
+.elftype::addr32::1::4
+.elftype::addr64::38::8
+.elftype::rel24::10::4::pc mask=0x03fffffc shift=2 resolve
+.elfsection::.text::flags=6 type=1 align=64
+```
+
+**The names of `.elf`.** Put any number on a line, over any number of lines.
+
+| Name | What it writes | Single-item declaration |
+|---|---|---|
+| `machine=` `name=` | the `e_machine` number and the name used in diagnostics (`name=` goes on the line of `machine=`) | `.elfmachine` |
+| `class=` `rela=` | `32` / `64`, `1` / `0` | `.elfclass` `.elfrela` |
+| `data=<1>,<2>,<4>,<8>` | the default types of data 1, 2, 4 and 8 bytes wide; an empty item changes nothing, `0` means "no type" | `.elfwidth` |
+| `data<n>=` | the default type for width n (1-8) | `.elfwidth::<n>` |
+| `extern=` `dwarf=` | the type of `.extern` with no type name, the absolute type of `-g` | `.elfextern` `.elfdwarf` |
+| `diff<n>=<add>,<subtract>` | sums and differences of labels of width n | `.elfdiff::<n>` |
+| `flags=` `type=` `version=` `entry=` `osabi=` `abiversion=` | the fields of the ELF header | `.elfheader` |
+| `pcguess=` `relax=` `builtin=` `unit=` `rinfo=` | the setting of that name | `.elfpcguess` `.elfrelax` `.elfbuiltin` `.elfunit` `.elfrinfo` |
+
+When `data=` (or `data4=` / `data8=`) on the same line as `class=` gives the type
+of the class's width (4 bytes for 32, 8 for 64), that type is also the default of
+`extern=` and `dwarf=`. Write them only when they differ.
+
+**The attributes of `.elftype`.**
+
+| Attribute | What it writes | Single-item declaration |
+|---|---|---|
+| `pc` | the type is PC-relative | a 1 in the fifth field of `.elftype` |
+| `mask=` `offset=` `shift=` `bias=` | the field within the instruction (the last three go with `mask=`; 0 when left out) | `.elffield` |
+| `resolve` | axx resolves a reference to a local label of the same section | `.elfresolve` |
+| `anchor` | names the local symbol on the row's first relocation | `.elfanchor` |
+| `encode=<function>[,1]` | the function that writes the field | `.elfencode` |
+| `extra=<type>[,1]` | a companion relocation (any number) | `.elfextra` |
+| `diff=<add>,<subtract>` | sums and differences of labels in fields of this type | `.elfdiff` |
+| `unaligned=<type>` | the type used instead at an unaligned place | `.elfunaligned` |
+
+`.elftype::<type>::<attribute> ...`, with no number, adds attributes to a type of
+the built-in table or of an earlier line
+(`.elftype::call26::mask=0x3ffffff shift=2 resolve`; `pc` needs a line with the number).
+
+**The names of `.elfsection`** are `flags=` `type=` `align=` `entsize=`, and
+`link=` `info=` for what `.elflink` writes.
+
+**Spelling.** Items are separated by blanks, with no blank around `=` or inside a
+value; a value with blanks is quoted, as in `name="My CPU"`. Names are
+case-insensitive. An unknown name or an attribute in the wrong place is an error
+(*.elftype: unknown or misplaced attribute 'frob'.*).
+
+**One item at a time.** While the pattern file is read, these lines are opened
+into the single-item declarations of the table below. The meaning is exactly the
+same; the declarations below may still be written as they are, and the two may be
+mixed. For the same item the later one wins. The rest of the text uses the names
+of the single-item declarations.
+
 | Declaration | What it sets |
 |---|---|
 | `.elfmachine::<number>[::<name>]` | the `e_machine` number (and the name used in diagnostics) |
@@ -665,29 +733,20 @@ instruction fields are held in the form of `.elffield`, and the m68k guess in
 the form of `.elfpcguess`.
 
 `--elfdesc` prints the description in effect (the `-m` machine's table with the
-declarations laid over it) to standard output as a run of declarations headed by
-`.elfbuiltin::0`, and stops.
+declarations laid over it) to standard output in the compact form of
+section 2, headed by `.elf::builtin=0`, and stops.
 
 ```
 $ axx test.axx -m 4 --elfdesc
-.elfbuiltin::0
-.elfmachine::4::m68k
-.elfclass::32
-.elfrela::1
+.elf::builtin=0 machine=4 name=m68k class=32 rela=1 pcguess=1 unit=byte
+.elf::data1=abs8 data2=abs16 data4=pc32 extern=pc32 dwarf=abs32
 .elftype::abs32::1::4
 .elftype::abs16::2::2
 .elftype::abs8::3::1
-.elftype::pc32::4::4::1
-.elftype::rel32::4::4::1
-.elftype::pc16::5::2::1
-.elftype::pc8::6::1::1
-.elfwidth::1::abs8
-.elfwidth::2::abs16
-.elfwidth::4::pc32
-.elfextern::pc32
-.elfdwarf::abs32
-.elfpcguess::1
-.elfunit::byte
+.elftype::pc32::4::4::pc
+.elftype::rel32::4::4::pc
+.elftype::pc16::5::2::pc
+.elftype::pc8::6::1::pc
 ```
 
 Pasting this into a pattern file (or including it) gives the same ELF with no

@@ -1260,7 +1260,7 @@ enum {
     PD_ELFPCGUESS, PD_ELFBUILTIN, PD_ELFEXTRA, PD_ELFDIFF, PD_ELFENCODE,
     PD_ELFRINFO, PD_ELFUNIT, PD_ELFLINK, PD_ELFGROUP, PD_ELFCFI, PD_ELFCFIINIT,
     PD_ELFCFIREG, PD_UNORDERED, PD_ELFRELAX, PD_ELFANCHOR, PD_ELFRESOLVE,
-    PD_ELFUNALIGNED, PD_AS, PD_VLIWLAYOUT, PD_VLIWSUB, PD_VLIWRELOC
+    PD_ELFUNALIGNED, PD_AS, PD_VLIWLAYOUT, PD_VLIWSUB, PD_VLIWRELOC, PD_ELF
 };
 
 /* パターン行がどのディレクティブか（種別の番号）。 */
@@ -1289,7 +1289,7 @@ static int pat_dir_kind(const PatEntry *e){
         { ".passthru", PD_PASSTHRU }, { ".eol", PD_EOL },
         { ".textmode", PD_TEXTMODE }, { ".enum", PD_ENUM },
         { ".clrenum", PD_CLRENUM }, { ".error", PD_ERRMSG },
-        { ".elftype", PD_ELFTYPE },
+        { ".elf", PD_ELF }, { ".elftype", PD_ELFTYPE },
         { ".elfmachine", PD_ELFMACHINE }, { ".elfclass", PD_ELFCLASS },
         { ".elfrela", PD_ELFRELA }, { ".elfwidth", PD_ELFWIDTH },
         { ".elfextern", PD_ELFEXTERN }, { ".elfdwarf", PD_ELFDWARF },
@@ -1320,7 +1320,7 @@ static int pat_is_directive(const PatEntry *e){
         ".setsym", ".clearsym", ".padding", ".bits", ".symbolc", ".vliw",
         ".check", ".clrcheck", ".reloc", ".clrreloc", ".map", ".free",
         ".passthru", ".eol", ".textmode", ".enum", ".clrenum", ".error",
-        ".elftype", ".elfmachine", ".elfclass", ".elfrela", ".elfwidth",
+        ".elf", ".elftype", ".elfmachine", ".elfclass", ".elfrela", ".elfwidth",
         ".elfextern", ".elfdwarf", ".elfheader", ".elfsection", ".echo", ".elffield",
         ".elfpcguess", ".elfbuiltin", ".elfextra", ".elfdiff", ".elfencode",
         ".elfrelax", ".elfanchor", ".elfresolve", ".elfrinfo", ".elfunit", ".elflink", ".elfgroup", ".elfcfi", ".elfcfiinit",
@@ -1828,7 +1828,7 @@ static int pat_dir_line_invariant(const PatEntry *e){
     }
     case PD_CHECK: case PD_CLRCHECK: case PD_RELOC: case PD_CLRRELOC: case PD_AS:
     case PD_SYMBOLC: case PD_PASSTHRU: case PD_EOL: case PD_TEXTMODE:
-    case PD_ELFMACHINE: case PD_ELFCLASS: case PD_ELFRELA: case PD_ELFWIDTH:
+    case PD_ELF: case PD_ELFMACHINE: case PD_ELFCLASS: case PD_ELFRELA: case PD_ELFWIDTH:
     case PD_ELFEXTERN: case PD_ELFDWARF: case PD_ELFHEADER:
     case PD_ELFSECTION: case PD_ELFFIELD: case PD_ELFPCGUESS: case PD_ELFBUILTIN:
     case PD_ELFRELAX: case PD_ELFANCHOR: case PD_ELFRESOLVE: case PD_ELFEXTRA: case PD_ELFDIFF: case PD_ELFENCODE: case PD_ELFRINFO:
@@ -2535,6 +2535,221 @@ static AXX_UNUSED void pv_free(PatVec*v){
 /* パターン行の idx 番目の欄を設定する。 */
 static void pat_set(PatEntry*e,int idx,const char*s){
     free(e->f[idx]); e->f[idx]=strdup(s);
+}
+
+/* ---- 性質を並べて書ける ELF 宣言（`.elf`・`.elftype`・`.elfsection`・`.elfcfi`）----
+   読み込みのときに 1 項目 1 行の宣言へ開く。axx.py の _elf_expand_row() と同じ規則である。 */
+typedef struct { char *tok, *key, *val; } ElfAttr;   /* val は `=` が無ければ NULL */
+typedef struct { ElfAttr *a; int n, cap; } ElfAttrs;
+
+static char *elf_dupn(const char *p, size_t n){
+    char *d = malloc(n + 1);
+    if(!d){ perror("malloc"); exit(1); }
+    memcpy(d, p, n); d[n] = '\0';
+    return d;
+}
+
+/* 空白で区切った `名前` / `名前=値` の並びを読む。`"` の中では切らず、値全体を囲む `"` は外す。 */
+static void elf_attrs_read(ElfAttrs *v, const char *f){
+    while(1){
+        while(*f==' ' || *f=='\t') f++;
+        if(!*f) return;
+        const char *st = f;
+        int quoted = 0;
+        while(*f && (quoted || (*f!=' ' && *f!='\t'))){
+            if(*f == '"') quoted = !quoted;
+            f++;
+        }
+        if(v->n >= v->cap){
+            v->cap = v->cap ? v->cap*2 : 16;
+            v->a = realloc(v->a, (size_t)v->cap * sizeof(ElfAttr));
+            if(!v->a){ perror("realloc"); exit(1); }
+        }
+        ElfAttr *a = &v->a[v->n++];
+        a->tok = elf_dupn(st, (size_t)(f - st));
+        const char *eq = strchr(a->tok, '=');
+        a->key = elf_dupn(a->tok, eq ? (size_t)(eq - a->tok) : strlen(a->tok));
+        for(char *q = a->key; *q; q++) if(*q >= 'A' && *q <= 'Z') *q += 'a' - 'A';
+        a->val = NULL;
+        if(eq){
+            size_t n = strlen(eq + 1);
+            if(n >= 2 && eq[1] == '"' && eq[n] == '"') a->val = elf_dupn(eq + 2, n - 2);
+            else a->val = elf_dupn(eq + 1, n);
+        }
+    }
+}
+static void elf_attrs_free(ElfAttrs *v){
+    for(int i=0;i<v->n;i++){ free(v->a[i].tok); free(v->a[i].key); free(v->a[i].val); }
+    free(v->a);
+}
+/* `名前=値` の値（同じ名前は最後のもの。無ければ NULL）。 */
+static const char *elf_attr_get(const ElfAttrs *v, const char *key){
+    for(int i=v->n-1;i>=0;i--)
+        if(v->a[i].val && strcmp(v->a[i].key, key)==0) return v->a[i].val;
+    return NULL;
+}
+static int elf_key_in(const char *k, const char *const *lst){
+    for(int i=0; lst[i]; i++) if(strcmp(k, lst[i])==0) return 1;
+    return 0;
+}
+static void elf_put(PatVec *v, const char *d, const char *f1, const char *f2,
+                    const char *f3, const char *f4, const char *f5){
+    PatEntry *e = pv_push_blank(v);
+    pat_set(e, 0, d);
+    if(f1) pat_set(e, 1, f1);
+    if(f2) pat_set(e, 2, f2);
+    if(f3) pat_set(e, 3, f3);
+    if(f4) pat_set(e, 4, f4);
+    if(f5) pat_set(e, 5, f5);
+}
+/* `.elf<名前>::<f1>::<val の最初のカンマの前>::<後ろ>` */
+static void elf_put_pair(PatVec *v, const char *key, const char *f1, const char *val){
+    char d[32]; snprintf(d, sizeof(d), ".elf%s", key);
+    const char *c = strchr(val, ',');
+    char *a = elf_dupn(val, c ? (size_t)(c - val) : strlen(val));
+    elf_put(v, d, f1, a, c ? c + 1 : "", NULL, NULL);
+    free(a);
+}
+
+static void elf_expand_machine(PatVec *v, const ElfAttrs *at){
+    static const char *const plain[] = { "class", "rela", "builtin", "pcguess", "relax", "unit",
+                                         "rinfo", "extern", "dwarf", NULL };
+    static const char *const hdr[] = { "type", "flags", "version", "entry", "osabi", "abiversion", NULL };
+    char *data[9] = { NULL };
+    char d[32], num[2] = "0";
+    for(int i=0;i<at->n;i++){
+        const char *k = at->a[i].key, *val = at->a[i].val;
+        int digit = (strlen(k) == 5 && k[4] >= '1' && k[4] <= '8') ? k[4] - '0' : 0;
+        int ncomma = 0;
+        if(val) for(const char *q = val; *q; q++) if(*q == ',') ncomma++;
+        if(val && strcmp(k, "machine")==0) elf_put(v, ".elfmachine", val, elf_attr_get(at, "name"), NULL, NULL, NULL);
+        else if(val && strcmp(k, "name")==0 && elf_attr_get(at, "machine")) continue;
+        else if(val && elf_key_in(k, plain)){
+            snprintf(d, sizeof(d), ".elf%s", k);
+            elf_put(v, d, val, NULL, NULL, NULL, NULL);
+        }
+        else if(val && elf_key_in(k, hdr)) elf_put(v, ".elfheader", k, val, NULL, NULL, NULL);
+        else if(val && strcmp(k, "data")==0 && ncomma <= 3){
+            const char *q = val;
+            for(int w = 1; ; w <<= 1){
+                size_t n = strcspn(q, ",");
+                if(n){
+                    char *t = elf_dupn(q, n);
+                    num[0] = (char)('0' + w);
+                    elf_put(v, ".elfwidth", num, t, NULL, NULL, NULL);
+                    free(data[w]); data[w] = t;
+                }
+                if(!q[n]) break;
+                q += n + 1;
+            }
+        }
+        else if(val && digit && strncmp(k, "data", 4)==0){
+            num[0] = k[4];
+            elf_put(v, ".elfwidth", num, val, NULL, NULL, NULL);
+            free(data[digit]); data[digit] = elf_dupn(val, strlen(val));
+        }
+        else if(val && digit && strncmp(k, "diff", 4)==0){
+            num[0] = k[4];
+            elf_put_pair(v, "diff", num, val);
+        }
+        else elf_put(v, ".elf", ".elf", at->a[i].tok, NULL, NULL, NULL);
+    }
+    /* `class=` と同じ行にその幅のデータの型があれば、外部参照と DWARF の既定の型にもなる。 */
+    const char *cls = elf_attr_get(at, "class");
+    const char *t = !cls ? NULL : strcmp(cls, "32")==0 ? data[4] : strcmp(cls, "64")==0 ? data[8] : NULL;
+    if(t && t[0] && strcmp(t, "0") != 0){
+        if(!elf_attr_get(at, "extern")) elf_put(v, ".elfextern", t, NULL, NULL, NULL, NULL);
+        if(!elf_attr_get(at, "dwarf"))  elf_put(v, ".elfdwarf",  t, NULL, NULL, NULL, NULL);
+    }
+    for(int w=0;w<9;w++) free(data[w]);
+}
+
+static void elf_expand_section(PatVec *v, char **f, int n, const ElfAttrs *at){
+    static const char *const keys[] = { "flags", "type", "align", "entsize", NULL };
+    static const char *const all[] = { "flags", "type", "align", "entsize", "link", "info", NULL };
+    const char *b[4]; int any = 0;
+    for(int k=0;k<4;k++){
+        const char *g = elf_attr_get(at, keys[k]);
+        b[k] = g ? g : (k + 2 < n) ? f[k + 2] : "";
+        if(b[k][0]) any = 1;
+    }
+    if(any) elf_put(v, ".elfsection", f[1], b[0], b[1], b[2], b[3]);
+    const char *lk = elf_attr_get(at, "link"), *inf = elf_attr_get(at, "info");
+    if(lk || inf) elf_put(v, ".elflink", f[1], lk, inf, NULL, NULL);
+    for(int i=0;i<at->n;i++)
+        if(!at->a[i].val || !elf_key_in(at->a[i].key, all))
+            elf_put(v, ".elf", ".elfsection", at->a[i].tok, NULL, NULL, NULL);
+}
+
+static void elf_expand_type(PatVec *v, char **f, int n, const ElfAttrs *at){
+    const char *ty = f[1];
+    if(n > 2){
+        const char *pc = n > 4 ? f[4] : "";
+        for(int i=0;i<at->n;i++) if(!at->a[i].val && strcmp(at->a[i].key, "pc")==0) pc = "1";
+        elf_put(v, ".elftype", ty, f[2], n > 3 ? f[3] : "", pc, NULL);
+    }
+    const char *mask = elf_attr_get(at, "mask");
+    if(mask) elf_put(v, ".elffield", ty, mask, elf_attr_get(at, "offset"),
+                     elf_attr_get(at, "shift"), elf_attr_get(at, "bias"));
+    for(int i=0;i<at->n;i++){
+        const char *k = at->a[i].key, *val = at->a[i].val;
+        int bad = 0;
+        if(!val){
+            if(strcmp(k, "resolve")==0)     elf_put(v, ".elfresolve", ty, NULL, NULL, NULL, NULL);
+            else if(strcmp(k, "anchor")==0) elf_put(v, ".elfanchor", ty, NULL, NULL, NULL, NULL);
+            else if(strcmp(k, "pc")!=0 || n == 2) bad = 1;
+        }
+        else if(strcmp(k, "encode")==0 || strcmp(k, "diff")==0 || strcmp(k, "extra")==0)
+            elf_put_pair(v, k, ty, val);
+        else if(strcmp(k, "unaligned")==0) elf_put(v, ".elfunaligned", ty, val, NULL, NULL, NULL);
+        else if(strcmp(k, "mask")!=0
+                && !(mask && (strcmp(k, "offset")==0 || strcmp(k, "shift")==0 || strcmp(k, "bias")==0)))
+            bad = 1;
+        if(bad) elf_put(v, ".elf", ".elftype", at->a[i].tok, NULL, NULL, NULL);
+    }
+}
+
+/* 表の最後の行がまとめ書きの宣言なら、1 項目 1 行の宣言に開いて置き換える。知らない性質は
+   `.elf` の行に残し、dir_elf() が誤りにする。 */
+static void elf_expand_row(PatVec *v){
+    PatEntry *e = &v->data[v->len - 1];
+    const char *d = e->f[0];
+    int kind = strcmp(d, ".elf")==0 ? 0 : strcmp(d, ".elftype")==0 ? 1
+             : strcmp(d, ".elfsection")==0 ? 2 : strcmp(d, ".elfcfi")==0 ? 3 : -1;
+    if(kind < 0) return;
+    int n = 1, sub = 0;                      /* n: 性質の並びが始まる欄 */
+    if(kind == 3){
+        const char *q = e->f[1];
+        while(*q==' ' || *q=='\t') q++;
+        size_t l = strlen(q);
+        while(l && (q[l-1]==' ' || q[l-1]=='\t')) l--;
+        sub = (l == 4 && strncasecmp(q, "init", 4)==0) ? 1 : (l == 3 && strncasecmp(q, "reg", 3)==0) ? 2 : 0;
+        if(!sub) return;
+        n = 2;
+    } else if(kind != 0){
+        if(!e->f[1][0]) return;
+        for(n = 2; n < PAT_FIELDS; n++){
+            const char *q = e->f[n];
+            while(*q==' ' || *q=='\t') q++;
+            if((*q >= 'a' && *q <= 'z') || (*q >= 'A' && *q <= 'Z')) break;
+        }
+        if(n == PAT_FIELDS) return;
+    }
+    char *f[PAT_FIELDS];
+    for(int i=0;i<PAT_FIELDS;i++) f[i] = e->f[i];
+    v->len--;                                /* 行を外す（綴りは f が持つ） */
+    ElfAttrs at = { NULL, 0, 0 };
+    if(sub != 1) for(int i=n;i<PAT_FIELDS;i++) elf_attrs_read(&at, f[i]);
+    if(kind == 0) elf_expand_machine(v, &at);
+    else if(kind == 1) elf_expand_type(v, f, n, &at);
+    else if(kind == 2) elf_expand_section(v, f, n, &at);
+    else if(sub == 1) elf_put(v, ".elfcfiinit", f[2], NULL, NULL, NULL, NULL);
+    else for(int i=0;i<at.n;i++){
+        if(at.a[i].val) elf_put(v, ".elfcfireg", at.a[i].key, at.a[i].val, NULL, NULL, NULL);
+        else elf_put(v, ".elf", ".elfcfi", at.a[i].tok, NULL, NULL, NULL);
+    }
+    elf_attrs_free(&at);
+    for(int i=0;i<PAT_FIELDS;i++) free(f[i]);
 }
 
 typedef struct {
@@ -9519,6 +9734,14 @@ static int elftype_apply(Assembler *asmb, PatEntry *e){
     return 1;
 }
 
+/* 読み込みで開けなかった性質の行（elf_expand_row()）。axx.py の elf_processing()。 */
+static int dir_elf(Assembler *asmb, PatEntry *e){
+    (void)asmb;
+    if(!e || strcmp(e->f[0], ".elf") != 0) return 0;
+    axx_diagf(1, 0, " error - %s: unknown or misplaced attribute '%s'.\n", e->f[1], e->f[2]);
+    return 1;
+}
+
 /* `.elftype` — リロケーション型の名前と番号を自分で決める。 */
 static int dir_elftype(Assembler *asmb, PatEntry *e){
     if(!e || strcmp(e->f[0], ".elftype") != 0) return 0;
@@ -16064,6 +16287,7 @@ static void readpat(Assembler *asmb, const char *fn){
             free(_w);
             for(int i=0;i<6;i++) pat_set(pe,i,fields[i]);
         }
+        elf_expand_row(&asmb->st.pat);
         free(fields);
         free(fbuf);
     }
@@ -21231,6 +21455,7 @@ static int pat_dir_exec(Assembler *asmb, PatEntry *i){
     case PD_CLRENUM:  _dir_done = dir_clrenum(asmb,i);      break;
     case PD_ERRMSG:   _dir_done = dir_errmsg(asmb,i);       break;
     case PD_ECHO:     _dir_done = dir_echo(asmb,i);         break;
+    case PD_ELF:      _dir_done = dir_elf(asmb,i);          break;
     case PD_ELFTYPE:  _dir_done = dir_elftype(asmb,i);      break;
     case PD_ELFMACHINE: _dir_done = dir_elfmachine(asmb,i);  break;
     case PD_ELFCLASS: _dir_done = dir_elfclass(asmb,i);      break;
@@ -27321,10 +27546,6 @@ static void check_elfdecls(Assembler *asmb){
     }
 }
 
-static int elf_field_rt_cmp(const void *a, const void *b){
-    int x = ((const ElfFieldInfo*)a)->rtype, y = ((const ElfFieldInfo*)b)->rtype;
-    return x < y ? -1 : (x > y ? 1 : 0);
-}
 static int elf_sec_name_cmp(const void *a, const void *b){
     return strcmp(*(char *const *)a, *(char *const *)b);
 }
@@ -27337,135 +27558,122 @@ static const char *elf_desc_tname(const ElfMachineInfo *m, int rt, char *buf, si
     return buf;
 }
 
-/* `--elfdesc` — いま有効な ELF マシン記述を、先頭に `.elfbuiltin::0` を
+/* 型 rt の性質（命令欄・解決・アンカー・添え物など）を ` 名前=値` の並びで書く。書いた数を返す。
+   lead は最初の性質の前に置く綴り（2 つ目からは空白）。 */
+static int elf_desc_attrs(AsmState *st, FILE *fp, const ElfMachineInfo *m, int rt, const char *lead){
+    char b1[32], b2[32];
+    int n = 0;
+#define ELF_SEP (n++ ? " " : lead)
+    for(int i = 0; i < g_elf_field_eff.n; i++){
+        const ElfFieldInfo *f = &g_elf_field_eff.f[i];
+        if(f->rtype != rt) continue;
+        fprintf(fp, "%smask=0x%llx", ELF_SEP, (unsigned long long)f->mask);
+        if(f->off)   fprintf(fp, " offset=%d", f->off);
+        if(f->shift) fprintf(fp, " shift=%d", f->shift);
+        if(f->bias)  fprintf(fp, " bias=%lld", (long long)f->bias);
+        break;
+    }
+    if(elf_type_in_list(st, st->elf_resolve_types, st->elf_resolve_types_len, rt)) fprintf(fp, "%sresolve", ELF_SEP);
+    if(elf_is_anchor_type(st, rt)) fprintf(fp, "%sanchor", ELF_SEP);
+    int u = elf_unaligned_of(st, rt), ra, rb;
+    if(u >= 0) fprintf(fp, "%sunaligned=%s", ELF_SEP, elf_desc_tname(m, u, b1, sizeof(b1)));
+    if(elf_diff_t_of(st, rt, &ra, &rb))
+        fprintf(fp, "%sdiff=%s,%s", ELF_SEP, elf_desc_tname(m, ra, b1, sizeof(b1)),
+                elf_desc_tname(m, rb, b2, sizeof(b2)));
+    int crt[64], csym[64];
+    int ne = elf_extras_of(st, rt, crt, csym, 64);
+    for(int j = 0; j < ne; j++)
+        fprintf(fp, "%sextra=%s%s", ELF_SEP, elf_desc_tname(m, crt[j], b1, sizeof(b1)), csym[j] ? ",1" : "");
+    const char *fn = elf_encode_of(st, rt);
+    if(fn) fprintf(fp, "%sencode=%s%s", ELF_SEP, fn, elf_encode_rng_of(st, rt) ? ",1" : "");
+#undef ELF_SEP
+    return n;
+}
+
+/* 値に空白があれば `"` で囲んで書く。 */
+static void elf_desc_val(FILE *fp, const char *key, const char *v){
+    fprintf(fp, strchr(v, ' ') ? "%s=\"%s\"" : "%s=%s", key, v);
+}
+
+/* `--elfdesc` — いま有効な ELF マシン記述を、先頭に `.elf::builtin=0` を
    置いたパターンファイルの宣言として書き出す。これを命令のパターンと
    一緒に読ませると、組み込みの表なしで同じ ELF が出る。axx.py の
    elf_desc_text() と同じ並びと書式である。 */
 static void elf_desc_print(AsmState *st, FILE *fp){
     const ElfMachineInfo *m = elf_machine_effective(st);
-    char b1[32];
-    fprintf(fp, ".elfbuiltin::0\n");
+    char b1[32], b2[32];
+    int n = 0;
+    elf_field_effective(st);
+    fprintf(fp, ".elf::builtin=0 machine=%d", st->elf_machine);
     char dflt[48]; snprintf(dflt, sizeof(dflt), "machine %d", st->elf_machine);
-    if(m->name && m->name[0] && strcmp(m->name, dflt) != 0)
-        fprintf(fp, ".elfmachine::%d::%s\n", st->elf_machine, m->name);
-    else
-        fprintf(fp, ".elfmachine::%d\n", st->elf_machine);
-    fprintf(fp, ".elfclass::%d\n", m->elfclass == 2 ? 64 : 32);
-    fprintf(fp, ".elfrela::%d\n", m->is_rela ? 1 : 0);
+    if(m->name && m->name[0] && strcmp(m->name, dflt) != 0) elf_desc_val(fp, " name", m->name);
+    fprintf(fp, " class=%d rela=%d pcguess=%d", m->elfclass == 2 ? 64 : 32, m->is_rela ? 1 : 0,
+            m->pcrel_guess ? 1 : 0);
+    if(st->elf_decl_relax >= 0) fprintf(fp, " relax=%d", st->elf_decl_relax);
+    fprintf(fp, " unit=%s", st->elf_decl_unit == 1 ? "word" : "byte");
+    if(st->elf_decl_rinfo) fprintf(fp, " rinfo=%s", st->elf_decl_rinfo);
+    fprintf(fp, "\n.elf::");
+    for(int w = 1; w < 9; w++)
+        if(m->wg[w]) fprintf(fp, "data%d=%s ", w, elf_desc_tname(m, m->wg[w], b1, sizeof(b1)));
+    fprintf(fp, "extern=%s", elf_desc_tname(m, m->extern_default, b1, sizeof(b1)));
+    fprintf(fp, " dwarf=%s\n", elf_desc_tname(m, m->dwarf_abs, b1, sizeof(b1)));
+    for(int w = 1; w < 9; w++){
+        int ra, rb;
+        if(!elf_diff_of(st, w, &ra, &rb)) continue;
+        fprintf(fp, "%sdiff%d=%s,%s", n++ ? " " : ".elf::", w, elf_desc_tname(m, ra, b1, sizeof(b1)),
+                elf_desc_tname(m, rb, b2, sizeof(b2)));
+    }
+    if(n) fprintf(fp, "\n");
+    n = 0;
+    for(int k = 0; _elf_hdr_fields[k].name; k++){
+        int ix = _elf_hdr_fields[k].idx;
+        if(st->elf_hdr_set[ix])
+            fprintf(fp, "%s%s=0x%llx", n++ ? " " : ".elf::", _elf_hdr_fields[k].name,
+                    (unsigned long long)st->elf_hdr_val[ix]);
+    }
+    if(n) fprintf(fp, "\n");
     for(int i = 0; m->named[i].name; i++){
         int rt = m->named[i].rtype;
         int w = elf_machine_reloc_bytes(m, rt);
         int pc = elf_machine_is_pcrel(m, rt);
         fprintf(fp, ".elftype::%s::%d", m->named[i].name, rt);
-        if(w || pc){
-            if(w) fprintf(fp, "::%d", w); else fprintf(fp, "::");
-        }
-        if(pc) fprintf(fp, "::1");
+        if(w) fprintf(fp, "::%d", w);
+        if(pc) fprintf(fp, "::pc");
+        /* 同じ番号の別名には、幅と PC 相対だけを書く。 */
+        if(strcmp(elf_desc_tname(m, rt, b1, sizeof(b1)), m->named[i].name) == 0)
+            elf_desc_attrs(st, fp, m, rt, pc ? " " : "::");
         fprintf(fp, "\n");
     }
-    for(int w = 1; w < 9; w++)
-        if(m->wg[w])
-            fprintf(fp, ".elfwidth::%d::%s\n", w, elf_desc_tname(m, m->wg[w], b1, sizeof(b1)));
-    fprintf(fp, ".elfextern::%s\n", elf_desc_tname(m, m->extern_default, b1, sizeof(b1)));
-    fprintf(fp, ".elfdwarf::%s\n", elf_desc_tname(m, m->dwarf_abs, b1, sizeof(b1)));
-    fprintf(fp, ".elfpcguess::%d\n", m->pcrel_guess ? 1 : 0);
-    if(st->elf_decl_relax >= 0) fprintf(fp, ".elfrelax::%d\n", st->elf_decl_relax);
-    for(int i = 0; i < st->elf_anchor_types_len; i++)
-        fprintf(fp, ".elfanchor::%s\n", st->elf_anchor_types[i]);
-    for(int i = 0; i < st->elf_resolve_types_len; i++)
-        fprintf(fp, ".elfresolve::%s\n", st->elf_resolve_types[i]);
     {
-        /* 型番号の小さい順（同じ型は最初の宣言）。axx.py の sorted(tbl['unaligned']) と同じ。 */
-        int *rts = NULL; int nrt = 0, crt_ = 0;
-        for(int i = 0; i < st->elf_unaligned_len; i++){
-            int rt = elf_decl_type_in(m->named, st->elf_unaligned[i].type);
-            if(rt < 0 || elf_unaligned_of(st, rt) < 0) continue;
-            int dup = 0;
-            for(int k = 0; k < nrt; k++) if(rts[k] == rt){ dup = 1; break; }
-            if(dup) continue;
-            rts = elf_decl_grow(rts, &crt_, nrt, sizeof(int));
-            rts[nrt++] = rt;
-        }
+        /* 名前の無い型の性質は番号で書く（番号の小さい順）。 */
+        int cap = g_elf_field_eff.n + st->elf_resolve_types_len + st->elf_anchor_types_len + st->elf_unaligned_len
+                + st->elf_diff_t_len + st->elf_extras_len + st->elf_encodes_len;
+        int *rts = malloc(sizeof(int) * (size_t)(cap + 1)), nrt = 0;
+        if(!rts){ perror("malloc"); exit(1); }
+        for(int i = 0; i < g_elf_field_eff.n; i++) rts[nrt++] = g_elf_field_eff.f[i].rtype;
+        for(int i = 0; i < st->elf_resolve_types_len; i++) rts[nrt++] = elf_decl_type_in(m->named, st->elf_resolve_types[i]);
+        for(int i = 0; i < st->elf_anchor_types_len; i++)  rts[nrt++] = elf_decl_type_in(m->named, st->elf_anchor_types[i]);
+        for(int i = 0; i < st->elf_unaligned_len; i++)     rts[nrt++] = elf_decl_type_in(m->named, st->elf_unaligned[i].type);
+        for(int i = 0; i < st->elf_diff_t_len; i++)        rts[nrt++] = elf_decl_type_in(m->named, st->elf_diff_t[i].type);
+        for(int i = 0; i < st->elf_extras_len; i++)        rts[nrt++] = elf_decl_type_in(m->named, st->elf_extras[i].type);
+        for(int i = 0; i < st->elf_encodes_len; i++)       rts[nrt++] = elf_decl_type_in(m->named, st->elf_encodes[i].type);
         for(int a = 1; a < nrt; a++)
             for(int b = a; b > 0 && rts[b-1] > rts[b]; b--){ int t = rts[b]; rts[b] = rts[b-1]; rts[b-1] = t; }
         for(int k = 0; k < nrt; k++){
-            char b2[32];
-            fprintf(fp, ".elfunaligned::%s::%s\n", elf_desc_tname(m, rts[k], b1, sizeof(b1)),
-                    elf_desc_tname(m, elf_unaligned_of(st, rts[k]), b2, sizeof(b2)));
+            if(rts[k] < 0 || (k > 0 && rts[k] == rts[k-1])) continue;
+            if(elf_desc_tname(m, rts[k], b1, sizeof(b1)) != b1) continue;
+            char lead[64]; snprintf(lead, sizeof(lead), ".elftype::%d::", rts[k]);
+            if(elf_desc_attrs(st, fp, m, rts[k], lead)) fprintf(fp, "\n");
         }
         free(rts);
     }
-    fprintf(fp, ".elfunit::%s\n", st->elf_decl_unit == 1 ? "word" : "byte");
-    for(int w = 1; w < 9; w++){
-        int ra, rb;
-        if(!elf_diff_of(st, w, &ra, &rb)) continue;
-        char b2[32];
-        fprintf(fp, ".elfdiff::%d::%s::%s\n", w, elf_desc_tname(m, ra, b1, sizeof(b1)),
-                elf_desc_tname(m, rb, b2, sizeof(b2)));
-    }
-    {
-        /* 型付きの差は型番号の小さい順（同じ型は最初の宣言）。 */
-        int *rts = NULL; int nrt = 0, crt_ = 0;
-        for(int i = 0; i < st->elf_diff_t_len; i++){
-            int rt = elf_decl_type_in(m->named, st->elf_diff_t[i].type);
-            int ra, rb;
-            if(rt < 0 || !elf_diff_t_of(st, rt, &ra, &rb)) continue;
-            int dup = 0;
-            for(int k = 0; k < nrt; k++) if(rts[k] == rt){ dup = 1; break; }
-            if(dup) continue;
-            rts = elf_decl_grow(rts, &crt_, nrt, sizeof(int));
-            rts[nrt++] = rt;
-        }
-        for(int a = 1; a < nrt; a++)
-            for(int b = a; b > 0 && rts[b-1] > rts[b]; b--){ int t = rts[b]; rts[b] = rts[b-1]; rts[b-1] = t; }
-        for(int k = 0; k < nrt; k++){
-            int ra, rb; char b2[32], b3[32];
-            elf_diff_t_of(st, rts[k], &ra, &rb);
-            fprintf(fp, ".elfdiff::%s::%s::%s\n", elf_desc_tname(m, rts[k], b1, sizeof(b1)),
-                    elf_desc_tname(m, ra, b2, sizeof(b2)), elf_desc_tname(m, rb, b3, sizeof(b3)));
-        }
-        free(rts);
-    }
-    {
-        /* 添えるリロケーションと書き戻し関数は、型番号の小さい順。 */
-        int *rts = NULL; int nrt = 0, crt_ = 0;
-        for(int i = 0; i < st->elf_extras_len + st->elf_encodes_len; i++){
-            const char *tx = i < st->elf_extras_len ? st->elf_extras[i].type
-                                                    : st->elf_encodes[i - st->elf_extras_len].type;
-            int rt = elf_decl_type_in(m->named, tx);
-            if(rt < 0) continue;
-            int dup = 0;
-            for(int k = 0; k < nrt; k++) if(rts[k] == rt){ dup = 1; break; }
-            if(dup) continue;
-            rts = elf_decl_grow(rts, &crt_, nrt, sizeof(int));
-            rts[nrt++] = rt;
-        }
-        for(int a = 1; a < nrt; a++)
-            for(int b = a; b > 0 && rts[b-1] > rts[b]; b--){ int t = rts[b]; rts[b] = rts[b-1]; rts[b-1] = t; }
-        for(int k = 0; k < nrt; k++){
-            int crt[64], csym[64];
-            int n = elf_extras_of(st, rts[k], crt, csym, 64);
-            for(int j = 0; j < n; j++){
-                char b2[32];
-                fprintf(fp, ".elfextra::%s::%s::%d\n", elf_desc_tname(m, rts[k], b1, sizeof(b1)),
-                        elf_desc_tname(m, crt[j], b2, sizeof(b2)), csym[j]);
-            }
-        }
-        for(int k = 0; k < nrt; k++){
-            const char *fn = elf_encode_of(st, rts[k]);
-            if(fn) fprintf(fp, ".elfencode::%s::%s%s\n", elf_desc_tname(m, rts[k], b1, sizeof(b1)), fn,
-                           elf_encode_rng_of(st, rts[k]) ? "::1" : "");
-        }
-        free(rts);
-    }
-    if(st->elf_decl_rinfo) fprintf(fp, ".elfrinfo::%s\n", st->elf_decl_rinfo);
     if(st->elf_cfi_set){
         fprintf(fp, ".elfcfi::%d::%d::%d", st->elf_cfi_ra, st->elf_cfi_code, st->elf_cfi_data);
         if(st->elf_cfi_pad) fprintf(fp, "::%d", st->elf_cfi_pad);
         fprintf(fp, "\n");
     }
-    for(int i = 0; i < st->elf_cfiinit_len; i++) fprintf(fp, ".elfcfiinit::%s\n", st->elf_cfiinit[i]);
-    {
+    for(int i = 0; i < st->elf_cfiinit_len; i++) fprintf(fp, ".elfcfi::init::%s\n", st->elf_cfiinit[i]);
+    if(st->elf_cfireg_len){
         int nr = st->elf_cfireg_len;
         int *ord = malloc(sizeof(int) * (size_t)(nr + 1));
         if(!ord){ perror("malloc"); exit(1); }
@@ -27475,70 +27683,46 @@ static void elf_desc_print(AsmState *st, FILE *fp){
                 int t = ord[b]; ord[b] = ord[b-1]; ord[b-1] = t;
             }
         for(int i = 0; i < nr; i++)
-            fprintf(fp, ".elfcfireg::%s::%d\n", st->elf_cfireg[ord[i]].name, st->elf_cfireg[ord[i]].num);
+            fprintf(fp, "%s%s=%d", i ? " " : ".elfcfi::reg::", st->elf_cfireg[ord[i]].name, st->elf_cfireg[ord[i]].num);
+        fprintf(fp, "\n");
         free(ord);
     }
-    elf_field_effective(st);
-    int nf = g_elf_field_eff.n;
-    ElfFieldInfo *fs = (ElfFieldInfo*)malloc(sizeof(ElfFieldInfo) * (size_t)(nf + 1));
-    if(!fs){ perror("malloc"); exit(1); }
-    if(nf) memcpy(fs, g_elf_field_eff.f, sizeof(ElfFieldInfo) * (size_t)nf);
-    qsort(fs, (size_t)nf, sizeof(ElfFieldInfo), elf_field_rt_cmp);
-    for(int i = 0; i < nf; i++)
-        fprintf(fp, ".elffield::%s::0x%llx::%d::%d::%lld\n",
-                elf_desc_tname(m, fs[i].rtype, b1, sizeof(b1)),
-                (unsigned long long)fs[i].mask, fs[i].off, fs[i].shift, fs[i].bias);
-    free(fs);
-    for(int k = 0; _elf_hdr_fields[k].name; k++){
-        int ix = _elf_hdr_fields[k].idx;
-        if(st->elf_hdr_set[ix])
-            fprintf(fp, ".elfheader::%s::0x%llx\n", _elf_hdr_fields[k].name,
-                    (unsigned long long)st->elf_hdr_val[ix]);
-    }
-    int ns = st->elf_secs_len;
-    char **names = (char**)malloc(sizeof(char*) * (size_t)(ns + 1));
-    if(!names){ perror("malloc"); exit(1); }
-    for(int i = 0; i < ns; i++){
-        names[i] = strdup(st->elf_secs[i].name);
-        if(!names[i]){ perror("strdup"); exit(1); }
-        for(char *q = names[i]; *q; q++) *q = (char)tolower((unsigned char)*q);
-    }
-    qsort(names, (size_t)ns, sizeof(char*), elf_sec_name_cmp);
-    for(int i = 0; i < ns; i++){
-        int k = elf_sec_find(st, names[i]);
-        fprintf(fp, ".elfsection::%s::0x%llx", names[i],
-                (unsigned long long)st->elf_secs[k].flags);
-        int last = st->elf_secs[k].es_set ? 3 : st->elf_secs[k].al_set ? 2
-                 : st->elf_secs[k].type_set ? 1 : 0;
-        if(last >= 1){
-            if(st->elf_secs[k].type_set) fprintf(fp, "::%u", st->elf_secs[k].type);
-            else fprintf(fp, "::");
-        }
-        if(last >= 2){
-            if(st->elf_secs[k].al_set) fprintf(fp, "::%u", st->elf_secs[k].al);
-            else fprintf(fp, "::");
-        }
-        if(last >= 3) fprintf(fp, "::%u", st->elf_secs[k].es);
-        fprintf(fp, "\n");
-        free(names[i]);
-    }
-    free(names);
     {
-        int nl = st->elf_links_len;
-        int *ord = (int*)malloc(sizeof(int) * (size_t)(nl + 1));
-        if(!ord){ perror("malloc"); exit(1); }
-        for(int i = 0; i < nl; i++) ord[i] = i;
-        for(int a = 1; a < nl; a++)
-            for(int b = a; b > 0 && strcmp(st->elf_links[ord[b-1]].sec, st->elf_links[ord[b]].sec) > 0; b--){
-                int t = ord[b]; ord[b] = ord[b-1]; ord[b-1] = t;
+        /* セクションの属性（`.elfsection`）と結び（`link=` / `info=`）を、名前の順に 1 行ずつ。 */
+        int ns = st->elf_secs_len, nl = st->elf_links_len, nn = 0;
+        char **names = (char**)malloc(sizeof(char*) * (size_t)(ns + nl + 1));
+        if(!names){ perror("malloc"); exit(1); }
+        for(int i = 0; i < ns + nl; i++){
+            const char *nm = i < ns ? st->elf_secs[i].name : st->elf_links[i - ns].sec;
+            names[nn] = strdup(nm);
+            if(!names[nn]){ perror("strdup"); exit(1); }
+            for(char *q = names[nn]; *q; q++) if(*q >= 'A' && *q <= 'Z') *q += 'a' - 'A';
+            nn++;
+        }
+        qsort(names, (size_t)nn, sizeof(char*), elf_sec_name_cmp);
+        for(int i = 0; i < nn; i++){
+            if(i && strcmp(names[i], names[i-1]) == 0) continue;
+            const char *sep = "";
+            int k = elf_sec_find(st, names[i]);
+            fprintf(fp, ".elfsection::%s::", names[i]);
+            if(k >= 0){
+                fprintf(fp, "flags=0x%llx", (unsigned long long)st->elf_secs[k].flags);
+                if(st->elf_secs[k].type_set) fprintf(fp, " type=%u", st->elf_secs[k].type);
+                if(st->elf_secs[k].al_set)   fprintf(fp, " align=%u", st->elf_secs[k].al);
+                if(st->elf_secs[k].es_set)   fprintf(fp, " entsize=%u", st->elf_secs[k].es);
+                sep = " ";
             }
-        for(int i = 0; i < nl; i++){
-            int k = ord[i];
-            fprintf(fp, ".elflink::%s::%s", st->elf_links[k].sec, st->elf_links[k].link);
-            if(st->elf_links[k].info[0]) fprintf(fp, "::%s", st->elf_links[k].info);
+            for(int j = 0; j < nl; j++){
+                if(strcasecmp(st->elf_links[j].sec, names[i]) != 0) continue;
+                fputs(sep, fp);
+                elf_desc_val(fp, "link", st->elf_links[j].link);
+                if(st->elf_links[j].info[0]) elf_desc_val(fp, " info", st->elf_links[j].info);
+                break;
+            }
             fprintf(fp, "\n");
         }
-        free(ord);
+        for(int i = 0; i < nn; i++) free(names[i]);
+        free(names);
     }
     for(int i = 0; i < st->elf_groups_len; i++){
         fprintf(fp, ".elfgroup::%s::%s::0x%x::", st->elf_groups[i].name, st->elf_groups[i].sig,
@@ -27555,6 +27739,7 @@ static void register_elfdecls(Assembler *asmb){
         PatEntry *e = &asmb->st.pat.data[pi];
         if(!e->f[0] || !e->f[0][0]) continue;
         switch(e->dir_kind){
+        case PD_ELF:        dir_elf(asmb, e);         break;
         case PD_ELFTYPE:    elftype_apply(asmb, e);   break;
         case PD_ELFMACHINE: dir_elfmachine(asmb, e);  break;
         case PD_ELFCLASS:   dir_elfclass(asmb, e);    break;

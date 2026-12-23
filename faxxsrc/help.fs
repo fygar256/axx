@@ -23,7 +23,7 @@ decimal
   s\" on), so the source is handed to the\n                        assembler exactly as written.\n  -P, --macro-expand [FILE]\n                        Macro-expand the source file and write the resulting\n   "
   s\"                      assembly to FILE (or stdout if FILE is omitted or \"-\")\n                        without assembling it. Useful for debugging macros.\n  --elfdesc             Print the effective EL"
   s\" F machine description (the\n                        built-in table of the -m machine with the pattern\n                        file's .elf* declarations laid over it) as pattern-\n                     "
-  s\"    file declarations headed by .elfbuiltin::0, and exit\n                        without assembling. Pasting the output into a pattern\n                        file reproduces the same ELF output with"
+  s\"    file declarations headed by .elf::builtin=0, and exit\n                        without assembling. Pasting the output into a pattern\n                        file reproduces the same ELF output with"
   s\"  no built-in\n                        table (manual 3.7.9).\n  -p, --macro-expand-pattern [FILE]\n                        The pattern-file counterpart of -P: macro-expand the\n                        pa"
   s\" ttern file and write the resulting pattern text to\n                        FILE (or stdout if FILE is omitted or \"-\") without\n                        assembling. Useful for debugging pattern-file ma"
   s\" cros.\n"

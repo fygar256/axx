@@ -192,125 +192,68 @@
 /* ===================================================================
 /* ELF description
 /* =================================================================== */
-.elfbuiltin::0
-.elfmachine::43::SPARCV9
-.elfclass::64
-.elfrela::1
-
-/*     name             number  width  pc-relative */
-.elftype::r8::1::1
-.elftype::r16::2::2
-.elftype::r32::3::4
-.elftype::disp8::4::1::1
-.elftype::disp16::5::2::1
-.elftype::disp32::6::4::1
-.elftype::wdisp30::7::4::1
-.elftype::wdisp22::8::4::1
-.elftype::hi22::9::4
-.elftype::r22::10::4
-.elftype::r13::11::4
-.elftype::lo10::12::4
-.elftype::got10::13::4
-.elftype::got13::14::4
-.elftype::got22::15::4
-.elftype::pc10::16::4::1
-.elftype::pc22::17::4::1
-.elftype::r64::32::8
-.elftype::hh22::34::4
-.elftype::hm10::35::4
-.elftype::lm22::36::4
-.elftype::wdisp16::40::4::1
-.elftype::wdisp19::41::4::1
-.elftype::disp64::46::8::1
-.elftype::hix22::48::4
-.elftype::lox10::49::4
-.elftype::h44::50::4
-.elftype::m44::51::4
-.elftype::l44::52::4
-.elftype::tls_gd_hi22::56::4
-.elftype::tls_gd_lo10::57::4
-.elftype::tls_ldm_hi22::60::4
-.elftype::tls_ldm_lo10::61::4
-.elftype::tls_ldo_hix22::64::4
-.elftype::tls_ldo_lox10::65::4
-.elftype::tls_ie_hi22::67::4
-.elftype::tls_ie_lo10::68::4
-.elftype::tls_le_hix22::72::4
-.elftype::tls_le_lox10::73::4
-.elftype::gotdata_hix22::80::4
-.elftype::gotdata_lox10::81::4
-.elftype::ua32::23::4
-.elftype::ua64::54::8
-.elftype::ua16::55::2
+.elf::builtin=0 machine=43 name=SPARCV9 class=64 rela=1 pcguess=1 data=r8,r16,r32,r64
 
 /* The fields, in the big-endian instruction word. The branch fields
 /* count words (shift 2), which RELA itself does not use but the
 /* resolution below does. */
-.elffield::wdisp30::0x3fffffff::0::2
-.elffield::wdisp22::0x3fffff::0::2
-.elffield::wdisp19::0x7ffff::0::2
-.elffield::wdisp16::0x303fff::0::2
 /* A call or branch to a local label of the same section is resolved
 /* here, with no relocation, as GNU as and llvm-mc do (manual 3.7.7):
 /* the object then links with ld.lld, which cannot apply WDISP22 /
 /* WDISP19 / WDISP16. A global or weak target keeps its relocation. */
-.elfresolve::wdisp30
-.elfresolve::wdisp22
-.elfresolve::wdisp19
-.elfresolve::wdisp16
 /* A data field whose offset in its section is not a multiple of its
 /* width (an XWORD at .data+12, say) takes the unaligned type, as
 /* llvm-mc does: R_SPARC_UA64 / UA32 / UA16 in place of R_SPARC_64 /
 /* 32 / 16 (manual 3.7.9). */
-.elfunaligned::r64::ua64
-.elfunaligned::r32::ua32
-.elfunaligned::r16::ua16
-.elffield::r13::0x1fff
-.elffield::got13::0x1fff
-.elffield::l44::0xfff
-!def F22(ty) {
-.elffield::!{ty}::0x3fffff
-}
-!def F10(ty) {
-.elffield::!{ty}::0x3ff
-}
-!F22("hi22")
-!F22("r22")
-!F22("got22")
-!F22("pc22")
-!F22("hh22")
-!F22("lm22")
-!F22("hix22")
-!F22("h44")
-!F22("tls_gd_hi22")
-!F22("tls_ldm_hi22")
-!F22("tls_ldo_hix22")
-!F22("tls_ie_hi22")
-!F22("tls_le_hix22")
-!F22("gotdata_hix22")
-!F10("lo10")
-!F10("got10")
-!F10("pc10")
-!F10("hm10")
-!F10("lox10")
-!F10("m44")
-!F10("tls_gd_lo10")
-!F10("tls_ldm_lo10")
-!F10("tls_ldo_lox10")
-!F10("tls_ie_lo10")
-!F10("tls_le_lox10")
-!F10("gotdata_lox10")
+/*     name             number  width  pc-relative */
+.elftype::r8::1::1
+.elftype::r16::2::2::unaligned=ua16
+.elftype::r32::3::4::unaligned=ua32
+.elftype::disp8::4::1::pc
+.elftype::disp16::5::2::pc
+.elftype::disp32::6::4::pc
+.elftype::wdisp30::7::4::pc mask=0x3fffffff shift=2 resolve
+.elftype::wdisp22::8::4::pc mask=0x3fffff shift=2 resolve
+.elftype::hi22::9::4::mask=0x3fffff
+.elftype::r22::10::4::mask=0x3fffff
+.elftype::r13::11::4::mask=0x1fff
+.elftype::lo10::12::4::mask=0x3ff
+.elftype::got10::13::4::mask=0x3ff
+.elftype::got13::14::4::mask=0x1fff
+.elftype::got22::15::4::mask=0x3fffff
+.elftype::pc10::16::4::pc mask=0x3ff
+.elftype::pc22::17::4::pc mask=0x3fffff
+.elftype::r64::32::8::unaligned=ua64
+.elftype::hh22::34::4::mask=0x3fffff
+.elftype::hm10::35::4::mask=0x3ff
+.elftype::lm22::36::4::mask=0x3fffff
+.elftype::wdisp16::40::4::pc mask=0x303fff shift=2 resolve
+.elftype::wdisp19::41::4::pc mask=0x7ffff shift=2 resolve
+.elftype::disp64::46::8::pc
+.elftype::hix22::48::4::mask=0x3fffff
+.elftype::lox10::49::4::mask=0x3ff
+.elftype::h44::50::4::mask=0x3fffff
+.elftype::m44::51::4::mask=0x3ff
+.elftype::l44::52::4::mask=0xfff
+.elftype::tls_gd_hi22::56::4::mask=0x3fffff
+.elftype::tls_gd_lo10::57::4::mask=0x3ff
+.elftype::tls_ldm_hi22::60::4::mask=0x3fffff
+.elftype::tls_ldm_lo10::61::4::mask=0x3ff
+.elftype::tls_ldo_hix22::64::4::mask=0x3fffff
+.elftype::tls_ldo_lox10::65::4::mask=0x3ff
+.elftype::tls_ie_hi22::67::4::mask=0x3fffff
+.elftype::tls_ie_lo10::68::4::mask=0x3ff
+.elftype::tls_le_hix22::72::4::mask=0x3fffff
+.elftype::tls_le_lox10::73::4::mask=0x3ff
+.elftype::gotdata_hix22::80::4::mask=0x3fffff
+.elftype::gotdata_lox10::81::4::mask=0x3ff
+.elftype::ua32::23::4
+.elftype::ua64::54::8
+.elftype::ua16::55::2
 
-.elfwidth::8::r64
-.elfwidth::4::r32
-.elfwidth::2::r16
-.elfwidth::1::r8
-.elfextern::r64
-.elfdwarf::r64
 /* Data written as label-$$, or as a label minus a label of the section
-/* being assembled (word ext-$$, xword ext-dat), is PC-relative:
+/* being assembled (word ext-$$, xword ext-dat), is PC-relative (pcguess=1):
 /* R_SPARC_DISP8 / DISP16 / DISP32 / DISP64 (manual 3.7.9). */
-.elfpcguess::1
 
 /* ===================================================================
 /* Registers and names

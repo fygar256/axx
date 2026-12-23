@@ -31,13 +31,12 @@
 /* reference (R_68K_32): JSR ext, MOVE.L #ext,D0 and .long ext all hold the
 /* address itself.  The 68000 has no 32 bit PC relative field, and the 16
 /* and 8 bit PC relative fields are recognised by their value
-/* (.elfpcguess, which the built-in M68K table turns on).  A 16 or 8 bit PC
+/* (pcguess=1, which the built-in M68K table turns on).  A 16 or 8 bit PC
 /* relative reference to a label of the same section is resolved here, as
 /* GNU as does, and leaves no relocation. */
-.elfmachine::4
-.elfextern::abs32
-.elfresolve::pc16
-.elfresolve::pc8
+.elf::machine=4 extern=abs32
+.elftype::pc16::resolve
+.elftype::pc8::resolve
 
 /* ---------------- registers ---------------- */
 .setsym::D0::0

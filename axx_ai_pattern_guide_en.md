@@ -242,16 +242,15 @@ In the macro layer of a pattern file, comments on statement lines use `/*`, not 
 Do this step only when you want linkable `.o` files with `-o`. If raw `-b` binaries are enough, skip it. All the machine-specific ELF knowledge can be written as declarations in the pattern file, so this can be handed to the AI as well (manual 3.7.5 to 3.7.11, `elf_generalization_en.md`).
 
 1. **Get a base**: for one of the 11 built-in machines, `caxx toy32.axx -m <number> --elfdesc` writes its description out as declarations. For any other machine, use a close machine's description or `elfgen.axx` as the model.
-2. **Give the AI the ABI's relocation table**: have it transcribe each type's name, number, width, PC-relativeness and the bits of the instruction word it fills into `.elftype` and `.elffield`.
+2. **Give the AI the ABI's relocation table**: have it transcribe each type's name, number, width, PC-relativeness and the bits of the instruction word it fills (`mask=`) into one `.elftype` line per type.
 3. **Assign types to instructions**: wrap the branch and address-building rows between `.reloc` and `.clrreloc`.
-4. **Resolve branches within a section**: declare with `.elfresolve` the types the reference assembler resolves itself.
+4. **Resolve branches within a section**: add `resolve` to the `.elftype` line of the types the reference assembler resolves itself.
 5. **Compare**: write a test that refers to external labels (`toy32_reloc.s`) and compare the output of `readelf -r` with the reference `.o`. Finally, link with ld or ld.lld and run the result.
 
 An example declaration (PowerPC64 `bl`, from manual 3.7.7):
 
 ```
-.elftype::rel24::10::4::1
-.elffield::rel24::0x03fffffc
+.elftype::rel24::10::4::pc mask=0x03fffffc shift=2 resolve
 
 .reloc::t::rel24
 BL !t :: .call w4(0x48000001|((t-$$)&0x3fffffc))

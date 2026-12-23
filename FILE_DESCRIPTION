@@ -25,7 +25,7 @@ caxx.c                              axx in C, 'Caxx': the same output byte for
 faxx.fs                             axx in Forth, 'Faxx': the entry for gforth
                                     (gforth faxx.fs <pattern> <source> ...);
                                     loads faxxsrc/load.fs and runs main
-faxxsrc/                            the sources of Faxx (69 files, listed at
+faxxsrc/                            the sources of Faxx (70 files, listed at
                                     the end of this file)
 build_ccforth.sh                    compiles Faxx with ccforth (Forth -> C)
                                     and a C compiler into the executable faxx,
@@ -68,7 +68,8 @@ mini_en.md                          mini language reference (English)
 elf_generalization.md               the generalization of the ELF output, for
                                     writing a linkable .o for any CPU: how -o
                                     builds it, the machine half declared in
-                                    the pattern file (.elfmachine / .elfclass
+                                    the pattern file (the compact .elf and
+                                    .elftype lines, and .elfmachine / .elfclass
                                     / .elfrela / .elftype / .elfwidth /
                                     .elffield / .elfencode / .elfextra /
                                     .elfdiff / .elfrelax / .elfresolve /
@@ -776,6 +777,15 @@ regress.axx                         disagreements between the implementations
 vliwsub2fn_err.axx                  .vliwsub2 naming a function that does not
                                     exist: the diagnostic names .vliwsub2
                                     (Faxx said .vliwsub); with vliwsub2.s
+elfattr.axx                         the compact ELF declarations: .elf, and
+                                    .elftype / .elfsection / .elfcfi lines
+                                    carrying attributes (manual 3.7.7); the
+                                    description of elfpair.axx, giving the
+                                    same .o from elfpair.s
+elfattr_err.axx                     unknown or misplaced attributes and bad
+                                    values in them; with elfattr_err.s
+elfextra.axx                        two or more companion relocations on one
+                                    type; test1 compares --elfdesc (no source)
 elfdecl_err.axx                     text after the expression or a missing
                                     operand in a number field of an ELF
                                     declaration is an error (it used to be
@@ -1523,6 +1533,8 @@ charhex.s                           z80.axx: the source character constant
                                     another constant (blanks in a following
                                     "..." kept, :: still splits); test1
                                     compares the -b image and the -v listing
+elfattr_err.s                       for elfattr_err.axx (-o; the pattern file
+                                    stops it)
 elfdecl_err.s                       for elfdecl_err.axx (-o; the pattern file
                                     stops it)
 subval_err.s                        for subval_err.axx
@@ -1716,6 +1728,9 @@ elf10.fs - elf17.fs                 writing the ELF object: line table,
                                     symbol table, CFI (.eh_frame), r_info,
                                     DWARF (-g), REL addends written back,
                                     header, name tables, layout and the file
+elfexp.fs                           opens the compact ELF declarations (.elf
+                                    and lines carrying attributes) into
+                                    single-item ones while loading
 elfmach.fs                          the built-in ELF machine table, generated
                                     from _ELF_MACHINE_RAW of axx.py
 export1.fs                          writing -e / -E (_write_export)

@@ -66,10 +66,9 @@
 /* ---- -o の ELF（ELF64、RELA、EM_IA_64 = 50、e_flags の EF_IA_64_ABI64）。型の番号は include/elf/ia64.h。
 /* 命令の欄の型はスロット（6 バイトの写し、41 ビット）の中のマスク。位置は束の番地＋スロットの番号
 /* （本体がバイト単位で並ばない fixed の束でそうする）。PC 相対の欄は束の頭から数える。
-.elfmachine::50::IA_64
-.elfclass::64
-.elfrela::1
-.elfheader::flags::0x10
+.elf::machine=50 name=IA_64 class=64 rela=1 flags=0x10 data=,,dir32lsb,dir64lsb
+/* セクションの中の局所ラベルへの分岐は gas と同じくその場で解決する（brl の X の欄はパターンが組む）。
+/* brl の L の欄は「的 − 束の頭」のビット 24〜62（X の欄はパターンが組む）。範囲は 60 ビット。
 .elftype::dir32lsb::0x25::4
 .elftype::dir64lsb::0x27::8
 .elftype::gprel32lsb::0x2d::4
@@ -77,8 +76,8 @@
 .elftype::pltoff64lsb::0x3f::8
 .elftype::fptr32lsb::0x45::4
 .elftype::fptr64lsb::0x47::8
-.elftype::pcrel32lsb::0x4d::4::1
-.elftype::pcrel64lsb::0x4f::8::1
+.elftype::pcrel32lsb::0x4d::4::pc
+.elftype::pcrel64lsb::0x4f::8::pc
 .elftype::ltoff_fptr32lsb::0x55::4
 .elftype::ltoff_fptr64lsb::0x57::8
 .elftype::segrel32lsb::0x5d::4
@@ -91,75 +90,35 @@
 .elftype::dtpmod64lsb::0xa7::8
 .elftype::dtprel32lsb::0xb5::4
 .elftype::dtprel64lsb::0xb7::8
-.elfwidth::4::dir32lsb
-.elfwidth::8::dir64lsb
-.elfextern::dir64lsb
-.elfdwarf::dir64lsb
-.elftype::imm14::0x21::6
-.elftype::imm22::0x22::6
-.elftype::imm64::0x23::6
-.elftype::gprel22::0x2a::6
-.elftype::gprel64i::0x2b::6
-.elftype::ltoff22::0x32::6
-.elftype::ltoff64i::0x33::6
-.elftype::pltoff22::0x3a::6
-.elftype::pltoff64i::0x3b::6
-.elftype::fptr64i::0x43::6
-.elftype::pcrel60b::0x48::6::1
-.elftype::pcrel21b::0x49::6::1
-.elftype::pcrel21m::0x4a::6::1
-.elftype::pcrel21f::0x4b::6::1
-.elftype::ltoff_fptr22::0x52::6
-.elftype::ltoff_fptr64i::0x53::6
-.elftype::pcrel22::0x7a::6::1
-.elftype::pcrel64i::0x7b::6::1
-.elftype::ltoff22x::0x86::6
-.elftype::ldxmov::0x87::6
-.elftype::tprel14::0x91::6
-.elftype::tprel22::0x92::6
-.elftype::tprel64i::0x93::6
-.elftype::ltoff_tprel22::0x9a::6
-.elftype::ltoff_dtpmod22::0xaa::6
-.elftype::dtprel14::0xb1::6
-.elftype::dtprel22::0xb2::6
-.elftype::dtprel64i::0xb3::6
-.elftype::ltoff_dtprel22::0xba::6
-.elffield::imm14::0x11f80fe000
-.elffield::imm22::0x1fffcfe000
-.elffield::imm64::0x1ffffffffff
-.elffield::gprel22::0x1fffcfe000
-.elffield::gprel64i::0x1ffffffffff
-.elffield::ltoff22::0x1fffcfe000
-.elffield::ltoff64i::0x1ffffffffff
-.elffield::pltoff22::0x1fffcfe000
-.elffield::pltoff64i::0x1ffffffffff
-.elffield::fptr64i::0x1ffffffffff
-.elffield::pcrel60b::0x1fffffffffc::0::24
-.elffield::pcrel21b::0x11ffffe000::0::4
-.elffield::pcrel21m::0x11fff01fc0::0::4
-.elffield::pcrel21f::0x1003ffffc0::0::4
-.elffield::ltoff_fptr22::0x1fffcfe000
-.elffield::ltoff_fptr64i::0x1ffffffffff
-.elffield::pcrel22::0x1fffcfe000
-.elffield::pcrel64i::0x1ffffffffff
-.elffield::ltoff22x::0x1fffcfe000
-.elffield::ldxmov::0x800000000000
-.elffield::tprel14::0x11f80fe000
-.elffield::tprel22::0x1fffcfe000
-.elffield::tprel64i::0x1ffffffffff
-.elffield::ltoff_tprel22::0x1fffcfe000
-.elffield::ltoff_dtpmod22::0x1fffcfe000
-.elffield::dtprel14::0x11f80fe000
-.elffield::dtprel22::0x1fffcfe000
-.elffield::dtprel64i::0x1ffffffffff
-.elffield::ltoff_dtprel22::0x1fffcfe000
-/* セクションの中の局所ラベルへの分岐は gas と同じくその場で解決する（brl の X の欄はパターンが組む）。
-.elfresolve::pcrel21b
-.elfresolve::pcrel21m
-.elfresolve::pcrel21f
-.elfresolve::pcrel60b
-/* brl の L の欄は「的 − 束の頭」のビット 24〜62（X の欄はパターンが組む）。範囲は 60 ビット。
-.elfencode::pcrel60b::pce60::1
+.elftype::imm14::0x21::6::mask=0x11f80fe000
+.elftype::imm22::0x22::6::mask=0x1fffcfe000
+.elftype::imm64::0x23::6::mask=0x1ffffffffff
+.elftype::gprel22::0x2a::6::mask=0x1fffcfe000
+.elftype::gprel64i::0x2b::6::mask=0x1ffffffffff
+.elftype::ltoff22::0x32::6::mask=0x1fffcfe000
+.elftype::ltoff64i::0x33::6::mask=0x1ffffffffff
+.elftype::pltoff22::0x3a::6::mask=0x1fffcfe000
+.elftype::pltoff64i::0x3b::6::mask=0x1ffffffffff
+.elftype::fptr64i::0x43::6::mask=0x1ffffffffff
+.elftype::pcrel60b::0x48::6::pc mask=0x1fffffffffc shift=24 resolve encode=pce60,1
+.elftype::pcrel21b::0x49::6::pc mask=0x11ffffe000 shift=4 resolve
+.elftype::pcrel21m::0x4a::6::pc mask=0x11fff01fc0 shift=4 resolve
+.elftype::pcrel21f::0x4b::6::pc mask=0x1003ffffc0 shift=4 resolve
+.elftype::ltoff_fptr22::0x52::6::mask=0x1fffcfe000
+.elftype::ltoff_fptr64i::0x53::6::mask=0x1ffffffffff
+.elftype::pcrel22::0x7a::6::pc mask=0x1fffcfe000
+.elftype::pcrel64i::0x7b::6::pc mask=0x1ffffffffff
+.elftype::ltoff22x::0x86::6::mask=0x1fffcfe000
+.elftype::ldxmov::0x87::6::mask=0x800000000000
+.elftype::tprel14::0x91::6::mask=0x11f80fe000
+.elftype::tprel22::0x92::6::mask=0x1fffcfe000
+.elftype::tprel64i::0x93::6::mask=0x1ffffffffff
+.elftype::ltoff_tprel22::0x9a::6::mask=0x1fffcfe000
+.elftype::ltoff_dtpmod22::0xaa::6::mask=0x1fffcfe000
+.elftype::dtprel14::0xb1::6::mask=0x11f80fe000
+.elftype::dtprel22::0xb2::6::mask=0x1fffcfe000
+.elftype::dtprel64i::0xb3::6::mask=0x1ffffffffff
+.elftype::ltoff_dtprel22::0xba::6::mask=0x1fffcfe000
 .func pce60(f, a)
 .if a < -0x800000000000000 || a > 0x7fffffffffffff0 .then
 .raise 7

@@ -151,6 +151,67 @@ axx は 11 機種ぶんの組み込みの表を持っていますが、表はパ
 
 ## 2. 宣言（パターンファイル）
 
+ELF の記述は 5 つの宣言で書けます。1 つの型の性質は、その型の行に並べます。
+
+| 宣言 | 書くもの |
+|---|---|
+| `.elf::<名前=値> ...` | 機種全体の設定 |
+| `.elftype::<名前>::<番号>[::<幅>][::<性質> ...]` | リロケーション型と、その性質の全部 |
+| `.elfsection::<名前>::<名前=値> ...` | セクションヘッダの属性 |
+| `.elfgroup::<名前>::<署名>::<フラグ>::<メンバー>[,...]` | セクショングループ |
+| `.elfcfi::...`、`.elfcfi::init::<命令>`、`.elfcfi::reg::<レジスタ=番号> ...` | CFI の CIE の欄、初期命令、レジスタ名 |
+
+```
+.elf::machine=21 name=PowerPC64 class=64 pcguess=1 data=,addr16,addr32,addr64
+.elftype::addr16::3::2::mask=0xffff offset=2
+.elftype::addr32::1::4
+.elftype::addr64::38::8
+.elftype::rel24::10::4::pc mask=0x03fffffc shift=2 resolve
+.elfsection::.text::flags=6 type=1 align=64
+```
+
+**`.elf` の名前。** 1 行にいくつ並べても、何行に分けても構いません。
+
+| 名前 | 書くもの | 1 項目の宣言 |
+|---|---|---|
+| `machine=` `name=` | `e_machine` の番号と、診断に出す名前（`name=` は `machine=` と同じ行に書く） | `.elfmachine` |
+| `class=` `rela=` | `32` / `64`、`1` / `0` | `.elfclass` `.elfrela` |
+| `data=<1>,<2>,<4>,<8>` | 幅 1・2・4・8 バイトのデータの既定の型。空の項目は何も変えず、`0` は「型が無い」 | `.elfwidth` |
+| `data<n>=` | 幅 n（1〜8）の既定の型 | `.elfwidth::<n>` |
+| `extern=` `dwarf=` | 型名の無い `.extern` の型、`-g` の絶対参照の型 | `.elfextern` `.elfdwarf` |
+| `diff<n>=<足す型>,<引く型>` | 幅 n のラベルの和と差 | `.elfdiff::<n>` |
+| `flags=` `type=` `version=` `entry=` `osabi=` `abiversion=` | ELF ヘッダの欄 | `.elfheader` |
+| `pcguess=` `relax=` `builtin=` `unit=` `rinfo=` | それぞれの設定 | `.elfpcguess` `.elfrelax` `.elfbuiltin` `.elfunit` `.elfrinfo` |
+
+`class=` と同じ行の `data=`（`data4=` / `data8=`）がクラスの幅（32 なら 4、64 なら 8 バイト）の
+型を決めていれば、その型が `extern=` と `dwarf=` の既定になります。違う型にするときだけ書きます。
+
+**`.elftype` の性質。**
+
+| 性質 | 書くもの | 1 項目の宣言 |
+|---|---|---|
+| `pc` | PC 相対の型 | `.elftype` の第 5 欄の 1 |
+| `mask=` `offset=` `shift=` `bias=` | 命令語の中の欄（後の 3 つは `mask=` と一緒に書く。省略時 0） | `.elffield` |
+| `resolve` | 同じセクションの局所ラベルへの参照を axx が解決する | `.elfresolve` |
+| `anchor` | 行の最初のリロケーションの位置の局所シンボルを指す | `.elfanchor` |
+| `encode=<関数>[,1]` | 欄へ書き戻す関数 | `.elfencode` |
+| `extra=<添える型>[,1]` | 添えるリロケーション（いくつでも） | `.elfextra` |
+| `diff=<足す型>,<引く型>` | この型の欄のラベルの和と差 | `.elfdiff` |
+| `unaligned=<型>` | 境界に合わない位置で代わりに使う型 | `.elfunaligned` |
+
+番号を書かずに `.elftype::<型>::<性質> ...` とすると、組み込みの表や前の行にある型へ性質だけを
+足します（`.elftype::call26::mask=0x3ffffff shift=2 resolve`。`pc` は番号のある行にだけ書けます）。
+
+**`.elfsection` の名前**は `flags=` `type=` `align=` `entsize=` と、`.elflink` にあたる `link=` `info=` です。
+
+**書き方の決まり。** 並びは空白で区切り、`=` の前後と値の中に空白は置きません。空白のある値は
+`name="My CPU"` のように `"` で囲みます。名前の大小は区別しません。知らない名前や置き場所の違う
+性質は誤りです（*.elftype: unknown or misplaced attribute 'frob'.*）。
+
+**1 項目ずつの宣言。** まとめ書きは、パターンファイルを読むときに下の表の 1 項目 1 行の宣言へ
+開かれます。意味はまったく同じで、下の表の宣言もそのまま書け、混ぜても構いません。同じ項目は
+後に書いた方が勝ちます。この先の説明は 1 項目の宣言の名前で書いてあります。
+
 | 宣言 | 決めるもの |
 |---|---|
 | `.elfmachine::<番号>[::<名前>]` | `e_machine` の番号（と診断に出す名前） |
@@ -625,29 +686,20 @@ RISC-V(243) です。表の項目は 1.1 節の実効表の項目そのもので
 書けます。AArch64 の命令欄は `.elffield` の形、m68k の推定は `.elfpcguess` の形で
 持っています。
 
-`--elfdesc` は、いま有効な記述（`-m` の機種の表に宣言を重ねた実効表）を、先頭に
-`.elfbuiltin::0` を置いた宣言の並びとして標準出力へ書き出して終わります。
+`--elfdesc` は、いま有効な記述（`-m` の機種の表に宣言を重ねた実効表）を、
+`.elf::builtin=0` で始まるまとめ書き（2 節）の宣言として標準出力へ書き出して終わります。
 
 ```
 $ axx test.axx -m 4 --elfdesc
-.elfbuiltin::0
-.elfmachine::4::m68k
-.elfclass::32
-.elfrela::1
+.elf::builtin=0 machine=4 name=m68k class=32 rela=1 pcguess=1 unit=byte
+.elf::data1=abs8 data2=abs16 data4=pc32 extern=pc32 dwarf=abs32
 .elftype::abs32::1::4
 .elftype::abs16::2::2
 .elftype::abs8::3::1
-.elftype::pc32::4::4::1
-.elftype::rel32::4::4::1
-.elftype::pc16::5::2::1
-.elftype::pc8::6::1::1
-.elfwidth::1::abs8
-.elfwidth::2::abs16
-.elfwidth::4::pc32
-.elfextern::pc32
-.elfdwarf::abs32
-.elfpcguess::1
-.elfunit::byte
+.elftype::pc32::4::4::pc
+.elftype::rel32::4::4::pc
+.elftype::pc16::5::2::pc
+.elftype::pc8::6::1::pc
 ```
 
 この出力をパターンファイルに貼れば（あるいは include すれば）、組み込みの表なしで

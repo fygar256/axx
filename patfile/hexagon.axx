@@ -160,77 +160,40 @@ ENDLOOP01 :: .call el(!!#,3)
 /* llvm-mc 19 が出すものに合わせた（relx.py で命令ごとに測った）。命令の欄（マスク）は
 /* 行ごとの .reloc の第 4 欄。拡張子の語（32_6_X、B32_PCREL_X）は追加の再配置 @0 で、
 /* 命令の語の型はオフセット 4。PC 相対の型の加数には、欄の位置とパケットの頭（$$）の差が入る。
-.elfmachine::164::Hexagon
-.elfclass::32
-.elfrela::1
-.elfheader::flags::0x60
+.elf::machine=164 name=Hexagon class=32 rela=1 flags=0x60 data=abs8,abs16,abs32 extern=0 dwarf=abs32
 .elftype::abs32::6::4
 .elftype::abs16::7::2
 .elftype::abs8::8::1
-.elfwidth::4::abs32
-.elfwidth::2::abs16
-.elfwidth::1::abs8
-.elfdwarf::abs32
 /* セクションの整列は llvm-mc と同じ（.text は 4、.data・.bss・.rodata は 1）
-.elfsection::.text::0x6::1::4
-.elfsection::.data::0x3::1::1
-.elfsection::.bss::0x3::8::1
-.elfsection::.rodata::0x2::1::1
-.elftype::b22_pcrel::1::4::1
-.elftype::b15_pcrel::2::4::1
-.elftype::b7_pcrel::3::4::1
-.elftype::lo16::4::4
-.elftype::hi16::5::4
-.elftype::gprel16_0::9::4
-.elftype::gprel16_1::10::4
-.elftype::gprel16_2::11::4
-.elftype::gprel16_3::12::4
-.elftype::b13_pcrel::14::4::1
-.elftype::b9_pcrel::15::4::1
-.elftype::b32_pcrel_x::16::4::1
-.elftype::32_6_x::17::4
-.elftype::b22_pcrel_x::18::4::1
-.elftype::b15_pcrel_x::19::4::1
-.elftype::b9_pcrel_x::21::4::1
-.elftype::b7_pcrel_x::22::4::1
-.elftype::16_x::23::4
-.elftype::12_x::24::4
-.elftype::11_x::25::4
-.elftype::10_x::26::4
-.elftype::9_x::27::4
-.elftype::8_x::28::4
-.elftype::6_x::30::4
-.elftype::6_pcrel_x::65::4::1
-.elffield::b22_pcrel::0x3fff::0::2
-.elffield::b15_pcrel::0x3fff::0::2
-.elffield::b7_pcrel::0x3fff::0::2
-.elffield::lo16::0x3fff
-.elffield::hi16::0x3fff
-.elffield::gprel16_0::0x3fff
-.elffield::gprel16_1::0x3fff
-.elffield::gprel16_2::0x3fff
-.elffield::gprel16_3::0x3fff
-.elffield::b13_pcrel::0x3fff::0::2
-.elffield::b9_pcrel::0x3fff::0::2
-.elffield::b32_pcrel_x::0x0fff3fff
-.elffield::32_6_x::0x0fff3fff
-.elffield::b22_pcrel_x::0x3fff::4
-.elffield::b15_pcrel_x::0x3fff::4
-.elffield::b9_pcrel_x::0x3fff::4
-.elffield::b7_pcrel_x::0x3fff::4
-.elffield::16_x::0x3fff::4
-.elffield::12_x::0x3fff::4
-.elffield::11_x::0x3fff::4
-.elffield::10_x::0x3fff::4
-.elffield::9_x::0x3fff::4
-.elffield::8_x::0x3fff::4
-.elffield::6_x::0x3fff::4
-.elffield::6_pcrel_x::0x3fff::4
-.elfresolve::b22_pcrel
-.elfresolve::b15_pcrel
-.elfresolve::b7_pcrel
-.elfresolve::b13_pcrel
-.elfresolve::b9_pcrel
+.elfsection::.text::flags=0x6 type=1 align=4
+.elfsection::.data::flags=0x3 type=1 align=1
+.elfsection::.bss::flags=0x3 type=8 align=1
+.elfsection::.rodata::flags=0x2 type=1 align=1
+.elftype::b22_pcrel::1::4::pc mask=0x3fff shift=2 resolve
+.elftype::b15_pcrel::2::4::pc mask=0x3fff shift=2 resolve
+.elftype::b7_pcrel::3::4::pc mask=0x3fff shift=2 resolve
+.elftype::lo16::4::4::mask=0x3fff
+.elftype::hi16::5::4::mask=0x3fff
+.elftype::gprel16_0::9::4::mask=0x3fff
+.elftype::gprel16_1::10::4::mask=0x3fff
+.elftype::gprel16_2::11::4::mask=0x3fff
+.elftype::gprel16_3::12::4::mask=0x3fff
+.elftype::b13_pcrel::14::4::pc mask=0x3fff shift=2 resolve
+.elftype::b9_pcrel::15::4::pc mask=0x3fff shift=2 resolve
+.elftype::b32_pcrel_x::16::4::pc mask=0x0fff3fff
+.elftype::32_6_x::17::4::mask=0x0fff3fff
+.elftype::b22_pcrel_x::18::4::pc mask=0x3fff offset=4
+.elftype::b15_pcrel_x::19::4::pc mask=0x3fff offset=4
+.elftype::b9_pcrel_x::21::4::pc mask=0x3fff offset=4
+.elftype::b7_pcrel_x::22::4::pc mask=0x3fff offset=4
+.elftype::16_x::23::4::mask=0x3fff offset=4
+.elftype::12_x::24::4::mask=0x3fff offset=4
+.elftype::11_x::25::4::mask=0x3fff offset=4
+.elftype::10_x::26::4::mask=0x3fff offset=4
+.elftype::9_x::27::4::mask=0x3fff offset=4
+.elftype::8_x::28::4::mask=0x3fff offset=4
+.elftype::6_x::30::4::mask=0x3fff offset=4
+.elftype::6_pcrel_x::65::4::pc mask=0x3fff offset=4
 
 /* レジスタの名前と番号（LLVM 19 の HexagonRegisterInfo.td から）
 .setsym::R0::0

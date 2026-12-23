@@ -3598,9 +3598,9 @@
 /* セクションをまたぐ・外部・大域の参照は今までどおりリロケーションを
 /* 持つ。testsrc/x86_64_reloc.s で llvm-mc 19 と ld.lld 19 と照合した。
 /* =================================================================== */
-.elfresolve::plt32
-.elfresolve::pc32
-.elfresolve::pc8
+.elftype::plt32::resolve
+.elftype::pc32::resolve
+.elftype::pc8::resolve
 /* ---------------------------------------------------------------
 /* ADD / OR / ADC / SBB / AND / SUB / XOR / CMP の「レジスタ, 即値」の形。
 /* 即値が -128..127 の数なら 0x83 /r ib、それ以外の数は 0x81 /r iw / id（AX / EAX /

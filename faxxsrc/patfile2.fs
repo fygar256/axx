@@ -23,6 +23,8 @@ defer pat-repr ( a u -- a' u' )                  \ Python の repr (dirs2.fs で
     f0a f0u count-sub nrows @ rgrp !
   then
   1 nrows +! ;
+defer store-pat-row ( -- )                       \ まとめ書きの ELF 宣言を開いてから登録する (elfexp.fs)
+bind store-row store-pat-row
 
 \ ---- .sub 表 ----
 1 lazy-om subs                       \ 名前 -> arr (pat, val, pat, val ...)
@@ -228,7 +230,7 @@ defer echo-validate ( a u -- )                   \ .echo の引数を検査 (誤
     nflds @ 6 do i 6 > if s" , " mb+ then i fld@ pat-repr mb+ loop
     s" ]" mb+ mb-get diag-w
   then
-  store-row ;
+  store-pat-row ;
 
 : pat-open-ok ( fa fu -- ok ) { fa fu }
   pat-depth @ 50 > if

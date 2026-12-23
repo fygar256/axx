@@ -70,7 +70,7 @@
 /* v3.1), and the embedded (Book E) and SPE instruction sets.
 /*
 /* ELF output (-o). The wrappers declare the 64-bit PowerPC ELF ABI
-/* relocation types with .elftype / .elffield, and every operand that
+/* relocation types with .elftype, and every operand that
 /* can hold a symbol is typed with .reloc, so an object links like one
 /* from GNU as: REL24 / ADDR24 (b, bl, ba), REL14 / ADDR14 (bc and the
 /* extended conditional branches), ADDR16 / _LO / _HI / _HA / _HIGH /
@@ -81,13 +81,13 @@
 /* field 12 bits under the same two types, so the DQ rows (lq, lxv,
 /* stxv, lxvp, stxvp) give their own mask with .reloc::d::<type>::0xfff0
 /* and the opcode bits below the field (XO, TX) are kept. Data written
-/* as label-$$ is PC-relative (.elfpcguess::1 in the wrappers): REL64 /
+/* as label-$$ is PC-relative (pcguess=1 in the wrappers): REL64 /
 /* REL32 / REL16 with the constant part as the addend, and a label of
 /* the same section gives a constant, as GNU as does for .quad / .long /
-/* .short label-. (see ppc64_reloc2.s). The .elffield directive and the
+/* .short label-. (see ppc64_reloc2.s). The .elftype mask= field and the
 /* mask field of .reloc need an axx that has them. A branch to a local
 /* label of the same section is resolved here with no relocation, as
-/* GNU as and llvm-mc do (.elfresolve in the wrappers). Differences from
+/* GNU as and llvm-mc do (resolve in the wrappers). Differences from
 /* GNU as that the linker makes disappear: a relocation against a local
 /* label names that label (GNU as uses the section symbol), and GNU as
 /* leaves the addend in the field of hinted bc and of prefixed

@@ -170,6 +170,10 @@ defer mt-named-find ( a u -- rt true | false )
   ka ku elftypes om-find ?dup if @ true exit then
   ka ku mt-named-find ;
 
+\ ---- 読み込みで開けなかった性質の行 (elfexp.fs) ----
+: de-elf ( row -- ) { r }
+  mb-reset s"  error - " mb+ r 1 rf mb+ s" : unknown or misplaced attribute '" mb+ r 2 rf mb+ s" '." mb+ mb-get diag-e ;
+
 \ ---- .elftype ----
 : de-type ( row -- ) { r }
   r 1 rf nip if r 1 rf r 2 rf else r 2 rf s" " then { na nu va vu }
@@ -455,6 +459,7 @@ defer mt-named-find ( a u -- rt true | false )
 
 : dir-elf-impl ( row mode -- ) { r mode }
   r 0 rf slower { ka ku }
+  ka ku s" .elf" str=cs if r de-elf exit then
   ka ku s" .elftype" str=cs if r de-type exit then
   ka ku s" .elfmachine" str=cs if r de-machine exit then
   ka ku s" .elfclass" str=cs if r de-class exit then

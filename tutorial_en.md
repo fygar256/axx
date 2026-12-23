@@ -518,12 +518,8 @@ pattern file declares the ELF machine and the relocation types.
 
 ```
 /* elf.axx -- the least declarations for ELF relocatable objects (borrowing x86-64)
-.elfmachine::62::X86_64
-.elfclass::64
-.elfrela::1
+.elf::machine=62 name=X86_64 class=64 rela=1 data4=abs32 extern=abs32
 .elftype::abs32::10::4
-.elfwidth::4::abs32
-.elfextern::abs32
 CALL !a :: 0xe8,a,a>>8,a>>16,a>>24
 ```
 

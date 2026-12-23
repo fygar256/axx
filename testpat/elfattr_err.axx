@@ -1,0 +1,14 @@
+/* elfattr_err.axx -- ELF 宣言のまとめ書きの誤り（マニュアル 3.7.7 節）。知らない性質、`=` の要る・要らないの */
+/* 取り違え、置き場所の違い、値の誤りを報告する。elfattr_err.s を -o で組む。 */
+.bits::8
+.elf::machine=62 colour=3 pcguess diff9=a,b data9=x data=1,2,3,4,5 class=16
+.elf::name=nobody
+.elftype::t1::5::4::pc=1 mask resolve=1
+.elftype::t2::6::4::shift=2 frob
+.elftype::t3::pc mask=0xf
+.elftype::t4::7::4::mask=zz
+.elfsection::.a::flags=6 colour=1 link
+.elfsection::.b::type=8
+.elfcfi::reg::rsp rip=16
+.elfcfi::reg::rsp=1+
+NOP :: 0x90
