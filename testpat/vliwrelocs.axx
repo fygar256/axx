@@ -1,4 +1,4 @@
-/* vliwrelocs.axx -- .vliwreloc の位置を束の番地（0）にし、型を関数 slotty でスロットの番号から選ぶ（Xtensa FLIX の
+/* vliwrelocs.axx -- reloc= の位置を束の番地（0）にし、型を関数 slotty でスロットの番号から選ぶ（Xtensa FLIX の
 /* R_XTENSA_SLOTn_OP の形）。PC 相対の欄は束の頭から数える（bundle）。型の番号はテスト用。vliwrelpos.s で組む。
 .bits::8
 .elf::machine=164 name=HEXAGON
@@ -17,8 +17,8 @@
 .setsym::R2::2
 .setsym::R3::3
 .setsym::R4::4
-.vliw::128::32::0::0x7f000000
-.vliwreloc::0::bundle::slotty
+.vliw::bits=128 insn=32 nop=0x7f000000
+.vliw::reloc=0 pc=bundle reltype=slotty
 .func slotty(t, k)
 .return t + 16 * k
 .endfunc

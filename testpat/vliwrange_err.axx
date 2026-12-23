@@ -2,5 +2,5 @@
 /* （Faxx だけが下位 64 ビットを -1 と読んで通していた）。診断には値そのものを書く（以前は 3 実装とも下位 64 ビットを
 /* 符号付きで読み、「-1 is out of range」と出していた）。vliwrange_err.s で組む。
 .bits::8
-.vliw::64::0xffffffffffffffff::0::0
+.vliw::bits=64 insn=0xffffffffffffffff
 N !a :: a

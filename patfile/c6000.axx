@@ -31,7 +31,7 @@
 /* 定数と同じに扱う。gas は .text の大きさを 32 の倍数に 0 で埋めるが、axx は埋めない
 /* （同じにするには最後に .align 32）。
 
-.vliw::512::32::0::0::var
+.vliw::bits=512 insn=32 mode=var
 .error::7::"Offset is not a multiple of the access size."
 .error::8::"Invalid register pair (must be odd:even, e.g. a1:a0)."
 .error::9::"Not a valid base address register (B14 or B15)."

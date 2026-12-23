@@ -11,8 +11,8 @@
 .elftype::f6::mask=0x3f
 .elf::data4=abs32
 .elf::extern=abs32
-.vliw::256::8::0::0::var
-.vliwsub::16::8::0::0xff,0xff00::sf
+.vliw::bits=256 insn=8 mode=var
+.vliw::nest=1 bits=16 insn=8 slots=0xff,0xff00 func=sf
 .epic::{1,2},{1,2}::0
 .func sf(w, n, c)
 .return [w & 0xff, 0x77, (w >> 8) & 0xff]

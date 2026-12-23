@@ -80,9 +80,9 @@ elf_generalization.md               the generalization of the ELF output, for
 elf_generalization_en.md            the same (English)
 vliw_epic_generalization.md         the generalization of VLIW and EPIC
                                     bundles: the steps that build a bundle,
-                                    .epic index sets and orders, .vliwlayout
+                                    the two declarations .vliw and .epic,
                                     scattered fields, formats per bundle,
-                                    nested bundles (!!& and .vliwsub, !!!(n)),
+                                    nested bundles (!!&, nest=, !!!(n)),
                                     relocations (functions that move fields),
                                     look-ahead #>name, and the Itanium and
                                     Hexagon duplex examples (Japanese)
@@ -240,7 +240,7 @@ hexagon.axx                         Qualcomm Hexagon V5 to V73 scalar
                                     with -o (R_HEX_*), every row checked
                                     against llvm-mc 19 and linked with ld.lld
                                     19; explicit duplexes (a !!& b) as nested
-                                    bundles (.vliwsub) with the ICLASS and the
+                                    bundles (nest=1) with the ICLASS and the
                                     halves from .epic index sets and sort,
                                     constant extenders (##) on the upper
                                     sub-instruction with R_HEX_32_6_X on the
@@ -271,10 +271,9 @@ c6000.axx                           TI TMS320C6000 (C674x: the 32-bit
                                     linked with tic6x-elf-ld
 itanium.axx                         Intel Itanium (IA-64): all the instructions
                                     of the binutils 2.43.1 tables (predicates,
-                                    pseudo-ops), bundles with a negative
-                                    instruction-bit count (slot 0 at the
-                                    bottom) and .epic templates chosen from
-                                    index sets of the units and the stops
+                                    pseudo-ops), bundles with first=low
+                                    (slot 0 at the bottom) and .epic templates chosen from
+                                    named index sets of the units and the stops
                                     inside a bundle (30 lines),
                                     in/loc/out from the latest alloc, gas
                                     operators (@gprel, @ltoff, @fptr ...),
@@ -334,20 +333,18 @@ testpat/: VLIW / EPIC, the mini language and other test pattern files
 vliw.axx                            test pattern file for VLIW
 epicsketch.axx                      test pattern file for Itanium-style EPIC
                                     (a small sketch; formerly itanium.axx)
-vliwlow.axx                         test pattern file for a negative
-                                    instruction-bit count in .vliw (slot 0 at
-                                    the bottom, as in IA-64), stops inside a
+vliwlow.axx                         test pattern file for first=low in .vliw
+                                    (slot 0 at the bottom, as in IA-64), stops inside a
                                     bundle (!!!! followed by an instruction
                                     or !!) and !!!! after a .epic index
 vliwgen.axx                         test pattern file for .epic index sets
                                     and orders (sort and slot numbers), stops
-                                    inside a bundle and .vliwlayout scattered
+                                    inside a bundle and slots= scattered
                                     template and slot fields
 vliwdir_err.axx                     test pattern file for the errors of the
-                                    .epic, .vliwlayout and .vliwsub
-                                    declarations
+                                    .epic lines and of slots= and nest=
 vliwsub.axx                         test pattern file for nested bundles
-                                    (!!& and .vliwsub) with a function that
+                                    (!!& and nest=) with a function that
                                     emits the word
 vliwsubn.axx                        the same without the function (the word
                                     emitted as bytes)
@@ -367,7 +364,7 @@ vliwpack.axx                        test pattern file for the pack mode of
                                     packets, padded with NOPs assembled from
                                     the NOP pattern at a boundary
 vliwnop.axx                         test pattern file for a NOP instruction
-                                    ("nop" in the NOP field of .vliw) filling
+                                    (nop="nop" of .vliw) filling
                                     the empty slots of fixed bundles
 vliwmode_err.axx                    test pattern file for the errors of the
                                     .vliw modes and NOP instructions
@@ -411,22 +408,22 @@ vliwrelocf.axx                      the same in a fixed bundle whose slots are
 vliwrelocx.axx                      the same in a little-endian fixed bundle:
                                     the position is the bundle's address plus
                                     the slot number (the IA-64 psABI form)
-vliwrelocw.axx                      .vliwreloc::word: relocations at the
+vliwrelocw.axx                      .vliw::reloc=word: relocations at the
                                     fields' real byte positions in a fixed
                                     bundle with a template and a slot order
                                     opposite to the byte order
-vliwrelocs.axx                      .vliwreloc with the bundle's address as the
+vliwrelocs.axx                      reloc= with the bundle's address as the
                                     position and a function choosing the type
                                     from the slot (the Xtensa FLIX form)
 vliwrelocl.axx                      REL in the default IA-64 form: addends
                                     written back into the fields inside the
                                     slots of the bundle
 vliwrelocv.axx                      REL in a var bundle with an expression
-                                    position (.vliwreloc::!!@*4::offset) and a
+                                    position (.vliw::reloc=!!@*4 pc=offset) and a
                                     type function
-vliwrelocerr.axx                    .vliwreloc::word with slots not on whole
+vliwrelocerr.axx                    .vliw::reloc=word with slots not on whole
                                     words (a 3-bit template)
-vliwrelocerr2.axx                   .vliwreloc declaration errors: a wrong PC
+vliwrelocerr2.axx                   reloc= declaration errors: a wrong PC
                                     base, a function that is not a name, an
                                     undefined function
 vliwrelocerr3.axx                   REL with an expression position: a field
@@ -444,10 +441,10 @@ vliwlevelerr.axx                    errors of !!!(n) and the like (a level out
                                     of 0 to 255, a missing ')')
 vliwlongn.axx                       a 128-bit NOP written as a long number
 vliwlonge.axx                       a 128-bit NOP written as an expression
-vliwlongl.axx                       .vliwlayout masks over 256 bits, written as
+vliwlongl.axx                       slots= masks over 256 bits, written as
                                     long numbers
-vliwfmt.axx                         a format per bundle: numbered .vliwlayout
-                                    chosen by the number of .epic (outer
+vliwfmt.axx                         a format per bundle: format=
+                                    declarations chosen by format= of .epic (outer
                                     formats of 2, 4 and 1 slots, a 32-bit
                                     bundle, a nested format)
 vliwfmto.axx                        relocations (-o) in per-bundle formats
@@ -456,12 +453,12 @@ vliwfmterr.axx                      declaration errors of formats and long
 vliwfmterr2.axx                     an undeclared format number and formats
                                     that do not fit a nested bundle
 vliwfmterr3.axx                     a numbered .epic line matching a var bundle
-vliwrelbig.axx                      REL in a 512-bit bundle (.vliwreloc::!!@)
+vliwrelbig.axx                      REL in a 512-bit bundle (.vliw::reloc=!!@)
 vliwrelbigl.axx                     the same with scattered masks over 256 bits
-vliwprobe.axx                       a .vliwsub function that swaps the halves
+vliwprobe.axx                       a nest= function that swaps the halves
                                     of the word: relocations follow the moved
                                     bits (RELA)
-vliwprober.axx                      a .vliwsub function that adds bytes before
+vliwprober.axx                      a nest= function that adds bytes before
                                     and between the parts (REL)
 vliwprobeerr.axx                    a function that emits a field bit twice
 vliwprobeerr2.axx                   a function that rotates the word: a typed
@@ -471,19 +468,19 @@ vliwahead.axx                       look-ahead #>name and #>(k)name: the next
 vliwaheadr.axx                      look-ahead that changes instruction lengths
                                     (pass 1 repeats until it settles)
 vliwaheaderr.axx                    errors of #>name
-vliwunord.axx                       several .epic lines and numbered
-                                    .vliwlayouts under .unordered
-vliwunorderr.axx                    numbered .vliwlayouts under .unordered
+vliwunord.axx                       several .epic lines and format=
+                                    declarations under .unordered
+vliwunorderr.axx                    format= declarations under .unordered
                                     compared by value (1 and 0x1 clash)
 vliwjunk.axx                        text left after an expression in the
-                                    fields of .vliwlayout and .epic
+                                    fields of slots= and .epic
 vliwjunk2.axx                       a missing operand in a field of .vliw
-vliwjunk3.axx                       text left after a .vliwsub mask and a
-                                    .vliwreloc position (-o)
+vliwjunk3.axx                       text left after a nest= mask and a
+                                    reloc= position (-o)
 vliwjunkok.axx                      blanks in the declaration fields: inside
                                     and around expressions, empty fields,
                                     between } and , of index sets
-vliwmaskerr.axx                     a .vliwlayout mask beyond the bundle bits
+vliwmaskerr.axx                     a slots= mask beyond the bundle bits
                                     of .vliw
 vliwprobebr.axx                     adjacent untyped references in a nested
                                     bundle whose function swaps the bytes
@@ -497,13 +494,13 @@ vliwpos.axx                         !!@, the position after a .epic order
                                     again when its sequence changes, a list
                                     of numbers and a line with no order
 vliwsub2.axx                        two-level nested bundles (!!&(2) and
-                                    .vliwsub2), !!@ inside a nested bundle,
+                                    nest=2), !!@ inside a nested bundle,
                                     and a field-type -o relocation through
                                     two levels
 vliwbig.axx                         a fixed bundle of 520 bits (wider than an
                                     expression's 256 bits)
 vliwdeep.axx                        nested bundles of twelve levels
-                                    (.vliwsub2 to .vliwsub12)
+                                    (nest=2 to nest=12)
 vliwlated.axx                       non-constant VLIW declarations (.setsym
                                     names) after the ordinary instruction lines
 vliwopr.axx                         variable[k] in the expressions of
@@ -512,7 +509,7 @@ vliwstop.axx                        a stop in the middle of an 80-instruction
                                     bundle
 vliwword.axx                        a fixed bundle and nested bundles of 16-bit
                                     words (.bits::16), with an -o field
-vliwwordl.axx                       a .vliwlayout of 12-bit words
+vliwwordl.axx                       a slots= of 12-bit words
 vliwwordp.axx                       a pack bundle of 16-bit words with a NOP
                                     instruction
 vliwwordv.axx                       a var bundle of 16-bit words with a
@@ -520,17 +517,18 @@ vliwwordv.axx                       a var bundle of 16-bit words with a
 vliwlate.axx                        vliwsub.axx with the VLIW declarations
                                     after the ordinary instruction lines (they
                                     apply to the whole file)
-vliwmany.axx                        a .vliwlayout of twenty 1-bit slots (more
+vliwmany.axx                        a slots= of twenty 1-bit slots (more
                                     than 16)
 vliwsubw.axx                        -o fields inside nested bundles: a 128-bit
                                     word, encode= and resolve types, an
                                     extra relocation of a second-level nested
                                     bundle
 vliwsubwr.axx                       the REL version of vliwsubw.axx
-vliwsubwq.axx                       vliwsubwr.axx with .vliwreloc::!!@*16::offset:
+vliwsubwq.axx                       vliwsubwr.axx with
+                                    .vliw::reloc=!!@*16 pc=offset:
                                     REL fields of nested words written back
                                     through the outer bundle's slot
-vliwwidth.axx                       .vliwlayout slots of different widths
+vliwwidth.axx                       slots= slots of different widths
                                     (12, 8 and 8 bits), order, NOPs, -o
 vliwwidthn.axx                      a nested bundle with slots of different
                                     widths (16 and 4 bits)
@@ -546,18 +544,17 @@ vliwtplopn.axx                      the same in a var bundle (a template
                                     before the instructions) and in a nested
                                     bundle
 vliwvart.axx                        a template in the var mode: a 16-bit word
-                                    before the instructions (negative template
-                                    bits), its value and the order from .epic,
+                                    before the instructions (side=left), its value and the order from .epic,
                                     and -o relocations that move past it
 vliwpackt.axx                       vliwpack.axx with a 32-bit template after
-                                    the instructions (positive template bits)
+                                    the instructions (side=right)
                                     and a .epic list of numbers
 vliwrelocr.axx                      -o relocations in a fixed bundle that an
                                     .epic order reorders: a two-slot
                                     instruction moves as a whole, and its
                                     references go to the slots it moved to
 vliwsubr.axx                        -o relocations inside a nested bundle
-                                    (.vliwsub): a reference without a type on
+                                    (nest=): a reference without a type on
                                     a byte of the word, and a field type
                                     turned into a mask in the word
 vliwsubrf.axx                       the same with the word emitted by a
@@ -767,9 +764,9 @@ regress.axx                         disagreements between the implementations
                                                 or a missing operand in
                                                 binary_list / error_patterns
                                                 / {{ }}
-vliwsub2fn_err.axx                  .vliwsub2 naming a function that does not
-                                    exist: the diagnostic names .vliwsub2
-                                    (Faxx said .vliwsub); with vliwsub2.s
+vliwsub2fn_err.axx                  nest=2 naming a function that does not
+                                    exist: the diagnostic names
+                                    .vliw::nest=2; with vliwsub2.s
 elfattr.axx                         ELF declarations with several attributes
                                     on a line (manual 3.7.7); the
                                     description of elfpair.axx, giving the
@@ -781,6 +778,15 @@ elfold_err.axx                      unknown ELF directives (the former names)
                                     and left-over fields that are not
                                     attributes (manual 3.7.7); with
                                     elfattr_err.s
+vliwname.axx                        index names of .epic (sets, names in names,
+                                    a name given again) and .vliw attributes
+                                    on separate lines; the bundles of
+                                    vliwgen.axx, with vliwgen.s
+vliwattr_err.axx                    unknown and misplaced attributes of .vliw
+                                    and .epic (read-time errors)
+vliwval_err.axx                     values out of range or missing in .vliw
+                                    and .epic attributes; both with
+                                    vliwattr_err.s
 elftnum_err.axx                     spellings of a relocation type number:
                                     out of range or not a number (manual
                                     3.7.7); with elfattr_err.s
@@ -826,7 +832,7 @@ epicidx_err.axx                     .epic index codes are compared as 32-bit
                                     signed integers; 1<<64 matches no index
                                     code; with vliwunord.s
 vliwlongj_err.axx                   text after the long masks of a
-                                    .vliwlayout (vliwrelbigl.axx plus junk):
+                                    slots= (vliwrelbigl.axx plus junk):
                                     axx.py's check of the number fields used
                                     to backtrack without end; with
                                     vliwrelbig.s
@@ -1229,9 +1235,10 @@ vliwmode_err.s                      for vliwmode_err.axx: a packet larger
                                     whose size is not one slot
 vliwgen.s                           for vliwgen.axx: sorted and reordered
                                     bundles, index sets, stops inside a bundle
+vliwattr_err.s                      for vliwattr_err.axx and vliwval_err.axx
 vliwgen_err.s                       for vliwgen.axx and vliwdir_err.axx: a
                                     bundle with no .epic line, !!& without
-                                    .vliwsub, and the declaration errors
+                                    nest=1, and the declaration errors
 vliwsub.s                           for vliwsub.axx and vliwsubn.axx: nested
                                     bundles in var packets
 vliwsub_err.s                       for vliwsub.axx: too many instructions in
@@ -1286,7 +1293,7 @@ vliwsub2.s                          for vliwsub2.axx: a second-level nested
                                     that holds a second-level one directly,
                                     and a relocation through two levels
 vliwsub2_err.s                      for vliwsub2.axx: a level with no
-                                    .vliwsub3 or .vliwsub255, an empty
+                                    nest=3 or nest=255, an empty
                                     instruction, the old !!&& and wrong
                                     levels (!!&(0), !!&(256), !!&(02)),
                                     !!&(1) as !!&, and !!&& in a string

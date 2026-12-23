@@ -10,11 +10,11 @@
 .elftype::f8::8::1
 .elftype::f8::mask=0xff
 .elf::data4=abs32
-.vliw::32::12::0::0xabc
-.vliwlayout::0xf0000000::0x0fff0000,0x0000ff00,0x000000ff
+.vliw::bits=32 insn=12 nop=0xabc
+.vliw::template=0xf0000000 slots=0x0fff0000,0x0000ff00,0x000000ff
 .epic::1,2,2::0x1
 .epic::1,2::0x2
-.epic::2,1,2::0x3::1,0,2
+.epic::2,1,2::0x3::order=1,0,2
 .epic::1::0x4
 .epic::2,1::0x5
 .epic::2::0x6

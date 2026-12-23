@@ -211,7 +211,7 @@ defer lineassemble-rest ( la lu -- flag )
     then
     \ `.vliwsub` の無いパターンで `!!&` が続く行もエラー (axx.py の lineassemble() と同じ)
     la idx + lu idx - lstrip-sp first-sub? if
-      report? if s"  error - '!!&' joins the instructions of a nested bundle, but the pattern file has no .vliwsub." diag-e then
+      report? if s"  error - '!!&' joins the instructions of a nested bundle, but the pattern file has no .vliw::nest=1." diag-e then
       false exit
     then
   then

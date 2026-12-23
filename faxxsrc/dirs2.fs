@@ -267,7 +267,33 @@ variable vl-d  variable vl-b  variable vl-over
 
 \ NOP の欄が "..." なら、埋める NOP をその命令としてパターンで組む (NOP のバイトは 0)。
 \ 第 5 欄は fixed (既定)・var・pack。axx.py の vliwp() と同じ順に調べる。
+\ 第 5 欄は「組み方,スロット 0 の側,テンプレートの側」 (xv-vliw)。
+variable vlw-mode  variable vlw-low  variable vlw-left
+: vlw-rcomma ( a u -- k ) { a u } u { k }           \ 最後のカンマの位置
+  begin k 1- to k  k 0< if true else a k + c@ 44 = then until k ;
+: vlw-bad ( a u ma mu -- f ) { a u ma mu }
+  mb-reset s"  error - .vliw: " mb+ ma mu mb+ s" , got '" mb+ a u mb+ s" '." mb+ mb-get diag-e false ;
+: vlw-sides ( a u -- f ) { a u }
+  a u vlw-rcomma { c2 }  a c2 vlw-rcomma { c1 }
+  a c1 vliw-trim { ma mu }
+  a c1 1+ + c2 c1 - 1- vliw-trim { fa fu }
+  a c2 1+ + u c2 - 1- vliw-trim { sa su }
+  -1 vlw-mode !  -1 vlw-low !  -1 vlw-left !
+  ma mu s" FIXED" str=ci if 0 vlw-mode ! then
+  ma mu s" VAR" str=ci if 1 vlw-mode ! then
+  ma mu s" PACK" str=ci if 2 vlw-mode ! then
+  vlw-mode @ 0< if ma mu s" the mode must be fixed, var or pack" vlw-bad exit then
+  fa fu s" HIGH" str=ci if 0 vlw-low ! then
+  fa fu s" LOW" str=ci if 1 vlw-low ! then
+  vlw-low @ 0< if fa fu s" first= must be high or low" vlw-bad exit then
+  sa su s" RIGHT" str=ci if 0 vlw-left ! then
+  sa su s" LEFT" str=ci if 1 vlw-left ! then
+  vlw-left @ 0< if sa su s" side= must be right or left" vlw-bad exit then
+  true ;
 : exec-vliw ( row -- ) { r }
+  r 1 rf vliw-trim nip 0= r 2 rf vliw-trim nip 0= or if
+    s"  error - .vliw: bits= and insn= are required." diag-e exit
+  then
   0 0 { ta tu }
   r 4 rf vliw-trim { fa fu }
   fu 0> if fa c@ 34 = else false then if
@@ -282,15 +308,8 @@ variable vl-d  variable vl-b  variable vl-over
       s"  error - .vliw: the NOP instruction is too long (at most 255 characters)." diag-e exit
     then
   then
-  r 5 rf vliw-trim { ma mu }
-  -1 { mode }
-  mu 0= if 0 to mode then
-  ma mu s" FIXED" str=ci if 0 to mode then
-  ma mu s" VAR" str=ci if 1 to mode then
-  ma mu s" PACK" str=ci if 2 to mode then
-  mode 0< if
-    mb-reset s"  error - .vliw: the mode must be fixed, var or pack, got '" mb+ ma mu mb+ s" '." mb+ mb-get diag-e exit
-  then
+  r 5 rf vlw-sides 0= if exit then
+  vlw-mode @ { mode }
   s" .vliw" s" the bundle bits" r 1 rf 0 s" " vexpr if 2drop exit then drop { v1 }
   s" .vliw" s" the instruction bits" r 2 rf 0 s" " vexpr if 2drop exit then drop { v2 }
   s" .vliw" s" the template bits" r 3 rf 0 s" " vexpr if 2drop exit then drop { v3 }
@@ -306,22 +325,23 @@ variable vl-d  variable vl-b  variable vl-over
   \ 範囲は値全体で見る (下位 64 ビットだけでは 0xffffffffffffffff が -1 として通る)。表示も値そのもの
   \ (caxx.c の dir_vliwp()、axx.py の vliwp() と同じ)
   v1 @ { b }  v2 @ { n }  v3 @ { t }
-  b -8192 < b 8192 > or b qn v1 q= 0= or if s"  error - .vliw: vliwbits is out of range (must be -8192..8192)." diag-e exit then
-  n -8192 < n 8192 > or n qn v2 q= 0= or if
-    mb-reset s"  error - .vliw: vliwinstbits " mb+ v2 q>dec mb+ s"  is out of range (must be -8192..8192)." mb+ mb-get diag-e exit
+  b 0< b 8192 > or b qn v1 q= 0= or if s"  error - .vliw: bits= is out of range (must be 0..8192)." diag-e exit then
+  n 0< n 8192 > or n qn v2 q= 0= or if
+    mb-reset s"  error - .vliw: insn=" mb+ v2 q>dec mb+ s"  is out of range (must be 0..8192)." mb+ mb-get diag-e exit
   then
-  \ 負の命令のビット数は、スロット 0 を下位に置く (fixed だけ)
-  n 0< { lowfirst }  n abs to n
-  t -8192 < t 8192 > or t qn v3 q= 0= or if s"  error - .vliw: vliwtemplatebits is out of range (must be -8192..8192)." diag-e exit then
+  t 0< t 8192 > or t qn v3 q= 0= or if s"  error - .vliw: template= is out of range (must be 0..8192)." diag-e exit then
+  mode vlw-low @ 0<> and if
+    s"  error - .vliw: first=low works only in the fixed mode." diag-e exit
+  then
   mode if
     \ テンプレートはバンドルの前 (負) か後ろ (正) に置くバイトの語なので、8 の倍数
-    t 8 mod if s"  error - .vliw: the var and pack modes need vliwtemplatebits that is a multiple of 8." diag-e exit then
-    b 0<= b 8 mod 0<> or n 0<= or n 8 mod 0<> or lowfirst or if
-      s"  error - .vliw: the var and pack modes need vliwbits and vliwinstbits that are positive multiples of 8." diag-e exit
+    t 8 mod if s"  error - .vliw: the var and pack modes need template= that is a multiple of 8." diag-e exit then
+    b 0<= b 8 mod 0<> or n 0<= or n 8 mod 0<> or if
+      s"  error - .vliw: the var and pack modes need bits= and insn= that are positive multiples of 8." diag-e exit
     then
   then
-  mode vliw-mode !  lowfirst vliw-lowfirst !  ta vliw-noptext tu move  tu vliw-noptext-n !
-  b vliw-bits !  n vliw-instbits !  t vliw-tmplbits !  true vliw-flag !
+  mode vliw-mode !  vlw-low @ 0<> vliw-lowfirst !  ta vliw-noptext tu move  tu vliw-noptext-n !
+  b vliw-bits !  n vliw-instbits !  vlw-left @ if t negate to t then  t vliw-tmplbits !  true vliw-flag !
   \ NOP のコードの値そのものを (ビット p をバイト p/8 のビット p mod 8 に) 持つ (埋めるときに vnopw がワードに分ける)
   nlit 0= if nopq vnop-big q>bq then
   vnop-big vliw-nop MBQ move
@@ -460,7 +480,7 @@ variable epc-ix
 \ 第 4 欄の束の形式の番号の値 v を検査して置く
 : epc-lnum ( v -- ) { v }
   v q-neg? v 255 q-nonneg-gt? or if
-    s"  error - .epic: the layout number must be 0 to 255." diag-e  false epc-ok !
+    s"  error - .epic: the format number must be 0 to 255." diag-e  false epc-ok !
   else v q>n epc-num ! then ;
 : epic-row ( row -- ) { r }
   r 1 rf nip 0= if exit then
@@ -489,7 +509,7 @@ variable epc-ix
   \ 第 4 欄: 束の形式の番号 (番号つきの .vliwlayout。0 か省けば既定の形式)
   0 epc-num !
   epc-ok @ if r 4 rf vliw-trim nip if
-    s" .epic" s" the layout number" r 4 rf 0 s" " vexpr if 2drop false epc-ok ! else drop epc-lnum then
+    s" .epic" s" the format number" r 4 rf 0 s" " vexpr if 2drop false epc-ok ! else drop epc-lnum then
   then then
   epc-cnts @ free throw  epc-vals @ free throw
   epc-ok @ 0= if epc-ia @ arr-free  epc-stops @ free throw exit then
@@ -566,24 +586,25 @@ create vm-t MBQ allot  VLIW-MAXMASK MBQ * lazy vm-s
 create vm-tq QB allot  VLIW-MAXMASK QB * lazy vm-sq
 create lay-new LAYSZ allot  variable lay-nt  variable lay-put  variable lay-t
 : lay-push ( a -- ) lay-t @ lay-nt @ LAYSZ * + LAYSZ move  1 lay-nt +! ;
+: lay-what ( row -- a u ) 3 rf vliw-trim nip if s" .vliw::format" else s" .vliw::slots" then ;
 : exec-vliwlayout ( row -- ) { r }
   0 { num }  0 { bits }
   r 3 rf vliw-trim nip if
-    s" .vliwlayout" s" the number" r 3 rf 0 s" " vexpr if 2drop exit then drop { v }
+    r lay-what s" the number" r 3 rf 0 s" " vexpr if 2drop exit then drop { v }
     v q-neg? if -1 else v 255 q-nonneg-gt? if 256 else v q>n then then to num
   then
   r 4 rf vliw-trim nip if
-    s" .vliwlayout" s" the bundle bits" r 4 rf 0 s" " vexpr if 2drop exit then drop { v2 }
+    r lay-what s" the bundle bits" r 4 rf 0 s" " vexpr if 2drop exit then drop { v2 }
     v2 q-neg? if -1 else v2 VLIW-MAXBITS q-nonneg-gt? if VLIW-MAXBITS 1+ else v2 q>n then then to bits
     bits 1 < bits VLIW-MAXBITS > or if
-      mb-reset s"  error - .vliwlayout: the bundle bits must be 1 to " mb+ VLIW-MAXBITS mb-n s" ." mb+ mb-get diag-e exit
+      mb-reset s"  error - " mb+ r lay-what mb+ s" : the bundle bits must be 1 to " mb+ VLIW-MAXBITS mb-n s" ." mb+ mb-get diag-e exit
     then
   then
-  num 0< num 255 > or if s"  error - .vliwlayout: the number must be 0 to 255." diag-e exit then
-  s" .vliwlayout" r 1 rf r 2 rf -1 vm-t vm-s vliw-masks { n }
+  num 0< num 255 > or if mb-reset s"  error - " mb+ r lay-what mb+ s" : the number must be 0 to 255." mb+ mb-get diag-e exit then
+  r lay-what r 1 rf r 2 rf -1 vm-t vm-s vliw-masks { n }
   n 0< if exit then
   bits if vm-t vm-s n vm-bitlen bits > else false then if
-    s"  error - .vliwlayout: a mask has bits beyond the bundle bits." diag-e exit
+    mb-reset s"  error - " mb+ r lay-what mb+ s" : a mask has bits beyond the bundle bits." mb+ mb-get diag-e exit
   then
   num 0= if
     true VG-HASL vg !  n VG-NLS vg !  bits VG-LBITS vg !
@@ -613,7 +634,7 @@ create lay-new LAYSZ allot  variable lay-nt  variable lay-put  variable lay-t
 \ (axx.py の vliwsub() と同じ)
 : vliwsub-impl ( row a u -- ) { r da du }
   r 4 rf vliw-trim nip 0= if
-    mb-reset s"  error - " mb+ da du mb+ s"  needs bits, instruction bits, a template mask and slot masks." mb+ mb-get diag-e exit
+    mb-reset s"  error - " mb+ da du mb+ s"  needs bits=, insn= and slots=." mb+ mb-get diag-e exit
   then
   da du s" the bits" r 1 rf 0 s" " vexpr if 2drop exit then drop { bq }
   da du s" the instruction bits" r 2 rf 0 s" " vexpr if 2drop exit then drop { nq }
@@ -636,7 +657,8 @@ create lay-new LAYSZ allot  variable lay-nt  variable lay-put  variable lay-t
   true VG-HASS vg !  b VG-SBITS vg !  n VG-SN vg !  ns VG-NSM vg !
   fa VG-FN vg fu move  fu VG-FNU vg !
   vm-tq VG-ST vg q!  vm-sq ns vmask-intern VG-SS vg ! ;
-: exec-vliwsub ( row -- ) s" .vliwsub" vliwsub-impl ;
+: nest-name ( lv -- a u ) s" .vliw::nest=" rot n>s sconcat ;
+: exec-vliwsub ( row -- ) 1 nest-name vliwsub-impl ;
 
 \ `.vliwreloc` の行の (位置, PC の基点, 関数) の綴り。欄が 1 つ (`.vliwreloc::word`) なら第 2 欄に入っている
 \ (axx.py の _vliwreloc_fields())
@@ -654,12 +676,12 @@ create lay-new LAYSZ allot  variable lay-nt  variable lay-put  variable lay-t
   bu 0= if word else
     ba bu s" bundle" str=ci if false else
       ba bu s" offset" str=ci if true else
-        mb-reset s"  error - .vliwreloc: the PC base must be bundle or offset, got '" mb+ ba bu mb+ s" '." mb+ mb-get diag-e exit
+        mb-reset s"  error - .vliw::reloc: the PC base must be bundle or offset, got '" mb+ ba bu mb+ s" '." mb+ mb-get diag-e exit
       then
     then
   then { pcoff }
   fa fu lower-name? 0= if
-    mb-reset s"  error - .vliwreloc: the function must be a name, got '" mb+ fa fu mb+ s" '." mb+ mb-get diag-e exit
+    mb-reset s"  error - .vliw::reloc: the function must be a name, got '" mb+ fa fu mb+ s" '." mb+ mb-get diag-e exit
   then
   true VG-HASR vg !  word VG-RWORD vg !  pcoff VG-RPCOFF vg !
   word if s" " else pa pu intern then VG-RPOS vg cell+ ! VG-RPOS vg !
@@ -669,7 +691,7 @@ create lay-new LAYSZ allot  variable lay-nt  variable lay-put  variable lay-t
 create vsub-tmp SUBDSZ allot
 : exec-vliwsubn ( row lv -- ) { r lv }
   vsub-tmp sub-save  false VG-HASS vg !
-  r r 0 rf vliw-trim vliwsub-impl
+  r lv nest-name vliwsub-impl
   VG-HASS vg @ if
     VG-NSUBD vg @ lv 1- max { nn }
     nn SUBDSZ * 1 max allocate throw { t }

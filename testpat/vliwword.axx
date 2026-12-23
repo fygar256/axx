@@ -11,9 +11,9 @@
 .elftype::f4::30::2
 .elftype::f4::mask=0xf
 .elf::data4=abs32
-.vliw::64::16::0::0x1111
-.vliwsub::16::8::0xf000::0x0ff0,0x000f
-.epic::{1,2},{1,2}::0x5::sort
+.vliw::bits=64 insn=16 nop=0x1111
+.vliw::nest=1 bits=16 insn=8 template=0xf000 slots=0x0ff0,0x000f
+.epic::{1,2},{1,2}::0x5::order=sort
 .reloc::f::f4
 A !a :: :: a
 B !a :: :: a,a>>16

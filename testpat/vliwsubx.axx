@@ -14,11 +14,11 @@
 .elftype::x6::mask=0x3f offset=4
 .elf::data4=abs32
 .elf::data1=abs8
-.vliw::128::32::0::0::var
+.vliw::bits=128 insn=32 mode=var
 .let xe=0
 .let xv=0
-.vliwsub::16::8::0::0xff00,0x00ff::sx
-.epic::{1,2,3},{1,2,3}::0::sort
+.vliw::nest=1 bits=16 insn=8 slots=0xff00,0x00ff func=sx
+.epic::{1,2,3},{1,2,3}::0::order=sort
 .reloc::e::x6::0x3f::x32@0
 E !e :: :: .call ex(1,e) :: 2
 N !e :: :: .call ex(0,e) :: 3

@@ -1,4 +1,4 @@
-; vliwgen.s -- vliwgen.axx の試験（索引の集合・並べ方・.vliwlayout）
+; vliwgen.s -- vliwgen.axx の試験（索引の集合・並べ方・slots=）
 	B 1 !! A 2
 	A 3 !! B 4
 	A 5 !! C 6

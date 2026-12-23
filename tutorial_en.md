@@ -539,13 +539,13 @@ ELF declarations of their machines.
 ## 13. VLIW: several instructions in one bundle
 
 On VLIW machines, instructions joined with `!!` are packed into one bundle.
-`.vliw` declares the bundle bits, the instruction bits, the template bits and
-the NOP that fills empty slots.
+`.vliw` lists by name the bits of the bundle (`bits=`), the bits of an
+instruction (`insn=`) and the NOP that fills empty slots (`nop=`).
 
 ```
 /* vliw.axx -- a VLIW packing four 8-bit instructions into a 32-bit bundle
 .bits::big::8
-.vliw::32::8::0::0x00
+.vliw::bits=32 insn=8 nop=0x00
 ADD !a :: 0x10|(a&15)
 SUB !a :: 0x20|(a&15)
 ```
@@ -560,8 +560,41 @@ SUB !a :: 0x20|(a&15)
 - A line without `!!` is assembled as one ordinary instruction.
 - `.bits::big::8` makes the output big-endian (the default is little-endian).
 
-Templates (Itanium's EPIC), reordering, nested bundles (Hexagon's duplexes),
-formats per bundle and look-ahead are declarations too; see
+### Bundles with a template (EPIC)
+
+On machines such as Itanium, a "template" field tells which kinds of
+instructions the bundle holds. `template=` gives its bits, and `.epic` gives
+its value for each sequence of kinds.
+
+```
+/* epic.axx -- an EPIC packing three instructions and an 8-bit template into a 32-bit bundle
+.bits::big::8
+.vliw::bits=32 insn=8 template=8 nop=0x00
+.epic::M=1 I=2 Any=M,I
+.epic::M,I::0x01
+.epic::M,M,I::0x02
+.epic::I,Any::0x03::order=1,0
+LD !a :: :: 0x10|(a&15) :: 1
+ADD !a :: :: 0x20|(a&15) :: 2
+```
+
+```
+0000000000000000 epic.s 1         ld 1 !! add 2 // 0x11 0x22 0x00 0x01
+0000000000000004 epic.s 2         ld 1 !! ld 2 !! add 3 // 0x11 0x12 0x23 0x02
+0000000000000008 epic.s 3         add 1 !! ld 2 // 0x12 0x21 0x00 0x03
+```
+
+- The fourth field of a pattern line (`1`, `2`) is the number of the
+  instruction's kind (its index).
+- `.epic::M=1 I=2 Any=M,I` names the indices. A name starts with a capital
+  letter. `Any` stands for either M or I.
+- `.epic::M,I::0x01` says that a bundle of M then I has the template 0x01. It
+  goes into the last byte of the bundle, at the right end.
+- `order=1,0` puts the first instruction in slot 1 and the second in slot 0; in
+  the third bundle the `ld` comes first.
+
+Nested bundles (Hexagon's duplexes), scattered fields, formats per bundle and
+look-ahead are declarations too, such as attributes of `.vliw`; see
 `vliw_epic_generalization_en.md`.
 
 ---

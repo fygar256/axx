@@ -13,9 +13,9 @@
 .elf::data4=abs32
 .elf::data1=abs8
 .elf::extern=abs32
-.vliw::128::32::0::0::var
-.vliwsub::32::8::0x0f000000::0x00ff0000,0x00007f80::sf
-.epic::{1,2,3},{1,2,3}::0xe::sort
+.vliw::bits=128 insn=32 mode=var
+.vliw::nest=1 bits=32 insn=8 template=0x0f000000 slots=0x00ff0000,0x00007f80 func=sf
+.epic::{1,2,3},{1,2,3}::0xe::order=sort
 .reloc::f::f6
 P !a :: :: a :: 1
 F !f :: :: 0xc0|(f&0x3f) :: 2

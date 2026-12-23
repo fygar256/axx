@@ -1,4 +1,4 @@
-/* vliwjunk3.axx -- .vliwsub のスロットのマスクの後ろの `7` と、.vliwreloc の位置の式の後ろの `3`（束の中の
+/* vliwjunk3.axx -- nest= のスロットのマスクの後ろの `7` と、reloc= の位置の式の後ろの `3`（束の中の
 /* リロケーションを作るときに読む）。vliwjunk3.s を -o で組む。
 .bits::little::8
 .elf::machine=164 name=HEXAGON
@@ -7,7 +7,7 @@
 .elftype::abs32::6::4
 .elf::data4=abs32
 .elf::extern=abs32
-.vliw::64::32::0::0
-.vliwsub::16::8::0::0xff,0xff00 7
-.vliwreloc::!!@*4 3
+.vliw::bits=64 insn=32
+.vliw::nest=1 bits=16 insn=8 slots="0xff,0xff00 7"
+.vliw::reloc="!!@*4 3"
 L !a :: a,a>>8,a>>16,a>>24

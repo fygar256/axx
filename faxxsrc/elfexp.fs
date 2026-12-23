@@ -198,15 +198,133 @@ variable xe-done
 : xp-internal? ( da du -- f ) { da du }
   du 0= if false exit then
   da du s" .elfmachine .elfclass .elfrela .elfwidth .elfextern .elfdwarf .elfheader .elfpcguess .elfrelax .elfbuiltin .elfrinfo" word-in? if true exit then
-  da du s" .elfunit .elffield .elfanchor .elfresolve .elfextra .elfdiff .elfencode .elfunaligned .elflink .elfcfiinit .elfcfireg" word-in? ;
+  da du s" .elfunit .elffield .elfanchor .elfresolve .elfextra .elfdiff .elfencode .elfunaligned .elflink .elfcfiinit .elfcfireg .vliwlayout .vliwsub .vliwreloc" word-in? if true exit then
+  da du vsub-level 2 >= ;
 : xp-junk ( k0 n -- a u ) { k0 n }                 \ 欄 k0..n-1 の空でない最初の綴り (無ければ 0 0)
   0 0 { a u }
   n k0 > if n k0 ?do u 0= if i xf trim to u to a then loop then
   a u ;
+
+\ ---- .vliw ----
+\ `.vliw::<名前>=<値> ...` を束の大きさ (.vliw)・欄 (.vliwlayout)・入れ子 (.vliwsub〜)・リロケーション
+\ (.vliwreloc) の内部の行に開く。axx.py の _vliw_expand_row() と同じ規則である。
+: eat-get-or ( ka ku da du -- va vu ) { ka ku da du } ka ku eat-find { r } r 0< if da du else r eat-val then ;
+: xv-level ( a u -- n ) { a u }                    \ 1〜255 の 10 進 (先頭に 0 の無い数)。だめなら 0
+  u 0= u 3 > or if 0 exit then
+  a c@ 48 = if 0 exit then
+  0 u 0 ?do
+    a i + c@ 48 58 within if 10 * a i + c@ 48 - + else drop 1000 leave then
+  loop
+  dup 255 > if drop 0 then ;
+: xv-keys ( -- a u )
+  s" nest" eat-given? if s" nest bits insn template slots func" exit then
+  s" format" eat-given? if s" format bits template slots" exit then
+  s" bits insn template side nop mode first slots reloc pc reltype" ;
+: xv-check ( lv -- ) { lv }
+  eat-n @ 0 ?do
+    i eat-val? i xv-keys eat-word? and { ok }
+    i s" nest" eat-is? lv 0= and if false to ok then
+    i s" pc reltype" eat-word? s" reloc" eat-get nip 0= and if false to ok then
+    ok 0= if i s" .vliw" eat-bad then
+  loop ;
+: xv-nest ( lv -- ) { lv }
+  lv 0= if exit then
+  xp-clear
+  lv 1 = if s" .vliwsub" else s" .vliwsub" lv n>s sconcat then 0 fld!
+  s" bits" eat-get 1 fld!  s" insn" eat-get 2 fld!  s" template" s" 0" eat-get-or 3 fld!
+  s" slots" eat-get 4 fld!  s" func" eat-get 5 fld!
+  store-row ;
+: xv-format ( -- )
+  xp-clear
+  s" .vliwlayout" 0 fld!  s" template" s" 0" eat-get-or 1 fld!  s" slots" eat-get 2 fld!
+  s" format" eat-get 3 fld!  s" bits" eat-get 4 fld!
+  store-row ;
+: xv-nop ( -- a u )                                 \ 引用符は「命令で埋める」の印なので残す
+  s" nop" eat-find { r }
+  r 0< if s" 0" else r eat-tok { ta tu } ta 4 + tu 4 - then ;
+: xv-main? ( -- f )                                 \ 束の大きさの行を出すか
+  eat-n @ 0=
+  s" bits" eat-given? or  s" insn" eat-given? or  s" nop" eat-given? or  s" mode" eat-given? or
+  s" first" eat-given? or  s" side" eat-given? or
+  s" template" eat-given? s" slots" eat-given? 0= and or ;
+: xv-main ( -- )
+  xp-clear
+  s" .vliw" 0 fld!  s" bits" eat-get 1 fld!  s" insn" eat-get 2 fld!
+  s" slots" eat-given? if s" 0" else s" template" s" 0" eat-get-or then 3 fld!
+  xv-nop 4 fld!
+  s" mode" s" fixed" eat-get-or s" ," sconcat s" first" s" high" eat-get-or sconcat
+  s" ," sconcat s" side" s" right" eat-get-or sconcat 5 fld!
+  store-row ;
+: xe-vliw ( -- )
+  1 eat-read-from
+  s" nest" eat-given? if s" nest" eat-get xv-level else 1 then { lv }
+  lv xv-check
+  s" nest" eat-given? if lv xv-nest exit then
+  s" format" eat-given? if xv-format exit then
+  xv-main? if xv-main then
+  s" slots" eat-given? if s" .vliwlayout" s" template" s" 0" eat-get-or s" slots" eat-get xp2 then
+  s" reloc" eat-given? if s" .vliwreloc" s" reloc" eat-get s" pc" eat-get s" reltype" eat-get xp3 then ;
+
+\ ---- .epic ----
+\ 索引の名前 (`.epic::<名前>=<索引>,...`) -> 値 (番地 長さ)。axx.py の _epic_subst()・_epic_expand_row() と同じ。
+2 lazy-om xn-names
+lazy-sb xn-b
+variable xn-depth
+: xn-word? ( c -- f ) { c } c capc? c lowc? or c 48 58 within or c 95 = or ;
+: xn-len ( a u k -- n ) { a u k }                   \ k から始まる名前の長さ (無ければ 0)
+  a k + c@ capc? 0= if 0 exit then
+  k 0> if
+    a k + 1- c@ { p }
+    p xn-word? p 35 = or p 36 = or p 64 = or p 33 = or p 46 = or p 39 = or if 0 exit then
+  then
+  k { e }
+  begin e u < if a e + c@ xn-word? else false then while e 1+ to e repeat
+  e k - ;
+: xn-add ( a u -- ) { a u }                         \ 名前 1 つを値で足す
+  a u xn-names om-find { s }
+  s 0= if a u xn-b sb+ exit then
+  xn-depth @ 0= if s" {" xn-b sb+ then
+  s s@ xn-b sb+
+  xn-depth @ 0= if s" }" xn-b sb+ then ;
+: xn-subst ( a u depth -- a' u' ) xn-depth ! { a u }
+  xn-b sb-clear
+  0 { k }
+  begin k u < while
+    a u k xn-len { l }
+    l if a k + l xn-add  k l + to k else
+      a k + c@ 123 = if 1 xn-depth +! then
+      a k + c@ 125 = if -1 xn-depth +! then
+      a k + 1 xn-b sb+
+      k 1+ to k
+    then
+  repeat
+  xn-b sb$ sdup ;
+: xn-def ( i -- ) { i }
+  i eat-tok { ta tu }
+  tu if ta tu 0 xn-len else 0 then { l }
+  l 0> i eat-val nip 0> and  l tu < if ta l + c@ 61 = else false then and if
+    i eat-val 1 xn-subst hdup ta l xn-names om-put s!
+  else i s" .epic" eat-bad then ;
+: xe-epic ( -- )
+  1 xf nip 0= if
+    2 eat-read-from
+    eat-n @ 0 ?do i xn-def loop
+    exit
+  then
+  3 eat-read-from
+  eat-n @ 0 ?do
+    i eat-val? i s" order format" eat-word? and 0= if i s" .epic" eat-bad then
+  loop
+  xp-clear
+  s" .epic" 0 fld!  1 xf 0 xn-subst 1 fld!  2 xf 2 fld!
+  s" order" eat-get 3 fld!  s" format" eat-get 4 fld!
+  store-row ;
 : store-elf ( -- )
   xf-load
   0 xf { da du }
   da du s" .elf" str=cs if xe-machine exit then
+  da du s" .vliw" str=cs if xe-vliw exit then
+  da du s" .epic" str=cs if xe-epic exit then
   da du xp-internal? if s" .elf" da du 0 0 s" 1" xp3 exit then
   da du s" .elfcfi" str=cs if
     1 xf trim slower { sa su }

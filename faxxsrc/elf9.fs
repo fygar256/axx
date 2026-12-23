@@ -430,7 +430,7 @@ bind trk-remap vliw-remap
 MAXREFS REFSZ * lazy srefs     variable nsr
 MAXSUBF SUBFSZ * lazy ssubfs   variable nssf             \ 深い段の入れ子が積んだ語の中の欄の写し
 variable sr-sw0                                          \ この段の仮のワード位置の始まり (lv << 20)
-create sr-dn 16 allot  variable sr-dnu                   \ この段の宣言の名前 (.vliwsub・.vliwsub2 …)
+create sr-dn 32 allot  variable sr-dnu                   \ この段の宣言の名前 (.vliwsub・.vliwsub2 …)
 : sr-dname ( -- a u ) sr-dn sr-dnu @ ;
 : ssubf@ ( i -- addr ) SUBFSZ * ssubfs + ;
 MAXH HSZ * lazy shints         MAXH QB * lazy shintq     variable nsh
@@ -815,8 +815,7 @@ variable pr-same
 : sub-relocs-impl ( wq base0 -- ok ) { wq base0 }
   base0 sr-base !  false sr-err !
   sb-lv @ 20 lshift sr-sw0 !
-  s" .vliwsub" sr-dn swap move  8 sr-dnu !
-  sb-lv @ 1 > if sb-lv @ n>s { da du } da sr-dn 8 + du move  8 du + sr-dnu ! then
+  sb-lv @ 1 max nest-name { da du } da sr-dn du move  du sr-dnu !
   sr-take
   nsr @ 0= nssf @ 0= and if true exit then
   nsubf @ sr-sf0 !  nrefs @ sr-rf0 !  nhints @ sr-hk0 !  ndbreaks @ sr-br0 !

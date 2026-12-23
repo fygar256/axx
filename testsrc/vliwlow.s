@@ -1,4 +1,4 @@
-; vliwlow.s -- vliwlow.axx（負の命令ビット数と束の途中の停止）
+; vliwlow.s -- vliwlow.axx（first=low と束の途中の停止）
         ld 1 !! add 2 !! add 3                 ; MII（停止なし）
         ld 1 !! add 2 !! add 3 !!!!            ; 束の最後の停止
         ld 1 !! add 2 !!!! add 3 !!!!          ; MI;;I（!!!! の後ろに命令が続く）

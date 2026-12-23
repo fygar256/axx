@@ -16,8 +16,8 @@
 .elf::pcguess=1
 .setsym::R1::1
 .setsym::R2::2
-.vliw::128::32::0::0x7f000000
-.vliwsub::32::16::0::0xffff0000,0x0000ffff
+.vliw::bits=128 insn=32 nop=0x7f000000
+.vliw::nest=1 bits=32 insn=16 slots=0xffff0000,0x0000ffff
 .epic::{1,2},{1,2}::0
 AD a,b::0x01,0x80,a<<4|b,0
 CALL !a::0x03,0x80,(a-$$),(a-$$)>>8

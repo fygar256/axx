@@ -2,6 +2,6 @@
 /* パケットに 16 ビットの命令を詰め、境目をまたぐ束の前を NOP の命令（!!# と !!! を混ぜる）で埋める。
 /* vliwwordp.s で組む。
 .bits::16
-.vliw::64::16::0::"nop"::pack
+.vliw::bits=64 insn=16 mode=pack nop="nop"
 NOP :: :: 0x7700|(!!#<<4)|!!!
 A !a :: :: a

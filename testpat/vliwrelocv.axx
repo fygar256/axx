@@ -1,4 +1,4 @@
-/* vliwrelocv.axx -- var の組み方の束に .vliwreloc の式の位置（束の番地＋命令の番号 × 4）と PC の基点 offset、
+/* vliwrelocv.axx -- var の組み方の束に reloc= の式の位置（束の番地＋命令の番号 × 4）と PC の基点 offset、
 /* 型を選ぶ関数を付ける（REL）。加数は束の中の命令の欄へ書き戻す。型の番号はテスト用。vliwrelpos.s で組む。
 .bits::8
 .elf::machine=164 name=HEXAGON
@@ -17,8 +17,8 @@
 .setsym::R2::2
 .setsym::R3::3
 .setsym::R4::4
-.vliw::128::32::0::0::var
-.vliwreloc::!!@*4::offset::slotty
+.vliw::bits=128 insn=32 mode=var
+.vliw::reloc=!!@*4 pc=offset reltype=slotty
 .func slotty(t, k)
 .return t + 16 * k
 .endfunc

@@ -118,7 +118,7 @@ _VLIW_NO_VLIW_MSG = (" error - '!!' separates VLIW slots, but the pattern file "
 _VLIW_BADSUB_MSG = (" error - a nested bundle separator is written '!!&' (level 1) or "
                     "'!!&(n)' (level n, 1 to 255).")
 _VLIW_NO_SUB_MSG = (" error - '!!&' joins the instructions of a nested bundle, but the "
-                    "pattern file has no .vliwsub.")
+                    "pattern file has no .vliw::nest=1.")
 # caxx.c の VLIW_DIR_SLOT_MSG と同じ文面。
 _VLIW_DIR_SLOT_MSG = (" error - directives (e.g. .section/.endsection/.INCLUDE) "
                       "are not allowed inside VLIW slots (the packet's PC has not "
@@ -382,6 +382,17 @@ def _pat_dir_line_invariant(i):
 # （caxx.c の VLIW_MAXLEVEL）。
 _VLIWSUB_NAMES = ('.vliwsub',) + tuple(f'.vliwsub{k}' for k in range(2, 256))
 
+def _vliw_dname(name):
+    """内部の VLIW の行の名前の、パターンファイルでの書き方（診断用。caxx.c の vliw_dname()）。"""
+    if name == '.vliwlayout':
+        return '.vliw::slots'
+    if name == '.vliwreloc':
+        return '.vliw::reloc'
+    if name[:8] == '.vliwsub':
+        return f'.vliw::nest={name[8:] or 1}'
+    return name
+
+
 _HOIST_FIELD_OF = {'.bits': 'bits', '.padding': 'padding', '.symbolc': 'symbolc',
                    '.vliw': 'vliw', '.vliwlayout': 'vliw', '.vliwreloc': 'vliw'}
 _HOIST_FIELD_OF.update((n, 'vliw') for n in _VLIWSUB_NAMES)
@@ -459,7 +470,7 @@ def _vliw_pre_ok(i):
     if name == '.vliw':
         f4 = f[4].strip(' \t')
         return (all(num(f[k]) for k in (1, 2, 3)) and (f4[:1] == '"' or bool(num(f[4])))
-                and all('A' <= c <= 'Z' or 'a' <= c <= 'z' for c in f[5].strip(' \t')))
+                and all('A' <= c <= 'Z' or 'a' <= c <= 'z' or c == ',' for c in f[5].strip(' \t')))
     if name == '.vliwlayout':
         return all(num(f[k]) for k in (1, 2, 3, 4))
     if name in _VLIWSUB_NAMES:
@@ -545,9 +556,9 @@ def _unordered_key(i):
     if name == '.vliwlayout' and len(i) > 3 and _layout_num_text(i[3]) not in ('', '0'):
         # 番号つきの `.vliwlayout` は番号ごとに別の定義（数で書いた番号は値で比べる）。
         t = _layout_num_text(i[3])
-        return f'.vliwlayout {t}', f"'.vliwlayout' number {t}"
+        return f'.vliwlayout {t}', f"'.vliw::format={t}'"
     if name in _UNORDERED_FIRST and name != '.unordered':
-        return name, f"'{name}'"
+        return name, f"'{_vliw_dname(name)}'"
     # `.epic` の行は表の項目なので、中身の違う行がいくつあってもよい。
     return None, None
 
@@ -5016,9 +5027,9 @@ class DirectiveProcessor:
         第 5 欄は fixed（既定）・var・pack。
         """
         st = self.state
-        if len(i) < 5:
-            st.diag(f" error - .vliw directive requires 4 parameters (vliwbits, vliwinstbits, vliwtemplatebits, nop_value), got {len(i) - 1}", set_error=True)
-            return False
+        if not i[1].strip(' \t') or not i[2].strip(' \t'):
+            st.diag(" error - .vliw: bits= and insn= are required.", set_error=True)
+            return True
         noptext = ''
         f4 = i[4].strip(' \t')
         if f4[:1] == '"':
@@ -5033,11 +5044,19 @@ class DirectiveProcessor:
             if len(noptext.encode('utf-8', 'surrogateescape')) >= 256:
                 st.diag(" error - .vliw: the NOP instruction is too long (at most 255 characters).", set_error=True)
                 return True
-        mode = StringUtils.upper(i[5].strip(' \t')) if len(i) > 5 else ''
-        if mode not in ('', 'FIXED', 'VAR', 'PACK'):
-            st.diag(f" error - .vliw: the mode must be fixed, var or pack, got '{i[5].strip(' ' + chr(9))}'.", set_error=True)
+        # 第 5 欄は「組み方,スロット 0 の側,テンプレートの側」（_vliw_expand_row()）。
+        mode0, first0, side0 = (f.strip(' \t') for f in i[5].rsplit(',', 2))
+        mode, first, side = mode0.lower(), first0.lower(), side0.lower()
+        if mode not in ('fixed', 'var', 'pack'):
+            st.diag(f" error - .vliw: the mode must be fixed, var or pack, got '{mode0}'.", set_error=True)
             return True
-        mode = mode.lower() or 'fixed'
+        if first not in ('high', 'low'):
+            st.diag(f" error - .vliw: first= must be high or low, got '{first0}'.", set_error=True)
+            return True
+        if side not in ('right', 'left'):
+            st.diag(f" error - .vliw: side= must be right or left, got '{side0}'.", set_error=True)
+            return True
+        lowfirst, left = first == 'low', side == 'left'
         vs = []
         for k, after in ((1, 'the bundle bits'), (2, 'the instruction bits'), (3, 'the template bits')):
             v, _ix, bad = self._vexpr('.vliw', after, i[k])
@@ -5068,33 +5087,34 @@ class DirectiveProcessor:
         if v4.bit_length() > VLIW_MAXBITS:
             st.diag(f" error - .vliw: the nop value has more than {VLIW_MAXBITS} bits.", set_error=True)
             return True
-        if not (-8192 <= b <= 8192):
-            st.diag(" error - .vliw: vliwbits is out of range (must be -8192..8192).", set_error=True)
+        if not (0 <= b <= 8192):
+            st.diag(" error - .vliw: bits= is out of range (must be 0..8192).", set_error=True)
             return True
-        if not (-8192 <= n <= 8192):
+        if not (0 <= n <= 8192):
             # 値そのものを示す（以前は下位 64 ビットを符号付きで読んだので 0xffffffffffffffff が
             # 「-1 は範囲外」と出た）。caxx.c の dir_vliwp()、Faxx の .vliw の宣言と同じ。
-            st.diag(f" error - .vliw: vliwinstbits {n} is out of range "
-                    f"(must be -8192..8192).", set_error=True)
+            st.diag(f" error - .vliw: insn={n} is out of range "
+                    f"(must be 0..8192).", set_error=True)
             return True
-        # 負の命令のビット数は、スロット 0 を下位に置く（fixed だけ）。
-        lowfirst = n < 0
-        n = abs(n)
-        if not (-8192 <= t <= 8192):
-            st.diag(" error - .vliw: vliwtemplatebits is out of range (must be -8192..8192).", set_error=True)
+        if not (0 <= t <= 8192):
+            st.diag(" error - .vliw: template= is out of range (must be 0..8192).", set_error=True)
             return True
         if mode != 'fixed':
             # テンプレートはバンドルの前（負）か後ろ（正）に置くバイトの語なので、8 の倍数。
             if t % 8:
-                st.diag(" error - .vliw: the var and pack modes need vliwtemplatebits "
+                st.diag(" error - .vliw: the var and pack modes need template= "
                         "that is a multiple of 8.", set_error=True)
                 return True
-            if b <= 0 or b % 8 or n <= 0 or n % 8 or lowfirst:
-                st.diag(" error - .vliw: the var and pack modes need vliwbits and vliwinstbits "
+            if lowfirst:
+                st.diag(" error - .vliw: first=low works only in the fixed mode.", set_error=True)
+                return True
+            if b <= 0 or b % 8 or n <= 0 or n % 8:
+                st.diag(" error - .vliw: the var and pack modes need bits= and insn= "
                         "that are positive multiples of 8.", set_error=True)
                 return True
         vl = st.vliw
-        vl.bits, vl.instbits, vl.templatebits, vl.flag = b, n, t, True
+        # 組む側では、テンプレートを左端（命令の前）に置くことを負のビット数で表す。
+        vl.bits, vl.instbits, vl.templatebits, vl.flag = b, n, -t if left else t, True
         vl.nop = [(v4 >> (8 * k)) & 0xff for k in range((n + 7) // 8)]
         vl.nopv = v4
         vl.mode, vl.noptext, vl.lowfirst = mode, noptext, lowfirst
@@ -5172,32 +5192,33 @@ class DirectiveProcessor:
         """
         st = self.state
         num = bits = 0
+        what = '.vliw::format' if i[3].strip(' \t') else '.vliw::slots'
         try:
             if len(i) > 3 and i[3].strip(' \t'):
-                v, _ix, bad = self._vexpr('.vliwlayout', 'the number', i[3])
+                v, _ix, bad = self._vexpr(what, 'the number', i[3])
                 if bad:
                     return True
                 num = int(v)
             if len(i) > 4 and i[4].strip(' \t'):
-                v, _ix, bad = self._vexpr('.vliwlayout', 'the bundle bits', i[4])
+                v, _ix, bad = self._vexpr(what, 'the bundle bits', i[4])
                 if bad:
                     return True
                 bits = int(v)
                 if not 1 <= bits <= VLIW_MAXBITS:
-                    st.diag(f" error - .vliwlayout: the bundle bits must be 1 to {VLIW_MAXBITS}.", set_error=True)
+                    st.diag(f" error - {what}: the bundle bits must be 1 to {VLIW_MAXBITS}.", set_error=True)
                     return True
         except (OverflowError, ValueError):
-            st.diag(" error - .vliwlayout: non-finite parameter value.", set_error=True)
+            st.diag(f" error - {what}: non-finite parameter value.", set_error=True)
             return True
         if not 0 <= num <= 255:
-            st.diag(" error - .vliwlayout: the number must be 0 to 255.", set_error=True)
+            st.diag(f" error - {what}: the number must be 0 to 255.", set_error=True)
             return True
-        r = self._vliw_masks('.vliwlayout', i[1] if len(i) > 1 else '',
+        r = self._vliw_masks(what, i[1] if len(i) > 1 else '',
                              i[2] if len(i) > 2 else '', None)
         if r is None:
             return True
         if bits and max([r[0]] + r[1]).bit_length() > bits:
-            st.diag(" error - .vliwlayout: a mask has bits beyond the bundle bits.", set_error=True)
+            st.diag(f" error - {what}: a mask has bits beyond the bundle bits.", set_error=True)
             return True
         if num:
             st.vliw.layouts[num] = (r[0], tuple(r[1]), bits)
@@ -5222,10 +5243,10 @@ class DirectiveProcessor:
             return True
         word = pos.lower() == 'word'
         if base not in ('', 'bundle', 'offset'):
-            st.diag(f" error - .vliwreloc: the PC base must be bundle or offset, got '{base0}'.", set_error=True)
+            st.diag(f" error - .vliw::reloc: the PC base must be bundle or offset, got '{base0}'.", set_error=True)
             return True
         if fn and not ('a' <= fn[0] <= 'z' and all('a' <= c <= 'z' or '0' <= c <= '9' or c == '_' for c in fn)):
-            st.diag(f" error - .vliwreloc: the function must be a name, got '{fn}'.", set_error=True)
+            st.diag(f" error - .vliw::reloc: the function must be a name, got '{fn}'.", set_error=True)
             return True
         st.vliw.reloc = ('word' if word else pos, base or ('offset' if word else 'bundle'), fn)
         return True
@@ -5238,10 +5259,10 @@ class DirectiveProcessor:
         関数を書けば、組んだ値を (値, !!#, !!!) で渡し、返った語の並びを出す。caxx.c の dir_vliwsub() と同じ。
         """
         st = self.state
-        name = i[0]
-        level = int(name[8:]) if len(name) > 8 else 1
+        level = int(i[0][8:]) if len(i[0]) > 8 else 1
+        name = _vliw_dname(i[0])
         if len(i) < 5 or not i[4].strip(' \t'):
-            st.diag(f" error - {name} needs bits, instruction bits, a template mask and slot masks.",
+            st.diag(f" error - {name} needs bits=, insn= and slots=.",
                     set_error=True)
             return True
         try:
@@ -5358,14 +5379,14 @@ class DirectiveProcessor:
         f4 = i[4].strip(' \t') if len(i) > 4 else ''
         if f4:
             try:
-                v, _ix, bad = self._vexpr('.epic', 'the layout number', f4)
+                v, _ix, bad = self._vexpr('.epic', 'the format number', f4)
                 if bad:
                     return False
                 num = int(v)
             except (OverflowError, ValueError):
                 num = -1
             if not 0 <= num <= 255:
-                self.state.diag(" error - .epic: the layout number must be 0 to 255.", set_error=True)
+                self.state.diag(" error - .epic: the format number must be 0 to 255.", set_error=True)
                 return False
         ent = [idxs, i[2], stops, order, num]
         if ent not in self.state.vliw.slotset:
@@ -6364,7 +6385,7 @@ _ELF_INTERNAL = frozenset((
     '.elfmachine', '.elfclass', '.elfrela', '.elfwidth', '.elfextern', '.elfdwarf', '.elfheader',
     '.elfpcguess', '.elfrelax', '.elfbuiltin', '.elfrinfo', '.elfunit', '.elffield', '.elfanchor',
     '.elfresolve', '.elfextra', '.elfdiff', '.elfencode', '.elfunaligned', '.elflink',
-    '.elfcfiinit', '.elfcfireg'))
+    '.elfcfiinit', '.elfcfireg', '.vliwlayout', '.vliwreloc') + _VLIWSUB_NAMES)
 
 
 def _elf_attrs(fields):
@@ -6399,6 +6420,107 @@ def _elf_attr_field(row):
         if 'a' <= c <= 'z' or 'A' <= c <= 'Z':
             return k
     return 6
+
+
+_VLIW_NEST_KEYS = ('nest', 'bits', 'insn', 'template', 'slots', 'func')
+_VLIW_FORMAT_KEYS = ('format', 'bits', 'template', 'slots')
+_VLIW_MAIN_KEYS = ('bits', 'insn', 'template', 'side', 'nop', 'mode', 'first', 'slots',
+                   'reloc', 'pc', 'reltype')
+
+
+def _vliw_expand_row(row):
+    """`.vliw::<名前>=<値> ...` を、束の大きさ（`.vliw`）・欄（`.vliwlayout`）・入れ子（`.vliwsub`〜）・
+    リロケーション（`.vliwreloc`）の内部の行に開く。
+
+    `nest=` があれば入れ子の形、`format=` があれば番号つきの形式。知らない性質は `.elf` の行に残し、
+    elf_processing() が誤りにする。caxx.c の vliw_expand_row()、faxx の xv-vliw と同じ規則である。
+    """
+    out = []
+
+    def put(*f):
+        out.append((list(f) + [''] * 6)[:6])
+
+    attrs = _elf_attrs(row[1:])
+    g = {k: v for _t, k, v in attrs if v is not None}
+    for tok, k, v in attrs:
+        if k == 'nop' and v is not None:
+            g[k] = tok.partition('=')[2]        # 引用符は「命令で埋める」の印なので残す
+    lv = g.get('nest', '1')
+    if not (re.fullmatch('[1-9][0-9]{0,2}', lv) and int(lv) <= 255):
+        lv = ''
+    keys = _VLIW_NEST_KEYS if 'nest' in g else _VLIW_FORMAT_KEYS if 'format' in g else _VLIW_MAIN_KEYS
+    for tok, k, v in attrs:
+        if (v is None or k not in keys or (k == 'nest' and not lv)
+                or (k in ('pc', 'reltype') and not g.get('reloc'))):
+            put('.elf', '.vliw', tok)
+    if 'nest' in g:
+        if lv:
+            put('.vliwsub' if lv == '1' else '.vliwsub' + lv, g.get('bits', ''), g.get('insn', ''),
+                g.get('template', '0'), g.get('slots', ''), g.get('func', ''))
+        return out
+    if 'format' in g:
+        put('.vliwlayout', g.get('template', '0'), g.get('slots', ''), g['format'], g.get('bits', ''))
+        return out
+    if not attrs or any(k in g for k in ('bits', 'insn', 'nop', 'mode', 'first', 'side')) or ('template' in g and 'slots' not in g):
+        put('.vliw', g.get('bits', ''), g.get('insn', ''), '0' if 'slots' in g else g.get('template', '0'),
+            g.get('nop', '0'), ','.join((g.get('mode', 'fixed'), g.get('first', 'high'), g.get('side', 'right'))))
+    if 'slots' in g:
+        put('.vliwlayout', g.get('template', '0'), g['slots'])
+    if 'reloc' in g:
+        put('.vliwreloc', g['reloc'], g.get('pc', ''), g.get('reltype', ''))
+    return out
+
+
+def _epic_name_at(s, k):
+    """s の k から始まる索引の名前（大文字で始まる英数字と `_`。前が語や `#` などなら名前ではない）。無ければ ''。"""
+    if not 'A' <= s[k] <= 'Z' or (k and (s[k - 1].isascii() and s[k - 1].isalnum() or s[k - 1] in "_#$@!.'")):
+        return ''
+    e = k
+    while e < len(s) and s[e].isascii() and (s[e].isalnum() or s[e] == '_'):
+        e += 1
+    return s[k:e]
+
+
+def _epic_subst(s, names, depth=0):
+    """索引の並びの中の、`.epic::<名前>=...` で決めた名前を集合に置き換える（`{ }` の中では並びのまま）。"""
+    out = []
+    k = 0
+    while k < len(s):
+        nm = _epic_name_at(s, k)
+        if nm:
+            v = names.get(nm)
+            out.append(nm if v is None else v if depth else '{' + v + '}')
+            k += len(nm)
+            continue
+        depth += (s[k] == '{') - (s[k] == '}')
+        out.append(s[k])
+        k += 1
+    return ''.join(out)
+
+
+def _epic_expand_row(row, names):
+    """`.epic::<名前>=<索引>,... ...` は索引の名前を names に覚え、表の行は名前を開いて `order=`・`format=` を
+    第 3・4 欄に置く。caxx.c の epic_expand_row()、faxx の xv-epic と同じ規則である。"""
+    out = []
+
+    def bad(tok):
+        out.append(['.elf', '.epic', tok, '', '', ''])
+
+    if row[1] == '':
+        for tok, _k, v in _elf_attrs(row[2:]):
+            nm = _epic_name_at(tok, 0)
+            if nm and v and tok[len(nm):len(nm) + 1] == '=':
+                names[nm] = _epic_subst(v, names, 1)
+            else:
+                bad(tok)
+        return out
+    attrs = _elf_attrs(row[3:])
+    g = {k: v for _t, k, v in attrs if v is not None}
+    for tok, k, v in attrs:
+        if v is None or k not in ('order', 'format'):
+            bad(tok)
+    out.append(['.epic', _epic_subst(row[1], names), row[2], g.get('order', ''), g.get('format', ''), ''])
+    return out
 
 
 def _elf_expand_row(row):
@@ -7261,6 +7383,7 @@ class PatternFileReader:
         self.subs = {}
         self.funcs = {}
         self.lets = []
+        self.epic_names = {}
 
     def readpat(self, fn, base_dir=None, _depth=0, _chain=None):
         """パターンファイル 1 つを読み、パターン行の表を返す。
@@ -7290,6 +7413,7 @@ class PatternFileReader:
             self.subs = {}
             self.funcs = {}
             self.lets = []
+            self.epic_names = {}
         try:
             with open(fn, "rt", encoding="utf-8", errors="surrogateescape") as f:
                 raw_lines = f.readlines()
@@ -7370,7 +7494,11 @@ class PatternFileReader:
                      f"(extra fields ignored): {l[6:]!r}", set_error=False)
             # 2 欄なら 2 つ目は binary_list（第 3 欄）。
             row = [l[0], '', l[1], '', '', ''] if len(l) == 2 else (l + [''] * 6)[:6]
-            if row[0] in _ELF_COMPACT or row[0] in _ELF_INTERNAL:
+            if row[0] == '.vliw':
+                w.extend(_vliw_expand_row(row))
+            elif row[0] == '.epic':
+                w.extend(_epic_expand_row(row, self.epic_names))
+            elif row[0] in _ELF_COMPACT or row[0] in _ELF_INTERNAL:
                 w.extend(_elf_expand_row(row))
             else:
                 w.append(row)
@@ -9970,7 +10098,7 @@ class VLIWProcessor:
                     st.diag(" error - No vliw instruction-set defined.", set_error=True)
                     return False
                 if k[4]:
-                    st.diag(" error - VLIW: the .vliwlayout number of .epic works only in the fixed mode "
+                    st.diag(" error - VLIW: format= of .epic works only in the fixed mode "
                             "and in nested bundles.", set_error=True)
                     return False
                 x = self._epic_template(k, opv)
@@ -9982,7 +10110,7 @@ class VLIWProcessor:
                     objs = self._reorder(objs, perm)
                 u = st.bts
                 if abs(vl.templatebits) % u:
-                    st.diag(f" error - .vliw: the var and pack modes need vliwtemplatebits that is "
+                    st.diag(f" error - .vliw: the var and pack modes need template= that is "
                             f"a multiple of the word bits ({u}).", set_error=True)
                     return False
                 tb = abs(vl.templatebits) // u
@@ -9992,7 +10120,7 @@ class VLIWProcessor:
         vbits = abs(vl.bits)
         tbits = abs(vl.templatebits)
         if vl.instbits == 0:
-            st.diag(" error - vliwinstbits is zero; cannot compute instruction slots.", set_error=True)
+            st.diag(" error - .vliw: insn= is zero; cannot compute instruction slots.", set_error=True)
             return False
         idxlst = [int(v) for v in idxlst]
         if has_t:
@@ -10005,11 +10133,11 @@ class VLIWProcessor:
         # 束の形式: 当たった `.epic` の番号の `.vliwlayout`（0 なら番号のない `.vliwlayout`、無ければ `.vliw` の並び）。
         lay = vl.layout(k[4])
         if k[4] and lay is None:
-            st.diag(f" error - VLIW: no .vliwlayout numbered {k[4]}.", set_error=True)
+            st.diag(f" error - VLIW: no .vliw::format={k[4]}.", set_error=True)
             return False
         # 形式のマスクは束のビット数の中（外のビットを黙って捨てない。caxx.c の vliwprocess()）。
         if lay is not None and max((lay[0],) + tuple(lay[1])).bit_length() > (lay[2] or vbits):
-            st.diag(" error - .vliwlayout: a mask has bits beyond the bundle bits.", set_error=True)
+            st.diag(" error - .vliw::slots: a mask has bits beyond the bundle bits.", set_error=True)
             return False
         x = self._epic_template(k, opv)
         layout = lay is not None
@@ -10025,7 +10153,7 @@ class VLIWProcessor:
         ibyte = _vw(vl.instbits, u)
         noi = len(lsmasks) if layout else (vbits - tbits) // vl.instbits
         if layout and any(bin(m).count('1') > vl.instbits for m in lsmasks):
-            st.diag(f" error - .vliwlayout: a slot mask must have 1 to {vl.instbits} bits set "
+            st.diag(f" error - .vliw::slots: a slot mask must have 1 to {vl.instbits} bits set "
                     f"(the instruction bits).", set_error=True)
             return False
         # `.vliwlayout` のスロット k の幅はマスクの立っているビットの数、バイト数は (幅 + 7) ÷ 8。
@@ -10040,9 +10168,9 @@ class VLIWProcessor:
         if perm != list(range(len(objs))):
             objs = self._reorder(objs, perm)
         if noi <= 0:
-            st.diag(f" error - .vliw: vliwtemplatebits ({vl.templatebits}) "
+            st.diag(f" error - .vliw: template= ({abs(vl.templatebits)}) "
                     f"leaves no room for instruction slots in a {vbits}-bit packet "
-                    f"(vliwinstbits={vl.instbits}).", set_error=True)
+                    f"(insn={vl.instbits}).", set_error=True)
             return False
         values = [m for j in objs for m in j]
         target_len = offs[-1] if layout else ibyte * noi
@@ -10058,7 +10186,7 @@ class VLIWProcessor:
                 end += len(o)
                 if end not in offs:
                     st.diag(f" error - VLIW: an instruction of {len(o)} byte(s) does not end on a "
-                            f"slot boundary of the .vliwlayout bundle.", set_error=True)
+                            f"slot boundary of the slots= bundle.", set_error=True)
                     return False
             s0 = offs.index(len(values))
             pad = self._vliw_nops(noi - s0, len(objs), len(objs) + noi - s0, lineassemble2_func,
@@ -10138,7 +10266,7 @@ class VLIWProcessor:
             return _VBundle(offs, sizes, masks, widths, nb, False, list(range(len(offs))), False, '')
         pos, base, fn = decl
         if fn and fn not in st.func_defs:
-            st.diag(f" error - .vliwreloc: no function named '{fn}'.", set_error=True)
+            st.diag(f" error - .vliw::reloc: no function named '{fn}'.", set_error=True)
             return None
         deltas = None
         if pos != 'word':
@@ -10152,13 +10280,13 @@ class VLIWProcessor:
                     vl.pos = vl.slot = k
                     st.expr_missing = False
                     x, idx = self.expr_eval.expression_pat(pos, 0)
-                    if k == 0 and (_pat_missing(st, '.vliwreloc', pos)
-                                   or _pat_trailing(st, '.vliwreloc', 'the position', pos, idx)):
+                    if k == 0 and (_pat_missing(st, '.vliw::reloc', pos)
+                                   or _pat_trailing(st, '.vliw::reloc', 'the position', pos, idx)):
                         bad = True
                         break
                     deltas.append(int(x))
             except (OverflowError, ValueError):
-                st.diag(" error - .vliwreloc: non-finite position.", set_error=True)
+                st.diag(" error - .vliw::reloc: non-finite position.", set_error=True)
                 return None
             finally:
                 vl.pos, vl.pos_used, vl.slot = saved
@@ -10279,7 +10407,7 @@ class VLIWProcessor:
         # 大きさは u ビット（.bits）のワードで数える。
         u = st.bts
         if vl.bits % u or vl.instbits % u:
-            st.diag(f" error - .vliw: the var and pack modes need vliwbits and vliwinstbits that are "
+            st.diag(f" error - .vliw: the var and pack modes need bits= and insn= that are "
                     f"multiples of the word bits ({u}).", set_error=True)
             return False
         fp = vl.bits // u
@@ -12724,7 +12852,7 @@ class _LineRelocs:
         b = vb.wmap(k, self.bts, self.little)
         if b is None:
             if not quiet:
-                self.st.diag(f" error - .vliwreloc: slot {k} of the bundle does not lie on whole words, "
+                self.st.diag(f" error - .vliw::reloc: slot {k} of the bundle does not lie on whole words, "
                              f"so 'word' cannot place a relocation in it.", set_error=True)
             return w * self.bpw
         return (b + w - vb.offs[k]) * self.bpw
@@ -12759,7 +12887,7 @@ class _LineRelocs:
         if vb is not None and w is not None:
             k = vb.slot_of(w)
             if vb.fn:
-                r = self.asm._elf_call_func('.vliwreloc', vb.fn, [rtype, k])
+                r = self.asm._elf_call_func('.vliw::reloc', vb.fn, [rtype, k])
                 if r is not None:
                     rtype = r
             if wmask is not None and not vb.word and not self.is_rela:
@@ -12778,7 +12906,7 @@ class _LineRelocs:
         lv0 = (vb.masks[k], vb.widths[k], vb.nb, vb.deltas[k])
         nw = sub.levels[0][2] if sub is not None else max(1, nbytes // self.bpw)
         if d < 0 or d + nw > vb.sizes[k]:
-            self.st.diag(f" error - .vliwreloc: a relocated field crosses slot {k} of the bundle, so REL "
+            self.st.diag(f" error - .vliw::reloc: a relocated field crosses slot {k} of the bundle, so REL "
                          f"cannot write its addend back.", set_error=True)
             return None
         if sub is not None:
@@ -13473,9 +13601,9 @@ class Assembler:
         decl = vl.sub_decl(level)
         if decl is None:
             st.diag(f" error - '{_sub_sep_text(level)}' joins the instructions of a nested bundle of "
-                    f"level {level}, but the pattern file has no .vliwsub{level}.", set_error=True)
+                    f"level {level}, but the pattern file has no .vliw::nest={level}.", set_error=True)
             return 0, [], False, idx
-        dname = '.vliwsub' if level == 1 else f'.vliwsub{level}'
+        dname = f'.vliw::nest={level}'
         bits, n, tm, sms, fn = decl
         e = st.elf
         trk = bool(e.objfile and st.relax.pas == 2)
@@ -13513,15 +13641,15 @@ class Assembler:
                 if k[4]:
                     lay = vl.layouts.get(k[4])
                     if lay is None:
-                        st.diag(f" error - VLIW: no .vliwlayout numbered {k[4]}.", set_error=True)
+                        st.diag(f" error - VLIW: no .vliw::format={k[4]}.", set_error=True)
                         return 0, [], False, idx
                     lb = lay[2] or decl[0]
                     if lb > 256 or max((lay[0],) + lay[1]).bit_length() > lb:
-                        st.diag(f" error - VLIW: the .vliwlayout numbered {k[4]} does not fit a nested bundle "
+                        st.diag(f" error - VLIW: .vliw::format={k[4]} does not fit a nested bundle "
                                 f"of {dname} (at most 256 bits and the masks within the bits).", set_error=True)
                         return 0, [], False, idx
                     if any(bin(m).count('1') > n for m in lay[1]):
-                        st.diag(f" error - VLIW: a slot mask of the .vliwlayout numbered {k[4]} must have "
+                        st.diag(f" error - VLIW: a slot mask of .vliw::format={k[4]} must have "
                                 f"1 to {n} bits set (the instruction bits of {dname}).", set_error=True)
                         return 0, [], False, idx
                     bits, tm, sms = lb, lay[0], lay[1]
@@ -13628,7 +13756,7 @@ class Assembler:
         st = self.state
         e = st.elf
         bits, n, tm, sms, fn = decl
-        dname = '.vliwsub' if level == 1 else f'.vliwsub{level}'
+        dname = f'.vliw::nest={level}'
         sw0 = level << 20
 
         def _virt(k):
@@ -13821,7 +13949,7 @@ class Assembler:
         little = st.endian == 'little'
         bpw = max(1, (u + 7) // 8)
         nb = _vw(bits, u)
-        dname = '.vliwsub' if level == 1 else f'.vliwsub{level}'
+        dname = f'.vliw::nest={level}'
         f = st.func_defs.get(fn)
         gpost = st.mini_globals
         base = [int(v) & wm for v in out]

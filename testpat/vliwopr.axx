@@ -3,9 +3,9 @@
 /* いない命令を読むので束を組み直す）。入れ子の中では、Y は 0 番目の、Z は 1 番目の命令の a を読む（Z が前に
 /* あれば入れ子を組み直す）。入れ子は索引の小さい順（Y・Z が X より前）。G は範囲の外を読む誤り。
 /* vliwopr.s・vliwopr_err.s で組む。
-.vliw::64::16::0::0::var
-.vliwsub::16::8::0::0xff00,0x00ff
-.epic::{1,2},{1,2}::0::sort
+.vliw::bits=64 insn=16 mode=var
+.vliw::nest=1 bits=16 insn=8 slots=0xff00,0x00ff
+.epic::{1,2},{1,2}::0::order=sort
 L !a :: :: a,0
 P !b :: :: b,a[0]
 F !c :: :: c,a[2]

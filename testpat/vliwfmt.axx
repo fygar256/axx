@@ -1,19 +1,19 @@
-/* vliwfmt.axx -- 束ごとの形式（4.1・4.2 節）。番号つきの .vliwlayout を .epic の第 4 欄の番号で選ぶ。外の束は命令の
-/* 数で形式 1（スロット 2 つ）・2（4 つ）・3（32 ビットの束）に、入れ子の束は形式 4（.vliwsub のマスクの代わり）にする。
+/* vliwfmt.axx -- 束ごとの形式（4.1・4.2 節）。format= の形式を .epic の format= の番号で選ぶ。外の束は命令の
+/* 数で形式 1（スロット 2 つ）・2（4 つ）・3（32 ビットの束）に、入れ子の束は形式 4（nest= のマスクの代わり）にする。
 /* vliwfmt.s で組む。
 .bits::little::8
-.vliw::64::32::0::0
-.vliwlayout::0xf::0xfffffff0,0xffffffff00000000::1
-.vliwlayout::0xf::0xff0,0xff000,0xff00000,0xffffffff00000000::2
-.vliwlayout::0xff::0xffffff00::3::32
-.vliwlayout::0xf0000000::0x0ffff000,0x00000fff::4
-.vliwsub::32::16::0xff000000::0xfff000,0xfff
-.epic::0,0::0x1::::1
-.epic::0,0,0,0::0x2::::2
-.epic::0,0,0::0x5::2,1,0::2
-.epic::0::0x33::::3
+.vliw::bits=64 insn=32
+.vliw::format=1 template=0xf slots=0xfffffff0,0xffffffff00000000
+.vliw::format=2 template=0xf slots=0xff0,0xff000,0xff00000,0xffffffff00000000
+.vliw::format=3 bits=32 template=0xff slots=0xffffff00
+.vliw::format=4 template=0xf0000000 slots=0x0ffff000,0x00000fff
+.vliw::nest=1 bits=32 insn=16 template=0xff000000 slots=0xfff000,0xfff
+.epic::0,0::0x1::format=1
+.epic::0,0,0,0::0x2::format=2
+.epic::0,0,0::0x5::order=2,1,0 format=2
+.epic::0::0x33::format=3
 .epic::5,5::0x77
-.epic::6,{5,6}::0x9::::4
+.epic::6,{5,6}::0x9::format=4
 W !a :: a,a>>8,a>>16,a>>24
 B !a :: a
 T !a :: a,a>>8,a>>16

@@ -9,8 +9,8 @@
 .elftype::f12::mask=0x0fff
 .elf::data4=abs32
 .elf::extern=abs32
-.vliw::256::64::0::0::var
-.vliwsub::64::32::0::0xffffffff00000000,0xffffffff::rot
+.vliw::bits=256 insn=64 mode=var
+.vliw::nest=1 bits=64 insn=32 slots=0xffffffff00000000,0xffffffff func=rot
 .epic::{1,2},{1,2}::0
 .reloc::t::f12
 J !t :: :: t&0xff,((t>>8)&0x0f)|0x50,0x60,0x70 :: 1

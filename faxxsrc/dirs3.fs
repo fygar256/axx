@@ -309,7 +309,7 @@ defer vliw-pre-dyn-run ( -- )
     r 1 rf vpre-num? r 2 rf vpre-num? and r 3 rf vpre-num? and 0= if false exit then
     r 4 rf vpre-trim dup 0> if drop c@ 34 = else 2drop false then r 4 rf vpre-num? or 0= if false exit then
     r 5 rf vpre-trim { ma mu }
-    mu 0 ?do ma i + c@ 32 or 97 123 within 0= if false unloop exit then loop
+    mu 0 ?do ma i + c@ dup 44 = swap 32 or 97 123 within or 0= if false unloop exit then loop
     true exit
   then
   k 23 = if r 1 rf vpre-num? r 2 rf vpre-num? and r 3 rf vpre-num? and r 4 rf vpre-num? and exit then

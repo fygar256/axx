@@ -2,7 +2,7 @@
 /* （4.2 節。caxx.c は 32 ビット、Faxx は 64 ビットに切り詰め、1<<64 が索引 0 に当たっていた）。vliwunord.s で組む。
 .bits::little::8
 A !a :: a
-.epic::0,1<<64::0x11::::1
-.vliwlayout::0xf::0xff0::1::16
-.vliwlayout::0xf::0xff0,0xff000::0x1::24
-.vliw::32::8::0::0
+.epic::0,1<<64::0x11::format=1
+.vliw::format=1 bits=16 template=0xf slots=0xff0
+.vliw::format=0x1 bits=24 template=0xf slots=0xff0,0xff000
+.vliw::bits=32 insn=8

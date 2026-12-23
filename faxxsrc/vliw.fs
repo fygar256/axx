@@ -225,7 +225,7 @@ create vb-loffs VLIW-MAXMASK 1+ cells allot
   vb-lay @ 0= if true exit then
   vb-nls @ 0 ?do
     vb-ls @ i MBQ * + bq-popcnt vliw-instbits @ > if
-      mb-reset s"  error - .vliwlayout: a slot mask must have 1 to "
+      mb-reset s"  error - .vliw::slots: a slot mask must have 1 to "
       mb+ vliw-instbits @ mb-n s"  bits set (the instruction bits)." mb+ mb-get diag-e false unloop exit
     then
   loop
@@ -293,7 +293,7 @@ variable vb-moved                    \ 並べ替えたか (並べ替えたら i 
       end ln + to end
       end vb-on-loff? 0= if
         mb-reset s"  error - VLIW: an instruction of " mb+ ln mb-n
-        s"  byte(s) does not end on a slot boundary of the .vliwlayout bundle." mb+ mb-get diag-e false unloop exit
+        s"  byte(s) does not end on a slot boundary of the slots= bundle." mb+ mb-get diag-e false unloop exit
       then
     loop
     0 { s0 }  vb-noi @ 1+ 0 ?do vb-loffs i cells + @ vb-nv @ = if i to s0 leave then loop
@@ -334,8 +334,8 @@ variable vb-moved                    \ 並べ替えたか (並べ替えたら i 
       false expr-missing !
       VG-RPOS vg @ VG-RPOS vg cell+ @ 0 expr-pat { ri } q>n i 5 vbr@ !
       i 0= if
-        s" .vliwreloc" VG-RPOS vg @ VG-RPOS vg cell+ @ pat-missing
-        dup 0= if drop s" .vliwreloc" s" the position" VG-RPOS vg @ VG-RPOS vg cell+ @ ri s" " pat-trailing then
+        s" .vliw::reloc" VG-RPOS vg @ VG-RPOS vg cell+ @ pat-missing
+        dup 0= if drop s" .vliw::reloc" s" the position" VG-RPOS vg @ VG-RPOS vg cell+ @ ri s" " pat-trailing then
         if true to bad leave then
       then
     loop
@@ -439,13 +439,13 @@ create vb-sbits 8200 allot          \ スロットの値のビット (幅は 819
   k 0>= if k cells vliw-num-a + @ else 0 then { num }
   num if
     num vg-layout { lt }
-    lt 0= if mb-reset s"  error - VLIW: no .vliwlayout numbered " mb+ num mb-n s" ." mb+ mb-get diag-e false exit then
+    lt 0= if mb-reset s"  error - VLIW: no .vliw::format=" mb+ num mb-n s" ." mb+ mb-get diag-e false exit then
     true vb-lay !  lt 3 cells + @ vb-lt !  lt 4 cells + @ vb-ls !  lt 2 cells + @ vb-nls !
     vliw-bits @ abs vb-vbits !  lt cell+ @ if lt cell+ @ vb-vbits ! then
   then
   \ 形式のマスクは束のビット数の中 (外のビットを黙って捨てない。axx.py の vliwprocess())
   vb-lay @ if vb-lt @ vb-ls @ vb-nls @ vm-bitlen vb-vbits @ > else false then if
-    s"  error - .vliwlayout: a mask has bits beyond the bundle bits." diag-e false exit
+    s"  error - .vliw::slots: a mask has bits beyond the bundle bits." diag-e false exit
   then
   vb-lay @ if vb-lt @ bq-popcnt else vliw-tmplbits @ abs then vb-at !
   k vp-sbase @ vb-template vb-at @ q-ones qand { templ }
@@ -455,8 +455,8 @@ create vb-sbits 8200 allot          \ スロットの値のビット (幅は 819
   k vb-repos? if vp-la @ vp-lu @ vliw-repos exit then
   k vb-reorder 0= if false exit then
   vb-noi @ 0<= if
-    mb-reset s"  error - .vliw: vliwtemplatebits (" mb+ vliw-tmplbits @ mb-n s" ) leaves no room for instruction slots in a " mb+
-    vb-vbits @ mb-n s" -bit packet (vliwinstbits=" mb+ vliw-instbits @ mb-n s" )." mb+ mb-get diag-e false exit
+    mb-reset s"  error - .vliw: template= (" mb+ vliw-tmplbits @ abs mb-n s" ) leaves no room for instruction slots in a " mb+
+    vb-vbits @ mb-n s" -bit packet (insn=" mb+ vliw-instbits @ mb-n s" )." mb+ mb-get diag-e false exit
   then
   vb-fill 0= if false exit then
   vb-relocs
@@ -480,7 +480,7 @@ create vb-sbits 8200 allot          \ スロットの値のビット (幅は 819
   vbuf-n @ { nv }
   \ 大きさは .bits のワードで数える
   vliw-bits @ bts @ mod vliw-instbits @ bts @ mod or if
-    mb-reset s"  error - .vliw: the var and pack modes need vliwbits and vliwinstbits that are multiples of the word bits ("
+    mb-reset s"  error - .vliw: the var and pack modes need bits= and insn= that are multiples of the word bits ("
     mb+ bts @ mb-n s" )." mb+ mb-get diag-e false exit
   then
   vliw-bits @ bts @ / { fp }
@@ -535,7 +535,7 @@ create vb-sbits 8200 allot          \ スロットの値のビット (幅は 819
   nv pc +!
   true ;
 
-: no-sub-msg ( -- ) s"  error - '!!&' joins the instructions of a nested bundle, but the pattern file has no .vliwsub." diag-e ;
+: no-sub-msg ( -- ) s"  error - '!!&' joins the instructions of a nested bundle, but the pattern file has no .vliw::nest=1." diag-e ;
 : vsl-mark ( k -- ) vbuf-n @ swap cells vsl + ! ;    \ k 番目のスロットの頭
 
 : vliw-process-impl ( la lu idxs flag idx -- vflag ) { la lu idxs flag idx }
@@ -594,21 +594,21 @@ create vb-sbits 8200 allot          \ スロットの値のビット (幅は 819
       vidx vidx-n @ vstopb epic-find { k }
       k 0< if s"  error - No vliw instruction-set defined." diag-e false exit then
       k cells vliw-num-a + @ if
-        s"  error - VLIW: the .vliwlayout number of .epic works only in the fixed mode and in nested bundles." diag-e
+        s"  error - VLIW: format= of .epic works only in the fixed mode and in nested bundles." diag-e
         false exit
       then
       k sbase vb-template vtplq q!
       k vb-repos? if la lu vliw-repos exit then
       k vb-reorder drop
       vliw-tmplbits @ abs bts @ mod if
-        mb-reset s"  error - .vliw: the var and pack modes need vliwtemplatebits that is a multiple of the word bits ("
+        mb-reset s"  error - .vliw: the var and pack modes need template= that is a multiple of the word bits ("
         mb+ bts @ mb-n s" )." mb+ mb-get diag-e false exit
       then
       vb-add-template
     then
     la lu vliw-emit-var exit
   then
-  vliw-instbits @ 0= if s"  error - vliwinstbits is zero; cannot compute instruction slots." diag-e false exit then
+  vliw-instbits @ 0= if s"  error - .vliw: insn= is zero; cannot compute instruction slots." diag-e false exit then
   la vp-la !  lu vp-lu !
   sbase vp-sbase !
   \ テンプレートが無ければ EPIC の表を引かず、テンプレート 0・書いた順で組む (表は消さない)
@@ -741,7 +741,7 @@ defer nest-unit ( a u idx lv -- idxs flag idx' )
 : sb-swidth ( s -- n ) VG-SS vgs @ swap QB * + q-popcnt ;
 : sb-ssize ( s -- n ) sb-swidth vwn ;
 \ この段の宣言の名前 (.vliwsub・.vliwsub2 …) を mb に足す
-: sb-dname+ ( -- ) s" .vliwsub" mb+  sb-lv @ 1 > if sb-lv @ mb-n then ;
+: sb-dname+ ( -- ) sb-lv @ 1 max nest-name mb+ ;
 \ 当たった .epic の番号の .vliwlayout のマスクを、この段の .vliwsub のマスクの代わりに使う (束のビット数を書いて
 \ いればそのビット数)。この段の宣言を写してマスクとビット数を替え、vgs がそれを読むようにする (axx.py の
 \ Assembler._subbundle() と同じ検査)
@@ -750,16 +750,16 @@ defer nest-unit ( a u idx lv -- idxs flag idx' )
   sb-k @ cells vliw-num-a + @ { num }
   num 0= if exit then
   num vg-layout { ly }
-  ly 0= if mb-reset s"  error - VLIW: no .vliwlayout numbered " mb+ num mb-n s" ." mb+ mb-get diag-e false sb-ok ! exit then
+  ly 0= if mb-reset s"  error - VLIW: no .vliw::format=" mb+ num mb-n s" ." mb+ mb-get diag-e false sb-ok ! exit then
   ly cell+ @ ?dup 0= if VG-SBITS vgs @ then { lb }
   ly 3 cells + @ ly 4 cells + @ ly 2 cells + @ vm-bitlen { hi }
   lb 256 > hi lb > or if
-    mb-reset s"  error - VLIW: the .vliwlayout numbered " mb+ num mb-n s"  does not fit a nested bundle of " mb+ sb-dname+
+    mb-reset s"  error - VLIW: .vliw::format=" mb+ num mb-n s"  does not fit a nested bundle of " mb+ sb-dname+
     s"  (at most 256 bits and the masks within the bits)." mb+ mb-get diag-e false sb-ok ! exit
   then
   ly 2 cells + @ 0 ?do
     ly 4 cells + @ i MBQ * + bq-popcnt VG-SN vgs @ > if
-      mb-reset s"  error - VLIW: a slot mask of the .vliwlayout numbered " mb+ num mb-n s"  must have 1 to " mb+
+      mb-reset s"  error - VLIW: a slot mask of .vliw::format=" mb+ num mb-n s"  must have 1 to " mb+
       VG-SN vgs @ mb-n s"  bits set (the instruction bits of " mb+ sb-dname+ s" )." mb+ mb-get diag-e false sb-ok ! unloop exit
     then
   loop
@@ -880,7 +880,7 @@ defer nest-unit ( a u idx lv -- idxs flag idx' )
   lv sub-has? 0= if
     mb-reset s"  error - '" mb+ lv sub-sep-text mb+
     s" ' joins the instructions of a nested bundle of level " mb+ lv mb-n
-    s" , but the pattern file has no .vliwsub" mb+ lv mb-n s" ." mb+ mb-get diag-e
+    s" , but the pattern file has no .vliw::nest=" mb+ lv mb-n s" ." mb+ mb-get diag-e
     q0 false idx exit
   then
   sb-lv @ { plv }

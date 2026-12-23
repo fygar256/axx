@@ -1,0 +1,21 @@
+/* vliwattr_err.axx -- .vliw と .epic の性質の誤り: 知らない性質、種類に合わない性質、値の無い性質、
+/* 名前で書かない形、内部の行の名前。どれも読み込みのときの誤り。値の誤りは vliwval_err.axx。
+.vliw::128::41::5::00
+.vliw::bits=32 insn=8 width=3 slot=0xff
+.vliw::nest=0 bits=32 insn=8 slots=0xff
+.vliw::nest=256 bits=32 insn=8 slots=0xff
+.vliw::nest=02 bits=32 insn=8 slots=0xff
+.vliw::nest=1 bits=32 insn=8 slots=0xff mode=var
+.vliw::format=1 insn=8 slots=0xff
+.vliw::pc=offset
+.vliw::bits insn
+.vliwlayout::0::0xff
+.vliwsub::32::8::0::0xff
+.vliwsub2::32::8::0::0xff
+.vliwreloc::word
+.epic::M=1,5 m=2 I
+.epic::M=
+.epic::1,2::0x1::sort
+.epic::1,2::0x1::::1
+.epic::1,2::0x1::order=sort width=2 format
+A !a :: :: 0xa0|(a&15) :: 1

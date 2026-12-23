@@ -5,7 +5,7 @@
 .setsym::R4::4
 .bits::big::8
 
-.vliw::128::32::0::0x00
+.vliw::bits=128 insn=32 nop=0x00
 AD a,b,c::0x01,a,b,c
 LOD d,[!e]::0x02,d,e,e>>8
 JMP !a ::0x03,a,a>>8,!!!

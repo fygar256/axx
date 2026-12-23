@@ -3,12 +3,12 @@
 /* .epic で逆順に、1 段目は sort で並べ替えるので、!!@(0)・!!@(1) を深い段から読むとその段を組み直す。
 /* vliwlevel.s で組む。
 .bits::big::8
-.vliw::256::8::-8::0::var
-.vliwsub::104::96::0xff::0xffffffff000000000000000000,0xffffffff0000000000,0xffffffff00
-.vliwsub2::32::16::0::0xffff0000,0xffff
-.epic::0,0::0xa0|!!!(0)::1,0
-.epic::{0,1,2},{0,1,2},{0,1,2}::(!!!(1)<<4)|!!!(0)::sort
-.epic::{3,4,5},{3,4,5}::0::sort
+.vliw::bits=256 insn=8 template=8 side=left mode=var
+.vliw::nest=1 bits=104 insn=96 template=0xff slots=0xffffffff000000000000000000,0xffffffff0000000000,0xffffffff00
+.vliw::nest=2 bits=32 insn=16 slots=0xffff0000,0xffff
+.epic::0,0::0xa0|!!!(0)::order=1,0
+.epic::{0,1,2},{0,1,2},{0,1,2}::(!!!(1)<<4)|!!!(0)::order=sort
+.epic::{3,4,5},{3,4,5}::0::order=sort
 W !a :: a
 P !a :: :: a,!!!(1),!!#(1),(!!@(1)<<4)|!!@(0) :: 1
 Q !a :: :: a,!!!(2),!!#(1),(!!@(1)<<4)|!!@(0) :: 2

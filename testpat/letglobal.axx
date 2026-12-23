@@ -1,7 +1,7 @@
 /* ミニ言語のグローバル（.let と .global）。行をまたいで値を持ち越す。letglobal.s で組む。
 /* .let の値は各パスの頭に戻り、ソースの順に 1 行（1 スロット）1 回だけ進む。長さの測定や
 /* パス 1 の反復、pack の組み直しで同じ行を何度評価しても、その行の前の値から始め直す。
-.vliw::32::8::0::"nop"::pack
+.vliw::bits=32 insn=8 mode=pack nop="nop"
 .error::9::"No producer in the bundle."
 .let n=0
 .let wr=[-1,-1,-1,-1]

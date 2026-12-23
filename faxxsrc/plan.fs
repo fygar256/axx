@@ -73,14 +73,21 @@ lazy-sb ul-b
     r 3 rf trim lay-num-text { ta tu }
     tu 0> if ta tu s" 0" str=cs 0= else false then if
       s" .vliwlayout " ta tu sconcat
-      ul-b sb-clear s" '.vliwlayout' number " ul-b sb+ ta tu ul-b sb+  ul-b sb$ sdup true exit
+      ul-b sb-clear s" '.vliw::format=" ul-b sb+ ta tu ul-b sb+ s" '" ul-b sb+  ul-b sb$ sdup true exit
     then
   then
   k is-first-kind? k 20 <> and if
     \ .vliwsub2 〜 は段ごとに別の鍵 (行の名前)
     k 31 = if r 0 rf trim else k kind-name then { na nu }
     na nu sdup
-    ul-b sb-clear s" '" ul-b sb+ na nu ul-b sb+ s" '" ul-b sb+  ul-b sb$ sdup true exit
+    ul-b sb-clear s" '" ul-b sb+
+    k 23 = if s" .vliw::slots" else
+      k 32 = if s" .vliw::reloc" else
+        k 24 = if s" .vliw::nest=1" else
+          k 31 = if s" .vliw::nest=" na 8 + nu 8 - sconcat else na nu then
+        then
+      then
+    then ul-b sb+ s" '" ul-b sb+  ul-b sb$ sdup true exit
   then
   \ .epic の行は表の項目なので、中身の違う行がいくつあってもよい (鍵を持たない)
   false ;

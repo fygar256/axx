@@ -2119,10 +2119,10 @@ static int unord_key(const PatEntry *e, char *key, size_t ksz, char *label, size
         }
         if(t3[0] && strcmp(t3, "0") != 0){
             snprintf(key, ksz, ".vliwlayout %s", t3);
-            snprintf(label, lsz, "'.vliwlayout' number %s", t3);
+            snprintf(label, lsz, "'.vliw::format=%s'", t3);
         } else {
             snprintf(key, ksz, "%s", name);
-            snprintf(label, lsz, "'%s'", name);
+            snprintf(label, lsz, "'.vliw::slots'");
         }
         free(t3);
         return 1;
@@ -2131,7 +2131,8 @@ static int unord_key(const PatEntry *e, char *key, size_t ksz, char *label, size
     case PD_VLIWSUB: case PD_VLIWRELOC:
     case PD_PASSTHRU: case PD_EOL: case PD_TEXTMODE:
         snprintf(key, ksz, "%s", name);
-        snprintf(label, lsz, "'%s'", name);
+        if(e->dir_kind == PD_VLIWSUB) snprintf(label, lsz, "'.vliw::nest=%s'", name[8] ? name + 8 : "1");
+        else snprintf(label, lsz, "'%s'", e->dir_kind == PD_VLIWRELOC ? ".vliw::reloc" : name);
         return 1;
     /* `.epic` の行は表の項目なので、中身の違う行がいくつあってもよい（鍵を持たない）。 */
     default:
@@ -2247,7 +2248,7 @@ static int vliw_pre_ok(const PatEntry *e){
         vliw_trim(e->f[4], &b, &t);
         if(!(t > b && *b == '"') && !vliw_num_text(e->f[4])) return 0;
         vliw_trim(e->f[5], &b, &t);
-        for(; b < t; b++) if(!isalpha((unsigned char)*b)) return 0;
+        for(; b < t; b++) if(!isalpha((unsigned char)*b) && *b != ',') return 0;
         return 1;
     case PD_VLIWLAYOUT:
         return vliw_num_text(e->f[1]) && vliw_num_text(e->f[2]) && vliw_num_text(e->f[3]) && vliw_num_text(e->f[4]);
@@ -2549,6 +2550,7 @@ static void pat_set(PatEntry*e,int idx,const char*s){
 typedef struct { char *tok, *key, *val; } ElfAttr;   /* val は `=` が無ければ NULL */
 typedef struct { ElfAttr *a; int n, cap; } ElfAttrs;
 
+static int vliwsub_level(const char *n);
 static char *elf_dupn(const char *p, size_t n){
     char *d = malloc(n + 1);
     if(!d){ perror("malloc"); exit(1); }
@@ -2723,10 +2725,10 @@ static int elf_internal_name(const char *d){
         ".elfmachine", ".elfclass", ".elfrela", ".elfwidth", ".elfextern", ".elfdwarf",
         ".elfheader", ".elfpcguess", ".elfrelax", ".elfbuiltin", ".elfrinfo", ".elfunit",
         ".elffield", ".elfanchor", ".elfresolve", ".elfextra", ".elfdiff", ".elfencode",
-        ".elfunaligned", ".elflink", ".elfcfiinit", ".elfcfireg",
+        ".elfunaligned", ".elflink", ".elfcfiinit", ".elfcfireg", ".vliwlayout", ".vliwsub", ".vliwreloc",
     };
     for(size_t i = 0; i < sizeof(t)/sizeof(t[0]); i++) if(strcmp(d, t[i])==0) return 1;
-    return 0;
+    return vliwsub_level(d) >= 2;
 }
 
 /* 最後の行を外し、誤りの行に取り替える（tok: 知らない性質の綴り。NULL なら知らない宣言）。 */
@@ -2738,6 +2740,143 @@ static void elf_put_bad(PatVec *v, const char *tok){
     for(int i=0;i<PAT_FIELDS;i++) free(f[i]);
 }
 
+static int vliw_key_in(const char *k, const char *lst){      /* 空白で区切った lst に k があるか */
+    size_t n = strlen(k);
+    for(const char *q = lst; *q; ){
+        size_t l = strcspn(q, " ");
+        if(l == n && strncmp(q, k, n) == 0) return 1;
+        q += l; if(*q) q++;
+    }
+    return 0;
+}
+/* `.vliw::<名前>=<値> ...` を、束の大きさ（`.vliw`）・欄（`.vliwlayout`）・入れ子（`.vliwsub`〜）・リロケーション
+   （`.vliwreloc`）の内部の行に開く。f は元の行の欄。axx.py の _vliw_expand_row() と同じ規則である。 */
+static void vliw_expand_row(PatVec *v, char **f){
+    ElfAttrs at = { NULL, 0, 0 };
+    for(int i=1;i<PAT_FIELDS;i++) elf_attrs_read(&at, f[i]);
+    const char *nop = NULL;
+    for(int i=0;i<at.n;i++)             /* 引用符は「命令で埋める」の印なので残す */
+        if(at.a[i].val && strcmp(at.a[i].key, "nop")==0) nop = strchr(at.a[i].tok, '=') + 1;
+#define G(k) elf_attr_get(&at, k)
+#define GD(k, d) (G(k) ? G(k) : (d))
+    const char *nest = G("nest"), *fmt = G("format"), *slots = G("slots"), *reloc = G("reloc");
+    int lv = 0;
+    if(nest && nest[0] >= '1' && nest[0] <= '9' && strlen(nest) <= 3 && strspn(nest, "0123456789") == strlen(nest))
+        lv = atoi(nest);
+    if(lv > 255) lv = 0;
+    const char *keys = nest ? "nest bits insn template slots func" : fmt ? "format bits template slots"
+                     : "bits insn template side nop mode first slots reloc pc reltype";
+    for(int i=0;i<at.n;i++){
+        const char *k = at.a[i].key;
+        if(!at.a[i].val || !k[0] || !vliw_key_in(k, keys) || (strcmp(k, "nest")==0 && !lv)
+           || ((strcmp(k, "pc")==0 || strcmp(k, "reltype")==0) && !(reloc && reloc[0])))
+            elf_put(v, ".elf", ".vliw", at.a[i].tok, NULL, NULL, NULL);
+    }
+    if(nest){
+        if(lv){
+            char d[32];
+            if(lv == 1) snprintf(d, sizeof(d), ".vliwsub"); else snprintf(d, sizeof(d), ".vliwsub%d", lv);
+            elf_put(v, d, G("bits"), G("insn"), GD("template", "0"), slots, G("func"));
+        }
+    } else if(fmt) elf_put(v, ".vliwlayout", GD("template", "0"), slots, fmt, G("bits"), NULL);
+    else {
+        if(!at.n || G("bits") || G("insn") || nop || G("mode") || G("first") || G("side") || (G("template") && !slots)){
+            const char *m = GD("mode", "fixed"), *fi = GD("first", "high"), *sd = GD("side", "right");
+            size_t n = strlen(m) + strlen(fi) + strlen(sd) + 3;
+            char *w = malloc(n);
+            if(!w){ perror("malloc"); exit(1); }
+            snprintf(w, n, "%s,%s,%s", m, fi, sd);
+            elf_put(v, ".vliw", G("bits"), G("insn"), slots ? "0" : GD("template", "0"), nop ? nop : "0", w);
+            free(w);
+        }
+        if(slots) elf_put(v, ".vliwlayout", GD("template", "0"), slots, NULL, NULL, NULL);
+        if(reloc) elf_put(v, ".vliwreloc", reloc, G("pc"), G("reltype"), NULL, NULL);
+    }
+#undef G
+#undef GD
+    elf_attrs_free(&at);
+}
+
+/* `.epic::<名前>=<索引>,...` で決めた索引の名前（パターンファイルを読む間だけ使う）。 */
+static struct { char *name, *val; } *g_epic_names = NULL;
+static int g_epic_nnames = 0;
+static void epic_names_clear(void){
+    for(int i=0;i<g_epic_nnames;i++){ free(g_epic_names[i].name); free(g_epic_names[i].val); }
+    free(g_epic_names); g_epic_names = NULL; g_epic_nnames = 0;
+}
+/* s の k から始まる索引の名前の長さ（大文字で始まる英数字と `_`。前が語や `#` などなら 0）。 */
+static size_t epic_name_at(const char *s, size_t k){
+    if(!(s[k] >= 'A' && s[k] <= 'Z')) return 0;
+    if(k){
+        unsigned char p = (unsigned char)s[k-1];
+        if((p < 128 && isalnum(p)) || (p && strchr("_#$@!.'", p))) return 0;
+    }
+    size_t e = k;
+    while((unsigned char)s[e] < 128 && (isalnum((unsigned char)s[e]) || s[e] == '_')) e++;
+    return e - k;
+}
+/* 索引の並びの中の名前を集合に置き換える（`{ }` の中では並びのまま）。axx.py の _epic_subst()。 */
+static char *epic_subst(const char *s, int depth){
+    size_t cap = strlen(s) + 64, n = 0;
+    char *o = malloc(cap);
+    if(!o){ perror("malloc"); exit(1); }
+    for(size_t k = 0; s[k]; ){
+        size_t l = epic_name_at(s, k), al = l ? l : 1;
+        const char *a = s + k;
+        int hit = 0;
+        for(int i=0; l && i<g_epic_nnames; i++)
+            if(strlen(g_epic_names[i].name) == l && strncmp(g_epic_names[i].name, s + k, l) == 0){
+                a = g_epic_names[i].val; al = strlen(a); hit = 1;
+                break;
+            }
+        if(n + al + 3 > cap){
+            cap = (n + al + 3) * 2;
+            o = realloc(o, cap);
+            if(!o){ perror("realloc"); exit(1); }
+        }
+        if(hit && !depth) o[n++] = '{';
+        memcpy(o + n, a, al); n += al;
+        if(hit && !depth) o[n++] = '}';
+        if(!l) depth += (s[k] == '{') - (s[k] == '}');
+        k += l ? l : 1;
+    }
+    o[n] = '\0';
+    return o;
+}
+/* `.epic` の行: 名前の宣言は覚え、表の行は名前を開いて `order=`・`format=` を第 3・4 欄に置く。
+   axx.py の _epic_expand_row() と同じ規則である。 */
+static void epic_expand_row(PatVec *v, char **f){
+    ElfAttrs at = { NULL, 0, 0 };
+    int defs = !f[1][0];
+    for(int i = defs ? 2 : 3; i<PAT_FIELDS; i++) elf_attrs_read(&at, f[i]);
+    for(int i=0;i<at.n;i++){
+        const char *tok = at.a[i].tok, *k = at.a[i].key, *val = at.a[i].val;
+        size_t l = defs ? epic_name_at(tok, 0) : 0;
+        if(!(defs ? (l && val && val[0] && tok[l] == '=')
+                  : (val && (strcmp(k, "order")==0 || strcmp(k, "format")==0)))){
+            elf_put(v, ".elf", ".epic", tok, NULL, NULL, NULL);
+            continue;
+        }
+        if(!defs) continue;
+        char *x = epic_subst(val, 1);
+        int j = 0;
+        while(j < g_epic_nnames && !(strlen(g_epic_names[j].name) == l && strncmp(g_epic_names[j].name, tok, l) == 0)) j++;
+        if(j < g_epic_nnames) free(g_epic_names[j].val);
+        else {
+            g_epic_names = realloc(g_epic_names, (size_t)(++g_epic_nnames) * sizeof(*g_epic_names));
+            if(!g_epic_names){ perror("realloc"); exit(1); }
+            g_epic_names[j].name = elf_dupn(tok, l);
+        }
+        g_epic_names[j].val = x;
+    }
+    if(!defs){
+        char *x = epic_subst(f[1], 0);
+        elf_put(v, ".epic", x, f[2], elf_attr_get(&at, "order"), elf_attr_get(&at, "format"), NULL);
+        free(x);
+    }
+    elf_attrs_free(&at);
+}
+
 /* 表の最後の行がまとめ書きの宣言なら、1 項目 1 行の宣言に開いて置き換える。知らない性質は
    `.elf` の行に残し、dir_elf() が誤りにする。 */
 static void elf_expand_row(PatVec *v){
@@ -2746,7 +2885,15 @@ static void elf_expand_row(PatVec *v){
     int kind = strcmp(d, ".elf")==0 ? 0 : strcmp(d, ".elftype")==0 ? 1
              : strcmp(d, ".elfsection")==0 ? 2 : strcmp(d, ".elfcfi")==0 ? 3 : -1;
     if(kind < 0){
-        if(elf_internal_name(d)) elf_put_bad(v, NULL);
+        int vk = strcmp(d, ".vliw")==0 ? 1 : strcmp(d, ".epic")==0 ? 2 : 0;
+        if(vk){
+            char *vf[PAT_FIELDS];
+            for(int i=0;i<PAT_FIELDS;i++) vf[i] = e->f[i];
+            v->len--;                        /* 行を外す（綴りは vf が持つ） */
+            if(vk == 1) vliw_expand_row(v, vf); else epic_expand_row(v, vf);
+            for(int i=0;i<PAT_FIELDS;i++) free(vf[i]);
+        }
+        else if(elf_internal_name(d)) elf_put_bad(v, NULL);
         return;
     }
     int n = 1, sub = 0;                      /* n: 性質の並びが始まる欄 */
@@ -3254,7 +3401,7 @@ static AXX_UNUSED void bufmap_free(BufMap*m){
 #define VLIW_EMPTY_SLOT_MSG " error - VLIW: empty slot in the packet (nothing before or after a '!!').\n"
 #define VLIW_NO_VLIW_MSG " error - '!!' separates VLIW slots, but the pattern file has no .vliw.\n"
 #define VLIW_BADSUB_MSG " error - a nested bundle separator is written '!!&' (level 1) or '!!&(n)' (level n, 1 to 255).\n"
-#define VLIW_NO_SUB_MSG " error - '!!&' joins the instructions of a nested bundle, but the pattern file has no .vliwsub.\n"
+#define VLIW_NO_SUB_MSG " error - '!!&' joins the instructions of a nested bundle, but the pattern file has no .vliw::nest=1.\n"
 /* スロットのディレクティブの診断。axx.py の _VLIW_DIR_SLOT_MSG と同じ文面。 */
 #define VLIW_DIR_SLOT_MSG " error - directives (e.g. .section/.endsection/.INCLUDE) are not allowed inside VLIW " \
     "slots (the packet's PC has not advanced yet at this point in the packet).\n"
@@ -8943,6 +9090,10 @@ static uint256_t vliw_expr(Assembler *asmb, const char *what, const char *after,
 
 static int dir_vliwp(Assembler *asmb, PatEntry *e){
     if(!e||strcmp(e->f[0],".vliw")!=0) return 0;
+    if(!e->f[1][strspn(e->f[1]," \t")] || !e->f[2][strspn(e->f[2]," \t")]){
+        axx_diagf(1, 0, " error - .vliw: bits= and insn= are required.\n");
+        return 1;
+    }
     int io;
     /* NOP の欄が `"..."` なら、埋める NOP をその命令としてパターンで組む（NOP の
        バイトは 0）。第 5 欄は fixed（既定）・var・pack。axx.py の vliwp() と同じ順に調べる。 */
@@ -8979,27 +9130,30 @@ static int dir_vliwp(Assembler *asmb, PatEntry *e){
             free(t);
         }
     }
-    int mode = 0;
+    /* 第 5 欄は「組み方,スロット 0 の側,テンプレートの側」（vliw_expand_row()）。 */
+    int mode = -1, lowfirst = -1, left = -1;
     {
-        const char *f5 = e->f[5];
-        while(*f5==' '||*f5=='\t') f5++;
-        size_t n5 = strlen(f5);
-        while(n5 > 0 && (f5[n5-1]==' '||f5[n5-1]=='\t')) n5--;
-        char um[16];
-        if(n5 >= sizeof(um)) mode = -1;
-        else {
-            char raw[16]; memcpy(raw, f5, n5); raw[n5] = '\0';
-            axx_strupr_to(um, raw, sizeof(um));
-            if(n5 == 0 || strcmp(um,"FIXED")==0) mode = 0;
-            else if(strcmp(um,"VAR")==0) mode = 1;
-            else if(strcmp(um,"PACK")==0) mode = 2;
-            else mode = -1;
+        const char *p3 = strrchr(e->f[5], ','), *p2 = p3;
+        while(p2 && p2 > e->f[5] && *--p2 != ',') ;
+        const char *at[3] = { e->f[5], p2 + 1, p3 + 1 }, *en[3] = { p2, p3, p3 + strlen(p3) };
+        static const char *const want[3][3] = { { "fixed", "var", "pack" }, { "high", "low", NULL }, { "right", "left", NULL } };
+        int got[3] = { -1, -1, -1 };
+        for(int q = 0; q < 3; q++){
+            while(at[q] < en[q] && (*at[q]==' ' || *at[q]=='\t')) at[q]++;
+            while(en[q] > at[q] && (en[q][-1]==' ' || en[q][-1]=='\t')) en[q]--;
+            size_t l = (size_t)(en[q] - at[q]);
+            for(int w = 0; w < 3; w++)
+                if(want[q][w] && strlen(want[q][w]) == l && strncasecmp(at[q], want[q][w], l) == 0) got[q] = w;
+            if(got[q] < 0){
+                static const char *const msgs[3] = {
+                    " error - .vliw: the mode must be fixed, var or pack, got '%.*s'.\n",
+                    " error - .vliw: first= must be high or low, got '%.*s'.\n",
+                    " error - .vliw: side= must be right or left, got '%.*s'.\n" };
+                axx_diagf(1, 0, msgs[q], (int)l, at[q]);
+                return 1;
+            }
         }
-        if(mode < 0){
-            axx_diagf(1, 0, " error - .vliw: the mode must be fixed, var or pack, got '%.*s'.\n",
-                      (int)n5, f5);
-            return 1;
-        }
+        mode = got[0]; lowfirst = got[1]; left = got[2];
     }
     int bad;
     uint256_t v1=vliw_expr(asmb,".vliw","the bundle bits",e->f[1],0,"",&io,&bad);
@@ -9028,34 +9182,35 @@ static int dir_vliwp(Assembler *asmb, PatEntry *e){
     int64_t vb64 = u256_to_i64(v1);
     int64_t vi64 = u256_to_i64(v2);
     int64_t vt64 = u256_to_i64(v3);
-    if(vb64 < -8192 || vb64 > 8192 || !u256_eq(v1, u256_from_i64(vb64))){
-        axx_diagf(1, 0, " error - .vliw: vliwbits is out of range (must be -8192..8192).\n");
+    if(vb64 < 0 || vb64 > 8192 || !u256_eq(v1, u256_from_i64(vb64))){
+        axx_diagf(1, 0, " error - .vliw: bits= is out of range (must be 0..8192).\n");
         return 1;
     }
-    if(vi64 < -8192 || vi64 > 8192 || !u256_eq(v2, u256_from_i64(vi64))){
+    if(vi64 < 0 || vi64 > 8192 || !u256_eq(v2, u256_from_i64(vi64))){
         /* 値そのものを示す（以前は下位 64 ビットを符号付きで読んだので 0xffffffffffffffff が
            「-1 は範囲外」と出た）。axx.py の vliwp()、Faxx の .vliw の宣言と同じ。 */
         char vd[96];
         u256_to_pydec(v2, vd, sizeof(vd));
-        axx_diagf(1, 0, " error - .vliw: vliwinstbits %s is out of range (must be -8192..8192).\n", vd);
+        axx_diagf(1, 0, " error - .vliw: insn=%s is out of range (must be 0..8192).\n", vd);
         return 1;
     }
-    /* 負の命令のビット数は、スロット 0 を下位に置く（fixed だけ）。 */
-    int lowfirst = vi64 < 0;
-    if(lowfirst) vi64 = -vi64;
-    if(vt64 < -8192 || vt64 > 8192 || !u256_eq(v3, u256_from_i64(vt64))){
-        axx_diagf(1, 0, " error - .vliw: vliwtemplatebits is out of range (must be -8192..8192).\n");
+    if(vt64 < 0 || vt64 > 8192 || !u256_eq(v3, u256_from_i64(vt64))){
+        axx_diagf(1, 0, " error - .vliw: template= is out of range (must be 0..8192).\n");
         return 1;
     }
     if(mode != 0){
         /* テンプレートはバンドルの前（負）か後ろ（正）に置くバイトの語なので、8 の倍数。 */
         if(vt64 % 8){
-            axx_diagf(1, 0, " error - .vliw: the var and pack modes need vliwtemplatebits "
+            axx_diagf(1, 0, " error - .vliw: the var and pack modes need template= "
                             "that is a multiple of 8.\n");
             return 1;
         }
-        if(vb64 <= 0 || vb64 % 8 || vi64 <= 0 || vi64 % 8 || lowfirst){
-            axx_diagf(1, 0, " error - .vliw: the var and pack modes need vliwbits and vliwinstbits "
+        if(lowfirst){
+            axx_diagf(1, 0, " error - .vliw: first=low works only in the fixed mode.\n");
+            return 1;
+        }
+        if(vb64 <= 0 || vb64 % 8 || vi64 <= 0 || vi64 % 8){
+            axx_diagf(1, 0, " error - .vliw: the var and pack modes need bits= and insn= "
                             "that are positive multiples of 8.\n");
             return 1;
         }
@@ -9065,7 +9220,7 @@ static int dir_vliwp(Assembler *asmb, PatEntry *e){
     memcpy(asmb->st.vliwnoptext, noptext, sizeof(noptext));
     asmb->st.vliwbits=(int)vb64;
     asmb->st.vliwinstbits=(int)vi64;
-    asmb->st.vliwtemplatebits=(int)vt64;
+    asmb->st.vliwtemplatebits=(int)(left ? -vt64 : vt64);   /* 左端（命令の前）は負で表す */
     asmb->st.vliwflag=1;
     iv_clear(&asmb->st.vliwnop);
     /* NOP のコードの値そのもの（256 ビットずつ下位から。埋めるときに vliw_nopw() がワードに分ける） */
@@ -9186,32 +9341,33 @@ static int dir_vliwlayout(Assembler *asmb, PatEntry *e){
     int io;
     long long num = 0, bits = 0;
     int bad;
+    const char *what = e->f[3][axx_skipspc(e->f[3],0)] ? ".vliw::format" : ".vliw::slots";
     if(e->f[3][axx_skipspc(e->f[3],0)]){
-        uint256_t v = vliw_expr(asmb, ".vliwlayout", "the number", e->f[3], 0, "", &io, &bad);
+        uint256_t v = vliw_expr(asmb, what, "the number", e->f[3], 0, "", &io, &bad);
         if(bad) return 1;
         num = u256_is_neg256(v) ? -1 : u256_nonneg_gt_i64(v, 255) ? 256 : u256_to_i64(v);
     }
     if(e->f[4][axx_skipspc(e->f[4],0)]){
-        uint256_t v = vliw_expr(asmb, ".vliwlayout", "the bundle bits", e->f[4], 0, "", &io, &bad);
+        uint256_t v = vliw_expr(asmb, what, "the bundle bits", e->f[4], 0, "", &io, &bad);
         if(bad) return 1;
         bits = u256_is_neg256(v) ? -1 : u256_nonneg_gt_i64(v, VLIW_MAXBITS) ? VLIW_MAXBITS + 1 : u256_to_i64(v);
         if(bits < 1 || bits > VLIW_MAXBITS){
-            axx_diagf(1, 0, " error - .vliwlayout: the bundle bits must be 1 to %d.\n", VLIW_MAXBITS);
+            axx_diagf(1, 0, " error - %s: the bundle bits must be 1 to %d.\n", what, VLIW_MAXBITS);
             return 1;
         }
     }
     if(num < 0 || num > 255){
-        axx_diagf(1, 0, " error - .vliwlayout: the number must be 0 to 255.\n");
+        axx_diagf(1, 0, " error - %s: the number must be 0 to 255.\n", what);
         return 1;
     }
     static vbig_t tm, sms[VLIW_MAXMASK];
     int n;
-    if(!dir_vliw_masks(asmb, ".vliwlayout", e->f[1], e->f[2], -1, &tm, sms, &n)) return 1;
+    if(!dir_vliw_masks(asmb, what, e->f[1], e->f[2], -1, &tm, sms, &n)) return 1;
     if(bits){
         int hi = vbig_bitlen(&tm);
         for(int i = 0; i < n; i++) if(vbig_bitlen(&sms[i]) > hi) hi = vbig_bitlen(&sms[i]);
         if(hi > bits){
-            axx_diagf(1, 0, " error - .vliwlayout: a mask has bits beyond the bundle bits.\n");
+            axx_diagf(1, 0, " error - %s: a mask has bits beyond the bundle bits.\n", what);
             return 1;
         }
     }
@@ -9265,12 +9421,12 @@ static int dir_vliwreloc(Assembler *asmb, PatEntry *e){
     else if(be - bb == 6 && strncasecmp(bb, "bundle", 6) == 0) pcoff = 0;
     else if(be - bb == 6 && strncasecmp(bb, "offset", 6) == 0) pcoff = 1;
     else {
-        axx_diagf(1, 0, " error - .vliwreloc: the PC base must be bundle or offset, got '%.*s'.\n",
+        axx_diagf(1, 0, " error - .vliw::reloc: the PC base must be bundle or offset, got '%.*s'.\n",
                   (int)(be - bb), bb);
         return 1;
     }
     if(fe > fb && !vliw_fn_name(fb, fe)){
-        axx_diagf(1, 0, " error - .vliwreloc: the function must be a name, got '%.*s'.\n", (int)(fe - fb), fb);
+        axx_diagf(1, 0, " error - .vliw::reloc: the function must be a name, got '%.*s'.\n", (int)(fe - fb), fb);
         return 1;
     }
     g->has_reloc = 1;
@@ -9286,10 +9442,10 @@ static int dir_vliwreloc(Assembler *asmb, PatEntry *e){
    書けば、組んだ値を (値, !!#, !!!) で渡し、返った語の並びを出す。axx.py の vliwsub() と同じ。 */
 static int dir_vliwsub(Assembler *asmb, PatEntry *e){
     /* `.vliwsub2` 〜 `.vliwsub9` は 2 段目〜 9 段目（`!!&&` 〜）の入れ子の宣言（書き方は同じ）。 */
-    const char *dname = e->f[0];
-    int level = dname[8] ? atoi(dname + 8) : 1;
+    int level = e->f[0][8] ? atoi(e->f[0] + 8) : 1;
+    char dname[32]; snprintf(dname, sizeof(dname), ".vliw::nest=%d", level);
     if(!e->f[4][axx_skipspc(e->f[4],0)]){
-        axx_diagf(1, 0, " error - %s needs bits, instruction bits, a template mask and slot masks.\n", dname);
+        axx_diagf(1, 0, " error - %s needs bits=, insn= and slots=.\n", dname);
         return 1;
     }
     int io;
@@ -9474,10 +9630,10 @@ order_done:
     int num = 0;
     if(ok && e->f[4][axx_skipspc(e->f[4],0)]){
         int ko, bad;
-        uint256_t v = vliw_expr(asmb, ".epic", "the layout number", e->f[4], 0, "", &ko, &bad);
+        uint256_t v = vliw_expr(asmb, ".epic", "the format number", e->f[4], 0, "", &ko, &bad);
         if(bad) ok = 0;
         else if(u256_is_neg256(v) || u256_nonneg_gt_i64(v, 255)){
-            axx_diagf(1, 0, " error - .epic: the layout number must be 0 to 255.\n");
+            axx_diagf(1, 0, " error - .epic: the format number must be 0 to 255.\n");
             ok = 0;
         } else num = (int)u256_to_i64(v);
     }
@@ -17964,7 +18120,7 @@ static VBundle *vliw_bundle_new(Assembler *asmb, int n, const int *offs, const i
     AsmState *st = &asmb->st;
     const VliwGeo *g = &st->vgeo;
     if(g->has_reloc && g->rfn[0] && !mfv_find(&st->funcs, g->rfn)){
-        axx_diagf(1, 0, " error - .vliwreloc: no function named '%s'.\n", g->rfn);
+        axx_diagf(1, 0, " error - .vliw::reloc: no function named '%s'.\n", g->rfn);
         return NULL;
     }
     VBundle *vb = calloc(1, sizeof(VBundle));
@@ -18001,8 +18157,8 @@ static VBundle *vliw_bundle_new(Assembler *asmb, int n, const int *offs, const i
             st->vpos = st->vslot = k;
             st->expr_missing = 0;
             vb->deltas[k] = (int64_t)u256_to_u64(expr_expression_pat(asmb, g->rpos, 0, &io));
-            if(k == 0 && (pat_missing(st, ".vliwreloc", g->rpos, (int)strlen(g->rpos))
-                          || pat_trailing(st, ".vliwreloc", "the position", g->rpos, io, ""))){
+            if(k == 0 && (pat_missing(st, ".vliw::reloc", g->rpos, (int)strlen(g->rpos))
+                          || pat_trailing(st, ".vliw::reloc", "the position", g->rpos, io, ""))){
                 bad = 1;
                 break;
             }
@@ -18055,7 +18211,7 @@ static int64_t vb_delta(const AsmState *st, int w, int quiet){
     int b = vb_wmap(vb, k, st->bts, st->endian_big);
     if(b < 0){
         if(!quiet)
-            axx_diagf(1, 0, " error - .vliwreloc: slot %d of the bundle does not lie on whole words, "
+            axx_diagf(1, 0, " error - .vliw::reloc: slot %d of the bundle does not lie on whole words, "
                             "so 'word' cannot place a relocation in it.\n", k);
         return (int64_t)w * bpw;
     }
@@ -18090,7 +18246,7 @@ static void vb_fix_last(AsmState *st, int w, int has_mask, uint64_t wmask){
     if(vb->fn[0]){
         uint256_t a[2] = { u256_from_i64(st->relocations[ri].rtype), u256_from_i64(k) };
         uint256_t nv;
-        if(elf_call_func(st, ".vliwreloc", vb->fn, a, 2, &nv)) st->relocations[ri].rtype = (int)u256_to_u64(nv);
+        if(elf_call_func(st, ".vliw::reloc", vb->fn, a, 2, &nv)) st->relocations[ri].rtype = (int)u256_to_u64(nv);
     }
     if(!has_mask || vb->word || elf_machine_effective(st)->is_rela) return;
     int bpw = (st->bts + 7) / 8; if(bpw < 1) bpw = 1;
@@ -18098,7 +18254,7 @@ static void vb_fix_last(AsmState *st, int w, int has_mask, uint64_t wmask){
     int d = w - vb->offs[k];
     int nw = sub ? sub->lv[0].nb : (st->relocations[ri].nbytes / bpw < 1 ? 1 : st->relocations[ri].nbytes / bpw);
     if(d < 0 || d + nw > vb->sizes[k]){
-        axx_diagf(1, 0, " error - .vliwreloc: a relocated field crosses slot %d of the bundle, so REL "
+        axx_diagf(1, 0, " error - .vliw::reloc: a relocated field crosses slot %d of the bundle, so REL "
                         "cannot write its addend back.\n", k);
         return;
     }
@@ -18183,8 +18339,7 @@ static int sub_ref_cmp(const void *a, const void *b){
 
 /* 段 level の名前（`.vliwsub`、`.vliwsub2` …）。 */
 static void sub_dname(int level, char *out, size_t sz){
-    if(level == 1) snprintf(out, sz, ".vliwsub");
-    else snprintf(out, sz, ".vliwsub%d", level);
+    snprintf(out, sz, ".vliw::nest=%d", level);
 }
 
 static int g_sub_u = 8;     /* sub_relocs() が組む段のワードのビット数（.bits） */
@@ -18812,7 +18967,7 @@ static int subbundle_body(Assembler *asmb, const char *line, int idx_in, int lev
             char sep[16];
             axx_sub_sep_text(level, sep);
             axx_diagf(1, 0, " error - '%s' joins the instructions of a nested bundle of level %d, "
-                            "but the pattern file has no .vliwsub%d.\n", sep, level, level);
+                            "but the pattern file has no .vliw::nest=%d.\n", sep, level, level);
         }
         *idx_out = idx_in;
         return 0;
@@ -18878,7 +19033,7 @@ static int subbundle_body(Assembler *asmb, const char *line, int idx_in, int lev
         if(k->num){
             const VLayout *L = vgeo_layout(&st->vgeo, k->num);
             if(!L){
-                if(should_report_errors(st)) axx_diagf(1, 0, " error - VLIW: no .vliwlayout numbered %d.\n", k->num);
+                if(should_report_errors(st)) axx_diagf(1, 0, " error - VLIW: no .vliw::format=%d.\n", k->num);
                 ok = 0; break;
             }
             int lb = L->bits ? L->bits : d0->bits;
@@ -18886,14 +19041,14 @@ static int subbundle_body(Assembler *asmb, const char *line, int idx_in, int lev
             for(int q = 0; q < L->nsm; q++) if(vbig_bitlen(&L->sms[q]) > hi) hi = vbig_bitlen(&L->sms[q]);
             if(lb > 256 || hi > lb){
                 if(should_report_errors(st))
-                    axx_diagf(1, 0, " error - VLIW: the .vliwlayout numbered %d does not fit a nested bundle "
+                    axx_diagf(1, 0, " error - VLIW: .vliw::format=%d does not fit a nested bundle "
                                     "of %s (at most 256 bits and the masks within the bits).\n", k->num, dname);
                 ok = 0; break;
             }
             for(int q = 0; q < L->nsm && ok; q++)
                 if(vbig_popcount(&L->sms[q]) > d0->n){
                     if(should_report_errors(st))
-                        axx_diagf(1, 0, " error - VLIW: a slot mask of the .vliwlayout numbered %d must have "
+                        axx_diagf(1, 0, " error - VLIW: a slot mask of .vliw::format=%d must have "
                                         "1 to %d bits set (the instruction bits of %s).\n", k->num, d0->n, dname);
                     ok = 0;
                 }
@@ -19180,7 +19335,7 @@ static int vliw_emit_var(Assembler *asmb, const char *line, IVVec *objs, const I
     int u = st->bts;
     if(st->vliwbits % u || st->vliwinstbits % u){
         if(should_report_errors(st))
-            axx_diagf(1, 0, " error - .vliw: the var and pack modes need vliwbits and vliwinstbits that are "
+            axx_diagf(1, 0, " error - .vliw: the var and pack modes need bits= and insn= that are "
                             "multiples of the word bits (%d).\n", u);
         iv_free(&values);
         return 0;
@@ -19388,7 +19543,7 @@ static int vliwprocess(Assembler *asmb, const char *line, IntVec *idxs_in, IntVe
             }
             if(k->num){
                 if(should_report_errors(st))
-                    axx_diagf(1, 0, " error - VLIW: the .vliwlayout number of .epic works only in the fixed mode "
+                    axx_diagf(1, 0, " error - VLIW: format= of .epic works only in the fixed mode "
                                     "and in nested bundles.\n");
                 ivv_free(&objs); free(idxlst);
                 if(idx_out) *idx_out=idx;
@@ -19406,7 +19561,7 @@ static int vliwprocess(Assembler *asmb, const char *line, IntVec *idxs_in, IntVe
             int at0 = st->vliwtemplatebits < 0 ? -st->vliwtemplatebits : st->vliwtemplatebits;
             if(at0 % st->bts){
                 if(should_report_errors(st))
-                    axx_diagf(1, 0, " error - .vliw: the var and pack modes need vliwtemplatebits that is "
+                    axx_diagf(1, 0, " error - .vliw: the var and pack modes need template= that is "
                                     "a multiple of the word bits (%d).\n", st->bts);
                 iv_free(&tpl); ivv_free(&objs); free(idxlst);
                 if(idx_out) *idx_out=idx;
@@ -19429,7 +19584,7 @@ static int vliwprocess(Assembler *asmb, const char *line, IntVec *idxs_in, IntVe
 
     if(st->vliwinstbits == 0){
         if(should_report_errors(st)){
-            axx_diagf(1, 0, " error - vliwinstbits is zero; cannot compute instruction slots.\n");
+            axx_diagf(1, 0, " error - .vliw: insn= is zero; cannot compute instruction slots.\n");
         }
         ivv_free(&objs); free(idxlst);
         if(idx_out) *idx_out=idx;
@@ -19453,7 +19608,7 @@ static int vliwprocess(Assembler *asmb, const char *line, IntVec *idxs_in, IntVe
     if(k && k->num){
         const VLayout *L = vgeo_layout(g, k->num);
         if(!L){
-            if(should_report_errors(st)) axx_diagf(1, 0, " error - VLIW: no .vliwlayout numbered %d.\n", k->num);
+            if(should_report_errors(st)) axx_diagf(1, 0, " error - VLIW: no .vliw::format=%d.\n", k->num);
             ivv_free(&objs); free(idxlst);
             if(idx_out) *idx_out=idx;
             return 0;
@@ -19466,7 +19621,7 @@ static int vliwprocess(Assembler *asmb, const char *line, IntVec *idxs_in, IntVe
         int hi = vbig_bitlen(ltm);
         for(int m = 0; m < lnsm; m++) if(vbig_bitlen(&lsm[m]) > hi) hi = vbig_bitlen(&lsm[m]);
         if(hi > vbits){
-            if(should_report_errors(st)) axx_diagf(1, 0, " error - .vliwlayout: a mask has bits beyond the bundle bits.\n");
+            if(should_report_errors(st)) axx_diagf(1, 0, " error - .vliw::slots: a mask has bits beyond the bundle bits.\n");
             ivv_free(&objs); free(idxlst);
             if(idx_out) *idx_out=idx;
             return 0;
@@ -19490,7 +19645,7 @@ static int vliwprocess(Assembler *asmb, const char *line, IntVec *idxs_in, IntVe
             for(int m=0;m<lnsm;m++)
                 if(vbig_popcount(&lsm[m]) > st->vliwinstbits){
                     if(should_report_errors(st))
-                        axx_diagf(1, 0, " error - .vliwlayout: a slot mask must have 1 to %d bits set "
+                        axx_diagf(1, 0, " error - .vliw::slots: a slot mask must have 1 to %d bits set "
                                         "(the instruction bits).\n", st->vliwinstbits);
                     ivv_free(&objs); free(idxlst);
                     if(idx_out) *idx_out=idx;
@@ -19519,9 +19674,9 @@ static int vliwprocess(Assembler *asmb, const char *line, IntVec *idxs_in, IntVe
 
         if(noi <= 0){
             if(should_report_errors(st)){
-                axx_diagf(1, 0, " error - .vliw: vliwtemplatebits (%d) leaves no room for "
-                           "instruction slots in a %d-bit packet (vliwinstbits=%d).\n",
-                           st->vliwtemplatebits, vbits, st->vliwinstbits);
+                axx_diagf(1, 0, " error - .vliw: template= (%d) leaves no room for "
+                           "instruction slots in a %d-bit packet (insn=%d).\n",
+                           abs(st->vliwtemplatebits), vbits, st->vliwinstbits);
             }
             iv_free(&values);
             ivv_free(&objs); free(idxlst);
@@ -19545,7 +19700,7 @@ static int vliwprocess(Assembler *asmb, const char *line, IntVec *idxs_in, IntVe
                 if(!on){
                     if(should_report_errors(st))
                         axx_diagf(1, 0, " error - VLIW: an instruction of %d byte(s) does not end on a "
-                                        "slot boundary of the .vliwlayout bundle.\n", objs.data[oi].len);
+                                        "slot boundary of the slots= bundle.\n", objs.data[oi].len);
                     iv_free(&values);
                     ivv_free(&objs); free(idxlst);
                     if(idx_out) *idx_out=idx;
@@ -28377,6 +28532,7 @@ int main(int argc, char *argv[]){
     }
 
     readpat(asmb,patternfile);
+    epic_names_clear();
     /* `#>名前` の先読みが読む名前（axx.py の _la_scan_names()） */
     for(int pi = 0; pi < st->pat.len; pi++)
         for(int fi = 0; fi < PAT_FIELDS; fi++)
