@@ -417,8 +417,8 @@ axx [-h] [--osabi ELF_OSABI] [-b OUTFILE] [-e EXPORT_TSV]
 |---|---|
 | `-b OUTFILE` | Write raw binary |
 | `-o OBJ_FILE` | Write ELF relocatable object; class selected by `-f` |
-| `-f {32,64}` | ELF class for `-o`. Default: the pattern file's `.elfclass`, else the machine's conventional class (section 3.7.7) |
-| `-m MACHINE` | ELF `e_machine` value. Default: the pattern file's `.elfmachine`, else 62 (`EM_X86_64`). A number outside the built-in table is accepted too (section 3.7.7) |
+| `-f {32,64}` | ELF class for `-o`. Default: the pattern file's `.elf::class=`, else the machine's conventional class (section 3.7.7) |
+| `-m MACHINE` | ELF `e_machine` value. Default: the pattern file's `.elf::machine=`, else 62 (`EM_X86_64`). A number outside the built-in table is accepted too (section 3.7.7) |
 | `--osabi ELF_OSABI` | ELF OSABI. Default Linux; FreeBSD/Linux, case-insensitive |
 | `-e EXPORT_TSV` | Export labels to TSV (plain format) |
 | `-E EXPORT_ELF_TSV` | Export labels to TSV (with ELF section flags) |
@@ -457,7 +457,7 @@ An `e_machine` number outside this table may be given to `-m` as well. The
 relocation types, the ELF class, RELA/REL and the header fields then come from
 the pattern file's ELF description (section 3.7.7); with no declarations, a
 reference whose type cannot be determined gets no relocation entry, rather than
-a guessed type number. With no `-m` at all, the pattern file's `.elfmachine` is
+a guessed type number. With no `-m` at all, the pattern file's `.elf::machine=` is
 the target, and failing that 62 (x86-64).
 
 There is no limit on the number of sections. When a section's index is
@@ -468,10 +468,10 @@ as ELF specifies, and the symbols' section indices go in a `.symtab_shndx`
 The table above is itself made only of things a pattern file can declare: the
 code that writes the ELF has no branch on the machine number. The whole
 description can also be written in the pattern file, with no table at all
-(`.elfbuiltin::0`, section 3.7.9).
+(`.elf::builtin=0`, section 3.7.9).
 
 `-f` selects ELF32 or ELF64 independently of `-m`. Without it the class comes
-from the pattern file's `.elfclass`, and failing that from the conventional
+from the pattern file's `.elf::class=`, and failing that from the conventional
 class of the machine (ELF32 for the 32-bit machines, ELF64 for the 64-bit ones
 and for a machine outside the table). A combination that is not conventional for
 the chosen machine (for example `-m 62 -f 32`, the real x32 ABI layout) is
@@ -815,10 +815,10 @@ whose spelling contains such a label is not judged; the linker checks the range
 section and on numbers are judged as usual. Whether the spelling contains a
 label is read the same way as for `.islabel` (section 3.15). For the same
 reason, under `-o` a condition on a variable that `.reloc` gave an instruction
-field type (a type with `.elffield`) is not judged either when the variable's
+field type (a type with `mask=`) is not judged either when the variable's
 spelling contains a label (the same test as `.islabel`): that field is still 0
 and the linker puts the value in (for a type resolved in place by
-`.elfresolve`, axx checks that the value fits; section 3.7.7). When the
+`resolve`, axx checks that the value fits; section 3.7.7). When the
 spelling is only a number, no relocation is written and the pattern fills the
 field, so the condition is judged as usual (`mvk .s1 32768,a1` of `c6000.axx` is
 out of range under `-o` too).
@@ -3753,8 +3753,8 @@ while it writes the `-o` ELF (section 3.7.10).
 
 | Declaration | Arguments | Return value |
 |---|---|---|
-| `.elfencode::<type>::<function>[::<0\|1>]` | (the field's value, the addend) | the new field written back under REL |
-| `.elfrinfo::<function>` | (symbol index, type number) | the `r_info` of a relocation entry |
+| `.elftype::<type>::encode=<function>[,<0\|1>]` | (the field's value, the addend) | the new field written back under REL |
+| `.elf::rinfo=<function>` | (symbol index, type number) | the `r_info` of a relocation entry |
 
 They take two arguments and return a number (not an array or a string); anything else is an
 error. The addend may be negative (it arrives as a 256-bit two's complement
@@ -5189,7 +5189,7 @@ bundle, by the rule declared with `.vliwreloc` (below).
     `.vliwreloc::!!@::bundle`; the Itanium linker takes `r_offset & ~3`, the
     bundle's address, as P).
 - RELA clears the field within the bytes the pattern emitted for that slot
-  (the instruction bits rounded up to bytes), so `.elffield` masks and offsets
+  (the instruction bits rounded up to bytes), so `mask=` and `offset=`
   count within the slot. In a bundle whose position is an expression, REL
   writes the addend back by taking the slot's instruction out of the bundle's
   value, writing the field inside it and depositing it back (the same handling
@@ -5197,16 +5197,16 @@ bundle, by the rule declared with `.vliwreloc` (below).
   `movl`) uses the number of the slot where the reference first appears.
 - Fields that read the same label in different slots stay separate fields.
 - To make a distance from the start of the packet (`label-$$`) a PC-relative
-  type, use `.elfpcguess::1` or a `.reloc` type, as on an ordinary line. The
+  type, use `.elf::pcguess=1` or a `.reloc` type, as on an ordinary line. The
   addend is chosen so that after linking the field holds the value the
   pattern computed.
-- The same holds for PC-relative types with `.elffield` (instruction fields).
+- The same holds for PC-relative types with `mask=` (instruction fields).
   The pattern counts the field's value from `$$` (the start of the packet), so
   when the field is not at the start of the packet (a later slot, or a field
-  in a later word through a `.elffield` offset or an extra `@4` relocation),
+  in a later word through `offset=` or an extra `@4` relocation),
   the difference is added to the addend (inside a bundle, when the PC base is
   `offset`; the difference is then that between the relocation's position and
-  the start of the bundle). When `.elfresolve` lets axx resolve
+  the start of the bundle). When `resolve` lets axx resolve
   a local label of the same section, the field gets the same value. On an
   ordinary machine, whose field is at the start of the line, the difference
   is 0.
@@ -5247,7 +5247,7 @@ machine's psABI.
   number the mini-language function returns for (type number, slot number),
   for machines whose types change with the slot, such as Xtensa's
   `R_XTENSA_SLOT0_OP` to `SLOT14_OP`. REL writes the addend back with the
-  `.elffield` and `.elfencode` of the returned type, so declare the same field
+  `mask=` and `encode=` of the returned type, so declare the same field
   for the types it returns. A function that is not defined is an error (*no
   function named*).
 - `.vliwreloc` without a position restores the default rule. Like `.vliw`,
@@ -5278,19 +5278,19 @@ number.
 **Inside a nested bundle (`.vliwsub`).** The references of the instructions
 inside are moved into the word of the nested bundle.
 
-- A field type (a `.reloc` type with `.elffield`) has its field counted from
-  the instruction's word that holds the reference (the `.elffield` mask, or
+- A field type (a `.reloc` type with `mask=`) has its field counted from
+  the instruction's word that holds the reference (`mask=`, or
   the mask in the fourth field of `.reloc`). The relocation sits at the start
   of the word (the way llvm-mc puts `R_HEX_6_X` and the like on a
   sub-instruction of a Hexagon duplex), and the field is read and written by
   taking the slot's instruction bytes out of the word level by level, working
   on the instruction's window (the field's words) and depositing them back.
-  RELA clears the field, REL writes the addend back into it, an
-  `.elfresolve` type is resolved and filled in by axx, and an `.elfencode`
+  RELA clears the field, REL writes the addend back into it, a
+  `resolve` type is resolved and filled in by axx, and an `encode=`
   type is written by its function from the window's value, all as for an
   ordinary instruction, whatever the word's width (up to 256 bits). The field
   must lie within the instruction's bits.
-- The `.elffield` offset is taken as the distance from the head of the
+- `offset=` is taken as the distance from the head of the
   instruction to the field, and an extra relocation of `.reloc`
   (`<type>@<k>`) sits k − offset bytes from the start of the word. That must
   be a word the function puts before the word (outside the function's output
@@ -5301,7 +5301,7 @@ inside are moved into the word of the nested bundle.
   the second or deeper level, the words a function puts before its word lie
   inside an instruction of the shallower level, so an extra relocation
   becomes a field type inside that instruction and sits at the start of the
-  outermost word (`.elfanchor` types cannot be used there).
+  outermost word (`anchor` types cannot be used there).
 - A reference without a field type (a type chosen by width) can be used only
   when a word of the instruction moves to a byte of the word unchanged (the
   slot mask lines up with that byte), and then sits on that byte. Otherwise
@@ -5322,7 +5322,7 @@ inside are moved into the word of the nested bundle.
   (the mini-language globals start from their values before the call) and
   finds where each bit goes in the output. A field-type relocation sits at the
   start of the run of output words that holds the field, and the REL addend,
-  RELA's zero, `.elfresolve` and `.elfencode` read and write those bits. A
+  RELA's zero, `resolve` and `encode=` read and write those bits. A
   relocation without a type moves only when the bits of one word of the bundle
   word go unchanged to one word of the output.
   - Every bit of a field must go to exactly one bit of the output (not two
@@ -5336,8 +5336,8 @@ inside are moved into the word of the nested bundle.
 `vliwsubr.axx` and `vliwsubrf.axx` (nested bundles; the latter emits the word
 with a function), assembled with `vliwrelocr.s` and `vliwsubr.s`, are bundled
 as examples. `vliwsubw.axx` and `vliwsubwr.axx` (its REL version) assemble
-`vliwsubw.s`: fields in a 128-bit nested word, `.elfencode` and
-`.elfresolve` types, and an extra relocation from a second-level nested
+`vliwsubw.s`: fields in a 128-bit nested word, `encode=` and
+`resolve` types, and an extra relocation from a second-level nested
 bundle. Functions that move the bits of fields are `vliwprobe.axx` (swapping
 the word's halves, RELA) and `vliwprober.axx` (bytes before and between the
 parts, REL), assembled with `vliwprobe.s` together with the errors
@@ -5487,8 +5487,8 @@ these differences:
   a constant.
 - A branch target is the distance in words from the head of the branch's own
   fetch packet (`address & ~31`). A branch to a local label of the same section
-  is resolved in place, as gas does (`.elfresolve` and the third field of
-  `.elfencode`, sections 3.7.7 and 3.7.10); a branch to a global or external
+  is resolved in place, as gas does (`resolve` and
+  `encode=<function>,1`, sections 3.7.7 and 3.7.10); a branch to a global or external
   symbol gets a relocation such as R_C6000_PCR_S21, whose addend is the operand
   minus the label — 0 in a later slot of a packet too, as with gas (the linker
   subtracts the fetch-packet head).
@@ -6091,9 +6091,9 @@ ld b,9
   type a single reference, write `name@type` in the expression (section 5.6.2).
 - `.extern` declares that a name is resolved elsewhere. A relocation type may
   be attached to an individual name with `:`. The default type used when no name
-  is written is fixed per machine, and `.elfextern` in the pattern file
+  is written is fixed per machine, and `.elf::extern=` in the pattern file
   (section 3.7.7) changes it. On a machine with no default type (one missing
-  from the built-in tables, with no `.elfextern`), the type is guessed from the
+  from the built-in tables, with no `.elf::extern=`), the type is guessed from the
   field's width, as for an untyped reference (until 2026-12-10 an instruction
   field used type 0 and dropped the relocation without a word; the fields of
   the data directives were already guessed by width).
@@ -6811,7 +6811,7 @@ Diagnostics raised by the assembler itself:
 | A nested-bundle separator of a level with no declaration (`!!&(2)` without `.vliwsub2`, for one; section 4.4) | *'!!&(2)' joins the instructions of a nested bundle of level 2, but the pattern file has no .vliwsub2.* |
 | The k of `variable[k]` in a template expression or an instruction inside a bundle is outside the bundle's instructions, or `]` is missing (section 4.2) | *'...[k]' in the template is out of range ...* / *'...[k]' is out of range ...* / *'...[': missing ']'.* |
 | A reference without a field type inside a nested bundle does not move to a whole byte of the word (section 4.7) | *the relocation to '...' inside a nested bundle (.vliwsub) must take whole bytes of the bundle word, or a field type ...* |
-| A field type inside a nested bundle goes beyond the instruction, an extra relocation of `.reloc` outside the function's output, or an `.elfanchor` type for an extra relocation of a second or deeper level (section 4.7) | *the field of the relocation to '...' goes beyond the instruction ...* / *the extra relocation of .reloc to '...' ... must fall on the words that the function '...' puts before the bundle word* / *an extra relocation of .reloc with an .elfanchor type cannot be used inside a nested bundle of the second or deeper level ...* |
+| A field type inside a nested bundle goes beyond the instruction, an extra relocation of `.reloc` outside the function's output, or an `anchor` type for an extra relocation of a second or deeper level (section 4.7) | *the field of the relocation to '...' goes beyond the instruction ...* / *the extra relocation of .reloc to '...' ... must fall on the words that the function '...' puts before the bundle word* / *an extra relocation of .reloc with an .elfanchor type cannot be used inside a nested bundle of the second or deeper level ...* |
 | The `.vliwsub` function does not move each bit of a relocated field to exactly one bit of its output, moves a byte of a relocation without a type over output words, or spreads a field over more than 256 bits of its output (section 4.7) | *the function '...' of .vliwsub must move each bit of a relocated field to one bit of its output ...* / *... must move a relocated byte of the bundle word to one word of its output ...* / *... spreads a relocated field over more than 256 bits of its output.* |
 | The output (`-b` raw binary, or the contents of the `-o` ELF) exceeds 1 GiB | *output size ... exceeds maximum* (usually a wrong `.org`) |
 
@@ -7142,7 +7142,7 @@ The x86_64 pattern file is also maintained separately at
 | **aarch64.axx** | 352 KB | 2,102 (9,431 expanded) | **aarch64.s**, **aarch64_reloc.s**, **aarch64_edge.s**, **aarch64_err.s** | AArch64 (A64): data processing, branches, exception generation, hints, barriers, system registers and SYS aliases, loads and stores, LSE atomics, scalar floating point, Advanced SIMD (vector and scalar) including the LD1-LD4 / ST1-ST4 structure accesses, cryptography, and the scalar extensions (PAuth, MTE, MOPS, FCMA, dot product, BFloat16, matrix multiply, LS64), and the GNU-style relocation modifiers `:lo12:`, `:pg_hi21:`, `:abs_g0:`-`:abs_g3:`, `:prel_g0:`-`:prel_g3:` and `:got:` / `:got_lo12:`, which with `-o` are emitted as relocations for the linker to fill in (`R_AARCH64_ADR_PREL_PG_HI21`, `ADD_ABS_LO12_NC`, the `LDST*_ABS_LO12_NC` family, `MOVW_UABS_G*` / `MOVW_PREL_G*`, `ADR_GOT_PAGE` and `LD64_GOT_LO12_NC`) and which with `-b` axx resolves itself, reading the GOT pair as naming the slot. With `-o` it is an AArch64 object without `-m`; a branch, `adr` or literal `ldr` to a local label of the same section is resolved in place, and the data directives (`.byte` `.hword` `.word` `.quad` `.xword` ...) take ABS / PREL relocations (`aarch64_reloc.s`, checked against llvm-mc 19). Also SVE and SVE2 -- arithmetic, shifts, compares, predicates, element counts, permutes, reductions, the whole load/store family (contiguous, replicating, non-fault, first-fault, gather, scatter, prefetch), the widening and narrowing groups, complex arithmetic and the SVE2 cryptography -- SME: streaming mode, the ZA array, and the integer, floating-point and BFloat16 outer products -- and SME2: the predicate-as-counter registers, the ZT0 lookup table, the multi-vector operations on Z registers, accumulation into the ZA array, and the multi-vector loads and stores in both their consecutive and strided forms |
 | **aarch64_logical.axx** | 9.5 KB | 76 (82 expanded) | **aarch64_logical_mini_demo.s** | The macro-layer version of the same AArch64 logical (immediate) group: the rows are generated with `!def`, and the bitmask immediate is encoded in a `binary_list` expression |
 | **aarch64_logical_mini.axx** | 9.2 KB | 86 | **aarch64_logical_mini_demo.s** | AArch64 logical (immediate): AND/ORR/EOR/ANDS/TST, 32- and 64-bit. Encodes the bitmask immediate with the mini language (section 3.15) |
-| **ppc64.axx** | 2.5 KB | 26 (plus `ppc64_isa.axx`) | **ppc64.s**, **ppc64_reloc2.s** and others | PowerPC64 big-endian (ELFv1): sets the byte order and the ELF description (`.elftype` / `.elffield` / `.elfpcguess` / `.elfsection`), then includes `ppc64_isa.axx` |
+| **ppc64.axx** | 2.5 KB | 26 (plus `ppc64_isa.axx`) | **ppc64.s**, **ppc64_reloc2.s** and others | PowerPC64 big-endian (ELFv1): sets the byte order and the ELF description (`.elf` / `.elftype` / `.elfsection`), then includes `ppc64_isa.axx` |
 | **ppc64le.axx** | 2.4 KB | 26 (plus `ppc64_isa.axx`) | **ppc64.s**, **ppc64_reloc2.s** and others | The same for little-endian PowerPC64 (ELFv2) |
 | **ppc64_isa.axx** | 96 KB | 454 (4,776 expanded) | -- | The PowerPC64 instruction set (Power ISA v3.1, POWER10) shared by `ppc64.axx` and `ppc64le.axx`; not passed to axx directly. Fixed point, branches with the extended mnemonics, floating point, decimal floating point, VMX, VSX, quad precision, MMA including the prefixed masked forms, and the prefixed instructions, with a nop inserted before one that would cross a 64-byte boundary. Written with the macro layer and the mini language |
 | **mips.axx** | 919 B | 1 (plus `mips_isa.axx`) | **mips.s**, **mips_ase.s**, **mips_reloc2.s**, **mips_err.s** | MIPS big-endian, o32 (ELF32, REL), up to Release 5: sets the byte order, the ABI and the release, then includes `mips_isa.axx` |
@@ -7201,14 +7201,14 @@ The x86_64 pattern file is also maintained separately at
 | **elfgen.axx** | 2.7 KB | 32 | **elfgen.s** | the ELF description of a machine outside the built-in table (EM_MSP430) (3.7.7); test only |
 | **elfprio.axx** | 1.7 KB | 21 | **elfprio.s** | the relocation type priority: default < pattern file < source file (3.7.8); test only |
 | **elfsec.axx** | 1.4 KB | 8 | **elfsec.s** | section attributes and `sh_addralign` declared with `.elfsection` (3.7.7); test only |
-| **elfpair.axx** | 4.7 KB | 39 (+ `riscv64.axx`) | **elfpair.s** | paired and companion relocations (`.elfextra`, `.elfdiff`, with expressions of several labels and typed differences), a section group (`.elfgroup`), `sh_link` (`.elflink`) and CFI on a relaxing machine, on RISC-V. The relocations, the group and the section headers match llvm-mc (3.7.10, 3.7.11); test only |
-| **elfcfi.axx** | 1.9 KB | 29 | **elfcfi.s**, **cfiptr.s** | call frame information (`.cfi_*` to `.eh_frame`; `.elfcfi`, `.elfcfiinit`, `.elfcfireg`) on x86-64. The `.eh_frame` rows match llvm-mc (3.7.11); test only |
-| **elfmips.axx** | 3.1 KB | 31 | **elfmips.s** | a REL write-back function (`.elfencode`, `R_MIPS_HI16`) on MIPS32. The words, relocations and linked `.text` match llvm-mc / ld.lld (3.7.10); test only |
-| **elfmips64.axx** | 2.5 KB | 28 | **elfmips64.s** | a function that lays out `r_info` (`.elfrinfo`), MIPS64 n64 (3.7.10); test only |
-| **elfword.axx** | 1.6 KB | 24 | **elfword.s** | the unit of addends and symbol values (`.elfunit::word`) on a toy machine with 16-bit words (3.7.10); test only |
-| **elfrel.axx** | 4.1 KB | 41 | **elfrel.s** | ARM (EM_ARM) described with `.elfbuiltin::0`, without the built-in table, and the REL instruction-field types (the shift and bias of `.elffield`; 3.7.7, 3.7.9). The instruction words and relocations match llvm-mc; test only |
-| **elfsym.axx** | 2.8 KB | 23 | **elfsym.s** | the ELF symbol attributes written from the source (`.type`, `.size`, `.weak`, `.hidden`, `.protected`, `.internal`, `.other`, `.comm`; 5.6.1), together with a field width that is not a power of two (`.elfwidth::3`) and a section element size (the fifth field of `.elfsection`; 3.7.7). The machine is EM_MN10300, which is not in the built-in table; test only |
-| **riscv64.axx** | 12 KB | 112 | **riscv64.s**, **riscv64_reloc2.s** | RV64I, the base integer instruction set (U/I/S/B/J/R formats, loads and stores, branches, jumps, `call`, `li`/`mv`/`j`/`ret`/`nop`, `ecall`/`ebreak`). No C, M, A or F/D extension, no CSR instructions, no fence group. It is also the worked example of declaring what axx has no built-in numbers for: the built-in EM_RISCV table holds only the data types, so `CALL_PLT`, `BRANCH`, `JAL`, `HI20`, `LO12_I`/`_S` and the `PCREL` pair come from `.elftype` / `.elffield` / `.reloc` (3.7.5-3.7.7). It links with `ld -m elf64lriscv` and runs |
+| **elfpair.axx** | 4.7 KB | 39 (+ `riscv64.axx`) | **elfpair.s** | paired and companion relocations (`extra=`, `diff=`, with expressions of several labels and typed differences), a section group (`.elfgroup`), `sh_link` (`link=`) and CFI on a relaxing machine, on RISC-V. The relocations, the group and the section headers match llvm-mc (3.7.10, 3.7.11); test only |
+| **elfcfi.axx** | 1.9 KB | 29 | **elfcfi.s**, **cfiptr.s** | call frame information (`.cfi_*` to `.eh_frame`; `.elfcfi`, `.elfcfi::init`, `.elfcfi::reg`) on x86-64. The `.eh_frame` rows match llvm-mc (3.7.11); test only |
+| **elfmips.axx** | 3.1 KB | 31 | **elfmips.s** | a REL write-back function (`encode=`, `R_MIPS_HI16`) on MIPS32. The words, relocations and linked `.text` match llvm-mc / ld.lld (3.7.10); test only |
+| **elfmips64.axx** | 2.5 KB | 28 | **elfmips64.s** | a function that lays out `r_info` (`.elf::rinfo=`), MIPS64 n64 (3.7.10); test only |
+| **elfword.axx** | 1.6 KB | 24 | **elfword.s** | the unit of addends and symbol values (`.elf::unit=word`) on a toy machine with 16-bit words (3.7.10); test only |
+| **elfrel.axx** | 4.1 KB | 41 | **elfrel.s** | ARM (EM_ARM) described with `.elf::builtin=0`, without the built-in table, and the REL instruction-field types (`mask=` with `shift=` and `bias=`; 3.7.7, 3.7.9). The instruction words and relocations match llvm-mc; test only |
+| **elfsym.axx** | 2.8 KB | 23 | **elfsym.s** | the ELF symbol attributes written from the source (`.type`, `.size`, `.weak`, `.hidden`, `.protected`, `.internal`, `.other`, `.comm`; 5.6.1), together with a field width that is not a power of two (`data3=`) and a section element size (`entsize=` of `.elfsection`; 3.7.7). The machine is EM_MN10300, which is not in the built-in table; test only |
+| **riscv64.axx** | 12 KB | 112 | **riscv64.s**, **riscv64_reloc2.s** | RV64I, the base integer instruction set (U/I/S/B/J/R formats, loads and stores, branches, jumps, `call`, `li`/`mv`/`j`/`ret`/`nop`, `ecall`/`ebreak`). No C, M, A or F/D extension, no CSR instructions, no fence group. It is also the worked example of declaring what axx has no built-in numbers for: the built-in EM_RISCV table holds only the data types, so `CALL_PLT`, `BRANCH`, `JAL`, `HI20`, `LO12_I`/`_S` and the `PCREL` pair come from `.elftype` lines with `mask=` and `.reloc` (3.7.5-3.7.7). It links with `ld -m elf64lriscv` and runs |
 | **riscv64full.axx** | 77 KB | 242 (3,585 expanded) | **riscv64full.s**, **riscv64full_reloc.s**, **riscv64full_reloc2.s**, **riscv64full_edge.s**, **riscv64full_err.s** | RISC-V RV64 in full: I, M, A (with Zabha, Zacas, Zawrs), F, D, Q, Zfh, Zfa, C (Zca, Zcd, Zcb, Zcmp, Zcmt, Zcmop), Zba / Zbb / Zbc / Zbs, Zbkb / Zbkc / Zbkx, Zknd / Zkne / Zknh / Zksed / Zksh, Zicond, Zicbom / Zicboz / Zicbop, Zihintntl, Zimop, Zicfiss / Zicfilp, Zicsr with the CSR names, the privileged and H instructions, and V 1.0 with Zvbb, Zvbc, Zvkg, Zvkned, Zvknh, Zvksed, Zvksh and the bf16 parts; the GNU pseudo-instructions (`li` of any 64-bit constant, `call`, `tail`, `la`, the global loads and stores ...); optional rounding modes and `v0.t` masks. A superset of `riscv64.axx` that declares the RISC-V psABI relocations the instructions carry. Checked against llvm-mc 18 byte for byte, its `-o` relocations and linked images against LLVM's; the part of the ISA that LLVM 18 does not have (Q, Zabha, `vwsll`, `mnret`, `c.ntl.*`, `c.sspush`) is from the specifications. `riscv64full.s` exercises the rows; `riscv64full_reloc.s` and `riscv64full_reloc2.s` (`la` / `lla` and the global loads and stores, PC-relative data and label differences, checked against llvm-mc 19) are for `-o` |
 | **endsub.axx** | 1.2 KB | 20 | **endsub.s** | closing a `.sub` block with `.endsub` (3.7.2); test only |
 | **intel2att.axx** | 12 KB | 60 (3,437 expanded) | **intel2att.s** | x86-64 Intel to AT&T source translator; `.textmode`, `!Y`, `!L` and macro-layer pattern generation (3.18). The translated text assembles with GNU as |
@@ -7227,7 +7227,7 @@ The x86_64 pattern file is also maintained separately at
 | **vliwpos.axx** | 739 B | 11 | **vliwpos.s** | The position after reordering, `!!@` (section 4.5): a bundle assembled again when its sequence changes, a list of numbers, a line with no order; test only |
 | **vliwsub2.axx** | 1.3 KB | 26 | **vliwsub2.s**, **vliwsub2_err.s** | Two-level nested bundles (`!!&(2)` and `.vliwsub2`, section 4.4), `!!@` inside a nested bundle, a field-type relocation through two levels (section 4.7), and their errors; test only |
 | **vliwsubx.axx** | 1.5 KB | 48 | **vliwsubx.s**, **vliwsubx_err.s** | Extra relocations of `.reloc` (`type@k`) inside a nested bundle, on the words a function puts before the word (section 4.7), and their errors; test only |
-| **vliwsubw.axx** | 1.9 KB | 43 | **vliwsubw.s** | `-o` fields inside nested bundles: a 128-bit word, `.elfencode` and `.elfresolve` types, an extra relocation of a second-level nested bundle (section 4.7); test only |
+| **vliwsubw.axx** | 1.9 KB | 43 | **vliwsubw.s** | `-o` fields inside nested bundles: a 128-bit word, `encode=` and `resolve` types, an extra relocation of a second-level nested bundle (section 4.7); test only |
 | **vliwsubwr.axx** | 1.9 KB | 43 | **vliwsubw.s** | The REL version of `vliwsubw.axx` (addends written back into the fields); test only |
 | **vliwsubwq.axx** | 1.3 KB | 39 | **vliwsubw.s** | `vliwsubwr.axx` with `.vliwreloc::!!@*16::offset`: the addends of fields in a nested word are written back by taking the instruction and each level's word out of the bundle's value (section 4.7); test only |
 | **vliwwidth.axx** | 1.0 KB | 25 | **vliwwidth.s**, **vliwwidth_err.s** | `.vliwlayout` slots of different widths (12, 8 and 8 bits), the order, NOPs and `-o` positions (section 4.1), and their errors; test only |
@@ -7299,6 +7299,11 @@ The x86_64 pattern file is also maintained separately at
 The `::` lines column counts the lines containing `::` in the file as written.
 For files whose rows are generated by the macro layer the expanded count follows
 in brackets (`caxx <pattern file> -p <out>` writes the expansion out).
+
+The table names ELF declarations in their compact form (`mask=`, `extra=` and so
+on, section 3.7.7). The practical pattern files (`patfile/`) are written that
+way. Many test-only pattern files write one item at a time (`.elffield`, `.elfextra`
+and so on), so that both forms are tested. The meaning is the same.
 
 Note that `x86_64.axx` pairs with `hello.s`, not with a file named `x86_64.s`,
 and with `bsection.s` (branches in a section placed after another, under `-b`).
@@ -7399,14 +7404,14 @@ RELA for n64) besides the `-b` binaries. Of the SPARC pairs with
 `sparc.s`, `sparc_reloc.s` and `bf_sparc.s`, the last two compare their `-o` ELF objects. The two
 PowerPC64 pairs (`ppc64.axx` and `ppc64le.axx` with `ppc64_reloc2.s`) compare their
 `-o` ELF objects: the DS / DQ-form fields (the mask field of `.reloc`) and the
-PC-relative data of `.elfpcguess`. The two RISC-V pairs (`riscv64full.axx` with
+PC-relative data of `.elf::pcguess=`. The two RISC-V pairs (`riscv64full.axx` with
 `riscv64full_reloc2.s`, `riscv64.axx` with `riscv64_reloc2.s`) compare their `-o`
-ELF objects too: the extra relocations of `.reloc` and `.elfanchor`, `label-$$`
-data, and the label differences of `.elfrelax::0`. The two MIPS pairs
+ELF objects too: the extra relocations of `.reloc` and `anchor`, `label-$$`
+data, and the label differences of `.elf::relax=0`. The two MIPS pairs
 (`mips.axx` with `mips_reloc2.s`, o32 REL big-endian, and `mips64el.axx` with
 `mips64_reloc2.s`, n64 RELA little-endian) compare their `-o` ELF objects: the
 `la` / `dla` relocations and the PC-relative data. The SPARC pair `sparc.axx` with
-`sparc_reloc2.s` compares its `-o` ELF objects too: `.islabel`, `.elfresolve` and
+`sparc_reloc2.s` compares its `-o` ELF objects too: `.islabel`, `resolve` and
 the PC-relative data. The AArch64 pair `aarch64.axx` with `aarch64_reloc.s` compares
 its `-o` ELF objects (no `-m`), and `x86_64.axx` with `bsection.s` its `-b` image.
 The two x86-64 pairs (`x86_64.axx` and `x86_64m.axx`, each with `x86_64_reloc.s`)
@@ -7506,7 +7511,7 @@ and `as_uerr.axx`.
 
 The sixteen core pairs (`4004` `z80` `6502` `6800` `6809` `8080` `8048` `8051`
 `68000` `vliw` `epicsketch` `x86_64` `x86_64m` `bf` `8080toz80` `aarch64`) are run
-under `-o` (the ELF of the pattern's machine; x86-64 ELF64 when it has no `.elfmachine`), `-m 3 -f 32 -o` (ELF32), `-g -o` (with DWARF), `-v` (the
+under `-o` (the ELF of the pattern's machine; x86-64 ELF64 when it has no `.elf::machine=`), `-m 3 -f 32 -o` (ELF32), `-g -o` (with DWARF), `-v` (the
 listing) and `-V` (the text output) as well, to exercise the paths `-b` alone
 never compares, for four hundred and thirty-five comparisons in all.
 
