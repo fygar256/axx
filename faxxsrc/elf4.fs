@@ -2,7 +2,7 @@
 
 decimal
 
-\ ---- ミニ言語の関数 (.elfencode / .elfrinfo) ----
+\ ---- ミニ言語の関数 (encode= / rinfo=) ----
 \ 数を返せば ( n true )、だめなら診断して false
 : elf-call-func ( dname-a du fname-a fu q1 q2 -- n true | false ) { da du fa fu q1 q2 }
   fa fu mfuncs om-find ?dup 0= if false exit then

@@ -94,7 +94,7 @@ create xd-tab 18 cells allot                      \ 幅 -> data= の型の綴り
 : xd! ( a u w -- ) 2* cells xd-tab + s! ;
 : xd@ ( w -- a u ) 2* cells xd-tab + s@ ;
 : eat-commas ( i -- n ) eat-val { a u } 0 { n } u 0 ?do a i + c@ 44 = if n 1+ to n then loop n ;
-: xp-width ( a u w -- ) { a u w } s" .elfwidth" w n>s sdup a u xp2  a u w xd! ;
+: xp-width ( a u w -- ) { a u w } s" .elf::data" w n>s sdup a u xp2  a u w xd! ;
 : xp-data ( i -- ) eat-val { a u } 1 { w } 0 { c }
   begin
     a u 44 find-ch to c
@@ -107,23 +107,23 @@ variable xe-done
 : xe-try ( f -- f' ) xe-done @ 0= and dup if true xe-done ! then ;   \ まだ当たっていなければ採る
 : xe-machine1 ( i -- ) { i }
   false xe-done !
-  i s" machine" eat-eq? xe-try if s" .elfmachine" i eat-val s" name" eat-get xp2 then
+  i s" machine" eat-eq? xe-try if s" .elf::machine" i eat-val s" name" eat-get xp2 then
   i s" name" eat-eq? s" machine" eat-given? and xe-try drop
   i eat-val? i s" class rela builtin pcguess relax unit rinfo extern dwarf" eat-word? and xe-try if
-    s" .elf" i eat-key sconcat i eat-val xp1 then
+    s" .elf::" i eat-key sconcat i eat-val xp1 then
   i eat-val? i s" type flags version entry osabi abiversion" eat-word? and xe-try if
-    s" .elfheader" i eat-key i eat-val xp2 then
+    s" .elf::header" i eat-key i eat-val xp2 then
   i s" data" eat-eq? if i eat-commas 3 <= else false then xe-try if i xp-data then
   i s" data" eat-digit { w }
   i eat-val? w 0> and xe-try if i eat-val w xp-width then
   i s" diff" eat-digit to w
-  i eat-val? w 0> and xe-try if s" .elfdiff" w n>s sdup i eat-val xp-pair then
+  i eat-val? w 0> and xe-try if s" .elf::diff" w n>s sdup i eat-val xp-pair then
   xe-done @ 0= if i s" .elf" eat-bad then ;
 : xe-default ( ta tu -- ) { ta tu }
   tu 0= if exit then
   ta tu s" 0" str=cs if exit then
-  s" extern" eat-given? 0= if s" .elfextern" ta tu xp1 then
-  s" dwarf" eat-given? 0= if s" .elfdwarf" ta tu xp1 then ;
+  s" extern" eat-given? 0= if s" .elf::extern" ta tu xp1 then
+  s" dwarf" eat-given? 0= if s" .elf::dwarf" ta tu xp1 then ;
 : xe-machine ( -- )
   9 0 do 0 0 i xd! loop
   1 eat-read-from
@@ -136,12 +136,12 @@ variable xe-done
 \ ---- .elftype ----
 : xe-type1 ( i n -- ) { i n }
   false xe-done !
-  i s" resolve" eat-flag? xe-try if s" .elfresolve" 1 xf xp1 then
-  i s" anchor" eat-flag? xe-try if s" .elfanchor" 1 xf xp1 then
+  i s" resolve" eat-flag? xe-try if s" .elftype::resolve" 1 xf xp1 then
+  i s" anchor" eat-flag? xe-try if s" .elftype::anchor" 1 xf xp1 then
   i s" pc" eat-flag? n 2 > and xe-try drop
   i eat-val? i s" encode diff extra" eat-word? and xe-try if
-    s" .elf" i eat-key sconcat 1 xf i eat-val xp-pair then
-  i s" unaligned" eat-eq? xe-try if s" .elfunaligned" 1 xf i eat-val xp2 then
+    s" .elftype::" i eat-key sconcat 1 xf i eat-val xp-pair then
+  i s" unaligned" eat-eq? xe-try if s" .elftype::unaligned" 1 xf i eat-val xp2 then
   i s" mask" eat-eq? xe-try drop
   i eat-val? i s" offset shift bias" eat-word? and s" mask" eat-given? and xe-try drop
   xe-done @ 0= if i s" .elftype" eat-bad then ;
@@ -157,7 +157,7 @@ variable xe-done
   then
   s" mask" eat-given? if
     xp-clear
-    s" .elffield" 0 fld!  1 xf 1 fld!  s" mask" eat-get 2 fld!
+    s" .elftype::mask" 0 fld!  1 xf 1 fld!  s" mask" eat-get 2 fld!
     s" offset" eat-get 3 fld!  s" shift" eat-get 4 fld!  s" bias" eat-get 5 fld!
     store-row
   then
@@ -175,7 +175,7 @@ variable xe-done
   s" flags" 2 n xe-sec1  s" type" 3 n xe-sec1  s" align" 4 n xe-sec1  s" entsize" 5 n xe-sec1
   2 fld@ nip 3 fld@ nip or 4 fld@ nip or 5 fld@ nip or if store-row then
   s" link" eat-given? s" info" eat-given? or if
-    s" .elflink" 1 xf s" link" eat-get s" info" eat-get xp3 then
+    s" .elfsection::link" 1 xf s" link" eat-get s" info" eat-get xp3 then
   eat-n @ 0 ?do
     i eat-val? i s" flags type align entsize link info" eat-word? and 0= if i s" .elfsection" eat-bad then
   loop ;
@@ -184,7 +184,7 @@ variable xe-done
 : xe-reg ( -- )
   2 eat-read-from
   eat-n @ 0 ?do
-    i eat-val? if s" .elfcfireg" i eat-key i eat-val xp2 else i s" .elfcfi" eat-bad then
+    i eat-val? if s" .elfcfi::reg" i eat-key i eat-val xp2 else i s" .elfcfi" eat-bad then
   loop ;
 
 : xe-field ( -- n ) 6 { n }                       \ 性質の並びが始まる欄 (無ければ 6)
@@ -201,12 +201,13 @@ variable xe-done
     a i + c@ 48 58 within if 10 * a i + c@ 48 - + else drop 1000 leave then
   loop
   dup 255 > if drop 0 then ;
-\ 1 項目 1 行に開いた内部の行の名前か。パターンファイルに書くと、知らない宣言として誤りになる
-: xp-internal? ( da du -- f ) { da du }
+\ 古い宣言の名前か。パターンファイルに書くと、知らない宣言として誤りになる (表に無い名前の行はふつうのパターンになる)
+: old-decl? ( da du -- f ) { da du }
   du 0= if false exit then
+  \ いまは .elf・.elftype・.elfsection・.elfcfi の性質で書く
   da du s" .elfmachine .elfclass .elfrela .elfwidth .elfextern .elfdwarf .elfheader .elfpcguess .elfrelax .elfbuiltin .elfrinfo" word-in? if true exit then
   da du s" .elfunit .elffield .elfanchor .elfresolve .elfextra .elfdiff .elfencode .elfunaligned .elflink .elfcfiinit .elfcfireg" word-in? if true exit then
-  \ いまは .vliw の slots=・format=・reloc=・nest= で書く、古い宣言の名前
+  \ いまは .vliw の slots=・format=・reloc=・nest= で書く
   da du s" .vliwlayout .vliwreloc .vliwsub" word-in? if true exit then
   du 9 < if false exit then
   da 8 s" .vliwsub" str=cs 0= if false exit then
@@ -329,10 +330,10 @@ variable xn-depth
   da du s" .elf" str=cs if xe-machine exit then
   da du s" .vliw" str=cs if xe-vliw exit then
   da du s" .epic" str=cs if xe-epic exit then
-  da du xp-internal? if s" .elf" da du 0 0 s" 1" xp3 exit then
+  da du old-decl? if s" .elf" da du 0 0 s" 1" xp3 exit then
   da du s" .elfcfi" str=cs if
     1 xf trim slower { sa su }
-    sa su s" init" str=cs if s" .elfcfiinit" 2 xf xp1 exit then
+    sa su s" init" str=cs if s" .elfcfi::init" 2 xf xp1 exit then
     sa su s" reg" str=cs if xe-reg exit then
   then
   da du s" .elftype" str=cs da du s" .elfsection" str=cs or 1 xf nip 0<> and if

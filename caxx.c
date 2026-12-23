@@ -1262,12 +1262,12 @@ enum {
     PD_NONE = 0, PD_SETSYM, PD_CLEARSYM, PD_PADDING, PD_BITS, PD_SYMBOLC,
     PD_VLIW, PD_CHECK, PD_CLRCHECK, PD_RELOC, PD_CLRRELOC, PD_MAP, PD_FREE,
     PD_PASSTHRU, PD_EOL, PD_TEXTMODE, PD_ENUM, PD_CLRENUM, PD_ERRMSG, PD_EPIC,
-    PD_ELFTYPE, PD_ELFMACHINE, PD_ELFCLASS, PD_ELFRELA, PD_ELFWIDTH,
-    PD_ELFEXTERN, PD_ELFDWARF, PD_ELFHEADER, PD_ELFSECTION, PD_ECHO, PD_ELFFIELD,
-    PD_ELFPCGUESS, PD_ELFBUILTIN, PD_ELFEXTRA, PD_ELFDIFF, PD_ELFENCODE,
-    PD_ELFRINFO, PD_ELFUNIT, PD_ELFLINK, PD_ELFGROUP, PD_ELFCFI, PD_ELFCFIINIT,
-    PD_ELFCFIREG, PD_UNORDERED, PD_ELFRELAX, PD_ELFANCHOR, PD_ELFRESOLVE,
-    PD_ELFUNALIGNED, PD_AS, PD_VLIW_SLOTS, PD_VLIW_NEST, PD_VLIW_RELOC, PD_ELF
+    PD_ELFTYPE, PD_ELF_MACHINE, PD_ELF_CLASS, PD_ELF_RELA, PD_ELF_DATA,
+    PD_ELF_EXTERN, PD_ELF_DWARF, PD_ELF_HEADER, PD_ELFSECTION, PD_ECHO, PD_ELFTYPE_MASK,
+    PD_ELF_PCGUESS, PD_ELF_BUILTIN, PD_ELFTYPE_EXTRA, PD_ELF_DIFF, PD_ELFTYPE_ENCODE,
+    PD_ELF_RINFO, PD_ELF_UNIT, PD_ELFSECTION_LINK, PD_ELFGROUP, PD_ELFCFI, PD_ELFCFI_INIT,
+    PD_ELFCFI_REG, PD_UNORDERED, PD_ELF_RELAX, PD_ELFTYPE_ANCHOR, PD_ELFTYPE_RESOLVE,
+    PD_ELFTYPE_UNALIGNED, PD_AS, PD_VLIW_SLOTS, PD_VLIW_NEST, PD_VLIW_RELOC, PD_ELF
 };
 
 /* パターン行がどのディレクティブか（種別の番号）。 */
@@ -1290,20 +1290,20 @@ static int pat_dir_kind(const PatEntry *e){
         { ".textmode", PD_TEXTMODE }, { ".enum", PD_ENUM },
         { ".clrenum", PD_CLRENUM }, { ".error", PD_ERRMSG },
         { ".elf", PD_ELF }, { ".elftype", PD_ELFTYPE },
-        { ".elfmachine", PD_ELFMACHINE }, { ".elfclass", PD_ELFCLASS },
-        { ".elfrela", PD_ELFRELA }, { ".elfwidth", PD_ELFWIDTH },
-        { ".elfextern", PD_ELFEXTERN }, { ".elfdwarf", PD_ELFDWARF },
-        { ".elfheader", PD_ELFHEADER }, { ".elfsection", PD_ELFSECTION },
-        { ".elffield", PD_ELFFIELD },
-        { ".elfpcguess", PD_ELFPCGUESS }, { ".elfbuiltin", PD_ELFBUILTIN },
-        { ".elfrelax", PD_ELFRELAX }, { ".elfanchor", PD_ELFANCHOR },
-        { ".elfresolve", PD_ELFRESOLVE }, { ".elfunaligned", PD_ELFUNALIGNED },
-        { ".elfextra", PD_ELFEXTRA }, { ".elfdiff", PD_ELFDIFF },
-        { ".elfencode", PD_ELFENCODE }, { ".elfrinfo", PD_ELFRINFO },
-        { ".elfunit", PD_ELFUNIT }, { ".elflink", PD_ELFLINK },
+        { ".elf::machine", PD_ELF_MACHINE }, { ".elf::class", PD_ELF_CLASS },
+        { ".elf::rela", PD_ELF_RELA }, { ".elf::data", PD_ELF_DATA },
+        { ".elf::extern", PD_ELF_EXTERN }, { ".elf::dwarf", PD_ELF_DWARF },
+        { ".elf::header", PD_ELF_HEADER }, { ".elfsection", PD_ELFSECTION },
+        { ".elftype::mask", PD_ELFTYPE_MASK },
+        { ".elf::pcguess", PD_ELF_PCGUESS }, { ".elf::builtin", PD_ELF_BUILTIN },
+        { ".elf::relax", PD_ELF_RELAX }, { ".elftype::anchor", PD_ELFTYPE_ANCHOR },
+        { ".elftype::resolve", PD_ELFTYPE_RESOLVE }, { ".elftype::unaligned", PD_ELFTYPE_UNALIGNED },
+        { ".elftype::extra", PD_ELFTYPE_EXTRA }, { ".elf::diff", PD_ELF_DIFF }, { ".elftype::diff", PD_ELF_DIFF },
+        { ".elftype::encode", PD_ELFTYPE_ENCODE }, { ".elf::rinfo", PD_ELF_RINFO },
+        { ".elf::unit", PD_ELF_UNIT }, { ".elfsection::link", PD_ELFSECTION_LINK },
         { ".elfgroup", PD_ELFGROUP },
-        { ".elfcfi", PD_ELFCFI }, { ".elfcfiinit", PD_ELFCFIINIT },
-        { ".elfcfireg", PD_ELFCFIREG },
+        { ".elfcfi", PD_ELFCFI }, { ".elfcfi::init", PD_ELFCFI_INIT },
+        { ".elfcfi::reg", PD_ELFCFI_REG },
         { ".echo", PD_ECHO }, { ".unordered", PD_UNORDERED }, { ".as", PD_AS },
         { ".epic", PD_EPIC },
         { NULL, 0 } };
@@ -1320,11 +1320,11 @@ static int pat_is_directive(const PatEntry *e){
         ".setsym", ".clearsym", ".padding", ".bits", ".symbolc", ".vliw",
         ".check", ".clrcheck", ".reloc", ".clrreloc", ".map", ".free",
         ".passthru", ".eol", ".textmode", ".enum", ".clrenum", ".error",
-        ".elf", ".elftype", ".elfmachine", ".elfclass", ".elfrela", ".elfwidth",
-        ".elfextern", ".elfdwarf", ".elfheader", ".elfsection", ".echo", ".elffield",
-        ".elfpcguess", ".elfbuiltin", ".elfextra", ".elfdiff", ".elfencode",
-        ".elfrelax", ".elfanchor", ".elfresolve", ".elfrinfo", ".elfunit", ".elflink", ".elfgroup", ".elfcfi", ".elfcfiinit",
-        ".elfcfireg", ".elfunaligned", ".unordered", ".as", ".vliw::slots",
+        ".elf", ".elftype", ".elf::machine", ".elf::class", ".elf::rela", ".elf::data",
+        ".elf::extern", ".elf::dwarf", ".elf::header", ".elfsection", ".echo", ".elftype::mask",
+        ".elf::pcguess", ".elf::builtin", ".elftype::extra", ".elf::diff", ".elftype::diff", ".elftype::encode",
+        ".elf::relax", ".elftype::anchor", ".elftype::resolve", ".elf::rinfo", ".elf::unit", ".elfsection::link", ".elfgroup", ".elfcfi", ".elfcfi::init",
+        ".elfcfi::reg", ".elftype::unaligned", ".unordered", ".as", ".vliw::slots",
         ".vliw::reloc", ".epic", NULL };
     if(!e || !e->f[0] || !e->f[0][0]) return 0;
     const char *n = e->f[0];
@@ -1828,12 +1828,12 @@ static int pat_dir_line_invariant(const PatEntry *e){
     }
     case PD_CHECK: case PD_CLRCHECK: case PD_RELOC: case PD_CLRRELOC: case PD_AS:
     case PD_SYMBOLC: case PD_PASSTHRU: case PD_EOL: case PD_TEXTMODE:
-    case PD_ELF: case PD_ELFMACHINE: case PD_ELFCLASS: case PD_ELFRELA: case PD_ELFWIDTH:
-    case PD_ELFEXTERN: case PD_ELFDWARF: case PD_ELFHEADER:
-    case PD_ELFSECTION: case PD_ELFFIELD: case PD_ELFPCGUESS: case PD_ELFBUILTIN:
-    case PD_ELFRELAX: case PD_ELFANCHOR: case PD_ELFRESOLVE: case PD_ELFEXTRA: case PD_ELFDIFF: case PD_ELFENCODE: case PD_ELFRINFO:
-    case PD_ELFUNIT: case PD_ELFLINK: case PD_ELFGROUP: case PD_ELFCFI:
-    case PD_ELFCFIINIT: case PD_ELFCFIREG: case PD_ELFUNALIGNED:
+    case PD_ELF: case PD_ELF_MACHINE: case PD_ELF_CLASS: case PD_ELF_RELA: case PD_ELF_DATA:
+    case PD_ELF_EXTERN: case PD_ELF_DWARF: case PD_ELF_HEADER:
+    case PD_ELFSECTION: case PD_ELFTYPE_MASK: case PD_ELF_PCGUESS: case PD_ELF_BUILTIN:
+    case PD_ELF_RELAX: case PD_ELFTYPE_ANCHOR: case PD_ELFTYPE_RESOLVE: case PD_ELFTYPE_EXTRA: case PD_ELF_DIFF: case PD_ELFTYPE_ENCODE: case PD_ELF_RINFO:
+    case PD_ELF_UNIT: case PD_ELFSECTION_LINK: case PD_ELFGROUP: case PD_ELFCFI:
+    case PD_ELFCFI_INIT: case PD_ELFCFI_REG: case PD_ELFTYPE_UNALIGNED:
         for(int i=1;i<PAT_FIELDS;i++)
             for(const char *q=e->f[i]; *q; q++)
                 if(*q=='!' || *q=='$' || *q=='#' || *q=='@') return 0;
@@ -2602,9 +2602,8 @@ static void elf_put(PatVec *v, const char *d, const char *f1, const char *f2,
     if(f4) pat_set(e, 4, f4);
     if(f5) pat_set(e, 5, f5);
 }
-/* `.elf<名前>::<f1>::<val の最初のカンマの前>::<後ろ>` */
-static void elf_put_pair(PatVec *v, const char *key, const char *f1, const char *val){
-    char d[32]; snprintf(d, sizeof(d), ".elf%s", key);
+/* `<d>::<f1>::<val の最初のカンマの前>::<後ろ>` */
+static void elf_put_pair(PatVec *v, const char *d, const char *f1, const char *val){
     const char *c = strchr(val, ',');
     char *a = elf_dupn(val, c ? (size_t)(c - val) : strlen(val));
     elf_put(v, d, f1, a, c ? c + 1 : "", NULL, NULL);
@@ -2622,13 +2621,13 @@ static void elf_expand_machine(PatVec *v, const ElfAttrs *at){
         int digit = (strlen(k) == 5 && k[4] >= '1' && k[4] <= '8') ? k[4] - '0' : 0;
         int ncomma = 0;
         if(val) for(const char *q = val; *q; q++) if(*q == ',') ncomma++;
-        if(val && strcmp(k, "machine")==0) elf_put(v, ".elfmachine", val, elf_attr_get(at, "name"), NULL, NULL, NULL);
+        if(val && strcmp(k, "machine")==0) elf_put(v, ".elf::machine", val, elf_attr_get(at, "name"), NULL, NULL, NULL);
         else if(val && strcmp(k, "name")==0 && elf_attr_get(at, "machine")) continue;
         else if(val && elf_key_in(k, plain)){
-            snprintf(d, sizeof(d), ".elf%s", k);
+            snprintf(d, sizeof(d), ".elf::%s", k);
             elf_put(v, d, val, NULL, NULL, NULL, NULL);
         }
-        else if(val && elf_key_in(k, hdr)) elf_put(v, ".elfheader", k, val, NULL, NULL, NULL);
+        else if(val && elf_key_in(k, hdr)) elf_put(v, ".elf::header", k, val, NULL, NULL, NULL);
         else if(val && strcmp(k, "data")==0 && ncomma <= 3){
             const char *q = val;
             for(int w = 1; ; w <<= 1){
@@ -2636,7 +2635,7 @@ static void elf_expand_machine(PatVec *v, const ElfAttrs *at){
                 if(n){
                     char *t = elf_dupn(q, n);
                     num[0] = (char)('0' + w);
-                    elf_put(v, ".elfwidth", num, t, NULL, NULL, NULL);
+                    elf_put(v, ".elf::data", num, t, NULL, NULL, NULL);
                     free(data[w]); data[w] = t;
                 }
                 if(!q[n]) break;
@@ -2645,12 +2644,12 @@ static void elf_expand_machine(PatVec *v, const ElfAttrs *at){
         }
         else if(val && digit && strncmp(k, "data", 4)==0){
             num[0] = k[4];
-            elf_put(v, ".elfwidth", num, val, NULL, NULL, NULL);
+            elf_put(v, ".elf::data", num, val, NULL, NULL, NULL);
             free(data[digit]); data[digit] = elf_dupn(val, strlen(val));
         }
         else if(val && digit && strncmp(k, "diff", 4)==0){
             num[0] = k[4];
-            elf_put_pair(v, "diff", num, val);
+            elf_put_pair(v, ".elf::diff", num, val);
         }
         else elf_put(v, ".elf", ".elf", at->a[i].tok, NULL, NULL, NULL);
     }
@@ -2658,8 +2657,8 @@ static void elf_expand_machine(PatVec *v, const ElfAttrs *at){
     const char *cls = elf_attr_get(at, "class");
     const char *t = !cls ? NULL : strcmp(cls, "32")==0 ? data[4] : strcmp(cls, "64")==0 ? data[8] : NULL;
     if(t && t[0] && strcmp(t, "0") != 0){
-        if(!elf_attr_get(at, "extern")) elf_put(v, ".elfextern", t, NULL, NULL, NULL, NULL);
-        if(!elf_attr_get(at, "dwarf"))  elf_put(v, ".elfdwarf",  t, NULL, NULL, NULL, NULL);
+        if(!elf_attr_get(at, "extern")) elf_put(v, ".elf::extern", t, NULL, NULL, NULL, NULL);
+        if(!elf_attr_get(at, "dwarf"))  elf_put(v, ".elf::dwarf",  t, NULL, NULL, NULL, NULL);
     }
     for(int w=0;w<9;w++) free(data[w]);
 }
@@ -2675,7 +2674,7 @@ static void elf_expand_section(PatVec *v, char **f, int n, const ElfAttrs *at){
     }
     if(any) elf_put(v, ".elfsection", f[1], b[0], b[1], b[2], b[3]);
     const char *lk = elf_attr_get(at, "link"), *inf = elf_attr_get(at, "info");
-    if(lk || inf) elf_put(v, ".elflink", f[1], lk, inf, NULL, NULL);
+    if(lk || inf) elf_put(v, ".elfsection::link", f[1], lk, inf, NULL, NULL);
     for(int i=0;i<at->n;i++)
         if(!at->a[i].val || !elf_key_in(at->a[i].key, all))
             elf_put(v, ".elf", ".elfsection", at->a[i].tok, NULL, NULL, NULL);
@@ -2689,19 +2688,21 @@ static void elf_expand_type(PatVec *v, char **f, int n, const ElfAttrs *at){
         elf_put(v, ".elftype", ty, f[2], n > 3 ? f[3] : "", pc, NULL);
     }
     const char *mask = elf_attr_get(at, "mask");
-    if(mask) elf_put(v, ".elffield", ty, mask, elf_attr_get(at, "offset"),
+    if(mask) elf_put(v, ".elftype::mask", ty, mask, elf_attr_get(at, "offset"),
                      elf_attr_get(at, "shift"), elf_attr_get(at, "bias"));
     for(int i=0;i<at->n;i++){
         const char *k = at->a[i].key, *val = at->a[i].val;
         int bad = 0;
         if(!val){
-            if(strcmp(k, "resolve")==0)     elf_put(v, ".elfresolve", ty, NULL, NULL, NULL, NULL);
-            else if(strcmp(k, "anchor")==0) elf_put(v, ".elfanchor", ty, NULL, NULL, NULL, NULL);
+            if(strcmp(k, "resolve")==0)     elf_put(v, ".elftype::resolve", ty, NULL, NULL, NULL, NULL);
+            else if(strcmp(k, "anchor")==0) elf_put(v, ".elftype::anchor", ty, NULL, NULL, NULL, NULL);
             else if(strcmp(k, "pc")!=0 || n == 2) bad = 1;
         }
-        else if(strcmp(k, "encode")==0 || strcmp(k, "diff")==0 || strcmp(k, "extra")==0)
-            elf_put_pair(v, k, ty, val);
-        else if(strcmp(k, "unaligned")==0) elf_put(v, ".elfunaligned", ty, val, NULL, NULL, NULL);
+        else if(strcmp(k, "encode")==0 || strcmp(k, "diff")==0 || strcmp(k, "extra")==0){
+            char d[32]; snprintf(d, sizeof(d), ".elftype::%s", k);
+            elf_put_pair(v, d, ty, val);
+        }
+        else if(strcmp(k, "unaligned")==0) elf_put(v, ".elftype::unaligned", ty, val, NULL, NULL, NULL);
         else if(strcmp(k, "mask")!=0
                 && !(mask && (strcmp(k, "offset")==0 || strcmp(k, "shift")==0 || strcmp(k, "bias")==0)))
             bad = 1;
@@ -2709,17 +2710,18 @@ static void elf_expand_type(PatVec *v, char **f, int n, const ElfAttrs *at){
     }
 }
 
-/* 1 項目 1 行に開いた内部の行の名前か。パターンファイルに書くと、知らない宣言として誤りになる。
-   axx.py の _ELF_INTERNAL と同じ表である。 */
-static int elf_internal_name(const char *d){
+/* 古い宣言の名前か。パターンファイルに書くと、知らない宣言として誤りになる（表に無い名前の行はふつうの
+   パターンになる）。axx.py の _OLD_DECLS と同じ表である。 */
+static int old_decl_name(const char *d){
+    /* いまは `.elf`・`.elftype`・`.elfsection`・`.elfcfi` の性質で書く */
     static const char *const t[] = {
-        ".elfmachine", ".elfclass", ".elfrela", ".elfwidth", ".elfextern", ".elfdwarf",
-        ".elfheader", ".elfpcguess", ".elfrelax", ".elfbuiltin", ".elfrinfo", ".elfunit",
-        ".elffield", ".elfanchor", ".elfresolve", ".elfextra", ".elfdiff", ".elfencode",
-        ".elfunaligned", ".elflink", ".elfcfiinit", ".elfcfireg",
+        ".elfmachine", ".elfclass", ".elfrela", ".elfwidth", ".elfextern", ".elfdwarf", ".elfheader",
+        ".elfpcguess", ".elfrelax", ".elfbuiltin", ".elfrinfo", ".elfunit", ".elffield", ".elfanchor",
+        ".elfresolve", ".elfextra", ".elfdiff", ".elfencode", ".elfunaligned", ".elflink",
+        ".elfcfiinit", ".elfcfireg",
     };
     for(size_t i = 0; i < sizeof(t)/sizeof(t[0]); i++) if(strcmp(d, t[i])==0) return 1;
-    /* いまは `.vliw` の `slots=`・`format=`・`reloc=`・`nest=` で書く、古い宣言の名前 */
+    /* いまは `.vliw` の `slots=`・`format=`・`reloc=`・`nest=` で書く */
     if(strcmp(d, ".vliwlayout")==0 || strcmp(d, ".vliwreloc")==0 || strcmp(d, ".vliwsub")==0) return 1;
     if(strncmp(d, ".vliwsub", 8)!=0 || d[8]=='0' || strlen(d) > 11 || d[8 + strspn(d + 8, "0123456789")]) return 0;
     int k = atoi(d + 8);
@@ -2888,7 +2890,7 @@ static void elf_expand_row(PatVec *v){
             if(vk == 1) vliw_expand_row(v, vf); else epic_expand_row(v, vf);
             for(int i=0;i<PAT_FIELDS;i++) free(vf[i]);
         }
-        else if(elf_internal_name(d)) elf_put_bad(v, NULL);
+        else if(old_decl_name(d)) elf_put_bad(v, NULL);
         return;
     }
     int n = 1, sub = 0;                      /* n: 性質の並びが始まる欄 */
@@ -2928,9 +2930,9 @@ static void elf_expand_row(PatVec *v){
     if(kind == 0) elf_expand_machine(v, &at);
     else if(kind == 1) elf_expand_type(v, f, n, &at);
     else if(kind == 2) elf_expand_section(v, f, n, &at);
-    else if(sub == 1) elf_put(v, ".elfcfiinit", f[2], NULL, NULL, NULL, NULL);
+    else if(sub == 1) elf_put(v, ".elfcfi::init", f[2], NULL, NULL, NULL, NULL);
     else for(int i=0;i<at.n;i++){
-        if(at.a[i].val) elf_put(v, ".elfcfireg", at.a[i].key, at.a[i].val, NULL, NULL, NULL);
+        if(at.a[i].val) elf_put(v, ".elfcfi::reg", at.a[i].key, at.a[i].val, NULL, NULL, NULL);
         else elf_put(v, ".elf", ".elfcfi", at.a[i].tok, NULL, NULL, NULL);
     }
     elf_attrs_free(&at);
@@ -3747,7 +3749,7 @@ typedef struct {
     /* 追加の再配置の並び（`.reloc` の第 5 欄）。同じ並びは同じ番号（添字 + 1）を共有する。 */
     struct { int n; int rt[8]; int off[8]; } *rex;
     int        rex_len, rex_cap;
-    /* `.elfanchor` の型（綴り）。追加の再配置のうち、行のアンカーを指すもの。 */
+    /* `anchor` の型（綴り）。追加の再配置のうち、行のアンカーを指すもの。 */
     char     **elf_anchor_types;
     int        elf_anchor_types_len, elf_anchor_types_cap;
     /* アンカー（再配置が指す、axx が置く局所シンボル）。名前・セクション・バイト位置。 */
@@ -3764,27 +3766,27 @@ typedef struct {
     int        elf_decl_class;
     int        elf_decl_rela;
     int        elf_decl_pcguess;
-    int        elf_decl_relax;     /* `.elfrelax`。-1 は宣言なし（`.elfdiff` があれば 1） */
-    /* `.elfresolve` の型（綴り）。同じセクションの局所ラベルへは axx が解決する。 */
+    int        elf_decl_relax;     /* `relax=`。-1 は宣言なし（`diff=` があれば 1） */
+    /* `resolve` の型（綴り）。同じセクションの局所ラベルへは axx が解決する。 */
     char     **elf_resolve_types;
     int        elf_resolve_types_len, elf_resolve_types_cap;
     int        elf_decl_builtin;
-    /* `.elfextra` / `.elfdiff` / `.elfencode` / `.elfrinfo` / `.elfunit` /
-       `.elflink` / `.elfgroup`。axx.py の ElfState の decl_* と同じ中身。 */
+    /* `extra=` / `diff=` / `encode=` / `rinfo=` / `unit=` /
+       `link=` / `.elfgroup`。axx.py の ElfState の decl_* と同じ中身。 */
     struct { char *type; char *comp; int sym; } *elf_extras;
     int        elf_extras_len, elf_extras_cap;
     char      *elf_diff_add[9];
     char      *elf_diff_sub[9];
     struct { char *type; char *add; char *sub; } *elf_diff_t;
     int        elf_diff_t_len, elf_diff_t_cap;
-    /* `.elfunaligned`: 型の綴りと、欄の位置が幅の倍数でないときに代わりに使う型の綴り。 */
+    /* `unaligned=`: 型の綴りと、欄の位置が幅の倍数でないときに代わりに使う型の綴り。 */
     struct { char *type; char *ua; } *elf_unaligned;
     int        elf_unaligned_len, elf_unaligned_cap;
     struct { char *type; char *fn; int rng; } *elf_encodes;
     int        elf_encodes_len, elf_encodes_cap;
     char      *elf_decl_rinfo;
     int        elf_decl_unit;
-    /* CFI: `.elfcfi` の欄、`.elfcfiinit` の命令、`.elfcfireg` の名前、
+    /* CFI: `.elfcfi` の欄、`.elfcfi::init` の命令、`.elfcfi::reg` の名前、
        ソースの `.cfi_*` から集めた関数。 */
     int        elf_cfi_set, elf_cfi_ra, elf_cfi_code, elf_cfi_data, elf_cfi_pad;
     char     **elf_cfiinit; int elf_cfiinit_len, elf_cfiinit_cap;
@@ -4122,7 +4124,7 @@ static FILE *axx_open_input(const char *fn, const char *what){
 
 typedef struct { const char *name; int rtype; int width; } ElfNamedReloc;
 
-/* 命令欄の記述 1 つ。`.elffield::<型>::<マスク>::<オフセット>::<シフト>::<補正>`
+/* 命令欄の記述 1 つ。`.elftype::mask::<型>::<マスク>::<オフセット>::<シフト>::<補正>`
    と同じ形。 */
 typedef struct { int rtype; uint64_t mask; int off; int shift; long long bias; } ElfFieldInfo;
 
@@ -4251,7 +4253,7 @@ static const ElfNamedReloc _named_aarch64[] = {
 };
 
 /* AArch64 の命令欄リロケーションが 32bit 命令語のどのビットに値を置くか。
-   `.elffield::<型>::<マスク>` と同じ形で持つ。axx.py の _A64_FIELD_MASKS
+   `.elftype::mask::<型>::<マスク>` と同じ形で持つ。axx.py の _A64_FIELD_MASKS
    と同じ中身・同じ並びである。 */
 #define A64_ADR_MASK  ((0x3ull << 29) | (0x7ffffull << 5))
 #define A64_LO12_MASK (0xfffull << 10)
@@ -4474,7 +4476,7 @@ static int elf_decl_type_in(const ElfNamedReloc *named, const char *text){
     return -1;
 }
 
-/* `.elfbuiltin::0` でなければ、-m の番号の組み込みの表を返す。 */
+/* `builtin=0` でなければ、-m の番号の組み込みの表を返す。 */
 static const ElfMachineInfo *elf_machine_base(const AsmState *st){
     if(st->elf_decl_builtin == 0) return NULL;
     return elf_machine_find(st->elf_machine);
@@ -4482,7 +4484,7 @@ static const ElfMachineInfo *elf_machine_base(const AsmState *st){
 
 /* いま有効な ELF マシン記述を組み立てて返す。
    組み込みの表を土台に、パターンファイルの宣言をかぶせたものがここで出来る。
-   同じ名前なら宣言のほうが勝つ。`.elfbuiltin::0` なら土台は空の表で、
+   同じ名前なら宣言のほうが勝つ。`builtin=0` なら土台は空の表で、
    宣言だけが残る。1 行ごとに作り直すと重いので、宣言の世代番号を鍵にして
    覚える。axx.py の elf_machine_table() と同じ規則である。 */
 static const ElfMachineInfo *elf_machine_effective(const AsmState *st){
@@ -4771,7 +4773,7 @@ static int nest_apply_objl(AsmState *st, IntVec *objl, int pos, const ElfNest *n
     return 1;
 }
 
-/* `.elfextra` の型の綴りが、その位置で初めて現れたものか。 */
+/* `extra=` の型の綴りが、その位置で初めて現れたものか。 */
 static int elf_extra_first(const AsmState *st, int i){
     for(int j = 0; j < i; j++)
         if(strcmp(st->elf_extras[j].type, st->elf_extras[i].type) == 0) return 0;
@@ -4798,7 +4800,7 @@ static int elf_extras_of(const AsmState *st, int rtype, int *crt, int *csym, int
     return n;
 }
 
-/* `.elfdiff` の幅 nbytes の対を引く。無ければ 0。 */
+/* `diff=` の幅 nbytes の対を引く。無ければ 0。 */
 static int elf_diff_of(const AsmState *st, int nbytes, int *add, int *sub){
     if(nbytes < 1 || nbytes > 8 || !st->elf_diff_add[nbytes]) return 0;
     const ElfMachineInfo *m = elf_machine_effective(st);
@@ -4809,13 +4811,13 @@ static int elf_diff_of(const AsmState *st, int nbytes, int *add, int *sub){
     return 1;
 }
 
-/* `.elfdiff` が 1 つでも宣言されているか。 */
+/* `diff=` が 1 つでも宣言されているか。 */
 static int elf_diff_any(const AsmState *st){
     for(int w = 1; w < 9; w++) if(st->elf_diff_add[w]) return 1;
     return st->elf_diff_t_len > 0;
 }
 
-/* 型の綴りの並び（`.elfanchor` / `.elfresolve`）に rtype があるか。 */
+/* 型の綴りの並び（`anchor` / `resolve`）に rtype があるか。 */
 static int elf_type_in_list(const AsmState *st, char **lst, int n, int rtype){
     if(n == 0) return 0;
     const ElfMachineInfo *m = elf_machine_effective(st);
@@ -4824,18 +4826,18 @@ static int elf_type_in_list(const AsmState *st, char **lst, int n, int rtype){
     return 0;
 }
 
-/* `.elfanchor` で宣言した型か。 */
+/* `anchor` で宣言した型か。 */
 static int elf_is_anchor_type(const AsmState *st, int rtype){
     return elf_type_in_list(st, st->elf_anchor_types, st->elf_anchor_types_len, rtype);
 }
 
-/* リンカがコードを縮める機種か。`.elfrelax` が無ければ `.elfdiff` があるとき。
+/* リンカがコードを縮める機種か。`relax=` が無ければ `diff=` があるとき。
    axx.py の _elf_relaxing() と同じ規則である。 */
 static int elf_relaxing(const AsmState *st){
     return st->elf_decl_relax >= 0 ? st->elf_decl_relax : elf_diff_any(st);
 }
 
-/* 型付きの `.elfdiff`（`.reloc` がその型を付けた欄）の対を引く。最初に
+/* 型付きの `diff=`（`.reloc` がその型を付けた欄）の対を引く。最初に
    当たった宣言を使う。無ければ 0。 */
 static int elf_diff_t_of(const AsmState *st, int rtype, int *add, int *sub){
     if(st->elf_diff_t_len == 0) return 0;
@@ -4851,7 +4853,7 @@ static int elf_diff_t_of(const AsmState *st, int rtype, int *add, int *sub){
     return 0;
 }
 
-/* `.elfunaligned` で、型 rtype の代わりに境界に合わない位置で使う型を引く。最初に
+/* `unaligned=` で、型 rtype の代わりに境界に合わない位置で使う型を引く。最初に
    当たった宣言を使う。無ければ -1。axx.py の elf_machine_table() の unaligned と同じ。 */
 static int elf_unaligned_of(const AsmState *st, int rtype){
     if(st->elf_unaligned_len == 0) return -1;
@@ -4865,7 +4867,7 @@ static int elf_unaligned_of(const AsmState *st, int rtype){
     return -1;
 }
 
-/* `.elfencode` の関数名を型番号で引く（最初に当たった宣言）。無ければ NULL。 */
+/* `encode=` の関数名を型番号で引く（最初に当たった宣言）。無ければ NULL。 */
 static const char *elf_encode_of(const AsmState *st, int rtype){
     if(st->elf_encodes_len == 0) return NULL;
     const ElfMachineInfo *m = elf_machine_effective(st);
@@ -4875,7 +4877,7 @@ static const char *elf_encode_of(const AsmState *st, int rtype){
     return NULL;
 }
 
-/* その型の `.elfencode` の第 3 欄が 1 か（elf_encode_of() と同じく最初に当たった宣言）。 */
+/* その型の `encode=` の第 3 欄が 1 か（elf_encode_of() と同じく最初に当たった宣言）。 */
 static int elf_encode_rng_of(const AsmState *st, int rtype){
     if(st->elf_encodes_len == 0) return 0;
     const ElfMachineInfo *m = elf_machine_effective(st);
@@ -6655,7 +6657,7 @@ static void elf_v2l_finish(AsmState *st, int vi, const char *text, int len){
     if(!st->elf_tracking || vi < 0 || vi >= NVARS) return;
     if(st->elf_var_to_label[vi].set == 1 && st->reloc_constraints[vi] == 0
        && elf_machine_effective(st)->pcrel_guess){
-        /* `.elfpcguess::1` の機械では、綴りが「ラベル − `$$` + 定数」なら PC 相対の
+        /* `pcguess=1` の機械では、綴りが「ラベル − `$$` + 定数」なら PC 相対の
            参照とする。`$$` を引く項にしたラベル差にしておけば、加数（値 − Σ）が
            定数部になり、リロケーションを作るところが PC 相対の型を選ぶ。`.reloc`
            の型がある変数（命令欄）は今までどおり。axx.py の _elf_v2l_finish() と
@@ -6681,7 +6683,7 @@ static void elf_v2l_finish(AsmState *st, int vi, const char *text, int len){
         }
     }
     if(st->elf_var_to_label[vi].set == 1){
-        /* ラベルが 1 つでも符号が負（`-a+5` など）なら、`.elfdiff` があれば引く型
+        /* ラベルが 1 つでも符号が負（`-a+5` など）なら、`diff=` があれば引く型
            だけのラベル差に、無ければ曖昧にする。axx.py の _elf_v2l_finish() と同じ。 */
         char *nm1[1] = { st->elf_var_to_label[vi].label_name };
         uint64_t v1[1] = { st->elf_var_to_label[vi].label_val };
@@ -6777,7 +6779,7 @@ static uint256_t label_get_value(AsmState *st, const char *k){
                         st->elf_var_to_label[vi].label_val = _rec_val;
                     } else if(st->elf_var_to_label[vi].set == 1
                               && (elf_diff_any(st) || elf_machine_effective(st)->pcrel_guess)){
-                        /* `.elfdiff` か `.elfpcguess::1` があればラベル差の候補にする。各ラベルの
+                        /* `diff=` か `pcguess=1` があればラベル差の候補にする。各ラベルの
                            符号は取り込みが終わってから elf_v2l_finish() が
                            決める。axx.py の _elf_v2l_second() と同じ規則。 */
                         char *first = strdup(st->elf_var_to_label[vi].label_name);
@@ -9980,9 +9982,9 @@ static int dir_elftype(Assembler *asmb, PatEntry *e){
 }
 
 
-/* `.elfmachine` — e_machine の既定値（`-m` より弱い）。 */
-static int dir_elfmachine(Assembler *asmb, PatEntry *e){
-    if(!e || strcmp(e->f[0], ".elfmachine") != 0) return 0;
+/* `machine=` — e_machine の既定値（`-m` より弱い）。 */
+static int dir_elf_machine(Assembler *asmb, PatEntry *e){
+    if(!e || strcmp(e->f[0], ".elf::machine") != 0) return 0;
     AsmState *st = &asmb->st;
     const char *numf, *namef;
     elf_decl_fields(e, &numf, &namef);
@@ -10002,9 +10004,9 @@ static int dir_elfmachine(Assembler *asmb, PatEntry *e){
     return 1;
 }
 
-/* `.elfclass` — ELF32 / ELF64 の既定値（`-f` より弱い）。 */
-static int dir_elfclass(Assembler *asmb, PatEntry *e){
-    if(!e || strcmp(e->f[0], ".elfclass") != 0) return 0;
+/* `class=` — ELF32 / ELF64 の既定値（`-f` より弱い）。 */
+static int dir_elf_class(Assembler *asmb, PatEntry *e){
+    if(!e || strcmp(e->f[0], ".elf::class") != 0) return 0;
     AsmState *st = &asmb->st;
     const char *f1, *f2; elf_decl_fields(e, &f1, &f2);
     char *t = elf_decl_trim_dup(f1);
@@ -10021,9 +10023,9 @@ static int dir_elfclass(Assembler *asmb, PatEntry *e){
     return 1;
 }
 
-/* `.elfrela` — .rela か .rel かを決める。 */
-static int dir_elfrela(Assembler *asmb, PatEntry *e){
-    if(!e || strcmp(e->f[0], ".elfrela") != 0) return 0;
+/* `rela=` — .rela か .rel かを決める。 */
+static int dir_elf_rela(Assembler *asmb, PatEntry *e){
+    if(!e || strcmp(e->f[0], ".elf::rela") != 0) return 0;
     AsmState *st = &asmb->st;
     const char *f1, *f2; elf_decl_fields(e, &f1, &f2);
     char *t = elf_decl_trim_dup(f1);
@@ -10041,10 +10043,10 @@ static int dir_elfrela(Assembler *asmb, PatEntry *e){
     return 1;
 }
 
-/* `.elfwidth` — 欄の幅から型を推測する対応を宣言する。幅は 2 のべき乗
+/* `data=`・`data<n>=` — 欄の幅から型を推測する対応を宣言する。幅は 2 のべき乗
    でなくてもよい。 */
-static int dir_elfwidth(Assembler *asmb, PatEntry *e){
-    if(!e || strcmp(e->f[0], ".elfwidth") != 0) return 0;
+static int dir_elf_data(Assembler *asmb, PatEntry *e){
+    if(!e || strcmp(e->f[0], ".elf::data") != 0) return 0;
     AsmState *st = &asmb->st;
     const char *wf, *tf; elf_decl_fields(e, &wf, &tf);
     long long w;
@@ -10060,9 +10062,9 @@ static int dir_elfwidth(Assembler *asmb, PatEntry *e){
     return 1;
 }
 
-/* `.elfextern` — 外部シンボル参照に使う既定の型。 */
-static int dir_elfextern(Assembler *asmb, PatEntry *e){
-    if(!e || strcmp(e->f[0], ".elfextern") != 0) return 0;
+/* `extern=` — 外部シンボル参照に使う既定の型。 */
+static int dir_elf_extern(Assembler *asmb, PatEntry *e){
+    if(!e || strcmp(e->f[0], ".elf::extern") != 0) return 0;
     AsmState *st = &asmb->st;
     const char *f1, *f2; elf_decl_fields(e, &f1, &f2);
     char *t = elf_decl_trim_dup(f1);
@@ -10076,9 +10078,9 @@ static int dir_elfextern(Assembler *asmb, PatEntry *e){
     return 1;
 }
 
-/* `.elfdwarf` — DWARF セクション内の絶対参照に使う型。 */
-static int dir_elfdwarf(Assembler *asmb, PatEntry *e){
-    if(!e || strcmp(e->f[0], ".elfdwarf") != 0) return 0;
+/* `dwarf=` — DWARF セクション内の絶対参照に使う型。 */
+static int dir_elf_dwarf(Assembler *asmb, PatEntry *e){
+    if(!e || strcmp(e->f[0], ".elf::dwarf") != 0) return 0;
     AsmState *st = &asmb->st;
     const char *f1, *f2; elf_decl_fields(e, &f1, &f2);
     char *t = elf_decl_trim_dup(f1);
@@ -10102,9 +10104,9 @@ static const struct { const char *name; int idx; long long lo, hi; } _elf_hdr_fi
     { NULL, 0, 0, 0 }
 };
 
-/* `.elfheader` — ELF ヘッダの欄（e_flags など）を直接書く。 */
-static int dir_elfheader(Assembler *asmb, PatEntry *e){
-    if(!e || strcmp(e->f[0], ".elfheader") != 0) return 0;
+/* `flags=` など — ELF ヘッダの欄（e_flags など）を直接書く。 */
+static int dir_elf_header(Assembler *asmb, PatEntry *e){
+    if(!e || strcmp(e->f[0], ".elf::header") != 0) return 0;
     AsmState *st = &asmb->st;
     const char *ff, *vf; elf_decl_fields(e, &ff, &vf);
     char fld[32]; size_t fn = 0;
@@ -10183,12 +10185,12 @@ static int elf_sec_find(const AsmState *st, const char *name){
     return -1;
 }
 
-/* `.elffield` — 命令語のどのビットに値が入るかを宣言する。
-   `.elffield::<型>::<マスク>[::<オフセット>[::<シフト>[::<補正>]]]`。
+/* `mask=` — 命令語のどのビットに値が入るかを宣言する。
+   `.elftype::mask::<型>::<マスク>[::<オフセット>[::<シフト>[::<補正>]]]`。
    シフトは REL のとき加数を欄へ書き戻す前に右へずらすビット数、補正は
-   加数に足す定数。axx.py の elffield_processing() と同じ規則である。 */
-static int dir_elffield(Assembler *asmb, PatEntry *e){
-    if(!e || strcmp(e->f[0], ".elffield") != 0) return 0;
+   加数に足す定数。axx.py の elftype_mask_processing() と同じ規則である。 */
+static int dir_elftype_mask(Assembler *asmb, PatEntry *e){
+    if(!e || strcmp(e->f[0], ".elftype::mask") != 0) return 0;
     AsmState *st = &asmb->st;
     const char *tf, *mf; elf_decl_fields(e, &tf, &mf);
     char *t = elf_decl_trim_dup(tf);
@@ -10249,7 +10251,7 @@ static int dir_elffield(Assembler *asmb, PatEntry *e){
     return 1;
 }
 
-/* `.elfpcguess` / `.elfbuiltin` の 0 / 1 を読む本体。 */
+/* `pcguess=` / `builtin=` の 0 / 1 を読む本体。 */
 static int dir_elf_flag(Assembler *asmb, PatEntry *e, const char *dname, int *slot){
     AsmState *st = &asmb->st;
     const char *f1, *f2; elf_decl_fields(e, &f1, &f2);
@@ -10267,25 +10269,25 @@ static int dir_elf_flag(Assembler *asmb, PatEntry *e, const char *dname, int *sl
     return 1;
 }
 
-/* `.elfpcguess` — 幅からの推定で絶対型を PC 相対型に取り替えるか。
-   axx.py の elfpcguess_processing() と同じ規則である。 */
-static int dir_elfpcguess(Assembler *asmb, PatEntry *e){
-    if(!e || strcmp(e->f[0], ".elfpcguess") != 0) return 0;
+/* `pcguess=` — 幅からの推定で絶対型を PC 相対型に取り替えるか。
+   axx.py の elf_pcguess_processing() と同じ規則である。 */
+static int dir_elf_pcguess(Assembler *asmb, PatEntry *e){
+    if(!e || strcmp(e->f[0], ".elf::pcguess") != 0) return 0;
     return dir_elf_flag(asmb, e, ".elf::pcguess", &asmb->st.elf_decl_pcguess);
 }
 
 static void *elf_decl_grow(void *p, int *cap, int len, size_t sz);
-/* `.elfanchor` — `.reloc` の追加の再配置のうち、行のアンカーを指す型。
-   axx.py の elfanchor_processing() と同じ規則である。 */
+/* `anchor` — `.reloc` の追加の再配置のうち、行のアンカーを指す型。
+   axx.py の elftype_anchor_processing() と同じ規則である。 */
 static int dir_elf_typelist(Assembler *asmb, PatEntry *e, const char *dname,
                             char ***lst, int *len, int *cap);
-static int dir_elfanchor(Assembler *asmb, PatEntry *e){
-    if(!e || strcmp(e->f[0], ".elfanchor") != 0) return 0;
+static int dir_elftype_anchor(Assembler *asmb, PatEntry *e){
+    if(!e || strcmp(e->f[0], ".elftype::anchor") != 0) return 0;
     return dir_elf_typelist(asmb, e, ".elftype::anchor", &asmb->st.elf_anchor_types,
                             &asmb->st.elf_anchor_types_len, &asmb->st.elf_anchor_types_cap);
 }
 
-/* `.elfanchor` / `.elfresolve` の型の綴りを並びに足す（同じ綴りは 1 つ）。 */
+/* `anchor` / `resolve` の型の綴りを並びに足す（同じ綴りは 1 つ）。 */
 static int dir_elf_typelist(Assembler *asmb, PatEntry *e, const char *dname,
                             char ***lst, int *len, int *cap){
     AsmState *st = &asmb->st;
@@ -10304,25 +10306,25 @@ static int dir_elf_typelist(Assembler *asmb, PatEntry *e, const char *dname,
     return 1;
 }
 
-/* `.elfresolve` — 同じセクションの局所ラベルへのこの型の PC 相対の欄は axx が
-   解決する（分岐の変位）。axx.py の elfresolve_processing() と同じ規則である。 */
-static int dir_elfresolve(Assembler *asmb, PatEntry *e){
-    if(!e || strcmp(e->f[0], ".elfresolve") != 0) return 0;
+/* `resolve` — 同じセクションの局所ラベルへのこの型の PC 相対の欄は axx が
+   解決する（分岐の変位）。axx.py の elftype_resolve_processing() と同じ規則である。 */
+static int dir_elftype_resolve(Assembler *asmb, PatEntry *e){
+    if(!e || strcmp(e->f[0], ".elftype::resolve") != 0) return 0;
     return dir_elf_typelist(asmb, e, ".elftype::resolve", &asmb->st.elf_resolve_types,
                             &asmb->st.elf_resolve_types_len, &asmb->st.elf_resolve_types_cap);
 }
 
-/* `.elfrelax` — リンカがコードを縮める（緩和する）機種か。
-   axx.py の elfrelax_processing() と同じ規則である。 */
-static int dir_elfrelax(Assembler *asmb, PatEntry *e){
-    if(!e || strcmp(e->f[0], ".elfrelax") != 0) return 0;
+/* `relax=` — リンカがコードを縮める（緩和する）機種か。
+   axx.py の elf_relax_processing() と同じ規則である。 */
+static int dir_elf_relax(Assembler *asmb, PatEntry *e){
+    if(!e || strcmp(e->f[0], ".elf::relax") != 0) return 0;
     return dir_elf_flag(asmb, e, ".elf::relax", &asmb->st.elf_decl_relax);
 }
 
-/* `.elfbuiltin` — 組み込みのマシン表を土台にするか。
-   axx.py の elfbuiltin_processing() と同じ規則である。 */
-static int dir_elfbuiltin(Assembler *asmb, PatEntry *e){
-    if(!e || strcmp(e->f[0], ".elfbuiltin") != 0) return 0;
+/* `builtin=` — 組み込みのマシン表を土台にするか。
+   axx.py の elf_builtin_processing() と同じ規則である。 */
+static int dir_elf_builtin(Assembler *asmb, PatEntry *e){
+    if(!e || strcmp(e->f[0], ".elf::builtin") != 0) return 0;
     return dir_elf_flag(asmb, e, ".elf::builtin", &asmb->st.elf_decl_builtin);
 }
 
@@ -10335,10 +10337,10 @@ static void *elf_decl_grow(void *p, int *cap, int len, size_t sz){
     return p;
 }
 
-/* `.elfextra` — その型のリロケーションに、同じ位置へもう 1 つ添える。
-   axx.py の elfextra_processing() と同じ規則である。 */
-static int dir_elfextra(Assembler *asmb, PatEntry *e){
-    if(!e || strcmp(e->f[0], ".elfextra") != 0) return 0;
+/* `extra=` — その型のリロケーションに、同じ位置へもう 1 つ添える。
+   axx.py の elftype_extra_processing() と同じ規則である。 */
+static int dir_elftype_extra(Assembler *asmb, PatEntry *e){
+    if(!e || strcmp(e->f[0], ".elftype::extra") != 0) return 0;
     AsmState *st = &asmb->st;
     char *t = elf_decl_trim_dup(e->f[1]);
     char *c = elf_decl_trim_dup(e->f[2]);
@@ -10372,10 +10374,10 @@ static int dir_elfextra(Assembler *asmb, PatEntry *e){
     return 1;
 }
 
-/* `.elfdiff` — 2 つのラベルの差を、足す型と引く型の対で出す。
-   axx.py の elfdiff_processing() と同じ規則である。 */
-static int dir_elfdiff(Assembler *asmb, PatEntry *e){
-    if(!e || strcmp(e->f[0], ".elfdiff") != 0) return 0;
+/* `diff=` — 2 つのラベルの差を、足す型と引く型の対で出す。
+   axx.py の elf_diff_processing() と同じ規則である。 */
+static int dir_elf_diff(Assembler *asmb, PatEntry *e){
+    if(!e || e->dir_kind != PD_ELF_DIFF) return 0;
     AsmState *st = &asmb->st;
     {
         /* 第 1 欄が数でなければ型名: 型付きの差。 */
@@ -10438,12 +10440,12 @@ static int dir_elfdiff(Assembler *asmb, PatEntry *e){
     return 1;
 }
 
-/* `.elfencode` — REL で加数を欄へ書き戻す関数を型ごとに決める。
-   `.elfencode::<型>::<関数>[::<0|1>]`。第 3 欄が 1 なら、`.elfresolve` で解決するときの
+/* `encode=` — REL で加数を欄へ書き戻す関数を型ごとに決める。
+   `.elftype::encode::<型>::<関数>[::<0|1>]`。第 3 欄が 1 なら、`resolve` で解決するときの
    「欄に収まるか」の検査をせず、関数に任せる（関数は `.raise` で誤りにする）。
-   axx.py の elfencode_processing() と同じ規則である。 */
-static int dir_elfencode(Assembler *asmb, PatEntry *e){
-    if(!e || strcmp(e->f[0], ".elfencode") != 0) return 0;
+   axx.py の elftype_encode_processing() と同じ規則である。 */
+static int dir_elftype_encode(Assembler *asmb, PatEntry *e){
+    if(!e || strcmp(e->f[0], ".elftype::encode") != 0) return 0;
     AsmState *st = &asmb->st;
     char *t = elf_decl_trim_dup(e->f[1]);
     char *f = elf_decl_trim_dup(e->f[2]);
@@ -10481,13 +10483,13 @@ static int dir_elfencode(Assembler *asmb, PatEntry *e){
     return 1;
 }
 
-/* `.elfunaligned` — 境界に合わない位置のデータの欄に使う型を決める。
-   `.elfunaligned::<型>::<代わりの型>`。`.reloc` で型を付けていない欄（データ）で、
+/* `unaligned=` — 境界に合わない位置のデータの欄に使う型を決める。
+   `.elftype::unaligned::<型>::<代わりの型>`。`.reloc` で型を付けていない欄（データ）で、
    決まった型がこの型で、欄のセクションの中の位置が欄の幅の倍数でなければ、
    代わりの型にする（SPARC の R_SPARC_UA64 など）。
-   axx.py の elfunaligned_processing() と同じ規則である。 */
-static int dir_elfunaligned(Assembler *asmb, PatEntry *e){
-    if(!e || strcmp(e->f[0], ".elfunaligned") != 0) return 0;
+   axx.py の elftype_unaligned_processing() と同じ規則である。 */
+static int dir_elftype_unaligned(Assembler *asmb, PatEntry *e){
+    if(!e || strcmp(e->f[0], ".elftype::unaligned") != 0) return 0;
     AsmState *st = &asmb->st;
     char *t = elf_decl_trim_dup(e->f[1]);
     char *u = elf_decl_trim_dup(e->f[2]);
@@ -10516,10 +10518,10 @@ static int dir_elfunaligned(Assembler *asmb, PatEntry *e){
     return 1;
 }
 
-/* `.elfrinfo` — r_info を組む関数を決める。
-   axx.py の elfrinfo_processing() と同じ規則である。 */
-static int dir_elfrinfo(Assembler *asmb, PatEntry *e){
-    if(!e || strcmp(e->f[0], ".elfrinfo") != 0) return 0;
+/* `rinfo=` — r_info を組む関数を決める。
+   axx.py の elf_rinfo_processing() と同じ規則である。 */
+static int dir_elf_rinfo(Assembler *asmb, PatEntry *e){
+    if(!e || strcmp(e->f[0], ".elf::rinfo") != 0) return 0;
     AsmState *st = &asmb->st;
     const char *f1, *f2; elf_decl_fields(e, &f1, &f2);
     char *f = elf_decl_trim_dup(f1);
@@ -10533,10 +10535,10 @@ static int dir_elfrinfo(Assembler *asmb, PatEntry *e){
     return 1;
 }
 
-/* `.elfunit` — 加数とシンボル値の単位（byte / word）。
-   axx.py の elfunit_processing() と同じ規則である。 */
-static int dir_elfunit(Assembler *asmb, PatEntry *e){
-    if(!e || strcmp(e->f[0], ".elfunit") != 0) return 0;
+/* `unit=` — 加数とシンボル値の単位（byte / word）。
+   axx.py の elf_unit_processing() と同じ規則である。 */
+static int dir_elf_unit(Assembler *asmb, PatEntry *e){
+    if(!e || strcmp(e->f[0], ".elf::unit") != 0) return 0;
     AsmState *st = &asmb->st;
     const char *f1, *f2; elf_decl_fields(e, &f1, &f2);
     char *t = elf_decl_trim_dup(f1);
@@ -10554,10 +10556,10 @@ static int dir_elfunit(Assembler *asmb, PatEntry *e){
     return 1;
 }
 
-/* `.elflink` — セクションの sh_link と sh_info を決める。
-   axx.py の elflink_processing() と同じ規則である。 */
-static int dir_elflink(Assembler *asmb, PatEntry *e){
-    if(!e || strcmp(e->f[0], ".elflink") != 0) return 0;
+/* `link=` — セクションの sh_link と sh_info を決める。
+   axx.py の elfsection_link_processing() と同じ規則である。 */
+static int dir_elfsection_link(Assembler *asmb, PatEntry *e){
+    if(!e || strcmp(e->f[0], ".elfsection::link") != 0) return 0;
     AsmState *st = &asmb->st;
     char *nm  = elf_decl_trim_dup(e->f[1]);
     char *lk  = elf_decl_trim_dup(e->f[2]);
@@ -10623,10 +10625,10 @@ static int dir_elfcfi(Assembler *asmb, PatEntry *e){
     return 1;
 }
 
-/* `.elfcfiinit` — CIE の初期命令を 1 つ足す。空白の並びは 1 つにそろえる。
-   axx.py の elfcfiinit_processing() と同じ規則である。 */
-static int dir_elfcfiinit(Assembler *asmb, PatEntry *e){
-    if(!e || strcmp(e->f[0], ".elfcfiinit") != 0) return 0;
+/* `.elfcfi::init` — CIE の初期命令を 1 つ足す。空白の並びは 1 つにそろえる。
+   axx.py の elfcfi_init_processing() と同じ規則である。 */
+static int dir_elfcfi_init(Assembler *asmb, PatEntry *e){
+    if(!e || strcmp(e->f[0], ".elfcfi::init") != 0) return 0;
     AsmState *st = &asmb->st;
     const char *f1, *f2; elf_decl_fields(e, &f1, &f2);
     size_t n = strlen(f1);
@@ -10654,10 +10656,10 @@ static int dir_elfcfiinit(Assembler *asmb, PatEntry *e){
     return 1;
 }
 
-/* `.elfcfireg` — CFI の指令に書くレジスタ名と DWARF のレジスタ番号。
-   axx.py の elfcfireg_processing() と同じ規則である。 */
-static int dir_elfcfireg(Assembler *asmb, PatEntry *e){
-    if(!e || strcmp(e->f[0], ".elfcfireg") != 0) return 0;
+/* `.elfcfi::reg` — CFI の指令に書くレジスタ名と DWARF のレジスタ番号。
+   axx.py の elfcfi_reg_processing() と同じ規則である。 */
+static int dir_elfcfi_reg(Assembler *asmb, PatEntry *e){
+    if(!e || strcmp(e->f[0], ".elfcfi::reg") != 0) return 0;
     AsmState *st = &asmb->st;
     char *nm = elf_decl_trim_dup(e->f[1]);
     for(char *q = nm; *q; q++) *q = (char)tolower((unsigned char)*q);
@@ -10683,7 +10685,7 @@ static int dir_elfcfireg(Assembler *asmb, PatEntry *e){
     return 1;
 }
 
-/* `.elfcfireg` の名前を引く（大小を区別しない）。無ければ -1。 */
+/* `.elfcfi::reg` の名前を引く（大小を区別しない）。無ければ -1。 */
 static int elf_cfireg_find(const AsmState *st, const char *name){
     for(int i = 0; i < st->elf_cfireg_len; i++)
         if(strcasecmp(st->elf_cfireg[i].name, name) == 0) return st->elf_cfireg[i].num;
@@ -10911,7 +10913,7 @@ static int dir_reloc(Assembler *asmb, PatEntry *e){
     free(tname);
     /* 第 4 欄は欄のマスク。同じ型番号でも命令によって欄の形が違うとき
        （PowerPC64 の DS 形式と DQ 形式）に、その行の欄だけを言い直す。
-       `.elffield` の宣言がある型にだけ書ける。axx.py の reloc_processing()
+       `mask=` の宣言がある型にだけ書ける。axx.py の reloc_processing()
        と同じ規則である。 */
     uint64_t fmask = 0;
     if(!fld_blank(e->f[3])){
@@ -10923,8 +10925,8 @@ static int dir_reloc(Assembler *asmb, PatEntry *e){
         if(!elf_decl_u64(asmb, ".reloc", e->f[3], 1, 0xFFFFFFFFFFFFFFFFull, &fmask)) return 1;
     }
     /* 第 5 欄は追加の再配置の並び `<型>@<オフセット>[,...]`（8 つまで）。オフセットは
-       参照の先頭からのバイト数（`.elffield` のオフセットと同じ数え方）。それぞれ
-       同じシンボルを同じ加数で指す。`.elfanchor` の型だけは、この行の最初の
+       参照の先頭からのバイト数（`mask=` のオフセットと同じ数え方）。それぞれ
+       同じシンボルを同じ加数で指す。`anchor` の型だけは、この行の最初の
        リロケーションの位置に axx が置くアンカー（局所シンボル）を指す。MIPS の
        la（%hi と %lo）や RISC-V の la（%pcrel_hi と、auipc を指す %pcrel_lo）。
        axx.py の reloc_processing() と同じ規則である。 */
@@ -18361,9 +18363,9 @@ static int sub_field_vm(uint256_t fmask, int iw, int d0, int ibyte, int little, 
 
 /* 段 level の入れ子のバンドルの命令の -o の参照を、組んだ語の中へ移す（axx.py の Assembler._sub_relocs()）。
    仮のワード位置 (level << 20) + (j << 12) + d に積んだ参照を、ふつうの行と同じく（ラベル, 続く
-   ワード）で束ねる。型の欄（`.reloc` の型に `.elffield` があるもの）は、命令のワード列の中で数えた
+   ワード）で束ねる。型の欄（`.reloc` の型に `mask=` があるもの）は、命令のワード列の中で数えた
    欄のマスクを命令の値のビットに直し、その段の `nest=` のスロットのマスクへ詰めて語の中の
-   マスクにして elf_subf に積む。欄は参照のあるワードから数え（`.elffield` のオフセットは命令の頭から
+   マスクにして elf_subf に積む。欄は参照のあるワードから数え（`mask=` のオフセットは命令の頭から
    欄までの距離とみなす）、`.reloc` の追加の再配置 `型@k` は語の頭から k − オフセット のバイトに置く
    （関数が語の前に出したワード。関数の出力の中に限る）。ほかの参照は、命令の 1 ワードが語の 1 バイトにそのまま移るとき
    だけ、そのワード位置へ付け替える。深い段の入れ子が積んだ語の中の欄（仮のワード位置にあるもの）も、
@@ -20821,7 +20823,7 @@ static int cfi_num(Assembler *asmb, const char *op, const char *text, int64_t *o
     return 1;
 }
 
-/* CFI 指令のレジスタの引数を読む。`.elfcfireg` の名前か、0 以上の数。 */
+/* CFI 指令のレジスタの引数を読む。`.elfcfi::reg` の名前か、0 以上の数。 */
 static int cfi_reg(Assembler *asmb, const char *op, const char *text, int64_t *out){
     int r = elf_cfireg_find(&asmb->st, text);
     if(r >= 0){ *out = r; return 1; }
@@ -21688,31 +21690,31 @@ static int pat_dir_exec(Assembler *asmb, PatEntry *i){
     case PD_ECHO:     _dir_done = dir_echo(asmb,i);         break;
     case PD_ELF:      _dir_done = dir_elf(asmb,i);          break;
     case PD_ELFTYPE:  _dir_done = dir_elftype(asmb,i);      break;
-    case PD_ELFMACHINE: _dir_done = dir_elfmachine(asmb,i);  break;
-    case PD_ELFCLASS: _dir_done = dir_elfclass(asmb,i);      break;
-    case PD_ELFRELA:  _dir_done = dir_elfrela(asmb,i);       break;
-    case PD_ELFWIDTH: _dir_done = dir_elfwidth(asmb,i);      break;
-    case PD_ELFEXTERN:_dir_done = dir_elfextern(asmb,i);     break;
-    case PD_ELFDWARF: _dir_done = dir_elfdwarf(asmb,i);      break;
-    case PD_ELFHEADER:_dir_done = dir_elfheader(asmb,i);     break;
+    case PD_ELF_MACHINE: _dir_done = dir_elf_machine(asmb,i);  break;
+    case PD_ELF_CLASS: _dir_done = dir_elf_class(asmb,i);      break;
+    case PD_ELF_RELA:  _dir_done = dir_elf_rela(asmb,i);       break;
+    case PD_ELF_DATA: _dir_done = dir_elf_data(asmb,i);      break;
+    case PD_ELF_EXTERN:_dir_done = dir_elf_extern(asmb,i);     break;
+    case PD_ELF_DWARF: _dir_done = dir_elf_dwarf(asmb,i);      break;
+    case PD_ELF_HEADER:_dir_done = dir_elf_header(asmb,i);     break;
     case PD_ELFSECTION:_dir_done = dir_elfsection(asmb,i);    break;
-    case PD_ELFFIELD: _dir_done = dir_elffield(asmb,i);      break;
-    case PD_ELFPCGUESS:_dir_done = dir_elfpcguess(asmb,i);   break;
-    case PD_ELFRELAX:  _dir_done = dir_elfrelax(asmb,i);     break;
-    case PD_ELFANCHOR: _dir_done = dir_elfanchor(asmb,i);    break;
-    case PD_ELFRESOLVE:_dir_done = dir_elfresolve(asmb,i);   break;
-    case PD_ELFUNALIGNED:_dir_done = dir_elfunaligned(asmb,i); break;
-    case PD_ELFBUILTIN:_dir_done = dir_elfbuiltin(asmb,i);   break;
-    case PD_ELFEXTRA: _dir_done = dir_elfextra(asmb,i);      break;
-    case PD_ELFDIFF:  _dir_done = dir_elfdiff(asmb,i);       break;
-    case PD_ELFENCODE:_dir_done = dir_elfencode(asmb,i);     break;
-    case PD_ELFRINFO: _dir_done = dir_elfrinfo(asmb,i);      break;
-    case PD_ELFUNIT:  _dir_done = dir_elfunit(asmb,i);       break;
-    case PD_ELFLINK:  _dir_done = dir_elflink(asmb,i);       break;
+    case PD_ELFTYPE_MASK: _dir_done = dir_elftype_mask(asmb,i);      break;
+    case PD_ELF_PCGUESS:_dir_done = dir_elf_pcguess(asmb,i);   break;
+    case PD_ELF_RELAX:  _dir_done = dir_elf_relax(asmb,i);     break;
+    case PD_ELFTYPE_ANCHOR: _dir_done = dir_elftype_anchor(asmb,i);    break;
+    case PD_ELFTYPE_RESOLVE:_dir_done = dir_elftype_resolve(asmb,i);   break;
+    case PD_ELFTYPE_UNALIGNED:_dir_done = dir_elftype_unaligned(asmb,i); break;
+    case PD_ELF_BUILTIN:_dir_done = dir_elf_builtin(asmb,i);   break;
+    case PD_ELFTYPE_EXTRA: _dir_done = dir_elftype_extra(asmb,i);      break;
+    case PD_ELF_DIFF:  _dir_done = dir_elf_diff(asmb,i);       break;
+    case PD_ELFTYPE_ENCODE:_dir_done = dir_elftype_encode(asmb,i);     break;
+    case PD_ELF_RINFO: _dir_done = dir_elf_rinfo(asmb,i);      break;
+    case PD_ELF_UNIT:  _dir_done = dir_elf_unit(asmb,i);       break;
+    case PD_ELFSECTION_LINK:  _dir_done = dir_elfsection_link(asmb,i);       break;
     case PD_ELFGROUP: _dir_done = dir_elfgroup(asmb,i);      break;
     case PD_ELFCFI:   _dir_done = dir_elfcfi(asmb,i);        break;
-    case PD_ELFCFIINIT:_dir_done = dir_elfcfiinit(asmb,i);   break;
-    case PD_ELFCFIREG:_dir_done = dir_elfcfireg(asmb,i);     break;
+    case PD_ELFCFI_INIT:_dir_done = dir_elfcfi_init(asmb,i);   break;
+    case PD_ELFCFI_REG:_dir_done = dir_elfcfi_reg(asmb,i);     break;
     case PD_UNORDERED:_dir_done = dir_unordered(asmb,i);    break;
     case PD_AS:       _dir_done = dir_as(asmb,i);           break;
     default: break;
@@ -22247,7 +22249,7 @@ static void line_relocations(AsmState *st, IntVec *objlp){
                         }
                     }
                     int _drt = _valid[_gi].rtype;
-                    /* 「ラベル − `$$`」（elf_v2l_finish() が `.elfpcguess::1` の機械で
+                    /* 「ラベル − `$$`」（elf_v2l_finish() が `pcguess=1` の機械で
                        作る）。同じセクションのラベルなら距離は決まっているので
                        リロケーションを出さず、欄の値をそのまま使う。それ以外は
                        その幅の PC 相対の型で、加数は定数部。axx.py の
@@ -22270,7 +22272,7 @@ static void line_relocations(AsmState *st, IntVec *objlp){
                                     int _ex = elf_machine_reloc_bytes(_mtbl_rm, _psrc);
                                     if(_ex == 0 || _ex == _nbytes) _prt = _psrc;
                                 }
-                                /* その幅の `.elfdiff` があれば足す型・引く型の対にし、
+                                /* その幅の `diff=` があれば足す型・引く型の対にし、
                                    引く項はこの欄に置くアンカーにする（llvm-mc が
                                    RISC-V の `.quad ext-.` に付ける形）。 */
                                 int _pda = 0, _pds = 0;
@@ -22350,7 +22352,7 @@ static void line_relocations(AsmState *st, IntVec *objlp){
                             continue;
                         }
                     }
-                    /* `.elfpcguess::1` の機械で、その幅の `.elfdiff` が無いとき、
+                    /* `pcguess=1` の機械で、その幅の `diff=` が無いとき、
                        「ラベル − いまのセクションのラベル」はその位置からの
                        PC 相対（GNU as と llvm-mc の形）。加数は定数部に「欄の位置 −
                        引くラベルの位置」を足したもの。axx.py の lineassemble() の
@@ -22440,7 +22442,7 @@ static void line_relocations(AsmState *st, IntVec *objlp){
                     int64_t _dconst;
                     int _dw, _dnb;
                     if(_drt > 0){
-                        /* 型付きの差: 欄は `.elffield` があればその位置と幅、
+                        /* 型付きの差: 欄は `mask=` があればその位置と幅、
                            無ければこの参照のワード列そのもの。 */
                         _dconst = _valid[_gi].addend * _scale;
                         _dw = _widx + (_dfd ? _dfd->off / bpw : 0);
@@ -22556,13 +22558,13 @@ static void line_relocations(AsmState *st, IntVec *objlp){
                     if(_iwords < 1) _iwords = 1;
                     int _fw = _widx + _foff / bpw;
                     /* PC 相対の型の欄の値は、パターンが `$$`（行・バンドルの頭。objl の 0 番目）
-                       から数えたもの。欄が頭に無い（`.elffield` のオフセット、バンドルの 2 つ目
+                       から数えたもの。欄が頭に無い（`mask=` のオフセット、バンドルの 2 つ目
                        以降のスロット）ときは、リンカが引く位置との差を加数に足す。axx.py の
                        _LineRelocs._field() と同じ。 */
                     /* 束の中では `reloc=` の PC の基点から（bundle ならリンカもバンドルの頭から数えるので
                        差は無い）。 */
                     int64_t _pcd = elf_machine_is_pcrel(_mtbl_rm, _hint_rtype) ? vb_pcw(st, _fw) * _scale : 0;
-                    /* `.elfresolve::1`: 同じセクションの局所ラベルへの PC 相対の欄は、
+                    /* `resolve`: 同じセクションの局所ラベルへの PC 相対の欄は、
                        リンカが書く値（ラベル + 加数 + 補正 − 位置）をシフトして
                        マスクへ詰め、リロケーションは出さない（GNU as と llvm-mc が
                        自分で解決する形）。欄に収まらなければエラー。axx.py の
@@ -22595,7 +22597,7 @@ static void line_relocations(AsmState *st, IntVec *objlp){
                                                       && _sv < ((int64_t)1 << (_nb - 1)));
                             if(_fdecl->shift > 0 && _fdecl->shift < 63
                                && (_val & (((int64_t)1 << _fdecl->shift) - 1)) != 0) _fits = 0;
-                            /* `.elfencode` の第 3 欄が 1 の型は、収まるかを関数が確かめる。 */
+                            /* `encode=` の第 3 欄が 1 の型は、収まるかを関数が確かめる。 */
                             if(elf_encode_rng_of(st, _hint_rtype)) _fits = 1;
                             if(!_fits && should_report_errors(st))
                                 axx_diagf(1, 0, " error - the reference to '%s' resolved in "
@@ -22615,7 +22617,7 @@ static void line_relocations(AsmState *st, IntVec *objlp){
                                 if(_sh < 64) _iv |= (u256_to_u64(objl.data[_fw + _k]) & _wmask_r) << _sh;
                             }
                             /* 欄の中でビットが並び替わる型（AArch64 の adr、RISC-V の
-                               B / J 形式）は `.elfencode` の関数が (欄の値, 値) から書く。 */
+                               B / J 形式）は `encode=` の関数が (欄の値, 値) から書く。 */
                             const char *_renc = elf_encode_of(st, _hint_rtype);
                             if(_renc){
                                 uint256_t _ra[2] = { u256_from_u64(_iv), u256_from_i64(_val) };
@@ -22670,7 +22672,7 @@ static void line_relocations(AsmState *st, IntVec *objlp){
                     st->reloc_count++;
                     vb_fix_last(st, _fw, 1, _fmask);
                     /* `.reloc` の追加の再配置。同じシンボルを同じ加数（と型の補正）で
-                       指す。`.elfanchor` の型はこの位置に置くアンカーを指し、加数は
+                       指す。`anchor` の型はこの位置に置くアンカーを指し、加数は
                        補正だけ。 */
                     int _pr = _valid[_gi].pair;
                     int _pn = (_pr > 0 && _pr <= st->rex_len) ? st->rex[_pr - 1].n : 0;
@@ -22814,7 +22816,7 @@ static void line_relocations(AsmState *st, IntVec *objlp){
                     if(_alt > 0) _rtype = _alt;
                 }
 
-                /* `.elfunaligned`: 欄のセクションの中の位置が欄の幅の倍数でなければ、
+                /* `unaligned=`: 欄のセクションの中の位置が欄の幅の倍数でなければ、
                    宣言された境界に合わない位置用の型にする（SPARC の UA64 など。
                    llvm-mc と同じ）。axx.py の lineassemble() と同じ規則である。 */
                 {
@@ -22822,9 +22824,9 @@ static void line_relocations(AsmState *st, IntVec *objlp){
                     if(_ua >= 0 && _nbytes > 0 && (_sec_rel % _nbytes) != 0) _rtype = _ua;
                 }
 
-                /* `.elfresolve`: この（最終的に決まった）型が同じセクションの
+                /* `resolve`: この（最終的に決まった）型が同じセクションの
                    局所ラベル（.global / .weak でない）を指すなら、リロケーション
-                   を出さずに終える。`.elffield` の無い型（x86-64 の pc32/pc8/
+                   を出さずに終える。`mask=` の無い型（x86-64 の pc32/pc8/
                    plt32 のような、欄がただの連続したバイト列の型）はここで見る。
                    パターンの行はラベルの値がもう分かっているこのパスで、PC 相対
                    の変位や絶対値をすでに正しく書き込んでいるので（`-b` と同じ
@@ -23530,7 +23532,7 @@ static void drv_add(DRV*v,uint64_t off,int sym,int rtype,int64_t add){
     v->d[v->len++]=(DRE){off,sym,rtype,add};
 }
 /* 積んだリロケーションを .rela/.rel の形に詰める。 */
-/* `.elfencode` / `.elfrinfo` の関数を呼び、返した数を *out に置く（失敗は 0）。
+/* `encode=` / `rinfo=` の関数を呼び、返した数を *out に置く（失敗は 0）。
    AsmState は Assembler の先頭にあるので、そこから Assembler を得る。
    axx.py の _elf_call_func() と同じ規則である。 */
 static int elf_call_func(AsmState *st, const char *dname, const char *fname,
@@ -23568,7 +23570,7 @@ static int elf_call_func(AsmState *st, const char *dname, const char *fname,
 /* 書き出し中の AsmState（r_info を組む関数を呼ぶため）。 */
 static AsmState *g_weo_st = NULL;
 
-/* r_info を組む。`.elfrinfo` があればその関数、無ければ ELF の決まりの形。
+/* r_info を組む。`rinfo=` があればその関数、無ければ ELF の決まりの形。
    axx.py の _elf_r_info() と同じ規則である。 */
 static uint64_t weo_rinfo(int sym, int rtype, int is_elf64){
     if(g_weo_st && g_weo_st->elf_decl_rinfo){
@@ -24030,7 +24032,7 @@ static void build_eh_frame(AsmState *st, const ElfMachineInfo *m, int is_elf64, 
     free(init);
 }
 
-/* `.elflink` の sh_link / sh_info の綴りをセクション番号にする。数（10 進か
+/* `link=` の sh_link / sh_info の綴りをセクション番号にする。数（10 進か
    0x 付き 16 進）ならそのまま、名前なら出力するセクションから引く。
    axx.py の write_elf_obj() の _shidx_of() と同じ規則である。 */
 static uint32_t weo_shidx_of(AsmState *st, const char *text, const char *sname, const char *what,
@@ -24189,7 +24191,7 @@ static void write_elf_obj(AsmState *st, const char *path, int machine){
                                    st->relocations[ri].rtype,st->relocations[ri].addend,
                                    st->relocations[ri].nbytes,st->relocations[ri].fmask,
                                    st->relocations[ri].nest};
-        /* `.elfextra` の添えるリロケーション。同じ位置、加数 0。 */
+        /* `extra=` の添えるリロケーション。同じ位置、加数 0。 */
         int _crt[64], _csym[64];
         int _nx = elf_extras_of(st, st->relocations[ri].rtype, _crt, _csym, 64);
         for(int _x = 0; _x < _nx; _x++){
@@ -24207,7 +24209,7 @@ static void write_elf_obj(AsmState *st, const char *path, int machine){
             for(int ei=0;ei<rl->len;ei++){
                 int64_t off = rl->data[ei].off;
                 int nb = rl->data[ei].nbytes;
-                /* 同じ位置に複数の項目があるとき（`.elfdiff` の対、`.elfextra`）は
+                /* 同じ位置に複数の項目があるとき（`diff=` の対、`extra=`）は
                    最初の項目の加数だけを書き戻す。 */
                 int _dup = 0;
                 for(int ej=0;ej<ei;ej++) if(rl->data[ej].off == off){ _dup = 1; break; }
@@ -24252,7 +24254,7 @@ static void write_elf_obj(AsmState *st, const char *path, int machine){
                 }
                 const char *_enc = elf_encode_of(st, rl->data[ei].rtype);
                 if(_enc){
-                    /* `.elfencode` の関数が (欄の値, 加数) から新しい欄を作る。 */
+                    /* `encode=` の関数が (欄の値, 加数) から新しい欄を作る。 */
                     int _nw = nb / bpw; if(_nw < 1) _nw = 1;
                     if(off < 0 || (uint64_t)(off + (int64_t)_nw * bpw) > csecs[i].bsz) continue;
                     uint8_t *dp = csecs[i].data + off;
@@ -24367,7 +24369,7 @@ static void write_elf_obj(AsmState *st, const char *path, int machine){
             csecs[grp_nums[g][k] - 1].fl |= 0x200;
             grp_member[grp_nums[g][k] - 1] = 1;
         }
-    /* `.elfunit::word` ならシンボルの値と大きさはワード単位で書く。 */
+    /* `unit=word` ならシンボルの値と大きさはワード単位で書く。 */
     int _word_unit = (st->elf_decl_unit == 1);
     int _bpw_sym = _word_unit ? 1 : bpw;
 
@@ -24527,7 +24529,7 @@ static void write_elf_obj(AsmState *st, const char *path, int machine){
     }
 
 
-    /* `.elfrinfo` が r_info の形を決めているときは、型欄の幅の警告は出さない。 */
+    /* `rinfo=` が r_info の形を決めているときは、型欄の幅の警告は出さない。 */
     if(!_is_elf64 && !st->elf_decl_rinfo){
         int *warned = NULL; int nwarned = 0, cwarned = 0; int warned_sym = 0;
         for(int ri2=0;ri2<nrela;ri2++){
@@ -27972,31 +27974,31 @@ static void register_elfdecls(Assembler *asmb){
         switch(e->dir_kind){
         case PD_ELF:        dir_elf(asmb, e);         break;
         case PD_ELFTYPE:    elftype_apply(asmb, e);   break;
-        case PD_ELFMACHINE: dir_elfmachine(asmb, e);  break;
-        case PD_ELFCLASS:   dir_elfclass(asmb, e);    break;
-        case PD_ELFRELA:    dir_elfrela(asmb, e);     break;
-        case PD_ELFWIDTH:   dir_elfwidth(asmb, e);    break;
-        case PD_ELFEXTERN:  dir_elfextern(asmb, e);   break;
-        case PD_ELFDWARF:   dir_elfdwarf(asmb, e);    break;
-        case PD_ELFHEADER:  dir_elfheader(asmb, e);   break;
+        case PD_ELF_MACHINE: dir_elf_machine(asmb, e);  break;
+        case PD_ELF_CLASS:   dir_elf_class(asmb, e);    break;
+        case PD_ELF_RELA:    dir_elf_rela(asmb, e);     break;
+        case PD_ELF_DATA:   dir_elf_data(asmb, e);    break;
+        case PD_ELF_EXTERN:  dir_elf_extern(asmb, e);   break;
+        case PD_ELF_DWARF:   dir_elf_dwarf(asmb, e);    break;
+        case PD_ELF_HEADER:  dir_elf_header(asmb, e);   break;
         case PD_ELFSECTION: dir_elfsection(asmb, e);  break;
-        case PD_ELFFIELD:   dir_elffield(asmb, e);    break;
-        case PD_ELFPCGUESS: dir_elfpcguess(asmb, e);  break;
-        case PD_ELFRELAX:   dir_elfrelax(asmb, e);    break;
-        case PD_ELFANCHOR:  dir_elfanchor(asmb, e);   break;
-        case PD_ELFRESOLVE: dir_elfresolve(asmb, e);  break;
-        case PD_ELFUNALIGNED: dir_elfunaligned(asmb, e); break;
-        case PD_ELFBUILTIN: dir_elfbuiltin(asmb, e);  break;
-        case PD_ELFEXTRA:   dir_elfextra(asmb, e);    break;
-        case PD_ELFDIFF:    dir_elfdiff(asmb, e);     break;
-        case PD_ELFENCODE:  dir_elfencode(asmb, e);   break;
-        case PD_ELFRINFO:   dir_elfrinfo(asmb, e);    break;
-        case PD_ELFUNIT:    dir_elfunit(asmb, e);     break;
-        case PD_ELFLINK:    dir_elflink(asmb, e);     break;
+        case PD_ELFTYPE_MASK:   dir_elftype_mask(asmb, e);    break;
+        case PD_ELF_PCGUESS: dir_elf_pcguess(asmb, e);  break;
+        case PD_ELF_RELAX:   dir_elf_relax(asmb, e);    break;
+        case PD_ELFTYPE_ANCHOR:  dir_elftype_anchor(asmb, e);   break;
+        case PD_ELFTYPE_RESOLVE: dir_elftype_resolve(asmb, e);  break;
+        case PD_ELFTYPE_UNALIGNED: dir_elftype_unaligned(asmb, e); break;
+        case PD_ELF_BUILTIN: dir_elf_builtin(asmb, e);  break;
+        case PD_ELFTYPE_EXTRA:   dir_elftype_extra(asmb, e);    break;
+        case PD_ELF_DIFF:    dir_elf_diff(asmb, e);     break;
+        case PD_ELFTYPE_ENCODE:  dir_elftype_encode(asmb, e);   break;
+        case PD_ELF_RINFO:   dir_elf_rinfo(asmb, e);    break;
+        case PD_ELF_UNIT:    dir_elf_unit(asmb, e);     break;
+        case PD_ELFSECTION_LINK:    dir_elfsection_link(asmb, e);     break;
         case PD_ELFGROUP:   dir_elfgroup(asmb, e);    break;
         case PD_ELFCFI:     dir_elfcfi(asmb, e);      break;
-        case PD_ELFCFIINIT: dir_elfcfiinit(asmb, e);  break;
-        case PD_ELFCFIREG:  dir_elfcfireg(asmb, e);   break;
+        case PD_ELFCFI_INIT: dir_elfcfi_init(asmb, e);  break;
+        case PD_ELFCFI_REG:  dir_elfcfi_reg(asmb, e);   break;
         default: break;
         }
     }

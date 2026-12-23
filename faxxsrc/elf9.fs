@@ -14,7 +14,7 @@ variable h-nest  0 h-nest !         \ 入れ子のバンドルの中の欄の在
   n 0 ?do v bts @ qshl  endian-big @ if a i cells + else a n 1- i - cells + then @ vwm and qun qor to v loop v ;
 : q>nb ( q a n -- ) { v a n }
   n 0 ?do v i bts @ * qsar @ vwm and  endian-big @ if a n 1- i - cells + else a i cells + then ! loop ;
-\ 書き替え方: na-op が 0 なら欄を 0 に、1 なら na-sv を欄へ詰め、2 なら .elfencode の関数 (na-ea na-eu) を
+\ 書き替え方: na-op が 0 なら欄を 0 に、1 なら na-sv を欄へ詰め、2 なら encode= の関数 (na-ea na-eu) を
 \ (窓の値, na-val) で呼んだ値にする
 variable na-op  create na-sv QB allot  variable na-ea  variable na-eu  create na-val QB allot
 \ 段は入れ子の 255 段と、reloc= の式の位置の束の REL で外に足す 1 段まで。段 0 は束のこともあるので
@@ -125,7 +125,7 @@ VLIW-MAXBITS cells lazy na-buf
 \ 束の中では reloc= の PC の基点から (bundle ならリンカもバンドルの頭から数えるので差は無い)。
 : pcd-q ( rt w -- q ) { rt w } q0 rt mt-pc? if drop w vbr-pcw qn scale* then ;
 
-\ .elfresolve: 同じセクションの局所ラベルならリロケーションを出さず値を詰める。処理したら true
+\ resolve: 同じセクションの局所ラベルならリロケーションを出さず値を詰める。処理したら true
 : hint-resolve ( na nu -- done? ) { na nu }
   mach-table
   mt-resolve om-count 0= if false exit then
@@ -151,7 +151,7 @@ VLIW-MAXBITS cells lazy na-buf
   g-fsh @ 0> g-fsh @ 63 < and if
     val g-fsh @ mask-q qand q-zero? 0= if false to fits then
   then
-  \ .elfencode の第 3 欄が 1 の型は、収まるかを関数が確かめる
+  \ encode= の第 3 欄が 1 の型は、収まるかを関数が確かめる
   h-rt @ rtk mt-encode om-find ?dup if 2 cells + @ if true to fits then then
   fits 0= report? and if
     mb-reset s"  error - the reference to '" mb+ na nu mb+ s" ' resolved in its section does not fit the field.  [" mb+ file@ mb+ s" :" mb+ line-no @ mb-n s" ]" mb+
@@ -285,7 +285,7 @@ variable d-raw-q 4 cells allot
   d-rtype @ rtk mt-unal om-find ?dup if
     @ nbytes 0> sec-rel nbytes mod 0<> and if d-rtype ! else drop then
   then
-  \ .elfresolve
+  \ resolve
   mt-resolve om-count 0<> elf-relaxing? 0= and d-rtype @ rtk mt-resolve om-find 0<> and if
     g-na @ g-nu @ lab-find { r0 }
     r0 0<> if

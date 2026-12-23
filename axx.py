@@ -317,12 +317,12 @@ def _bracket_caps(pat_text):
 # 位置によらず効き方が変わらないディレクティブ（_pat_hoist_scan() が先に処理する）。
 _HOIST_TEXT_ONLY = ('.check', '.clrcheck', '.reloc', '.clrreloc', '.as',
                     '.symbolc', '.passthru', '.eol', '.textmode',
-                    '.elf', '.elfmachine', '.elfclass', '.elfrela', '.elfwidth',
-                    '.elfextern', '.elfdwarf', '.elfheader', '.elfsection',
-                    '.elffield', '.elfpcguess', '.elfrelax', '.elfanchor', '.elfresolve',
-                    '.elfbuiltin', '.elfextra',
-                    '.elfdiff', '.elfencode', '.elfrinfo', '.elfunit', '.elflink',
-                    '.elfgroup', '.elfcfi', '.elfcfiinit', '.elfcfireg', '.elfunaligned')
+                    '.elf', '.elf::machine', '.elf::class', '.elf::rela', '.elf::data',
+                    '.elf::extern', '.elf::dwarf', '.elf::header', '.elfsection',
+                    '.elftype::mask', '.elf::pcguess', '.elf::relax', '.elftype::anchor', '.elftype::resolve',
+                    '.elf::builtin', '.elftype::extra',
+                    '.elf::diff', '.elftype::diff', '.elftype::encode', '.elf::rinfo', '.elf::unit', '.elfsection::link',
+                    '.elfgroup', '.elfcfi', '.elfcfi::init', '.elfcfi::reg', '.elftype::unaligned')
 def _pat_text_dynamic(t):
     """欄の中身がソース行ごとに変わりうるか（`!$#@'` か小文字を含む）。"""
     return any(ch in "!$#@'" or 'a' <= ch <= 'z' for ch in t)
@@ -886,9 +886,9 @@ ERRORS = [
 #   width_guess 欄の幅 → 推測の型 / pc_rel PC 相対の型 / extern_default 外部参照の既定の型 /
 #   named 型名 → (型番号, 欄の幅) / dwarf_abs DWARF の絶対参照の型 /
 #   pcrel_guess 値がラベルと違えば同じ幅の PC 相対型にする（m68k）/
-#   field 命令欄の型 → (マスク, オフセット, シフト, 補正)（`.elffield` と同じ形）
+#   field 命令欄の型 → (マスク, オフセット, シフト, 補正)（`mask=` と同じ形）
 # どれもパターンファイルの .elf* 宣言で書け、表は「あらかじめ書いた宣言」にすぎない
-# （`.elfbuiltin::0` で使わない）。表に無い e_machine も -m に書ける。
+# （`builtin=0` で使わない）。表に無い e_machine も -m に書ける。
 # AArch64 の命令欄のマスク（ADR/ADRP は値が 2 つの欄に分かれる）。
 _A64_ADR_MASK = (0x3 << 29) | (0x7ffff << 5)
 _A64_LO12_MASK = 0xfff << 10
@@ -1116,7 +1116,7 @@ def _elf_decl_type(state, named, text):
 def elf_machine_table(state):
     """組み込みの表にパターンファイルの .elf* 宣言をかぶせた実効の ELF マシン記述。
 
-    同じ名前なら宣言が勝つ。`.elfbuiltin::0` なら土台は空の表。
+    同じ名前なら宣言が勝つ。`builtin=0` なら土台は空の表。
     (machine, decl_gen) を鍵に覚える（宣言が増えると decl_gen が進む）。
     """
     e = state.elf
@@ -1229,7 +1229,7 @@ def _sectioned(state):
 
 
 def _elf_relaxing(state):
-    """リンカがコードを縮める機種か（`.elfrelax`、無ければ `.elfdiff` の有無）。caxx.c の elf_relaxing()。"""
+    """リンカがコードを縮める機種か（`relax=`、無ければ `diff=` の有無）。caxx.c の elf_relaxing()。"""
     e = state.elf
     if e.decl_relax is not None:
         return bool(e.decl_relax)
@@ -1500,7 +1500,7 @@ def insn_reloc_field_mask(state, rtype):
 def _elf_v2l_second(state, prev, k, v):
     """取り込み中の変数に 2 つ目以降のラベルが見えたときの記録。caxx.c の label_get_value() と同じ。
 
-    `.elfdiff`（か pcrel_guess）があれば見えた順のリストに、無ければ曖昧の None。
+    `diff=`（か pcrel_guess）があれば見えた順のリストに、無ければ曖昧の None。
     """
     if not (state.elf.decl_diff or state.elf.decl_diff_t
             or elf_machine_table(state)['pcrel_guess']):
@@ -1518,8 +1518,8 @@ _DIFF_WORD = set(ALPHABET + DIGIT + '_.$')
 def _elf_v2l_finish(state, a, text, pcval=None):
     """変数 a の取り込みが終わったところでラベルの結び付きを決める。caxx.c の elf_v2l_finish() と同じ。
 
-    2 つ以上ならラベル差。1 つでも符号が負なら、`.elfdiff` があれば引く型だけの
-    ラベル差、無ければ曖昧。`.elfpcguess::1` で「ラベル − `$$` + 定数」なら `$$` を
+    2 つ以上ならラベル差。1 つでも符号が負なら、`diff=` があれば引く型だけの
+    ラベル差、無ければ曖昧。`pcguess=1` で「ラベル − `$$` + 定数」なら `$$` を
     引く項にする（pcval は `$$` の値を返す関数）。
     """
     if not state.elf.tracking:
@@ -2041,8 +2041,8 @@ class ElfState:
         self.decl_relax = None
         self.decl_builtin = None
         # 添える型（型 → {添える型: シンボルを持つか}）、ラベル差の対（幅 → (足す型, 引く型)）、
-        # REL の書き戻し関数、`.elfanchor` / `.elfresolve` の型（宣言順）、
-        # `.elfunaligned`（型 → 整列していないときの型）、r_info を組む関数、単位、
+        # REL の書き戻し関数、`anchor` / `resolve` の型（宣言順）、
+        # `unaligned=`（型 → 整列していないときの型）、r_info を組む関数、単位、
         # sh_link / sh_info、セクショングループ。
         self.decl_extra = {}
         self.decl_diff = {}
@@ -4640,7 +4640,7 @@ class ExpressionEvaluator:
             lname, lval = entry
             e.label_refs_seen.append((lname, lval, w))
             if not _is_undef_derived(x):
-                # オペランドの値 − ラベルの値（`.elfpcguess` が見る）。
+                # オペランドの値 − ラベルの値（`pcguess=` が見る）。
                 e.insn_reloc_hint.setdefault(('v', w), int(x) - int(lval))
                 rt = st.reloc_constraints.get(ch)
                 if rt is not None:
@@ -5644,7 +5644,7 @@ class DirectiveProcessor:
             e.decl_gen += 1
 
     def _elf_decl_type_text(self, i, dname, attr):
-        """型の綴りを 1 つ取る宣言（`.elfextern` / `.elfdwarf`）。"""
+        """型の綴りを 1 つ取る宣言（`extern=` / `dwarf=`）。"""
         t = self._elf_decl_fields(i)[0].strip()
         if not t:
             self.state.diag(f" error - {dname}: relocation type is not specified.", set_error=True)
@@ -5660,8 +5660,8 @@ class DirectiveProcessor:
             self.state.diag(f" error - {i[1]}: unknown or misplaced attribute '{i[2]}'.", set_error=True)
         return True
 
-    def elfmachine_processing(self, i):
-        """`.elfmachine` — e_machine の既定値（`-m` より弱い）。"""
+    def elf_machine_processing(self, i):
+        """`machine=` — e_machine の既定値（`-m` より弱い）。"""
         num, nm = self._elf_decl_fields(i)
         v = self._elf_decl_num('.elf::machine', num, 0, 65535)
         if v is None:
@@ -5674,8 +5674,8 @@ class DirectiveProcessor:
             e.decl_gen += 1
         return True
 
-    def elfclass_processing(self, i):
-        """`.elfclass` — ELF32 / ELF64 の既定値（`-f` より弱い）。"""
+    def elf_class_processing(self, i):
+        """`class=` — ELF32 / ELF64 の既定値（`-f` より弱い）。"""
         text = self._elf_decl_fields(i)[0].strip()
         if text in ('32', '64'):
             self._elf_decl_set('decl_class', 1 if text == '32' else 2)
@@ -5684,8 +5684,8 @@ class DirectiveProcessor:
                             set_error=True)
         return True
 
-    def elfrela_processing(self, i):
-        """`.elfrela` — .rela（加数を欄に持つ）か .rel か。"""
+    def elf_rela_processing(self, i):
+        """`rela=` — .rela（加数を欄に持つ）か .rel か。"""
         text = self._elf_decl_fields(i)[0].strip().translate(_ALOWER)
         if text in ('1', 'rela', '0', 'rel'):
             self._elf_decl_set('decl_rela', 1 if text in ('1', 'rela') else 0)
@@ -5694,8 +5694,8 @@ class DirectiveProcessor:
                             f"got '{text}'.", set_error=True)
         return True
 
-    def elfwidth_processing(self, i):
-        """`.elfwidth` — 欄の幅（2 のべき乗でなくてよい）から型を推測する対応。"""
+    def elf_data_processing(self, i):
+        """`data=`・`data<n>=` — 欄の幅（2 のべき乗でなくてよい）から型を推測する対応。"""
         wf, tf = self._elf_decl_fields(i)
         w = self._elf_decl_num('.elf::data', wf, 1, 8)
         if w is None:
@@ -5710,12 +5710,12 @@ class DirectiveProcessor:
             e.decl_gen += 1
         return True
 
-    def elfextern_processing(self, i):
-        """`.elfextern` — 外部シンボル参照に使う既定の型。"""
+    def elf_extern_processing(self, i):
+        """`extern=` — 外部シンボル参照に使う既定の型。"""
         return self._elf_decl_type_text(i, '.elf::extern', 'decl_extern')
 
-    def elfdwarf_processing(self, i):
-        """`.elfdwarf` — DWARF セクション内の絶対参照に使う型。"""
+    def elf_dwarf_processing(self, i):
+        """`dwarf=` — DWARF セクション内の絶対参照に使う型。"""
         return self._elf_decl_type_text(i, '.elf::dwarf', 'decl_dwarf')
 
     _ELF_HDR_FIELDS = {
@@ -5746,7 +5746,7 @@ class DirectiveProcessor:
         return True, default
 
     def _elf_decl_flag(self, i, dname, attr):
-        """0 か 1 の宣言（`.elfpcguess` / `.elfrelax` / `.elfbuiltin`）。"""
+        """0 か 1 の宣言（`pcguess=` / `relax=` / `builtin=`）。"""
         text = self._elf_decl_fields(i)[0].strip()
         if text in ('0', '1'):
             self._elf_decl_set(attr, int(text))
@@ -5755,7 +5755,7 @@ class DirectiveProcessor:
         return True
 
     def _elf_decl_typelist(self, i, dname, lst):
-        """型の綴りを宣言順に並べる宣言（`.elfanchor` / `.elfresolve`）。"""
+        """型の綴りを宣言順に並べる宣言（`anchor` / `resolve`）。"""
         t = self._elf_decl_fields(i)[0].lstrip(' \t').rstrip(' \t\r\n')
         if not t:
             self.state.diag(f" error - {dname}: relocation type is not specified.", set_error=True)
@@ -5764,8 +5764,8 @@ class DirectiveProcessor:
             self.state.elf.decl_gen += 1
         return True
 
-    def elfheader_processing(self, i):
-        """`.elfheader` — ELF ヘッダの欄（e_flags など）を直接書く。"""
+    def elf_header_processing(self, i):
+        """`flags=` など — ELF ヘッダの欄（e_flags など）を直接書く。"""
         ff, vf = self._elf_decl_fields(i)
         fld = ff.replace(' ', '').replace('\t', '').translate(_ALOWER)
         rng = DirectiveProcessor._ELF_HDR_FIELDS.get(fld)
@@ -5778,11 +5778,11 @@ class DirectiveProcessor:
             self._elf_decl_put(self.state.elf.decl_hdr, fld, v)
         return True
 
-    def elffield_processing(self, i):
-        """`.elffield::<型>::<マスク>[::<オフセット>[::<シフト>[::<補正>]]]` — 命令語の中の欄。
+    def elftype_mask_processing(self, i):
+        """`.elftype::mask::<型>::<マスク>[::<オフセット>[::<シフト>[::<補正>]]]` — 命令語の中の欄。
 
         シフトは REL で加数を書き戻す前に右へずらすビット数、補正は加数に足す定数。
-        caxx.c の dir_elffield() と同じ規則である。
+        caxx.c の dir_elftype_mask() と同じ規則である。
         """
         tf, mf = self._elf_decl_fields(i)
         t = tf.strip()
@@ -5803,28 +5803,28 @@ class DirectiveProcessor:
             self._elf_decl_put(self.state.elf.decl_field, t, (m, off, sh, bias))
         return True
 
-    def elfpcguess_processing(self, i):
-        """`.elfpcguess` — 幅から推定した絶対型を、値がラベルと違えば PC 相対型にするか。caxx.c の dir_elfpcguess()。"""
+    def elf_pcguess_processing(self, i):
+        """`pcguess=` — 幅から推定した絶対型を、値がラベルと違えば PC 相対型にするか。caxx.c の dir_elf_pcguess()。"""
         return self._elf_decl_flag(i, '.elf::pcguess', 'decl_pcguess')
 
-    def elfanchor_processing(self, i):
-        """`.elfanchor` — `.reloc` の追加の再配置のうち行のアンカーを指す型。caxx.c の dir_elfanchor()。"""
+    def elftype_anchor_processing(self, i):
+        """`anchor` — `.reloc` の追加の再配置のうち行のアンカーを指す型。caxx.c の dir_elftype_anchor()。"""
         return self._elf_decl_typelist(i, '.elftype::anchor', self.state.elf.decl_anchor)
 
-    def elfresolve_processing(self, i):
-        """`.elfresolve` — 同じセクションの局所ラベルへのこの型の PC 相対の欄は axx が解く。caxx.c の dir_elfresolve()。"""
+    def elftype_resolve_processing(self, i):
+        """`resolve` — 同じセクションの局所ラベルへのこの型の PC 相対の欄は axx が解く。caxx.c の dir_elftype_resolve()。"""
         return self._elf_decl_typelist(i, '.elftype::resolve', self.state.elf.decl_resolve)
 
-    def elfrelax_processing(self, i):
-        """`.elfrelax` — リンカがコードを縮める機種か（無ければ `.elfdiff` の有無）。caxx.c の dir_elfrelax()。"""
+    def elf_relax_processing(self, i):
+        """`relax=` — リンカがコードを縮める機種か（無ければ `diff=` の有無）。caxx.c の dir_elf_relax()。"""
         return self._elf_decl_flag(i, '.elf::relax', 'decl_relax')
 
-    def elfbuiltin_processing(self, i):
-        """`.elfbuiltin` — 組み込みのマシン表を土台にするか（0 なら宣言だけ）。caxx.c の dir_elfbuiltin()。"""
+    def elf_builtin_processing(self, i):
+        """`builtin=` — 組み込みのマシン表を土台にするか（0 なら宣言だけ）。caxx.c の dir_elf_builtin()。"""
         return self._elf_decl_flag(i, '.elf::builtin', 'decl_builtin')
 
-    def elfextra_processing(self, i):
-        """`.elfextra::<型>::<添える型>[::<シンボル>]` — 同じ位置へもう 1 つ添える。caxx.c の dir_elfextra()。
+    def elftype_extra_processing(self, i):
+        """`.elftype::extra::<型>::<添える型>[::<シンボル>]` — 同じ位置へもう 1 つ添える。caxx.c の dir_elftype_extra()。
 
         シンボルが 0（既定）ならシンボル 0・加数 0（R_RISCV_RELAX など）、1 なら元と同じシンボル。
         """
@@ -5842,8 +5842,8 @@ class DirectiveProcessor:
             e.decl_gen += 1
         return True
 
-    def elfdiff_processing(self, i):
-        """`.elfdiff::<幅か型>::<足す型>::<引く型>` — ラベル差を足す型と引く型の組で出す。caxx.c の dir_elfdiff()。
+    def elf_diff_processing(self, i):
+        """`.elf::diff::<幅か型>::<足す型>::<引く型>` — ラベル差を足す型と引く型の組で出す。caxx.c の dir_elf_diff()。
 
         第 1 欄が幅ならその幅のデータの欄、型名なら `.reloc` でその型を付けた欄。
         """
@@ -5862,8 +5862,8 @@ class DirectiveProcessor:
         self._elf_decl_put(e.decl_diff_t if typed else e.decl_diff, f1, (a, b))
         return True
 
-    def elfunaligned_processing(self, i):
-        """`.elfunaligned::<型>::<代わりの型>` — 幅の倍数でない位置のデータの欄の型。caxx.c の dir_elfunaligned()。"""
+    def elftype_unaligned_processing(self, i):
+        """`.elftype::unaligned::<型>::<代わりの型>` — 幅の倍数でない位置のデータの欄の型。caxx.c の dir_elftype_unaligned()。"""
         t, u = self._fld(i, 1), self._fld(i, 2)
         if not t or not u:
             self.state.diag(" error - .elftype::unaligned: a relocation type and its unaligned type "
@@ -5872,11 +5872,11 @@ class DirectiveProcessor:
             self._elf_decl_put(self.state.elf.decl_unaligned, t, u)
         return True
 
-    def elfencode_processing(self, i):
-        """`.elfencode::<型>::<関数>[::<0|1>]` — REL で加数を欄へ書き戻す関数（欄の値, 加数）→ 欄。
+    def elftype_encode_processing(self, i):
+        """`.elftype::encode::<型>::<関数>[::<0|1>]` — REL で加数を欄へ書き戻す関数（欄の値, 加数）→ 欄。
 
-        第 3 欄が 1 なら、`.elfresolve` で解決するときの「欄に収まるか」の検査を axx は
-        せず、関数に任せる（関数は `.raise` で誤りにする）。caxx.c の dir_elfencode()。
+        第 3 欄が 1 なら、`resolve` で解決するときの「欄に収まるか」の検査を axx は
+        せず、関数に任せる（関数は `.raise` で誤りにする）。caxx.c の dir_elftype_encode()。
         """
         t, f, r = self._fld(i, 1), self._fld(i, 2), self._fld(i, 3)
         if not t or not f:
@@ -5889,8 +5889,8 @@ class DirectiveProcessor:
             self._elf_decl_put(self.state.elf.decl_encode_rng, t, r == '1')
         return True
 
-    def elfrinfo_processing(self, i):
-        """`.elfrinfo` — r_info を組む関数（シンボル番号, 型番号）→ r_info。caxx.c の dir_elfrinfo()。"""
+    def elf_rinfo_processing(self, i):
+        """`rinfo=` — r_info を組む関数（シンボル番号, 型番号）→ r_info。caxx.c の dir_elf_rinfo()。"""
         f = self._elf_decl_fields(i)[0].strip()
         if not f:
             self.state.diag(" error - .elf::rinfo: a function name is required.", set_error=True)
@@ -5898,8 +5898,8 @@ class DirectiveProcessor:
             self._elf_decl_set('decl_rinfo', f)
         return True
 
-    def elfunit_processing(self, i):
-        """`.elfunit` — 加数とシンボル値の単位（byte / word）。caxx.c の dir_elfunit()。"""
+    def elf_unit_processing(self, i):
+        """`unit=` — 加数とシンボル値の単位（byte / word）。caxx.c の dir_elf_unit()。"""
         text = self._elf_decl_fields(i)[0].strip().translate(_ALOWER)
         if text in ('byte', 'word'):
             self._elf_decl_set('decl_unit', text)
@@ -5908,8 +5908,8 @@ class DirectiveProcessor:
                             set_error=True)
         return True
 
-    def elflink_processing(self, i):
-        """`.elflink::<セクション>::<sh_link>[::<sh_info>]`（値は名前か数）。caxx.c の dir_elflink()。"""
+    def elfsection_link_processing(self, i):
+        """`.elfsection::link::<セクション>::<sh_link>[::<sh_info>]`（値は名前か数）。caxx.c の dir_elfsection_link()。"""
         nm = self._fld(i, 1)
         if not nm:
             self.state.diag(" error - .elfsection::link: section name is not specified.", set_error=True)
@@ -5943,8 +5943,8 @@ class DirectiveProcessor:
         self._elf_decl_set('decl_cfi', (ra, ca, da, pad))
         return True
 
-    def elfcfiinit_processing(self, i):
-        """`.elfcfiinit` — CIE の初期命令を 1 つ足す（`def_cfa 7, 8` など）。caxx.c の dir_elfcfiinit()。"""
+    def elfcfi_init_processing(self, i):
+        """`.elfcfi::init` — CIE の初期命令を 1 つ足す（`def_cfa 7, 8` など）。caxx.c の dir_elfcfi_init()。"""
         t = ' '.join(self._elf_decl_fields(i)[0].split())
         if not t:
             self.state.diag(" error - .elfcfi::init: an instruction is required.", set_error=True)
@@ -5952,8 +5952,8 @@ class DirectiveProcessor:
             self._elf_decl_put(self.state.elf.decl_cfiinit, t, True)
         return True
 
-    def elfcfireg_processing(self, i):
-        """`.elfcfireg` — CFI の指令に書くレジスタ名と DWARF の番号。caxx.c の dir_elfcfireg()。"""
+    def elfcfi_reg_processing(self, i):
+        """`.elfcfi::reg` — CFI の指令に書くレジスタ名と DWARF の番号。caxx.c の dir_elfcfi_reg()。"""
         nm = self._fld(i, 1).translate(_ALOWER)
         if not nm:
             self.state.diag(" error - .elfcfi::reg: a register name is required.", set_error=True)
@@ -6008,9 +6008,9 @@ class DirectiveProcessor:
     def reloc_processing(self, i):
         """`.reloc::変数::型[::マスク[::型@オフセット,...]]` — その変数が捕らえたラベル参照の型。
 
-        第 4 欄は `.elffield` の型の欄を言い直すマスク（PowerPC64 の DS / DQ 形式）。
+        第 4 欄は `mask=` の型の欄を言い直すマスク（PowerPC64 の DS / DQ 形式）。
         第 5 欄は追加の再配置（8 つまで。オフセットは参照の先頭からのバイト数、同じ
-        シンボルと加数。`.elfanchor` の型は行のアンカーを指す）。caxx.c の dir_reloc() と同じ。
+        シンボルと加数。`anchor` の型は行のアンカーを指す）。caxx.c の dir_reloc() と同じ。
         """
         st = self.state
         if not i[1].strip():
@@ -6344,12 +6344,13 @@ _PAT_DIRECTIVE_HANDLERS = {
     '.as': 'as_processing', '.epic': 'epic',
 }
 # ELF 記述の宣言（ソースを読む前に register_elfdecls() が先に通す）。
-_ELF_DECLS = ('.elf', '.elftype', '.elfmachine', '.elfclass', '.elfrela', '.elfwidth', '.elfextern',
-              '.elfdwarf', '.elfheader', '.elfsection', '.elffield', '.elfpcguess', '.elfrelax',
-              '.elfanchor', '.elfresolve', '.elfbuiltin', '.elfextra', '.elfdiff', '.elfencode',
-              '.elfrinfo', '.elfunit', '.elflink', '.elfgroup', '.elfcfi', '.elfcfiinit',
-              '.elfcfireg', '.elfunaligned')
-_PAT_DIRECTIVE_HANDLERS.update((n, n[1:] + '_processing') for n in _ELF_DECLS)
+_ELF_DECLS = ('.elf', '.elftype', '.elf::machine', '.elf::class', '.elf::rela', '.elf::data', '.elf::extern',
+              '.elf::dwarf', '.elf::header', '.elfsection', '.elftype::mask', '.elf::pcguess', '.elf::relax',
+              '.elftype::anchor', '.elftype::resolve', '.elf::builtin', '.elftype::extra', '.elf::diff', '.elftype::diff', '.elftype::encode',
+              '.elf::rinfo', '.elf::unit', '.elfsection::link', '.elfgroup', '.elfcfi', '.elfcfi::init',
+              '.elfcfi::reg', '.elftype::unaligned')
+_PAT_DIRECTIVE_HANDLERS.update((n, n[1:].replace('::', '_') + '_processing') for n in _ELF_DECLS)
+_PAT_DIRECTIVE_HANDLERS['.elftype::diff'] = 'elf_diff_processing'
 _PAT_DIRECTIVE_HANDLERS.update((n, 'vliw_nest') for n in _VLIW_NEST_NAMES)
 _PAT_DIRECTIVES = frozenset(_PAT_DIRECTIVE_HANDLERS)
 
@@ -6370,13 +6371,14 @@ _ELF_PLAIN_KEYS = ('class', 'rela', 'builtin', 'pcguess', 'relax', 'unit', 'rinf
 _ELF_HDR_KEYS = ('type', 'flags', 'version', 'entry', 'osabi', 'abiversion')
 
 
-# 1 項目 1 行に開いた内部の行の名前。パターンファイルに書くと、知らない宣言として誤りになる。
-_ELF_INTERNAL = frozenset((
+# 古い宣言の名前。パターンファイルに書くと、知らない宣言として誤りになる（表に無い名前の行はふつうのパターンになる）。
+_OLD_DECLS = frozenset((
+    # いまは `.elf`・`.elftype`・`.elfsection`・`.elfcfi` の性質で書く
     '.elfmachine', '.elfclass', '.elfrela', '.elfwidth', '.elfextern', '.elfdwarf', '.elfheader',
     '.elfpcguess', '.elfrelax', '.elfbuiltin', '.elfrinfo', '.elfunit', '.elffield', '.elfanchor',
     '.elfresolve', '.elfextra', '.elfdiff', '.elfencode', '.elfunaligned', '.elflink',
     '.elfcfiinit', '.elfcfireg',
-    # いまは `.vliw` の `slots=`・`format=`・`reloc=`・`nest=` で書く、古い宣言の名前
+    # いまは `.vliw` の `slots=`・`format=`・`reloc=`・`nest=` で書く
     '.vliwlayout', '.vliwreloc', '.vliwsub') + tuple(f'.vliwsub{k}' for k in range(2, 256)))
 
 
@@ -6526,7 +6528,7 @@ def _elf_expand_row(row):
     def put(*f):
         out.append((list(f) + [''] * 6)[:6])
 
-    if row[0] in _ELF_INTERNAL:
+    if row[0] in _OLD_DECLS:
         put('.elf', row[0], '', '1')
         return out
     kind = _ELF_COMPACT[row[0]]
@@ -6538,24 +6540,24 @@ def _elf_expand_row(row):
             if v is None:
                 put('.elf', '.elf', tok)
             elif k == 'machine':
-                put('.elfmachine', v, given.get('name', ''))
+                put('.elf::machine', v, given.get('name', ''))
             elif k == 'name' and 'machine' in given:
                 pass
             elif k in _ELF_PLAIN_KEYS:
-                put('.elf' + k, v)
+                put('.elf::' + k, v)
             elif k in _ELF_HDR_KEYS:
-                put('.elfheader', k, v)
+                put('.elf::header', k, v)
             elif k == 'data' and v.count(',') <= 3:
                 for n, t in enumerate(v.split(',')):
                     if t:
-                        put('.elfwidth', str(1 << n), t)
+                        put('.elf::data', str(1 << n), t)
                         data[1 << n] = t
             elif len(k) == 5 and k[:4] == 'data' and '1' <= k[4] <= '8':
-                put('.elfwidth', k[4], v)
+                put('.elf::data', k[4], v)
                 data[int(k[4])] = v
             elif len(k) == 5 and k[:4] == 'diff' and '1' <= k[4] <= '8':
                 a, _c, b = v.partition(',')
-                put('.elfdiff', k[4], a, b)
+                put('.elf::diff', k[4], a, b)
             else:
                 put('.elf', '.elf', tok)
         # `class=` と同じ行にその幅のデータの型があれば、外部参照と DWARF の既定の型にもなる。
@@ -6563,20 +6565,20 @@ def _elf_expand_row(row):
         if t and t != '0':
             for k in ('extern', 'dwarf'):
                 if k not in given:
-                    put('.elf' + k, t)
+                    put('.elf::' + k, t)
         return out
 
     ty = row[1]
     if kind == 3:
         sub = ty.strip(' \t').translate(_ALOWER)
         if sub == 'init':
-            put('.elfcfiinit', row[2])
+            put('.elfcfi::init', row[2])
         elif sub == 'reg':
             for tok, k, v in _elf_attrs(row[2:]):
                 if v is None:
                     put('.elf', '.elfcfi', tok)
                 else:
-                    put('.elfcfireg', k, v)
+                    put('.elfcfi::reg', k, v)
         else:
             return [row]
         return out
@@ -6600,7 +6602,7 @@ def _elf_expand_row(row):
         if any(base[2:]):
             out.append(base)
         if 'link' in given or 'info' in given:
-            put('.elflink', ty, given.get('link', ''), given.get('info', ''))
+            put('.elfsection::link', ty, given.get('link', ''), given.get('info', ''))
         for tok, k, v in attrs:
             if v is None or k not in ('flags', 'type', 'align', 'entsize', 'link', 'info'):
                 put('.elf', '.elfsection', tok)
@@ -6611,19 +6613,19 @@ def _elf_expand_row(row):
             base[4] = '1'
         out.append(base)
     if 'mask' in given:
-        put('.elffield', ty, given['mask'], given.get('offset', ''), given.get('shift', ''),
+        put('.elftype::mask', ty, given['mask'], given.get('offset', ''), given.get('shift', ''),
             given.get('bias', ''))
     for tok, k, v in attrs:
         if v is None:
             if k in ('resolve', 'anchor'):
-                put('.elf' + k, ty)
+                put('.elftype::' + k, ty)
             elif k != 'pc' or n == 2:
                 put('.elf', '.elftype', tok)
         elif k in ('encode', 'diff', 'extra'):
             a, _c, b = v.partition(',')
-            put('.elf' + k, ty, a, b)
+            put('.elftype::' + k, ty, a, b)
         elif k == 'unaligned':
-            put('.elfunaligned', ty, v)
+            put('.elftype::unaligned', ty, v)
         elif k != 'mask' and not (k in ('offset', 'shift', 'bias') and 'mask' in given):
             put('.elf', '.elftype', tok)
     return out
@@ -7490,7 +7492,7 @@ class PatternFileReader:
                 w.extend(_vliw_expand_row(row))
             elif row[0] == '.epic':
                 w.extend(_epic_expand_row(row, self.epic_names))
-            elif row[0] in _ELF_COMPACT or row[0] in _ELF_INTERNAL:
+            elif row[0] in _ELF_COMPACT or row[0] in _OLD_DECLS:
                 w.extend(_elf_expand_row(row))
             else:
                 w.append(row)
@@ -11051,7 +11053,7 @@ class AssemblyDirectiveProcessor:
         return v
 
     def _cfi_reg(self, op, text):
-        """CFI 指令のレジスタの引数（`.elfcfireg` の名前か、0 以上の数）。"""
+        """CFI 指令のレジスタの引数（`.elfcfi::reg` の名前か、0 以上の数）。"""
         r = self.state.elf.decl_cfireg.get(text.translate(_ALOWER))
         if r is not None:
             return r
@@ -12974,7 +12976,7 @@ class _LineRelocs:
             return
         _dterms, _drt, _dcst, _dfmask = dinfo
         if _drt is None and len(_dterms) == 2:
-            # 「ラベル − `$$`」（`.elfpcguess::1`）。同じセクションのラベルなら欄の値のまま、
+            # 「ラベル − `$$`」（`pcguess=1`）。同じセクションのラベルなら欄の値のまま、
             # 違えばその幅の PC 相対の型で加数は定数部（caxx.c の lineassemble() と同じ）。
             _pl = next((n for sg, n in _dterms if sg > 0), None)
             if _pl is not None and any(sg < 0 and n == '$$' for sg, n in _dterms):
@@ -12982,7 +12984,7 @@ class _LineRelocs:
                 _same = (_ple is not None and not _ple[3] and _ple[1] == self.sec)
                 if not _same:
                     _prt = self._src_type(_ple, _pl, num_bytes)
-                    # その幅の `.elfdiff` があれば対にし、引く項はこの欄のアンカー
+                    # その幅の `diff=` があれば対にし、引く項はこの欄のアンカー
                     # （llvm-mc が RISC-V の `.quad ext-.` に付ける形）。
                     _ppair = (mach['diff'].get(num_bytes) if _prt is None else None)
                     if _prt is None and _ppair is None:
@@ -13015,7 +13017,7 @@ class _LineRelocs:
                 _dsecs.add(_dle[1])
             if _dok and len(_dsecs) == 1 and sum(sg for sg, _n in _dterms) == 0:
                 return
-        # `.elfpcguess::1` でその幅の `.elfdiff` が無いとき、「ラベル − いまのセクションの
+        # `pcguess=1` でその幅の `diff=` が無いとき、「ラベル − いまのセクションの
         # ラベル」はその位置からの PC 相対（GNU as と llvm-mc の形）。加数は定数部に
         # 「欄の位置 − 引くラベルの位置」を足したもの（caxx.c の lineassemble() と同じ）。
         if (_drt is None and len(_dterms) == 2 and mach['pcrel_guess']):
@@ -13056,7 +13058,7 @@ class _LineRelocs:
                         f"'{_dexpr}'; relocation omitted.", set_error=False)
             return
         if _drt is not None:
-            # 型付きの差: 欄は `.elffield` があればその位置と幅、無ければこの参照のワード列。
+            # 型付きの差: 欄は `mask=` があればその位置と幅、無ければこの参照のワード列。
             _dconst = _dcst * self.scale
             _dw = first_widx + (_dfd[1] // bpw if _dfd is not None else 0)
             _dnb = (mach['reloc_bytes'].get(_drt, 0) or num_bytes) \
@@ -13088,7 +13090,7 @@ class _LineRelocs:
                       _dfmask if _dfd is not None else 0, w=_dw, wmask=_dm)
 
     def _field(self, lname, first_widx, rtype, addend, fmask, pair, fdecl, insn_bytes=0, nest=None):
-        """`.reloc` で型が決まり `.elffield` の欄を持つ参照。
+        """`.reloc` で型が決まり `mask=` の欄を持つ参照。
 
         insn_bytes が 0 でなければ欄の語のバイト数（入れ子のバンドルの語。型の幅の代わり）。nest は
         入れ子のバンドルの中の欄の在りか（_Nest）で、欄の値は語から取り出した命令の窓の上で読み書きし、
@@ -13105,11 +13107,11 @@ class _LineRelocs:
         _insn_words = max(1, _insn_bytes // bpw)
         _fw = first_widx + _foff // bpw
         # PC 相対の型の欄の値は、パターンが `$$`（行・バンドルの頭。objl の 0 番目）から
-        # 数えたもの。欄が頭に無い（`.elffield` のオフセット、バンドルの 2 つ目以降の
+        # 数えたもの。欄が頭に無い（`mask=` のオフセット、バンドルの 2 つ目以降の
         # スロット）ときは、リンカが引く位置との差を加数に足す（caxx.c の lineassemble()）。
         # 束の中では `reloc=` の PC の基点から（bundle ならリンカもバンドルの頭から数えるので差は無い）。
         _pcd = self._pcw(_fw) * self.scale if rtype in self.pc_rel else 0
-        # `.elfresolve`: 同じセクションの局所ラベルへの PC 相対の欄は、リンカが書く値
+        # `resolve`: 同じセクションの局所ラベルへの PC 相対の欄は、リンカが書く値
         # （ラベル + 加数 + 補正 − 位置）をシフトしてマスクへ詰め、リロケーションは
         # 出さない（収まらなければエラー。caxx.c の lineassemble() と同じ）。
         if (mach.get('resolve') and not _elf_relaxing(st)
@@ -13130,7 +13132,7 @@ class _LineRelocs:
                 _fits = _nb >= 64 or (-(1 << (_nb - 1)) <= _sv < (1 << (_nb - 1)))
                 if 0 < _fsh < 63 and (_val & ((1 << _fsh) - 1)) != 0:
                     _fits = False
-                # `.elfencode` の第 3 欄が 1 の型は、収まるかを関数が確かめる。
+                # `encode=` の第 3 欄が 1 の型は、収まるかを関数が確かめる。
                 if rtype in mach['encode_rng']:
                     _fits = True
                 if not _fits and st.should_report_errors():
@@ -13139,7 +13141,7 @@ class _LineRelocs:
                         f"section does not fit the field.  "
                         f"[{st.current_file}:{st.ln}]",
                         set_error=True)
-                # ビットが並び替わる型（AArch64 の adr、RISC-V の B / J）は `.elfencode`。
+                # ビットが並び替わる型（AArch64 の adr、RISC-V の B / J）は `encode=`。
                 _renc = mach['encode'].get(rtype)
                 if nest is not None:
                     def _rfn(iv):
@@ -13169,7 +13171,7 @@ class _LineRelocs:
         # 加数は「オペランドの値 − ラベルの値」に補正を足したもの（PC 相対なら _pcd も）。
         self._put(_sec_rel_h, lname, rtype, addend * self.scale + _fbias + _pcd, _insn_bytes,
                   fmask if nest is None else nest, w=_fw, wmask=_fmask)
-        # `.reloc` の追加の再配置（同じシンボルと加数。`.elfanchor` の型はこの位置の
+        # `.reloc` の追加の再配置（同じシンボルと加数。`anchor` の型はこの位置の
         # アンカーを指し、加数は補正だけ）。
         for _prt_p, _poff_p in (pair or ()):
             _pfd = insn_reloc_field_decl(st, _prt_p)
@@ -13272,14 +13274,14 @@ class _LineRelocs:
             if _alt is not None:
                 rtype = _alt
 
-        # `.elfunaligned`: 位置が欄の幅の倍数でなければその型（SPARC の UA64。llvm-mc と同じ）。
+        # `unaligned=`: 位置が欄の幅の倍数でなければその型（SPARC の UA64。llvm-mc と同じ）。
         _ua = mach.get('unaligned', {}).get(rtype)
         if _ua is not None and num_bytes > 0 and sec_rel % num_bytes != 0:
             rtype = _ua
 
-        # `.elfresolve`: この型が同じセクションの局所ラベルを指すなら、欄はパターンが
+        # `resolve`: この型が同じセクションの局所ラベルを指すなら、欄はパターンが
         # 書いたまま（-b と同じ計算）でリロケーションは出さない（緩和する機種は除く）。
-        # `.elffield` の無い型（x86-64 の pc32 など）はここで見る。caxx.c と同じ。
+        # `mask=` の無い型（x86-64 の pc32 など）はここで見る。caxx.c と同じ。
         if (mach.get('resolve') and not _elf_relaxing(st)
                 and rtype in mach['resolve'] and self._local_here(lname)):
             return
@@ -13732,9 +13734,9 @@ class Assembler:
         """段 level の入れ子のバンドルの命令の -o の参照を、組んだ語の中へ移す（caxx.c の sub_relocs()）。
 
         仮のワード位置 (level << 20) + (j << 12) + d に積んだ参照を、ふつうの行と同じく（ラベル, 続く
-        ワード）で束ねる。型の欄（`.reloc` の型に `.elffield` があるもの）は、命令のワード列の中で
+        ワード）で束ねる。型の欄（`.reloc` の型に `mask=` があるもの）は、命令のワード列の中で
         数えた欄のマスクを命令の値のビットに直し、その段の `nest=` のスロットのマスクへ詰めて
-        語の中のマスクにして、state.elf.sub_fields に積む。欄は参照のあるワードから数え（`.elffield` の
+        語の中のマスクにして、state.elf.sub_fields に積む。欄は参照のあるワードから数え（`mask=` の
         オフセットは命令の頭から欄までの距離とみなす）、`.reloc` の追加の再配置 `型@k` は語の頭から
         k − オフセット のバイトに置く（関数が語の前に出したワード。関数の出力の中に限る）。
         ほかの参照は、命令の 1 ワードが語の
@@ -15169,7 +15171,7 @@ class Assembler:
         return prog_sections, rela_list
 
     def _elf_call_func(self, dname, fname, args):
-        """`.elfencode` / `.elfrinfo` のミニ言語の関数を呼び、返した数を返す（失敗は None）。caxx.c の elf_call_func()。"""
+        """`encode=` / `rinfo=` のミニ言語の関数を呼び、返した数を返す（失敗は None）。caxx.c の elf_call_func()。"""
         fn = self.state.func_defs.get(fname)
         if fn is None:
             return None
@@ -15195,7 +15197,7 @@ class Assembler:
         return _mini_wrap(ret)
 
     def _cfi_relax(self, mach):
-        """CFI の範囲をリロケーションで書くか（`.elfdiff::4` があるとき）。"""
+        """CFI の範囲をリロケーションで書くか（`diff4=` があるとき）。"""
         if not _elf_relaxing(self.state):
             return None
         return mach['diff'].get(4) if self.state.elf.cfi_fdes else None
@@ -15227,7 +15229,7 @@ class Assembler:
         """ソースの `.cfi_*` から `.eh_frame` を組む。caxx.c の build_eh_frame() と同じ。
 
         返り値は (バイト列, [(位置, シンボル番号, 型, 加数)])。CIE の欄は `.elfcfi`、初期命令は
-        `.elfcfiinit`、FDE の開始番地は 4 バイトの PC 相対型。`.elfdiff::4` があれば長さと位置の
+        `.elfcfi::init`、FDE の開始番地は 4 バイトの PC 相対型。`diff4=` があれば長さと位置の
         進みを足す型・引く型の対で書き、synth の局所シンボルを使う。
         """
         e = self.state.elf
@@ -15425,7 +15427,7 @@ class Assembler:
         return bytes(data), relocs
 
     def _elf_r_info(self, sym, rtype, is_elf64):
-        """r_info を組む。`.elfrinfo` があればその関数、無ければ ELF の決まりの形。"""
+        """r_info を組む。`rinfo=` があればその関数、無ければ ELF の決まりの形。"""
         fn = elf_machine_table(self.state)['rinfo']
         if fn:
             v = self._elf_call_func('.elf::rinfo', fn, [sym, rtype])
@@ -15506,7 +15508,7 @@ class Assembler:
         w.rela_sh_type = 4 if w.is_rela else 9
         w.rel_entsize = (24 if w.is_elf64 else 12) if w.is_rela else (16 if w.is_elf64 else 8)
         w.rela_prefix = '.rela' if w.is_rela else '.rel'
-        # `.elfunit::word` ならシンボルの値と大きさはワード単位で書く。
+        # `unit=word` ならシンボルの値と大きさはワード単位で書く。
         w.word_unit = (w.mach['unit'] == 'word')
         w.bpw_sym = 1 if w.word_unit else w.bpw
         return w
@@ -15572,7 +15574,7 @@ class Assembler:
             sidx = w.sec_name_to_idx.get(sname, 0)
             if sidx:
                 rela_entries[sidx].append((off, sym_name, rtype, addend, nbytes, fmask))
-                # `.elfextra` の添えるリロケーション。同じ位置、加数 0。
+                # `extra=` の添えるリロケーション。同じ位置、加数 0。
                 for (_crt, _csym) in _extra_w.get(rtype, ()):
                     rela_entries[sidx].append(
                         (off, sym_name if _csym else None, _crt, 0, nbytes, 0))
@@ -15604,7 +15606,7 @@ class Assembler:
             for sidx, entries in rela_entries.items():
                 csec = csecs[sidx - 1]
                 patched = bytearray(csec.data)
-                # 同じ位置に複数の項目があるとき（`.elfdiff` の対、`.elfextra`）は
+                # 同じ位置に複数の項目があるとき（`diff=` の対、`extra=`）は
                 # 最初の項目の加数だけを書き戻す。後の項目の 0 で消さないため。入れ子のバンドルの
                 # 中の欄（_Nest）は語の頭に別々の欄を持つので、どれも書き戻す。
                 _written = set()
@@ -15634,7 +15636,7 @@ class Assembler:
                     if _fd is not None and _fmask:
                         _fd = (_fmask,) + tuple(_fd[1:])
                     if _enc is not None or _fd is not None:
-                        # `.elfencode` の関数が (欄の値, 加数) から新しい欄を作るか、命令欄の型なら
+                        # `encode=` の関数が (欄の値, 加数) から新しい欄を作るか、命令欄の型なら
                         # 加数をシフトしてマスクのビットへ下から詰める（欄の外はそのまま）。
                         _nw = max(1, nbytes // bpw)
                         if not (0 <= off and off + _nw * bpw <= len(patched)):
@@ -15874,7 +15876,7 @@ class Assembler:
     def _elf_reloc_data(self, w):
         """リロケーションセクションの中身と `.eh_frame`（ソースの `.cfi_*` から）。"""
         st = self.state
-        # `.elfrinfo` が r_info の形を決めているときは、型欄の幅の警告は出さない。
+        # `rinfo=` が r_info の形を決めているときは、型欄の幅の警告は出さない。
         if not w.is_elf64 and not w.mach['rinfo']:
             _warned_rt = set()
             _warned_sym = False
@@ -16020,7 +16022,7 @@ class Assembler:
         w.shdr_off = _align_up(offset, 8)
 
     def _elf_shidx_of(self, w, text, sname, what):
-        """`.elflink` の sh_link / sh_info。値はセクション名か数（10 進か 0x 付き 16 進）。"""
+        """`link=` の sh_link / sh_info。値はセクション名か数（10 進か 0x 付き 16 進）。"""
         if not text:
             return 0
         t = text.strip()

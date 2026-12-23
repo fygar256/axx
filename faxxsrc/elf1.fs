@@ -381,7 +381,7 @@ defer mt-named-find ( a u -- rt true | false )
 : de-encode ( row -- ) { r }
   r 1 rf strip-st { ta tu }  r 2 rf strip-st { fa fu }  r 3 rf strip-st { ra ru }
   tu 0= fu 0= or if s"  error - .elftype::encode: a relocation type and a function name are required." diag-e exit then
-  \ 第 3 欄（0 か 1）: 1 なら .elfresolve の「欄に収まるか」の検査を関数に任せる
+  \ 第 3 欄（0 か 1）: 1 なら resolve の「欄に収まるか」の検査を関数に任せる
   false { rg }  false { bad }
   ru 1 = if ra c@ 49 = to rg  ra c@ 48 <> rg 0= and to bad then
   ru 1 > if true to bad then
@@ -504,29 +504,30 @@ defer mt-named-find ( a u -- rt true | false )
   r 0 rf slower { ka ku }
   ka ku s" .elf" str=cs if r de-elf exit then
   ka ku s" .elftype" str=cs if r de-type exit then
-  ka ku s" .elfmachine" str=cs if r de-machine exit then
-  ka ku s" .elfclass" str=cs if r de-class exit then
-  ka ku s" .elfrela" str=cs if r de-rela exit then
-  ka ku s" .elfwidth" str=cs if r de-width exit then
-  ka ku s" .elfextern" str=cs if r de-extern exit then
-  ka ku s" .elfdwarf" str=cs if r de-dwarf exit then
-  ka ku s" .elfheader" str=cs if r de-header exit then
+  ka ku s" .elf::machine" str=cs if r de-machine exit then
+  ka ku s" .elf::class" str=cs if r de-class exit then
+  ka ku s" .elf::rela" str=cs if r de-rela exit then
+  ka ku s" .elf::data" str=cs if r de-width exit then
+  ka ku s" .elf::extern" str=cs if r de-extern exit then
+  ka ku s" .elf::dwarf" str=cs if r de-dwarf exit then
+  ka ku s" .elf::header" str=cs if r de-header exit then
   ka ku s" .elfsection" str=cs if r de-section exit then
-  ka ku s" .elffield" str=cs if r de-field exit then
-  ka ku s" .elfpcguess" str=cs if r de-pcguess exit then
-  ka ku s" .elfrelax" str=cs if r de-relaxd exit then
-  ka ku s" .elfanchor" str=cs if r de-anchor exit then
-  ka ku s" .elfresolve" str=cs if r de-resolve exit then
-  ka ku s" .elfbuiltin" str=cs if r de-builtin exit then
-  ka ku s" .elfextra" str=cs if r de-extra exit then
-  ka ku s" .elfdiff" str=cs if r de-diff exit then
-  ka ku s" .elfencode" str=cs if r de-encode exit then
-  ka ku s" .elfrinfo" str=cs if r de-rinfo exit then
-  ka ku s" .elfunit" str=cs if r de-unit exit then
-  ka ku s" .elflink" str=cs if r de-link exit then
+  ka ku s" .elftype::mask" str=cs if r de-field exit then
+  ka ku s" .elf::pcguess" str=cs if r de-pcguess exit then
+  ka ku s" .elf::relax" str=cs if r de-relaxd exit then
+  ka ku s" .elftype::anchor" str=cs if r de-anchor exit then
+  ka ku s" .elftype::resolve" str=cs if r de-resolve exit then
+  ka ku s" .elf::builtin" str=cs if r de-builtin exit then
+  ka ku s" .elftype::extra" str=cs if r de-extra exit then
+  ka ku s" .elf::diff" str=cs if r de-diff exit then
+  ka ku s" .elftype::diff" str=cs if r de-diff exit then
+  ka ku s" .elftype::encode" str=cs if r de-encode exit then
+  ka ku s" .elf::rinfo" str=cs if r de-rinfo exit then
+  ka ku s" .elf::unit" str=cs if r de-unit exit then
+  ka ku s" .elfsection::link" str=cs if r de-link exit then
   ka ku s" .elfgroup" str=cs if r de-group exit then
   ka ku s" .elfcfi" str=cs if r de-cfi exit then
-  ka ku s" .elfcfiinit" str=cs if r de-cfiinit exit then
-  ka ku s" .elfcfireg" str=cs if r de-cfireg exit then
-  ka ku s" .elfunaligned" str=cs if r de-unaligned exit then ;
+  ka ku s" .elfcfi::init" str=cs if r de-cfiinit exit then
+  ka ku s" .elfcfi::reg" str=cs if r de-cfireg exit then
+  ka ku s" .elftype::unaligned" str=cs if r de-unaligned exit then ;
 bind dir-elf-impl dir-elf

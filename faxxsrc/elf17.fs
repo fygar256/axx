@@ -157,7 +157,7 @@ variable L-eh-fl variable L-eh-ty variable L-eh-al variable L-eh-es
   then
   off 8 align-up2 L-shdr-off ! ;
 
-\ .elflink の値 (セクション名か数)
+\ link= の値 (セクション名か数)
 : hexdig? ( c -- f ) lc dup digc? swap dup 97 >= swap 102 <= and or ;
 : shidx-of ( ta tu sa su what-a what-u -- n ) { ta tu sa su wa wu }
   ta tu strip-st to tu to ta
