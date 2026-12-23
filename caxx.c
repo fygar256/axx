@@ -1267,20 +1267,14 @@ enum {
     PD_ELFPCGUESS, PD_ELFBUILTIN, PD_ELFEXTRA, PD_ELFDIFF, PD_ELFENCODE,
     PD_ELFRINFO, PD_ELFUNIT, PD_ELFLINK, PD_ELFGROUP, PD_ELFCFI, PD_ELFCFIINIT,
     PD_ELFCFIREG, PD_UNORDERED, PD_ELFRELAX, PD_ELFANCHOR, PD_ELFRESOLVE,
-    PD_ELFUNALIGNED, PD_AS, PD_VLIWLAYOUT, PD_VLIWSUB, PD_VLIWRELOC, PD_ELF
+    PD_ELFUNALIGNED, PD_AS, PD_VLIW_SLOTS, PD_VLIW_NEST, PD_VLIW_RELOC, PD_ELF
 };
 
 /* パターン行がどのディレクティブか（種別の番号）。 */
-/* `.vliwsub2` 〜 `.vliwsub255`（先頭に 0 の無い数）なら段の番号、ほかは 0（axx.py の _VLIWSUB_NAMES）。 */
-static int vliwsub_level(const char *n){
-    if(strncmp(n, ".vliwsub", 8) != 0 || !(n[8] >= '1' && n[8] <= '9')) return 0;
-    int v = 0;
-    for(const char *p = n + 8; *p; p++){
-        if(*p < '0' || *p > '9') return 0;
-        v = v * 10 + (*p - '0');
-        if(v > 255) return 0;
-    }
-    return v >= 2 ? v : 0;
+/* 入れ子の宣言の内部の行の名前（`.vliw::nest=1` 〜 `.vliw::nest=255`）なら段の番号、ほかは 0。名前は
+   vliw_expand_row() が作る（axx.py の _VLIW_NEST_NAMES）。 */
+static int vliw_nest_level(const char *n){
+    return strncmp(n, ".vliw::nest=", 12) == 0 ? atoi(n + 12) : 0;
 }
 
 static int pat_dir_kind(const PatEntry *e){
@@ -1288,8 +1282,7 @@ static int pat_dir_kind(const PatEntry *e){
         { ".setsym", PD_SETSYM }, { ".clearsym", PD_CLEARSYM },
         { ".padding", PD_PADDING }, { ".bits", PD_BITS },
         { ".symbolc", PD_SYMBOLC }, { ".vliw", PD_VLIW },
-        { ".vliwlayout", PD_VLIWLAYOUT }, { ".vliwsub", PD_VLIWSUB },
-        { ".vliwreloc", PD_VLIWRELOC },
+        { ".vliw::slots", PD_VLIW_SLOTS }, { ".vliw::reloc", PD_VLIW_RELOC },
         { ".check", PD_CHECK }, { ".clrcheck", PD_CLRCHECK },
         { ".reloc", PD_RELOC }, { ".clrreloc", PD_CLRRELOC },
         { ".map", PD_MAP }, { ".free", PD_FREE },
@@ -1317,7 +1310,7 @@ static int pat_dir_kind(const PatEntry *e){
     if(!e || !e->f[0] || !e->f[0][0]) return PD_NONE;
     const char *n = e->f[0];
     for(int k=0; tbl[k].name; k++) if(strcmp(n, tbl[k].name) == 0) return tbl[k].kind;
-    if(vliwsub_level(n) >= 2) return PD_VLIWSUB;
+    if(vliw_nest_level(n)) return PD_VLIW_NEST;
     return PD_NONE;
 }
 
@@ -1331,12 +1324,12 @@ static int pat_is_directive(const PatEntry *e){
         ".elfextern", ".elfdwarf", ".elfheader", ".elfsection", ".echo", ".elffield",
         ".elfpcguess", ".elfbuiltin", ".elfextra", ".elfdiff", ".elfencode",
         ".elfrelax", ".elfanchor", ".elfresolve", ".elfrinfo", ".elfunit", ".elflink", ".elfgroup", ".elfcfi", ".elfcfiinit",
-        ".elfcfireg", ".elfunaligned", ".unordered", ".as", ".vliwlayout", ".vliwsub",
-        ".vliwreloc", ".epic", NULL };
+        ".elfcfireg", ".elfunaligned", ".unordered", ".as", ".vliw::slots",
+        ".vliw::reloc", ".epic", NULL };
     if(!e || !e->f[0] || !e->f[0][0]) return 0;
     const char *n = e->f[0];
     for(int k=0; tbl[k]; k++) if(strcmp(n, tbl[k]) == 0) return 1;
-    if(vliwsub_level(n) >= 2) return 1;
+    if(vliw_nest_level(n)) return 1;
     return 0;
 }
 
@@ -1849,11 +1842,11 @@ static int pat_dir_line_invariant(const PatEntry *e){
         for(int i=1;i<PAT_FIELDS;i++)
             if(e->f[i][0] && !pat_bits_field_static(e->f[i])) return 0;
         return 1;
-    case PD_PADDING: case PD_VLIW: case PD_VLIWLAYOUT:
+    case PD_PADDING: case PD_VLIW: case PD_VLIW_SLOTS:
         for(int i=1;i<PAT_FIELDS;i++)
             if(e->f[i][0] && !const_setsym_text(e->f[i])) return 0;
         return 1;
-    case PD_VLIWSUB: {
+    case PD_VLIW_NEST: {
         for(int i=1;i<5;i++)
             if(e->f[i][0] && !const_setsym_text(e->f[i])) return 0;
         /* 関数の欄は名前（パターン変数の綴り）だけなら不変。axx.py と同じ。 */
@@ -1866,7 +1859,7 @@ static int pat_dir_line_invariant(const PatEntry *e){
         while(isspace((unsigned char)*q)) q++;
         return *q == '\0';
     }
-    case PD_VLIWRELOC:
+    case PD_VLIW_RELOC:
         /* 位置の式は綴りのまま覚え、束ごとに評価する。axx.py と同じ。 */
         return vliw_pre_ok(e);
     case PD_ERRMSG: {
@@ -1951,7 +1944,7 @@ static void pat_hoist_scan(PatVec *v){
         case PD_BITS:    f_bits = 1;    break;
         case PD_PADDING: f_padding = 1; break;
         case PD_SYMBOLC: f_symbolc = 1; break;
-        case PD_VLIW: case PD_VLIWLAYOUT: case PD_VLIWSUB: case PD_VLIWRELOC: f_vliw = 1; break;
+        case PD_VLIW: case PD_VLIW_SLOTS: case PD_VLIW_NEST: case PD_VLIW_RELOC: f_vliw = 1; break;
         default: break;
         }
     }
@@ -2098,8 +2091,8 @@ static int unord_key(const PatEntry *e, char *key, size_t ksz, char *label, size
         free(code);
         return 1;
     }
-    case PD_VLIWLAYOUT: {
-        /* 番号つきの `.vliwlayout` は番号ごとに別の定義（数で書いた番号は値で比べる。axx.py の _layout_num_text()）。 */
+    case PD_VLIW_SLOTS: {
+        /* `.vliw::format=` は番号ごとに別の定義（数で書いた番号は値で比べる。axx.py の _format_num_text()）。 */
         char *t3 = unord_trim_dup(e->f[3]);
         {
             /* 10 進 18 桁・16 進 15 桁までの数なら 10 進の値、ほかはそのまま */
@@ -2118,21 +2111,20 @@ static int unord_key(const PatEntry *e, char *key, size_t ksz, char *label, size
             }
         }
         if(t3[0] && strcmp(t3, "0") != 0){
-            snprintf(key, ksz, ".vliwlayout %s", t3);
+            snprintf(key, ksz, ".vliw::format=%s", t3);
             snprintf(label, lsz, "'.vliw::format=%s'", t3);
         } else {
             snprintf(key, ksz, "%s", name);
-            snprintf(label, lsz, "'.vliw::slots'");
+            snprintf(label, lsz, "'%s'", name);
         }
         free(t3);
         return 1;
     }
     case PD_SYMBOLC: case PD_BITS: case PD_PADDING: case PD_VLIW:
-    case PD_VLIWSUB: case PD_VLIWRELOC:
+    case PD_VLIW_NEST: case PD_VLIW_RELOC:
     case PD_PASSTHRU: case PD_EOL: case PD_TEXTMODE:
         snprintf(key, ksz, "%s", name);
-        if(e->dir_kind == PD_VLIWSUB) snprintf(label, lsz, "'.vliw::nest=%s'", name[8] ? name + 8 : "1");
-        else snprintf(label, lsz, "'%s'", e->dir_kind == PD_VLIWRELOC ? ".vliw::reloc" : name);
+        snprintf(label, lsz, "'%s'", name);
         return 1;
     /* `.epic` の行は表の項目なので、中身の違う行がいくつあってもよい（鍵を持たない）。 */
     default:
@@ -2215,9 +2207,9 @@ static void vliw_trim(const char *s, const char **b, const char **e){
     *b = s; *e = t;
 }
 
-/* `.vliwreloc` の行の (位置, PC の基点, 関数) の綴り。欄が 1 つ（`.vliwreloc::word`）なら第 2 欄に入っている
-   （axx.py の _vliwreloc_fields()）。 */
-static void vliwreloc_fields(const PatEntry *e, const char **pos, const char **base, const char **fn){
+/* `reloc=` の行の (位置, PC の基点, 関数) の綴り。欄が 1 つ（`.vliw::reloc::word`）なら第 2 欄に入っている
+   （axx.py の _vliw_reloc_fields()）。 */
+static void vliw_reloc_fields(const PatEntry *e, const char **pos, const char **base, const char **fn){
     if(!e->f[1][0]){ *pos = e->f[2]; *base = ""; *fn = ""; }
     else { *pos = e->f[1]; *base = e->f[2]; *fn = e->f[3]; }
 }
@@ -2234,10 +2226,10 @@ static int vliw_fn_name(const char *b, const char *t){
 static int vliw_pre_ok(const PatEntry *e){
     const char *b, *t;
     switch(e->dir_kind){
-    case PD_VLIWRELOC: {
+    case PD_VLIW_RELOC: {
         /* 位置の式は綴りのまま覚えて束ごとに評価するので何でもよい。PC の基点は英字だけ、関数は名前だけ。 */
         const char *pos, *base, *fn;
-        vliwreloc_fields(e, &pos, &base, &fn);
+        vliw_reloc_fields(e, &pos, &base, &fn);
         vliw_trim(base, &b, &t);
         for(; b < t; b++) if(!isalpha((unsigned char)*b)) return 0;
         vliw_trim(fn, &b, &t);
@@ -2250,9 +2242,9 @@ static int vliw_pre_ok(const PatEntry *e){
         vliw_trim(e->f[5], &b, &t);
         for(; b < t; b++) if(!isalpha((unsigned char)*b) && *b != ',') return 0;
         return 1;
-    case PD_VLIWLAYOUT:
+    case PD_VLIW_SLOTS:
         return vliw_num_text(e->f[1]) && vliw_num_text(e->f[2]) && vliw_num_text(e->f[3]) && vliw_num_text(e->f[4]);
-    case PD_VLIWSUB:
+    case PD_VLIW_NEST:
         for(int k = 1; k <= 4; k++) if(!vliw_num_text(e->f[k])) return 0;
         vliw_trim(e->f[5], &b, &t);
         if(b == t) return 1;
@@ -2282,7 +2274,7 @@ static int vliw_pre_ok(const PatEntry *e){
     }
 }
 
-/* VLIW の宣言（.vliw・.vliwlayout・.vliwreloc・.vliwsub〜.vliwsub255・.epic）がどれも vliw_pre_ok() なら、その行に
+/* VLIW の宣言（.vliw・.epic）がどれも vliw_pre_ok() なら、その行に
    vliw_pre を立てる（axx.py の _vliw_pre_rows()）。1 つでもそうでなければ、これまでどおり書いた位置で効く。 */
 static int g_vliw_pre_any = 0;
 static int g_vliw_pre_done = 0;
@@ -2298,7 +2290,7 @@ static void pat_vliw_pre_scan(PatVec *v){
         PatEntry *e = &v->data[r];
         if(!e->is_dir) continue;
         int k = e->dir_kind;
-        if(!(k == PD_VLIW || k == PD_VLIWLAYOUT || k == PD_VLIWSUB || k == PD_VLIWRELOC
+        if(!(k == PD_VLIW || k == PD_VLIW_SLOTS || k == PD_VLIW_NEST || k == PD_VLIW_RELOC
              || (k == PD_EPIC && e->f[1][0]))) continue;
         if(!vliw_pre_ok(e)) g_vliw_pre_dyn = 1;
         any = 1;
@@ -2308,7 +2300,7 @@ static void pat_vliw_pre_scan(PatVec *v){
         PatEntry *e = &v->data[r];
         if(!e->is_dir) continue;
         int k = e->dir_kind;
-        if(k == PD_VLIW || k == PD_VLIWLAYOUT || k == PD_VLIWSUB || k == PD_VLIWRELOC
+        if(k == PD_VLIW || k == PD_VLIW_SLOTS || k == PD_VLIW_NEST || k == PD_VLIW_RELOC
            || (k == PD_EPIC && e->f[1][0])) e->vliw_pre = 1;
     }
     g_vliw_pre_any = 1;
@@ -2380,7 +2372,7 @@ static void pat_unordered_plan(PatVec *v){
             free(text);
         }
         if(k == PD_UNORDERED || k == PD_SYMBOLC || k == PD_BITS || k == PD_PADDING
-           || k == PD_VLIW || k == PD_VLIWLAYOUT || k == PD_VLIWSUB || k == PD_VLIWRELOC
+           || k == PD_VLIW || k == PD_VLIW_SLOTS || k == PD_VLIW_NEST || k == PD_VLIW_RELOC
            || k == PD_PASSTHRU || k == PD_EOL || k == PD_TEXTMODE
            || k == PD_EPIC)
             prl_push(&first, pi);
@@ -2550,7 +2542,6 @@ static void pat_set(PatEntry*e,int idx,const char*s){
 typedef struct { char *tok, *key, *val; } ElfAttr;   /* val は `=` が無ければ NULL */
 typedef struct { ElfAttr *a; int n, cap; } ElfAttrs;
 
-static int vliwsub_level(const char *n);
 static char *elf_dupn(const char *p, size_t n){
     char *d = malloc(n + 1);
     if(!d){ perror("malloc"); exit(1); }
@@ -2725,10 +2716,14 @@ static int elf_internal_name(const char *d){
         ".elfmachine", ".elfclass", ".elfrela", ".elfwidth", ".elfextern", ".elfdwarf",
         ".elfheader", ".elfpcguess", ".elfrelax", ".elfbuiltin", ".elfrinfo", ".elfunit",
         ".elffield", ".elfanchor", ".elfresolve", ".elfextra", ".elfdiff", ".elfencode",
-        ".elfunaligned", ".elflink", ".elfcfiinit", ".elfcfireg", ".vliwlayout", ".vliwsub", ".vliwreloc",
+        ".elfunaligned", ".elflink", ".elfcfiinit", ".elfcfireg",
     };
     for(size_t i = 0; i < sizeof(t)/sizeof(t[0]); i++) if(strcmp(d, t[i])==0) return 1;
-    return vliwsub_level(d) >= 2;
+    /* いまは `.vliw` の `slots=`・`format=`・`reloc=`・`nest=` で書く、古い宣言の名前 */
+    if(strcmp(d, ".vliwlayout")==0 || strcmp(d, ".vliwreloc")==0 || strcmp(d, ".vliwsub")==0) return 1;
+    if(strncmp(d, ".vliwsub", 8)!=0 || d[8]=='0' || strlen(d) > 11 || d[8 + strspn(d + 8, "0123456789")]) return 0;
+    int k = atoi(d + 8);
+    return k >= 2 && k <= 255;
 }
 
 /* 最後の行を外し、誤りの行に取り替える（tok: 知らない性質の綴り。NULL なら知らない宣言）。 */
@@ -2749,8 +2744,8 @@ static int vliw_key_in(const char *k, const char *lst){      /* 空白で区切�
     }
     return 0;
 }
-/* `.vliw::<名前>=<値> ...` を、束の大きさ（`.vliw`）・欄（`.vliwlayout`）・入れ子（`.vliwsub`〜）・リロケーション
-   （`.vliwreloc`）の内部の行に開く。f は元の行の欄。axx.py の _vliw_expand_row() と同じ規則である。 */
+/* `.vliw::<名前>=<値> ...` を、束の大きさ（`.vliw`）・欄（`slots=`）・入れ子（`nest=1`〜）・リロケーション
+   （`reloc=`）の内部の行に開く。f は元の行の欄。axx.py の _vliw_expand_row() と同じ規則である。 */
 static void vliw_expand_row(PatVec *v, char **f){
     ElfAttrs at = { NULL, 0, 0 };
     for(int i=1;i<PAT_FIELDS;i++) elf_attrs_read(&at, f[i]);
@@ -2775,10 +2770,10 @@ static void vliw_expand_row(PatVec *v, char **f){
     if(nest){
         if(lv){
             char d[32];
-            if(lv == 1) snprintf(d, sizeof(d), ".vliwsub"); else snprintf(d, sizeof(d), ".vliwsub%d", lv);
+            snprintf(d, sizeof(d), ".vliw::nest=%d", lv);
             elf_put(v, d, G("bits"), G("insn"), GD("template", "0"), slots, G("func"));
         }
-    } else if(fmt) elf_put(v, ".vliwlayout", GD("template", "0"), slots, fmt, G("bits"), NULL);
+    } else if(fmt) elf_put(v, ".vliw::slots", GD("template", "0"), slots, fmt, G("bits"), NULL);
     else {
         if(!at.n || G("bits") || G("insn") || nop || G("mode") || G("first") || G("side") || (G("template") && !slots)){
             const char *m = GD("mode", "fixed"), *fi = GD("first", "high"), *sd = GD("side", "right");
@@ -2789,8 +2784,8 @@ static void vliw_expand_row(PatVec *v, char **f){
             elf_put(v, ".vliw", G("bits"), G("insn"), slots ? "0" : GD("template", "0"), nop ? nop : "0", w);
             free(w);
         }
-        if(slots) elf_put(v, ".vliwlayout", GD("template", "0"), slots, NULL, NULL, NULL);
-        if(reloc) elf_put(v, ".vliwreloc", reloc, G("pc"), G("reltype"), NULL, NULL);
+        if(slots) elf_put(v, ".vliw::slots", GD("template", "0"), slots, NULL, NULL, NULL);
+        if(reloc) elf_put(v, ".vliw::reloc", reloc, G("pc"), G("reltype"), NULL, NULL);
     }
 #undef G
 #undef GD
@@ -2951,7 +2946,7 @@ typedef struct {
     char  *stopv;   /* 束の途中の停止（stopv[k] が 1 ならスロット k の後ろ。nidxs 個） */
     int    sort;    /* 並べ方が sort か */
     int   *order;   /* 並べ方の番号の並び（書いた順の命令を置くスロット。NULL なら書いた順） */
-    int    num;     /* 束の形式の番号（番号つきの `.vliwlayout`。0 なら既定の形式） */
+    int    num;     /* 束の形式の番号（`.vliw::format=`。0 なら既定の形式） */
 } VliwSetEntry;
 
 typedef struct {
@@ -3077,7 +3072,7 @@ static void epic_order(const VliwSetEntry *e, const int *idx, int n, int *slots)
     }
 }
 
-/* 値 v を mask の立っているビットへ下から順に詰める（`.vliwlayout`・`.vliwsub`）。axx.py の _vliw_deposit()。 */
+/* 値 v を mask の立っているビットへ下から順に詰める（`slots=`・`nest=`）。axx.py の _vliw_deposit()。 */
 static int u256_bit(uint256_t a, int b){ return (int)((a.w[b >> 6] >> (b & 63)) & 1); }
 static uint256_t vliw_deposit(uint256_t mask, uint256_t v){
     uint256_t out = u256_zero();
@@ -3097,7 +3092,7 @@ static int u256_popcount(uint256_t m){
     return c;
 }
 
-#define VLIW_MAXMASK 256  /* `.vliwlayout`・`.vliwsub` のスロットのマスクの数の上限（マスクは 256 ビットまで） */
+#define VLIW_MAXMASK 256  /* `slots=`・`nest=` のスロットのマスクの数の上限（マスクは 256 ビットまで） */
 
 /* スロットのマスクの並びを、同じ中身のものは 1 つにまとめた表に置き、その場所を返す（宣言は
    照合のたびに処理し直し、宣言の写しは最良の候補ごとに取るので、VliwGeo には場所だけを持つ）。 */
@@ -3120,7 +3115,7 @@ static const uint256_t *vliw_mask_intern(const uint256_t *a, int n){
     return m;
 }
 
-/* 束のビット数の上限。`.vliw` の NOP と `.vliwlayout` のマスクは、数をそのまま書けばこの幅まで書ける
+/* 束のビット数の上限。`.vliw` の NOP と `slots=` のマスクは、数をそのまま書けばこの幅まで書ける
    （axx.py の VLIW_MAXBITS）。vbig_t はこの幅までのマスク（w[0] が最下位。axx.py では int）。 */
 #define VLIW_MAXBITS 8192
 #define VBIG_W (VLIW_MAXBITS / 64)
@@ -3218,8 +3213,8 @@ static const vbig_t *vbig_intern(const vbig_t *a, int n){
     return m;
 }
 
-#define VLIW_MAXLEVEL 255 /* 入れ子のバンドルの段の上限（`.vliwsub` 〜 `.vliwsub255`） */
-/* 1 つの段の入れ子のバンドルの宣言（`.vliwsub` が 1 段目、`.vliwsub2` 〜 `.vliwsub9` が 2 段目〜）。 */
+#define VLIW_MAXLEVEL 255 /* 入れ子のバンドルの段の上限（`nest=1` 〜 `nest=255`） */
+/* 1 つの段の入れ子のバンドルの宣言（`nest=1` が 1 段目、`nest=2` 〜 `nest=255` が 2 段目〜 255 段目）。 */
 typedef struct {
     int       has;                      /* 宣言があるか */
     int       bits, n;                  /* 入れ子のバンドルのビット数・命令のビット数 */
@@ -3227,24 +3222,24 @@ typedef struct {
     int       nsm;
     const uint256_t *smasks;            /* スロット k のマスク（vliw_mask_intern() の表） */
     char      fn[128];                  /* 語を出す関数（空なら値のバイト） */
-} VliwSub;
-/* 番号つきの `.vliwlayout`（束の形式。`.epic` の番号が選ぶ）。axx.py の VLIWState.layouts の項目。 */
+} VliwNest;
+/* `.vliw::format=`（束の形式。`.epic` の番号が選ぶ）。axx.py の VLIWState.formats の項目。 */
 typedef struct {
     int       num, bits, nsm;           /* 番号・束のビット数（0 なら既定）・スロットのマスクの数 */
     const vbig_t *tm, *sms;             /* テンプレートのマスクとスロットのマスク（vbig_intern() の表） */
-} VLayout;
-/* `.vliwlayout`（fixed のバンドルの欄の置き場所）と `.vliwsub`（入れ子のバンドル）の宣言。
-   axx.py の VLIWState の ltmask・lsmasks・lbits・layouts・sub。 */
+} VliwFormat;
+/* `slots=`（fixed のバンドルの欄の置き場所）と `nest=`（入れ子のバンドル）の宣言。
+   axx.py の VLIWState の ltmask・lsmasks・lbits・formats・sub。 */
 typedef struct {
-    int       has_layout;               /* 番号のない `.vliwlayout` があるか（lsmasks が None でない） */
+    int       has_slots;               /* `slots=` があるか（lsmasks が None でない） */
     const vbig_t *ltmask;               /* テンプレートのマスク（vbig_intern() の表） */
     int       nls, lbits;               /* スロットのマスクの数・束のビット数（0 なら `.vliw` のビット数） */
     const vbig_t *lsmasks;              /* スロット k のマスク（vbig_intern() の表） */
-    const VLayout *layouts;             /* 番号つきの `.vliwlayout`（番号の順。vlayout_intern() の表） */
-    int       nlayouts;
-    const VliwSub *subs;                /* 段 0〜nsubs-1 の入れ子のバンドルの宣言（0 番は使わない。vliw_sub_intern() の表） */
+    const VliwFormat *formats;             /* `.vliw::format=`（番号の順。vliw_format_intern() の表） */
+    int       nformats;
+    const VliwNest *subs;                /* 段 0〜nsubs-1 の入れ子のバンドルの宣言（0 番は使わない。vliw_nest_intern() の表） */
     int       nsubs;
-    /* `.vliwreloc` の束の中のリロケーションの決め方（axx.py の VLIWState の reloc。has_reloc が 0 なら既定）。
+    /* `reloc=` の束の中のリロケーションの決め方（axx.py の VLIWState の reloc。has_reloc が 0 なら既定）。
        rword は位置が `word` か、rpcoff は PC の基点が offset か。rpos は位置の式・rfn は関数の名前
        （vliw_str_intern() の表）。 */
     int       has_reloc, rword, rpcoff;
@@ -3271,24 +3266,24 @@ static const char *vliw_str_intern(const char *s, size_t n){
 }
 
 /* 段 level の入れ子のバンドルの宣言（無ければ has が 0 のもの）。 */
-static const VliwSub *vgeo_sub(const VliwGeo *g, int level){
-    static const VliwSub none;
+static const VliwNest *vgeo_nest(const VliwGeo *g, int level){
+    static const VliwNest none;
     return (level >= 0 && level < g->nsubs) ? &g->subs[level] : &none;
 }
 /* 段の宣言の表を、同じ中身のものは 1 つにまとめた表に置き、その場所を返す（写しには場所だけを持つ）。 */
-static const VliwSub *vliw_sub_intern(const VliwSub *a, int n){
-    static struct { VliwSub *t; int n; } *tab = NULL;
+static const VliwNest *vliw_nest_intern(const VliwNest *a, int n){
+    static struct { VliwNest *t; int n; } *tab = NULL;
     static int ntab = 0, cap = 0;
     for(int i = 0; i < ntab; i++)
-        if(tab[i].n == n && memcmp(tab[i].t, a, (size_t)n * sizeof(VliwSub)) == 0) return tab[i].t;
+        if(tab[i].n == n && memcmp(tab[i].t, a, (size_t)n * sizeof(VliwNest)) == 0) return tab[i].t;
     if(ntab >= cap){
         cap = cap ? cap * 2 : 16;
         tab = realloc(tab, (size_t)cap * sizeof(tab[0]));
         if(!tab){ perror("realloc"); exit(1); }
     }
-    VliwSub *t = malloc((size_t)(n > 0 ? n : 1) * sizeof(VliwSub));
+    VliwNest *t = malloc((size_t)(n > 0 ? n : 1) * sizeof(VliwNest));
     if(!t){ perror("malloc"); exit(1); }
-    memcpy(t, a, (size_t)n * sizeof(VliwSub));
+    memcpy(t, a, (size_t)n * sizeof(VliwNest));
     tab[ntab].t = t; tab[ntab].n = n; ntab++;
     return t;
 }
@@ -3338,7 +3333,7 @@ typedef struct { int widx; char *name; int rtype; int64_t addend; uint256_t mask
 
 /* -o で組んでいる束の中のリロケーションの位置の決め方（axx.py の _VBundle）。n 個のスロットの、命令のワード
    （参照のワード位置の並びの中）の頭 offs[k] と数 sizes[k]、バンドルの値の中のビットの幅 widths[k]・いちばん
-   下のビット lo[k]・続いているか contig[k]（`.vliwlayout` の束は lmasks[k] がそのマスク）。nb はバンドルの
+   下のビット lo[k]・続いているか contig[k]（`slots=` の束は lmasks[k] がそのマスク）。nb はバンドルの
    ワード数。word なら位置は欄の本当のワード位置、ほかは束の番地＋deltas[k]（バイト）。pcoff は PC 相対の
    基点が r_offset か（0 なら束の頭）、fn は型を選ぶ関数の名前（空なら無し）。 */
 typedef struct {
@@ -3386,8 +3381,8 @@ static AXX_UNUSED void bufmap_free(BufMap*m){
 #define SUB_CLOSE_CHAR ((char)0x1F)
 #define VLIW_SEP_CHAR  ((char)0xFE)
 #define VLIW_STOP_CHAR ((char)0xFF)
-/* `!!&`: 入れ子のバンドル（`.vliwsub`）の中の命令の区切り。axx.py の VLIW_SUB。 */
-#define VLIW_SUB_CHAR  ((char)0xF9)
+/* `!!&`: 入れ子のバンドル（`nest=`）の中の命令の区切り。axx.py の VLIW_NEST。 */
+#define VLIW_NEST_CHAR  ((char)0xF9)
 /* スロットの終わりの印（strpbrk の集合。axx.py の get_param_to_eon() が止まる文字）。 */
 #define VLIW_SLOT_ENDS "\xFE\xFF\xF9"
 /* 書き方の誤った `!!&`（`!!&&`、`!!&(0)` など）。行を組む前にエラーにする。axx.py の VLIW_BADSUB。 */
@@ -3567,8 +3562,8 @@ typedef struct {
     int        vlv_cur, vpos_outer;
     int        vliwmode;  /* `.vliw` の組み方。VLIW_FIXED / VLIW_VAR / VLIW_PACK */
     int        vliwlowfirst; /* スロット 0 を下位に置くか（命令のビット数を負に書いたとき） */
-    VliwGeo    vgeo;      /* `.vliwlayout`・`.vliwsub` */
-    int        in_sub;    /* 入れ子のバンドル（`.vliwsub`）の中の命令を組んでいるか */
+    VliwGeo    vgeo;      /* `slots=`・`nest=` */
+    int        in_sub;    /* 入れ子のバンドル（`nest=`）の中の命令を組んでいるか */
     char       vliwnoptext[256]; /* 埋める NOP をパターンで組むときの命令（空ならバイト） */
     /* 今の番地で定義したばかりのラベル（pack で埋めたとき、埋めた後ろへ移す） */
     char     **vliw_pend;
@@ -3712,7 +3707,7 @@ typedef struct {
              int rtype; int64_t addend; uint64_t fmask; int pair; } *elf_refs;
     int        elf_refs_len;
     int        elf_refs_cap;
-    /* 入れ子のバンドル（`.vliwsub`）の語の中の型の欄。語のワード位置・ラベル・型・加数・
+    /* 入れ子のバンドル（`nest=`）の語の中の型の欄。語のワード位置・ラベル・型・加数・
        語の中のマスク・語のバイト数。行ごとに空にする。axx.py の ElfState.sub_fields と同じ。 */
     ElfSubF   *elf_subf;
     int        elf_subf_len;
@@ -4697,7 +4692,7 @@ static void nest_wset(uint64_t *w, int n, int u, int big, int p, int v){
    ところ）は 0 として読み、書き戻さない。できなければ 0。 */
 static int nest_apply(AsmState *st, uint64_t *buf, int64_t len, int64_t pos, const ElfNest *n, int big, int u,
                       int op, int64_t sv, const char *enc, int64_t val){
-    /* 段は入れ子の 255 段と、`.vliwreloc` の式の位置の束の REL で外に足す 1 段まで。 */
+    /* 段は入れ子の 255 段と、`reloc=` の式の位置の束の REL で外に足す 1 段まで。 */
     if(n->nlv < 1 || n->nlv > VLIW_MAXLEVEL + 1 || pos < 0 || pos + n->lv[0].nb > len) return 0;
     /* 段 0 は束のこともあるので VLIW_MAXBITS ワード、深い段は 256 ワードまで */
     static uint64_t w0[VLIW_MAXBITS], i0[VLIW_MAXBITS];
@@ -5590,7 +5585,7 @@ static void axx_split_comment_asm2(char **lp, char **cmt_out, int *cut_out, int 
         if(!in_str && s[i]=='!'&&s[i+1]=='!'&&s[i+2]=='&'){
             /* `!!&` が 1 段目、`!!&(n)` が n 段目。段の数だけ印を並べる（axx.py と同じ）。 */
             int lv = axx_sub_level(s, i+3, &i);
-            if(lv) for(int k=0; k<lv; k++) l[w++]=VLIW_SUB_CHAR;
+            if(lv) for(int k=0; k<lv; k++) l[w++]=VLIW_NEST_CHAR;
             else l[w++]=VLIW_BADSUB_CHAR;
             continue;
         }
@@ -5628,7 +5623,7 @@ static int axx_vliw_continued(const char *l, int next_lead) {
     size_t n = strlen(b);
     while(n>0 && (b[n-1]==' '||b[n-1]=='\t'||b[n-1]=='\n'||b[n-1]=='\r')) n--;
     int r = -1;
-    if(n>0 && (b[n-1]==VLIW_SEP_CHAR || b[n-1]==VLIW_SUB_CHAR
+    if(n>0 && (b[n-1]==VLIW_SEP_CHAR || b[n-1]==VLIW_NEST_CHAR
                || (next_lead && b[n-1]!=VLIW_STOP_CHAR))) r = cut;
     free(b);
     return r;
@@ -5712,7 +5707,7 @@ static int axx_get_param_to_spc(const char *s, int idx, char *t, size_t tsz) {
     idx=axx_skipspc(s,idx);
     size_t n=0;
     while(s[idx]&&n<tsz-1){
-        if(s[idx]==' '||s[idx]==VLIW_SEP_CHAR||s[idx]==VLIW_STOP_CHAR||s[idx]==VLIW_SUB_CHAR) break;
+        if(s[idx]==' '||s[idx]==VLIW_SEP_CHAR||s[idx]==VLIW_STOP_CHAR||s[idx]==VLIW_NEST_CHAR) break;
         t[n++]=s[idx++];
     }
     t[n]=0;
@@ -5724,7 +5719,7 @@ static int axx_get_param_to_eon(const char *s, int idx, char *t, size_t tsz) {
     idx=axx_skipspc(s,idx);
     size_t n=0;
     while(s[idx]&&n<tsz-1){
-        if(s[idx]==VLIW_SEP_CHAR||s[idx]==VLIW_STOP_CHAR||s[idx]==VLIW_SUB_CHAR) break;
+        if(s[idx]==VLIW_SEP_CHAR||s[idx]==VLIW_STOP_CHAR||s[idx]==VLIW_NEST_CHAR) break;
         t[n++]=s[idx++];
     }
     while(n>0&&(t[n-1]==' '||t[n-1]=='\t')) n--;
@@ -9235,7 +9230,7 @@ static int dir_vliwp(Assembler *asmb, PatEntry *e){
     return 1;
 }
 
-/* `.vliwlayout`・`.vliwsub` のテンプレートのマスク tf とスロットのマスクの並び sf を読む。どのスロットの
+/* `slots=`・`nest=` のテンプレートのマスク tf とスロットのマスクの並び sf を読む。どのスロットの
    マスクも 1〜width ビット（負なら問わない）を立て（立てたビットの数がそのスロットの命令の幅）、マスク
    どうし（テンプレートとも）は重ならないこと。数をそのまま書いたマスクは VLIW_MAXBITS まで長さを問わず読む
    （式なら 256 ビット）。sms は VLIW_MAXMASK 個の置き場。
@@ -9308,36 +9303,36 @@ nomask:
     return 0;
 }
 
-/* 番号つきの `.vliwlayout` の表を、同じ中身のものは 1 つにまとめた表に置き、その場所を返す。 */
-static const VLayout *vlayout_intern(const VLayout *a, int n){
-    static struct { VLayout *t; int n; } *tab = NULL;
+/* `.vliw::format=` の表を、同じ中身のものは 1 つにまとめた表に置き、その場所を返す。 */
+static const VliwFormat *vliw_format_intern(const VliwFormat *a, int n){
+    static struct { VliwFormat *t; int n; } *tab = NULL;
     static int ntab = 0, cap = 0;
     for(int i = 0; i < ntab; i++)
-        if(tab[i].n == n && memcmp(tab[i].t, a, (size_t)n * sizeof(VLayout)) == 0) return tab[i].t;
+        if(tab[i].n == n && memcmp(tab[i].t, a, (size_t)n * sizeof(VliwFormat)) == 0) return tab[i].t;
     if(ntab >= cap){
         cap = cap ? cap * 2 : 16;
         tab = realloc(tab, (size_t)cap * sizeof(tab[0]));
         if(!tab){ perror("realloc"); exit(1); }
     }
-    VLayout *t = malloc((size_t)(n > 0 ? n : 1) * sizeof(VLayout));
+    VliwFormat *t = malloc((size_t)(n > 0 ? n : 1) * sizeof(VliwFormat));
     if(!t){ perror("malloc"); exit(1); }
-    if(n) memcpy(t, a, (size_t)n * sizeof(VLayout));
+    if(n) memcpy(t, a, (size_t)n * sizeof(VliwFormat));
     tab[ntab].t = t; tab[ntab].n = n; ntab++;
     return t;
 }
 
-/* 番号 num の束の形式（番号つきの `.vliwlayout`。無ければ NULL）。 */
-static const VLayout *vgeo_layout(const VliwGeo *g, int num){
-    for(int i = 0; i < g->nlayouts; i++) if(g->layouts[i].num == num) return &g->layouts[i];
+/* 番号 num の束の形式（`.vliw::format=`。無ければ NULL）。 */
+static const VliwFormat *vgeo_format(const VliwGeo *g, int num){
+    for(int i = 0; i < g->nformats; i++) if(g->formats[i].num == num) return &g->formats[i];
     return NULL;
 }
 
-/* `.vliwlayout::<テンプレートのマスク>::<スロットのマスク>,...[::<番号>[::<束のビット数>]]` — fixed の
+/* `.vliw::slots::<テンプレートのマスク>::<スロットのマスク>,...[::<番号>[::<束のビット数>]]` — fixed の
    バンドルの欄の置き場所。テンプレートの値をテンプレートのマスクの、スロット k の命令をスロット k のマスクの
    立っているビットへ下から詰める。番号（1〜255）をつければ、その番号を書いた `.epic` の行に当たった束だけが
-   使う形式（入れ子の束ではその段の `.vliwsub` のマスクの代わり）。番号 0 か省けば既定の形式。束のビット数
-   （1〜8192）を書けば、その形式の束はそのビット数。axx.py の vliwlayout() と同じ。 */
-static int dir_vliwlayout(Assembler *asmb, PatEntry *e){
+   使う形式（入れ子の束ではその段の `nest=` のマスクの代わり）。番号 0 か省けば既定の形式。束のビット数
+   （1〜8192）を書けば、その形式の束はそのビット数。axx.py の vliw_slots() と同じ。 */
+static int dir_vliw_slots(Assembler *asmb, PatEntry *e){
     int io;
     long long num = 0, bits = 0;
     int bad;
@@ -9373,7 +9368,7 @@ static int dir_vliwlayout(Assembler *asmb, PatEntry *e){
     }
     VliwGeo *g = &asmb->st.vgeo;
     if(!num){
-        g->has_layout = 1;
+        g->has_slots = 1;
         g->ltmask = vbig_intern(&tm, 1);
         g->nls = n;
         g->lbits = (int)bits;
@@ -9381,36 +9376,36 @@ static int dir_vliwlayout(Assembler *asmb, PatEntry *e){
         return 1;
     }
     /* 番号つきの表を写して番号 num を替え（無ければ番号の順に足し）、同じ中身の表にまとめる */
-    VLayout *t = malloc((size_t)(g->nlayouts + 1) * sizeof(VLayout));
+    VliwFormat *t = malloc((size_t)(g->nformats + 1) * sizeof(VliwFormat));
     if(!t){ perror("malloc"); exit(1); }
     int nt = 0, put = 0;
-    VLayout nl;
+    VliwFormat nl;
     memset(&nl, 0, sizeof(nl));
     nl.num = (int)num; nl.bits = (int)bits; nl.nsm = n;
     nl.tm = vbig_intern(&tm, 1);
     nl.sms = vbig_intern(sms, n);
-    for(int i = 0; i < g->nlayouts; i++){
-        if(!put && g->layouts[i].num >= num){
+    for(int i = 0; i < g->nformats; i++){
+        if(!put && g->formats[i].num >= num){
             t[nt++] = nl; put = 1;
-            if(g->layouts[i].num == num) continue;
+            if(g->formats[i].num == num) continue;
         }
-        t[nt++] = g->layouts[i];
+        t[nt++] = g->formats[i];
     }
     if(!put) t[nt++] = nl;
-    g->layouts = vlayout_intern(t, nt);
-    g->nlayouts = nt;
+    g->formats = vliw_format_intern(t, nt);
+    g->nformats = nt;
     free(t);
     return 1;
 }
 
-/* `.vliwreloc::<位置>[::<PC の基点>[::<関数>]]` — 束の中のリロケーションの決め方。位置は `word`（欄の本当の
+/* `.vliw::reloc::<位置>[::<PC の基点>[::<関数>]]` — 束の中のリロケーションの決め方。位置は `word`（欄の本当の
    ワード位置）か式（束の番地からのバイト。式の `!!@` はスロットの番号）、PC の基点は bundle か offset（省けば
    word なら offset、式なら bundle）、関数は (型, スロットの番号) → 型。位置を省けば既定に戻す。
-   axx.py の vliwreloc() と同じ。 */
-static int dir_vliwreloc(Assembler *asmb, PatEntry *e){
+   axx.py の vliw_reloc() と同じ。 */
+static int dir_vliw_reloc(Assembler *asmb, PatEntry *e){
     VliwGeo *g = &asmb->st.vgeo;
     const char *p0, *b0, *f0, *pb, *pe, *bb, *be, *fb, *fe;
-    vliwreloc_fields(e, &p0, &b0, &f0);
+    vliw_reloc_fields(e, &p0, &b0, &f0);
     vliw_trim(p0, &pb, &pe);
     vliw_trim(b0, &bb, &be);
     vliw_trim(f0, &fb, &fe);
@@ -9437,13 +9432,13 @@ static int dir_vliwreloc(Assembler *asmb, PatEntry *e){
     return 1;
 }
 
-/* `.vliwsub::<ビット数>::<命令のビット数>::<テンプレートのマスク>::<スロットのマスク>,...[::<関数>]`
+/* `.vliw::nest=1::<ビット数>::<命令のビット数>::<テンプレートのマスク>::<スロットのマスク>,...[::<関数>]`
    — var・pack のパケットの 1 スロットを `!!&` で結んだ命令の入れ子のバンドルとして組む。関数を
-   書けば、組んだ値を (値, !!#, !!!) で渡し、返った語の並びを出す。axx.py の vliwsub() と同じ。 */
-static int dir_vliwsub(Assembler *asmb, PatEntry *e){
-    /* `.vliwsub2` 〜 `.vliwsub9` は 2 段目〜 9 段目（`!!&&` 〜）の入れ子の宣言（書き方は同じ）。 */
-    int level = e->f[0][8] ? atoi(e->f[0] + 8) : 1;
-    char dname[32]; snprintf(dname, sizeof(dname), ".vliw::nest=%d", level);
+   書けば、組んだ値を (値, !!#, !!!) で渡し、返った語の並びを出す。axx.py の vliw_nest() と同じ。 */
+static int dir_vliw_nest(Assembler *asmb, PatEntry *e){
+    /* `nest=2` 〜 `nest=255` は 2 段目〜 255 段目（`!!&&` 〜）の入れ子の宣言（書き方は同じ）。 */
+    const char *dname = e->f[0];
+    int level = vliw_nest_level(dname);
     if(!e->f[4][axx_skipspc(e->f[4],0)]){
         axx_diagf(1, 0, " error - %s needs bits=, insn= and slots=.\n", dname);
         return 1;
@@ -9491,10 +9486,10 @@ static int dir_vliwsub(Assembler *asmb, PatEntry *e){
     /* 段の宣言の表を写して段 level を替え、同じ中身の表にまとめる */
     VliwGeo *g = &asmb->st.vgeo;
     int nn = g->nsubs > level + 1 ? g->nsubs : level + 1;
-    VliwSub *t = calloc((size_t)nn, sizeof(VliwSub));
+    VliwNest *t = calloc((size_t)nn, sizeof(VliwNest));
     if(!t){ perror("calloc"); exit(1); }
-    if(g->nsubs) memcpy(t, g->subs, (size_t)g->nsubs * sizeof(VliwSub));
-    VliwSub *d = &t[level];
+    if(g->nsubs) memcpy(t, g->subs, (size_t)g->nsubs * sizeof(VliwNest));
+    VliwNest *d = &t[level];
     memset(d, 0, sizeof(*d));
     d->has = 1;
     d->bits = (int)b;
@@ -9503,7 +9498,7 @@ static int dir_vliwsub(Assembler *asmb, PatEntry *e){
     d->nsm = ns;
     d->smasks = vliw_mask_intern(sms, ns);
     memcpy(d->fn, fn, sizeof(fn));
-    g->subs = vliw_sub_intern(t, nn);
+    g->subs = vliw_nest_intern(t, nn);
     g->nsubs = nn;
     free(t);
     return 1;
@@ -9626,7 +9621,7 @@ static int dir_epic(Assembler *asmb, PatEntry *e){
         }
     }
 order_done:
-    /* 第 4 欄: 束の形式の番号（番号つきの `.vliwlayout`。0 か省けば既定の形式）。 */
+    /* 第 4 欄: 束の形式の番号（`.vliw::format=`。0 か省けば既定の形式）。 */
     int num = 0;
     if(ok && e->f[4][axx_skipspc(e->f[4],0)]){
         int ko, bad;
@@ -18109,7 +18104,7 @@ static void vliw_i2w(uint256_t v, int n, int u, int big, IntVec *out){
 }
 
 /* 束のリロケーションの位置の決め方を作る（axx.py の VLIWProcessor._vbundle()）。n 個のスロットの offs・sizes・
-   widths・lo・contig（lmasks は `.vliwlayout` のマスクか NULL）と、バンドルのワード数 nb。`.vliwreloc` が
+   widths・lo・contig（lmasks は `slots=` のマスクか NULL）と、バンドルのワード数 nb。`reloc=` が
    無ければ auto_word なら欄のワード位置、0 ならバンドルの番地＋スロットの番号（PC 相対はバンドルの頭から）。
    宣言の位置が式なら、スロットごとに `!!@`（と `!!#`）をスロットの番号にして評価する。作れなければ診断を
    出して NULL。配列は写して持つ（vb_free() で放す）。 */
@@ -18235,7 +18230,7 @@ static uint64_t vb_full_mask(const AsmState *st, int nw){
 }
 
 /* いま積んだリロケーション（relocations の最後）を束の中の決め方に合わせる（axx.py の _LineRelocs._put()）。
-   `.vliwreloc` の関数で型を (型, スロットの番号) から選び、位置が式の束の REL では、has_mask なら書き戻しの
+   `reloc=` の関数で型を (型, スロットの番号) から選び、位置が式の束の REL では、has_mask なら書き戻しの
    在りか（ElfNest。欄の窓の中のマスク wmask）を持たせる（積んだものが入れ子の語の欄なら、その語をスロットの
    中に置いたもの）。w は欄の（最初の）ワード位置。欄がスロットをはみ出せば診断を出してそのまま。 */
 static void vb_fix_last(AsmState *st, int w, int has_mask, uint64_t wmask){
@@ -18276,7 +18271,7 @@ static void vb_fix_last(AsmState *st, int w, int has_mask, uint64_t wmask){
 }
 
 /* 埋める NOP を n 個 out に足す（axx.py の VLIWProcessor._vliw_nops() と同じ）。sizes があれば k 番目の
-   NOP の長さ（`.vliwlayout` のスロットのバイト数。NOP のバイトはその長さだけ）。
+   NOP の長さ（`slots=` のスロットのバイト数。NOP のバイトはその長さだけ）。
    `.vliw` の NOP の欄が命令なら、それを `!!#` = first, first+1, ...、`!!!` = total で
    パターンから組む。組めないか 1 スロットの長さと違えば 0。 */
 static int vliw_nops(Assembler *asmb, int n, int first, int total, IntVec *out, const int *sizes){
@@ -18323,7 +18318,7 @@ static int vliwprocess(Assembler *asmb, const char *line, IntVec *idxs_in, IntVe
 /* idx から始まるスロットが `!!&` で結んだ入れ子のバンドルか。 */
 static int slot_has_sub(const char *line, int idx){
     for(int j = idx; line[j] && line[j] != VLIW_SEP_CHAR && line[j] != VLIW_STOP_CHAR; j++)
-        if(line[j] == VLIW_SUB_CHAR) return 1;
+        if(line[j] == VLIW_NEST_CHAR) return 1;
     return 0;
 }
 
@@ -18337,7 +18332,7 @@ static int sub_ref_cmp(const void *a, const void *b){
     return (x->ord > y->ord) - (x->ord < y->ord);
 }
 
-/* 段 level の名前（`.vliwsub`、`.vliwsub2` …）。 */
+/* 段 level の名前（`nest=1`、`nest=2` …）。 */
 static void sub_dname(int level, char *out, size_t sz){
     snprintf(out, sz, ".vliw::nest=%d", level);
 }
@@ -18367,7 +18362,7 @@ static int sub_field_vm(uint256_t fmask, int iw, int d0, int ibyte, int little, 
 /* 段 level の入れ子のバンドルの命令の -o の参照を、組んだ語の中へ移す（axx.py の Assembler._sub_relocs()）。
    仮のワード位置 (level << 20) + (j << 12) + d に積んだ参照を、ふつうの行と同じく（ラベル, 続く
    ワード）で束ねる。型の欄（`.reloc` の型に `.elffield` があるもの）は、命令のワード列の中で数えた
-   欄のマスクを命令の値のビットに直し、その段の `.vliwsub` のスロットのマスクへ詰めて語の中の
+   欄のマスクを命令の値のビットに直し、その段の `nest=` のスロットのマスクへ詰めて語の中の
    マスクにして elf_subf に積む。欄は参照のあるワードから数え（`.elffield` のオフセットは命令の頭から
    欄までの距離とみなす）、`.reloc` の追加の再配置 `型@k` は語の頭から k − オフセット のバイトに置く
    （関数が語の前に出したワード。関数の出力の中に限る）。ほかの参照は、命令の 1 ワードが語の 1 バイトにそのまま移るとき
@@ -18421,11 +18416,11 @@ static int sub_call(Assembler *asmb, MiniFunc *f, uint256_t w, IntVec *out, int 
     return rok;
 }
 
-static int sub_probe(Assembler *asmb, const char *dname, const VliwSub *d, uint256_t w, const IntVec *out,
+static int sub_probe(Assembler *asmb, const char *dname, const VliwNest *d, uint256_t w, const IntVec *out,
                      int base0, int wo, uint256_t used, const MiniFrame *gpre, int sf0, int rf0, int br0,
                      int same);
 
-static int sub_relocs(Assembler *asmb, int level, const VliwSub *d, const int *perm, int ninst, uint256_t w,
+static int sub_relocs(Assembler *asmb, int level, const VliwNest *d, const int *perm, int ninst, uint256_t w,
                       const IntVec *out, int base0, const MiniFrame *gpre){
     AsmState *st = &asmb->st;
     char dname[32];
@@ -18703,7 +18698,7 @@ done:
    そのまま出力の 1 ワードへ移るときだけ、そのワードへ付け替える（欄の境目 elf_breaks の br0 からも）。
    same（最後の nb ワードの欄のビットが語と同じ値）なら、どのビットも語のそのビットに出るときは何も動かさない
    （語はそのまま出力の最後にある）。 */
-static int sub_probe(Assembler *asmb, const char *dname, const VliwSub *d, uint256_t w, const IntVec *out,
+static int sub_probe(Assembler *asmb, const char *dname, const VliwNest *d, uint256_t w, const IntVec *out,
                      int base0, int wo, uint256_t used, const MiniFrame *gpre, int sf0, int rf0, int br0,
                      int same){
     AsmState *st = &asmb->st;
@@ -18857,7 +18852,7 @@ static int sub_count(const char *line, int idx, int level){
     int n = 1;
     int j = idx;
     while(line[j] && line[j] != VLIW_SEP_CHAR && line[j] != VLIW_STOP_CHAR){
-        if(line[j] == VLIW_SUB_CHAR){
+        if(line[j] == VLIW_NEST_CHAR){
             int r = sub_run(line, j);
             if(r < level) break;
             if(r == level) n++;
@@ -18871,7 +18866,7 @@ static int sub_count(const char *line, int idx, int level){
 
 static int sub_run(const char *line, int j){
     int k = j;
-    while(line[k] == VLIW_SUB_CHAR) k++;
+    while(line[k] == VLIW_NEST_CHAR) k++;
     return k - j;
 }
 
@@ -18885,7 +18880,7 @@ static int nest_unit(Assembler *asmb, const char *line, int idx, int level,
                      IntVec *idxs_out, IntVec *objl_out, int *idx_out){
     int deeper = 0;
     for(int j = idx; line[j] && line[j] != VLIW_SEP_CHAR && line[j] != VLIW_STOP_CHAR; ){
-        if(line[j] == VLIW_SUB_CHAR){
+        if(line[j] == VLIW_NEST_CHAR){
             int r = sub_run(line, j);
             if(r < level) break;
             if(r == level) return subbundle(asmb, line, idx, level, idxs_out, objl_out, idx_out);
@@ -18915,7 +18910,7 @@ static int sub_collect(Assembler *asmb, const char *line, int idx, int level, co
     st->in_sub = 1;
     while(1){
         int j = axx_skipspc(line, idx);
-        if(!line[j] || line[j] == VLIW_SEP_CHAR || line[j] == VLIW_STOP_CHAR || line[j] == VLIW_SUB_CHAR){
+        if(!line[j] || line[j] == VLIW_SEP_CHAR || line[j] == VLIW_STOP_CHAR || line[j] == VLIW_NEST_CHAR){
             if(should_report_errors(st)) axx_diagf(1, 0, VLIW_EMPTY_SLOT_MSG);
             idx = j; ok = 0; break;
         }
@@ -18953,7 +18948,7 @@ static int sub_collect(Assembler *asmb, const char *line, int idx, int level, co
     return ok;
 }
 
-/* 段 level の区切りで結んだ命令を、その段の `.vliwsub` の入れ子のバンドルとして 1 語に組む
+/* 段 level の区切りで結んだ命令を、その段の `nest=` の入れ子のバンドルとして 1 語に組む
    （axx.py の Assembler._subbundle()）。命令は索引（第 4 欄）を持つパターン行だけで組み（深い段の
    入れ子は索引 0 の 1 つの命令）、索引の並びで `.epic` を引いてテンプレートと並べ方を決め、
    スロットのマスクとテンプレートのマスクへ詰める。命令が `!!@` を読み、並べ方で順が変われば、
@@ -18962,7 +18957,7 @@ static int sub_collect(Assembler *asmb, const char *line, int idx, int level, co
 static int subbundle_body(Assembler *asmb, const char *line, int idx_in, int level,
                           IntVec *idxs_out, IntVec *objl_out, int *idx_out){
     AsmState *st = &asmb->st;
-    if(level > VLIW_MAXLEVEL || !vgeo_sub(&st->vgeo, level)->has){
+    if(level > VLIW_MAXLEVEL || !vgeo_nest(&st->vgeo, level)->has){
         if(should_report_errors(st)){
             char sep[16];
             axx_sub_sep_text(level, sep);
@@ -18972,10 +18967,10 @@ static int subbundle_body(Assembler *asmb, const char *line, int idx_in, int lev
         *idx_out = idx_in;
         return 0;
     }
-    const VliwSub *d0 = vgeo_sub(&st->vgeo, level);
-    /* この束の宣言（当たった `.epic` の番号の `.vliwlayout` があればそのマスクに替えたもの） */
-    VliwSub dd = *d0;
-    const VliwSub *d = &dd;
+    const VliwNest *d0 = vgeo_nest(&st->vgeo, level);
+    /* この束の宣言（当たった `.epic` の番号の `.vliw::format=` があればそのマスクに替えたもの） */
+    VliwNest dd = *d0;
+    const VliwNest *d = &dd;
     char dname[32];
     sub_dname(level, dname, sizeof(dname));
     int trk = st->elf_objfile[0] && st->pas == 2;
@@ -19027,11 +19022,11 @@ static int subbundle_body(Assembler *asmb, const char *line, int idx_in, int lev
             for(int q = 0; q < objs.len; q++) if(objs.data[q].len == 0) ok = 0;
             if(!ok) break;
         }
-        /* 当たった `.epic` の番号の `.vliwlayout` のマスクを、この段の `.vliwsub` のマスクの代わりに使う
+        /* 当たった `.epic` の番号の `.vliw::format=` のマスクを、この段の `nest=` のマスクの代わりに使う
            （束のビット数を書いていればそのビット数）。 */
         dd = *d0;
         if(k->num){
-            const VLayout *L = vgeo_layout(&st->vgeo, k->num);
+            const VliwFormat *L = vgeo_format(&st->vgeo, k->num);
             if(!L){
                 if(should_report_errors(st)) axx_diagf(1, 0, " error - VLIW: no .vliw::format=%d.\n", k->num);
                 ok = 0; break;
@@ -19194,7 +19189,7 @@ static int subbundle(Assembler *asmb, const char *line, int idx_in, int level,
     return r;
 }
 
-/* 1 スロットを組む。`.vliwsub` があり、スロットが `!!&` で結んだ命令なら入れ子のバンドル。 */
+/* 1 スロットを組む。`nest=` があり、スロットが `!!&` で結んだ命令なら入れ子のバンドル。 */
 /* VLIW の宣言の行をファイルの順に処理する（照合の走査の前に。axx.py の Assembler._vliw_pre()）。
    診断が出なければ、それ以後は処理し直さない。 */
 static int pat_dir_exec(Assembler *asmb, PatEntry *i);
@@ -19218,7 +19213,7 @@ static int lineassemble_slot(Assembler *asmb, const char *line, int idx,
                              IntVec *idxs_out, IntVec *objl_out, int *idx_out){
     line_dir_reset(asmb);
     vliw_pre(asmb);
-    if(vgeo_sub(&asmb->st.vgeo, 1)->has && slot_has_sub(line, idx))
+    if(vgeo_nest(&asmb->st.vgeo, 1)->has && slot_has_sub(line, idx))
         return nest_unit(asmb, line, idx, 1, idxs_out, objl_out, idx_out);
     return lineassemble2(asmb, line, idx, idxs_out, objl_out, idx_out);
 }
@@ -19397,7 +19392,7 @@ static int vliw_emit_var(Assembler *asmb, const char *line, IVVec *objs, const I
         free(old);
     }
     if(st->vgeo.has_reloc && st->elf_objfile[0] && st->pas==2 && vliw_has_refs(st)){
-        /* `.vliwreloc` の決め方: スロットは命令（並べ替えた後の順）、バンドルは書き出すワードの並び
+        /* `reloc=` の決め方: スロットは命令（並べ替えた後の順）、バンドルは書き出すワードの並び
            （axx.py の _vliw_emit_var()）。 */
         int n = objs->len, u = st->bts, nb = values.len;
         int nn = n > 0 ? n : 1;
@@ -19462,7 +19457,7 @@ static int vliwprocess(Assembler *asmb, const char *line, IntVec *idxs_in, IntVe
               /* 空のスロット（`ad!!`、`ad!! !!!!`）は黙ってバンドルを捨てずにエラー。
                  axx.py の vliwprocess() と同じ。 */
               if(_peek>=slen || line[_peek]==VLIW_SEP_CHAR || line[_peek]==VLIW_STOP_CHAR
-                 || line[_peek]==VLIW_SUB_CHAR){
+                 || line[_peek]==VLIW_NEST_CHAR){
                   if(should_report_errors(st)) axx_diagf(1, 0, VLIW_EMPTY_SLOT_MSG);
                   ivv_free(&objs); free(idxlst);
                   if(idx_out) *idx_out=idx;
@@ -19498,7 +19493,7 @@ static int vliwprocess(Assembler *asmb, const char *line, IntVec *idxs_in, IntVe
                 ilst_push(&idxlst,&nidxlst,&capidxlst,epic_idx_int(new_idxs.data[i]));
             iv_free(&new_idxs); iv_free(&new_objl);
             continue;
-        } else if(idx<slen && line[idx]==VLIW_SUB_CHAR){
+        } else if(idx<slen && line[idx]==VLIW_NEST_CHAR){
             if(should_report_errors(st)) axx_diagf(1, 0, VLIW_NO_SUB_MSG);
             ivv_free(&objs); free(idxlst);
             if(idx_out) *idx_out=idx;
@@ -19578,7 +19573,7 @@ static int vliwprocess(Assembler *asmb, const char *line, IntVec *idxs_in, IntVe
 
     /* テンプレートが無ければ `.epic` の表を引かず、テンプレート 0・書いた順で組む（表は消さない）。 */
     VliwGeo *g=&st->vgeo;
-    int has_t = st->vliwtemplatebits!=0 || (g->has_layout && !vbig_is_zero(g->ltmask)) || g->nlayouts > 0;
+    int has_t = st->vliwtemplatebits!=0 || (g->has_slots && !vbig_is_zero(g->ltmask)) || g->nformats > 0;
     int vbits=(st->vliwbits<0)?-st->vliwbits:st->vliwbits;
     int found=0;
 
@@ -19602,11 +19597,11 @@ static int vliwprocess(Assembler *asmb, const char *line, IntVec *idxs_in, IntVe
         *idx_out=idx;
         return 0;
     }
-    /* 束の形式: 当たった `.epic` の番号の `.vliwlayout`（0 なら番号のない `.vliwlayout`、無ければ `.vliw` の並び）。 */
-    int has_lay = g->has_layout, lnsm = g->nls;
+    /* 束の形式: 当たった `.epic` の番号の `.vliw::format=`（0 なら `slots=`、無ければ `.vliw` の並び）。 */
+    int has_lay = g->has_slots, lnsm = g->nls;
     const vbig_t *ltm = g->ltmask, *lsm = g->lsmasks;
     if(k && k->num){
-        const VLayout *L = vgeo_layout(g, k->num);
+        const VliwFormat *L = vgeo_format(g, k->num);
         if(!L){
             if(should_report_errors(st)) axx_diagf(1, 0, " error - VLIW: no .vliw::format=%d.\n", k->num);
             ivv_free(&objs); free(idxlst);
@@ -19638,7 +19633,7 @@ static int vliwprocess(Assembler *asmb, const char *line, IntVec *idxs_in, IntVe
         int u = st->bts;
         int ibyte=vliw_vw(st->vliwinstbits, u);
         int noi=has_lay ? lnsm : (vbits-at)/st->vliwinstbits;
-        /* `.vliwlayout` のスロット k の幅はマスクの立っているビットの数、バイト数は (幅 + 7) ÷ 8、
+        /* `slots=` のスロット k の幅はマスクの立っているビットの数、バイト数は (幅 + 7) ÷ 8、
            頭の位置は loffs[k]（loffs[noi] が全体）。 */
         int lwidth[VLIW_MAXMASK], lsize[VLIW_MAXMASK], loffs[VLIW_MAXMASK + 1];
         if(has_lay){
@@ -19726,10 +19721,10 @@ static int vliwprocess(Assembler *asmb, const char *line, IntVec *idxs_in, IntVe
             vliw_nop_push(st, &values, rem);
         }
         if(st->elf_objfile[0] && st->pas==2 && vliw_has_refs(st)){
-            /* リロケーションの位置は `.vliwreloc` の決め方（vliw_bundle_new()）。宣言が無ければ、スロットが
+            /* リロケーションの位置は `reloc=` の決め方（vliw_bundle_new()）。宣言が無ければ、スロットが
                ソースの順にバイト単位で並ぶ形（テンプレートが無く、命令のビット数がワードの倍数で、バンドルに
                余りが無く、スロット 0 が上位ならビッグエンディアン、下位ならリトルエンディアン）は欄のワード
-               位置、ほかの形（`.vliwlayout` の束も）は IA-64 の psABI と同じくバンドルの番地＋スロットの番号で、
+               位置、ほかの形（`slots=` の束も）は IA-64 の psABI と同じくバンドルの番地＋スロットの番号で、
                PC 相対の欄はバンドルの頭から数える。axx.py の vliwprocess() と同じ。 */
             int nn = noi > 0 ? noi : 1;
             int *vo = malloc((size_t)nn * sizeof(int)), *vs = malloc((size_t)nn * sizeof(int));
@@ -20190,9 +20185,9 @@ static int dir_trailing(AsmState *st, const char *name, const char *text, int id
             char c = text[idx+i];
             if(c==VLIW_SEP_CHAR){ memcpy(t+tn, "!!", 2); tn += 2; }
             else if(c==VLIW_STOP_CHAR){ memcpy(t+tn, "!!!!", 4); tn += 4; }
-            else if(c==VLIW_SUB_CHAR){
+            else if(c==VLIW_NEST_CHAR){
                 int lv = 1;
-                while(i+1<n && text[idx+i+1]==VLIW_SUB_CHAR){ lv++; i++; }
+                while(i+1<n && text[idx+i+1]==VLIW_NEST_CHAR){ lv++; i++; }
                 tn += (size_t)axx_sub_sep_text(lv, t+tn);
             }
             else t[tn++] = c;
@@ -21675,9 +21670,9 @@ static int pat_dir_exec(Assembler *asmb, PatEntry *i){
     case PD_SYMBOLC:  _dir_done = dir_symbolc(asmb,i);      break;
     case PD_EPIC:     _dir_done = dir_epic(asmb,i);         break;
     case PD_VLIW:     _dir_done = dir_vliwp(asmb,i);        break;
-    case PD_VLIWLAYOUT: _dir_done = dir_vliwlayout(asmb,i); break;
-    case PD_VLIWRELOC: _dir_done = dir_vliwreloc(asmb,i); break;
-    case PD_VLIWSUB:  _dir_done = dir_vliwsub(asmb,i);      break;
+    case PD_VLIW_SLOTS: _dir_done = dir_vliw_slots(asmb,i); break;
+    case PD_VLIW_RELOC: _dir_done = dir_vliw_reloc(asmb,i); break;
+    case PD_VLIW_NEST:  _dir_done = dir_vliw_nest(asmb,i);      break;
     case PD_CHECK:    _dir_done = dir_check(asmb,i);        break;
     case PD_CLRCHECK: _dir_done = dir_clrcheck(asmb,i);     break;
     case PD_RELOC:    _dir_done = dir_reloc(asmb,i);        break;
@@ -21906,9 +21901,9 @@ static int lineassemble2_impl(Assembler *asmb, const char *line, int idx,
         int lw=0; for(int fi=0;fi<PAT_FIELDS;fi++) if(i->f[fi][0]) lw++;
         if(lw==0) continue;
 
-        /* `.vliwsub` があるとき（その行までに処理したとき）、索引（第 4 欄）を持つ行は入れ子の
+        /* `nest=` があるとき（その行までに処理したとき）、索引（第 4 欄）を持つ行は入れ子の
            バンドルの中だけ、持たない行は外だけ。axx.py の _match_line() と同じ。 */
-        if(vgeo_sub(&st->vgeo, 1)->has && i->f[0][0] && (i->f[3][0] != 0) != (st->in_sub != 0)) continue;
+        if(vgeo_nest(&st->vgeo, 1)->has && i->f[0][0] && (i->f[3][0] != 0) != (st->in_sub != 0)) continue;
 
         if(!i->f[0][0]){
             hit_sentinel=1;
@@ -22145,7 +22140,7 @@ static void line_relocations(AsmState *st, IntVec *objlp){
         uint64_t sec_completed_words = _rse ? u256_to_u64(_rse->size) : 0;
         uint64_t sec_entry_pc_cur    = _rse ? u256_to_u64(_rse->entry_pc) : 0;
         uint64_t cur_pc    = u256_to_u64(st->pc);
-        /* 出力ワード w の欄のリロケーションのセクションの中のバイト位置。束の中では `.vliwreloc` の決め方
+        /* 出力ワード w の欄のリロケーションのセクションの中のバイト位置。束の中では `reloc=` の決め方
            （vb_delta()。axx.py の _LineRelocs._sec_off() と同じ）。 */
         #define RSEC_OFF(w) ((int64_t)((sec_completed_words + (cur_pc - sec_entry_pc_cur)) * (uint64_t)bpw) \
                              + vb_delta(st, (w), 0))
@@ -22385,7 +22380,7 @@ static void line_relocations(AsmState *st, IntVec *objlp){
                                                "for a %d-byte reference to '%s'; relocation "
                                                "omitted.\n", _nbytes, _tn[_pl]);
                             } else {
-                                /* 加数の基点はリンカが引く位置（束の中は `.vliwreloc` の PC の基点）。 */
+                                /* 加数の基点はリンカが引く位置（束の中は `reloc=` の PC の基点）。 */
                                 int64_t _pwo = (int64_t)(sec_completed_words + (cur_pc - sec_entry_pc_cur))
                                                + vb_pcw(st, _widx);
                                 if(_mtbl_rm->is_rela)
@@ -22564,7 +22559,7 @@ static void line_relocations(AsmState *st, IntVec *objlp){
                        から数えたもの。欄が頭に無い（`.elffield` のオフセット、バンドルの 2 つ目
                        以降のスロット）ときは、リンカが引く位置との差を加数に足す。axx.py の
                        _LineRelocs._field() と同じ。 */
-                    /* 束の中では `.vliwreloc` の PC の基点から（bundle ならリンカもバンドルの頭から数えるので
+                    /* 束の中では `reloc=` の PC の基点から（bundle ならリンカもバンドルの頭から数えるので
                        差は無い）。 */
                     int64_t _pcd = elf_machine_is_pcrel(_mtbl_rm, _hint_rtype) ? vb_pcw(st, _fw) * _scale : 0;
                     /* `.elfresolve::1`: 同じセクションの局所ラベルへの PC 相対の欄は、
@@ -22857,7 +22852,7 @@ static void line_relocations(AsmState *st, IntVec *objlp){
                            定数を除いた部分（位置と変位の基点の差）は小さいので、そこを
                            欄の幅で符号付きに折り返す。axx.py の lineassemble() と同じ。 */
                         int64_t _cst = _valid[_gi].addend;
-                        /* 束の中では PC は `.vliwreloc` の PC の基点（bundle ならバンドルの頭。リンカもそこから数える）。 */
+                        /* 束の中では PC は `reloc=` の PC の基点（bundle ならバンドルの頭。リンカもそこから数える）。 */
                         int64_t _pbase = (int64_t)((sec_completed_words + (cur_pc - sec_entry_pc_cur)) * (uint64_t)bpw)
                                          + vb_pcw(st, _widx) * bpw;
                         int64_t _pd = (int64_t)_raw_val - _abs_wi + _pbase / (int64_t)bpw - _cst;
@@ -23066,7 +23061,7 @@ static int lineassemble_rest(Assembler *asmb, char *processed){
         {
             const char *_vl = processed;
             while(*_vl==' '||*_vl=='\t') _vl++;
-            if((*_vl==VLIW_SEP_CHAR || *_vl==VLIW_STOP_CHAR || *_vl==VLIW_SUB_CHAR) && should_report_errors(st))
+            if((*_vl==VLIW_SEP_CHAR || *_vl==VLIW_STOP_CHAR || *_vl==VLIW_NEST_CHAR) && should_report_errors(st))
                 axx_diagf(1, 0, VLIW_EMPTY_SLOT_MSG);
         }
         free(processed); iv_free(&idxs); iv_free(&objl); return 0;
@@ -23161,8 +23156,8 @@ static int lineassemble_rest(Assembler *asmb, char *processed){
         free(processed); iv_free(&idxs); iv_free(&objl);
         return 0;
     }
-    /* `.vliwsub` の無いパターンファイルで `!!&` が続く行もエラー（axx.py の lineassemble() と同じ）。 */
-    if(rest[0]==VLIW_SUB_CHAR){
+    /* `nest=` の無いパターンファイルで `!!&` が続く行もエラー（axx.py の lineassemble() と同じ）。 */
+    if(rest[0]==VLIW_NEST_CHAR){
         if(should_report_errors(st)) axx_diagf(1, 0, VLIW_NO_SUB_MSG);
         free(processed); iv_free(&idxs); iv_free(&objl);
         return 0;

@@ -15,16 +15,16 @@ decimal
     13 of s" .passthru" endof 14 of s" .eol" endof     15 of s" .textmode" endof 16 of s" .enum" endof
     17 of s" .clrenum" endof 18 of s" .error" endof    19 of s" .echo" endof    20 of s" .unordered" endof
     21 of s" .epic" endof     22 of s" .as" endof
-    23 of s" .vliwlayout" endof  24 of s" .vliwsub" endof
-    31 of s" .vliwsub2" endof  32 of s" .vliwreloc" endof
+    23 of s" .vliw::slots" endof  24 of s" .vliw::nest=1" endof
+    31 of s" .vliw::nest=2" endof  32 of s" .vliw::reloc" endof
     drop s" " 0
   endcase ;
 
 lazy-sb uk-b
-\ .vliwlayout の番号の欄の、比べるための綴り (10 進 18 桁・16 進 15 桁までの数なら 10 進の値、ほかはそのまま。
-\ axx.py の _layout_num_text())
+\ .vliw::slots の行の番号の欄の、比べるための綴り (10 進 18 桁・16 進 15 桁までの数なら 10 進の値、ほかはそのまま。
+\ axx.py の _format_num_text())
 variable lnt-v  variable lnt-ok  variable lnt-c
-: lay-num-text ( a u -- a' u' ) { a u }
+: fmt-num-text ( a u -- a' u' ) { a u }
   u 2 > if a c@ 48 = a 1+ c@ 32 or 120 = and else false then { hex }
   hex if a 2 + u 2 - else a u then { da du }
   du 0= du hex if 15 else 18 then > or if a u exit then
@@ -69,25 +69,18 @@ lazy-sb ul-b
     ul-b sb-clear s" error code " ul-b sb+ ca cu ul-b sb+  ul-b sb$ sdup true exit
   then
   k 23 = if
-    \ 番号つきの .vliwlayout は番号ごとに別の定義 (数で書いた番号は値で比べる)
-    r 3 rf trim lay-num-text { ta tu }
+    \ .vliw::format= は番号ごとに別の定義 (数で書いた番号は値で比べる)
+    r 3 rf trim fmt-num-text { ta tu }
     tu 0> if ta tu s" 0" str=cs 0= else false then if
-      s" .vliwlayout " ta tu sconcat
+      s" .vliw::format=" ta tu sconcat
       ul-b sb-clear s" '.vliw::format=" ul-b sb+ ta tu ul-b sb+ s" '" ul-b sb+  ul-b sb$ sdup true exit
     then
   then
   k is-first-kind? k 20 <> and if
-    \ .vliwsub2 〜 は段ごとに別の鍵 (行の名前)
+    \ nest=2 〜 は段ごとに別の鍵 (行の名前)
     k 31 = if r 0 rf trim else k kind-name then { na nu }
     na nu sdup
-    ul-b sb-clear s" '" ul-b sb+
-    k 23 = if s" .vliw::slots" else
-      k 32 = if s" .vliw::reloc" else
-        k 24 = if s" .vliw::nest=1" else
-          k 31 = if s" .vliw::nest=" na 8 + nu 8 - sconcat else na nu then
-        then
-      then
-    then ul-b sb+ s" '" ul-b sb+  ul-b sb$ sdup true exit
+    ul-b sb-clear s" '" ul-b sb+ na nu ul-b sb+ s" '" ul-b sb+  ul-b sb$ sdup true exit
   then
   \ .epic の行は表の項目なので、中身の違う行がいくつあってもよい (鍵を持たない)
   false ;

@@ -194,21 +194,6 @@ variable xe-done
       u 0> if a c@ dup lowc? swap capc? or if i to n then then
     then
   loop n ;
-\ 1 項目 1 行に開いた内部の行の名前か。パターンファイルに書くと、知らない宣言として誤りになる
-: xp-internal? ( da du -- f ) { da du }
-  du 0= if false exit then
-  da du s" .elfmachine .elfclass .elfrela .elfwidth .elfextern .elfdwarf .elfheader .elfpcguess .elfrelax .elfbuiltin .elfrinfo" word-in? if true exit then
-  da du s" .elfunit .elffield .elfanchor .elfresolve .elfextra .elfdiff .elfencode .elfunaligned .elflink .elfcfiinit .elfcfireg .vliwlayout .vliwsub .vliwreloc" word-in? if true exit then
-  da du vsub-level 2 >= ;
-: xp-junk ( k0 n -- a u ) { k0 n }                 \ 欄 k0..n-1 の空でない最初の綴り (無ければ 0 0)
-  0 0 { a u }
-  n k0 > if n k0 ?do u 0= if i xf trim to u to a then loop then
-  a u ;
-
-\ ---- .vliw ----
-\ `.vliw::<名前>=<値> ...` を束の大きさ (.vliw)・欄 (.vliwlayout)・入れ子 (.vliwsub〜)・リロケーション
-\ (.vliwreloc) の内部の行に開く。axx.py の _vliw_expand_row() と同じ規則である。
-: eat-get-or ( ka ku da du -- va vu ) { ka ku da du } ka ku eat-find { r } r 0< if da du else r eat-val then ;
 : xv-level ( a u -- n ) { a u }                    \ 1〜255 の 10 進 (先頭に 0 の無い数)。だめなら 0
   u 0= u 3 > or if 0 exit then
   a c@ 48 = if 0 exit then
@@ -216,6 +201,25 @@ variable xe-done
     a i + c@ 48 58 within if 10 * a i + c@ 48 - + else drop 1000 leave then
   loop
   dup 255 > if drop 0 then ;
+\ 1 項目 1 行に開いた内部の行の名前か。パターンファイルに書くと、知らない宣言として誤りになる
+: xp-internal? ( da du -- f ) { da du }
+  du 0= if false exit then
+  da du s" .elfmachine .elfclass .elfrela .elfwidth .elfextern .elfdwarf .elfheader .elfpcguess .elfrelax .elfbuiltin .elfrinfo" word-in? if true exit then
+  da du s" .elfunit .elffield .elfanchor .elfresolve .elfextra .elfdiff .elfencode .elfunaligned .elflink .elfcfiinit .elfcfireg" word-in? if true exit then
+  \ いまは .vliw の slots=・format=・reloc=・nest= で書く、古い宣言の名前
+  da du s" .vliwlayout .vliwreloc .vliwsub" word-in? if true exit then
+  du 9 < if false exit then
+  da 8 s" .vliwsub" str=cs 0= if false exit then
+  da 8 + du 8 - xv-level 2 >= ;
+: xp-junk ( k0 n -- a u ) { k0 n }                 \ 欄 k0..n-1 の空でない最初の綴り (無ければ 0 0)
+  0 0 { a u }
+  n k0 > if n k0 ?do u 0= if i xf trim to u to a then loop then
+  a u ;
+
+\ ---- .vliw ----
+\ `.vliw::<名前>=<値> ...` を束の大きさ (.vliw)・欄 (slots=)・入れ子 (nest=1〜)・リロケーション
+\ (reloc=) の内部の行に開く。axx.py の _vliw_expand_row() と同じ規則である。
+: eat-get-or ( ka ku da du -- va vu ) { ka ku da du } ka ku eat-find { r } r 0< if da du else r eat-val then ;
 : xv-keys ( -- a u )
   s" nest" eat-given? if s" nest bits insn template slots func" exit then
   s" format" eat-given? if s" format bits template slots" exit then
@@ -230,13 +234,13 @@ variable xe-done
 : xv-nest ( lv -- ) { lv }
   lv 0= if exit then
   xp-clear
-  lv 1 = if s" .vliwsub" else s" .vliwsub" lv n>s sconcat then 0 fld!
+  s" .vliw::nest=" lv n>s sconcat 0 fld!
   s" bits" eat-get 1 fld!  s" insn" eat-get 2 fld!  s" template" s" 0" eat-get-or 3 fld!
   s" slots" eat-get 4 fld!  s" func" eat-get 5 fld!
   store-row ;
 : xv-format ( -- )
   xp-clear
-  s" .vliwlayout" 0 fld!  s" template" s" 0" eat-get-or 1 fld!  s" slots" eat-get 2 fld!
+  s" .vliw::slots" 0 fld!  s" template" s" 0" eat-get-or 1 fld!  s" slots" eat-get 2 fld!
   s" format" eat-get 3 fld!  s" bits" eat-get 4 fld!
   store-row ;
 : xv-nop ( -- a u )                                 \ 引用符は「命令で埋める」の印なので残す
@@ -262,8 +266,8 @@ variable xe-done
   s" nest" eat-given? if lv xv-nest exit then
   s" format" eat-given? if xv-format exit then
   xv-main? if xv-main then
-  s" slots" eat-given? if s" .vliwlayout" s" template" s" 0" eat-get-or s" slots" eat-get xp2 then
-  s" reloc" eat-given? if s" .vliwreloc" s" reloc" eat-get s" pc" eat-get s" reltype" eat-get xp3 then ;
+  s" slots" eat-given? if s" .vliw::slots" s" template" s" 0" eat-get-or s" slots" eat-get xp2 then
+  s" reloc" eat-given? if s" .vliw::reloc" s" reloc" eat-get s" pc" eat-get s" reltype" eat-get xp3 then ;
 
 \ ---- .epic ----
 \ 索引の名前 (`.epic::<名前>=<索引>,...`) -> 値 (番地 長さ)。axx.py の _epic_subst()・_epic_expand_row() と同じ。

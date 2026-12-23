@@ -248,15 +248,15 @@ lazy-sb ms-b
     20 of endof
     21 of mode 0= if r exec-epic then endof
     22 of mode 0= if r exec-as then endof
-    23 of mode 0= if r exec-vliwlayout then endof
-    24 of mode 0= if r exec-vliwsub then endof
-    31 of mode 0= if r r 0 rf vsub-level exec-vliwsubn then endof
-    32 of mode 0= if r exec-vliwreloc then endof
+    23 of mode 0= if r exec-vliw-slots then endof
+    24 of mode 0= if r exec-vliw-nest then endof
+    31 of mode 0= if r r 0 rf nest-level exec-vliw-nestn then endof
+    32 of mode 0= if r exec-vliw-reloc then endof
     30 of r mode dir-elf endof
   endcase ;
 
 \ ---- 位置によらず効かせる VLIW の宣言 (axx.py の _vliw_pre_rows()・Assembler._vliw_pre()) ----
-\ VLIW の宣言 (.vliw・.vliwlayout・.vliwreloc・.vliwsub〜.vliwsub255・.epic) がどれも定数で書かれていれば、各行を組む前に
+\ VLIW の宣言 (.vliw・.epic) がどれも定数で書かれていれば、各行を組む前に
 \ ファイルの順に処理し、照合の走査では飛ばす。1 つでもそうでなければ、これまでどおり書いた位置で効く。
 MAXROWS lazy rvpre
 variable vliw-pre-any  variable vliw-pre-done
@@ -315,7 +315,7 @@ defer vliw-pre-dyn-run ( -- )
   k 23 = if r 1 rf vpre-num? r 2 rf vpre-num? and r 3 rf vpre-num? and r 4 rf vpre-num? and exit then
   k 32 = if
     \ 位置の式は綴りのまま覚えて束ごとに評価するので何でもよい。PC の基点は英字だけ、関数は名前だけ
-    r vliwreloc-fields vpre-trim { fa fu } vpre-trim { ba bu } 2drop
+    r vliw-reloc-fields vpre-trim { fa fu } vpre-trim { ba bu } 2drop
     bu 0 ?do ba i + c@ 32 or 97 123 within 0= if false unloop exit then loop
     fa fu vpre-fname? exit
   then

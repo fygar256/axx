@@ -506,7 +506,7 @@ variable epc-ix
     then
   then
   epc-ok @ if oa ou epc-build then
-  \ 第 4 欄: 束の形式の番号 (番号つきの .vliwlayout。0 か省けば既定の形式)
+  \ 第 4 欄: 束の形式の番号 (.vliw::format=。0 か省けば既定の形式)
   0 epc-num !
   epc-ok @ if r 4 rf vliw-trim nip if
     s" .epic" s" the format number" r 4 rf 0 s" " vexpr if 2drop false epc-ok ! else drop epc-lnum then
@@ -518,7 +518,7 @@ variable epc-ix
   epc-stops @ free throw ;
 : exec-epic ( row -- ) epic-row ;
 
-\ `.vliwlayout`・`.vliwsub` のテンプレートのマスク (dst-t へ) とスロットのマスクの並び (dst-s へ。bq の並び) を読む。
+\ `slots=`・`nest=` のテンプレートのマスク (dst-t へ) とスロットのマスクの並び (dst-s へ。bq の並び) を読む。
 \ どのスロットのマスクも 1〜width ビット (負なら問わない) を立て (立てたビットの数がそのスロットの命令の幅)、
 \ マスクどうし (テンプレートとも) は重ならないこと。数をそのまま書いたマスクは VLIW-MAXBITS まで長さを問わず
 \ 読む (式なら 256 ビット)。読めればマスクの数、だめなら -1 (axx.py の _vliw_masks() と同じ検査)
@@ -578,16 +578,16 @@ create vm-tmp MBQ allot  create vm-seen MBQ allot
 \ マスクの並び (テンプレートと n 個のスロット) の、立っているいちばん上のビットの位置 + 1
 : vm-bitlen ( dt ds n -- hi ) { dt ds n } dt bq-bitlen n 0 ?do ds i MBQ * + bq-bitlen max loop ;
 
-\ `.vliwlayout::<テンプレートのマスク>::<スロットのマスク>,...[::<番号>[::<束のビット数>]]` — fixed の
+\ `.vliw::slots::<テンプレートのマスク>::<スロットのマスク>,...[::<番号>[::<束のビット数>]]` — fixed の
 \ バンドルの欄の置き場所。番号 (1〜255) をつければ、その番号を書いた .epic の行に当たった束だけが使う形式
-\ (入れ子の束ではその段の .vliwsub のマスクの代わり)。番号 0 か省けば既定の形式。束のビット数 (1〜8192) を
-\ 書けば、その形式の束はそのビット数 (axx.py の vliwlayout() と同じ)
+\ (入れ子の束ではその段の nest= のマスクの代わり)。番号 0 か省けば既定の形式。束のビット数 (1〜8192) を
+\ 書けば、その形式の束はそのビット数 (axx.py の vliw_slots() と同じ)
 create vm-t MBQ allot  VLIW-MAXMASK MBQ * lazy vm-s
 create vm-tq QB allot  VLIW-MAXMASK QB * lazy vm-sq
 create lay-new LAYSZ allot  variable lay-nt  variable lay-put  variable lay-t
 : lay-push ( a -- ) lay-t @ lay-nt @ LAYSZ * + LAYSZ move  1 lay-nt +! ;
 : lay-what ( row -- a u ) 3 rf vliw-trim nip if s" .vliw::format" else s" .vliw::slots" then ;
-: exec-vliwlayout ( row -- ) { r }
+: exec-vliw-slots ( row -- ) { r }
   0 { num }  0 { bits }
   r 3 rf vliw-trim nip if
     r lay-what s" the number" r 3 rf 0 s" " vexpr if 2drop exit then drop { v }
@@ -629,10 +629,10 @@ create lay-new LAYSZ allot  variable lay-nt  variable lay-put  variable lay-t
   a c@ dup 97 >= swap 122 <= and 0= if false exit then
   true u 1 ?do a i + c@ { c } c 97 >= c 122 <= and c 48 >= c 57 <= and or c 95 = or 0= if drop false then loop ;
 
-\ `.vliwsub::<ビット数>::<命令のビット数>::<テンプレートのマスク>::<スロットのマスク>,...[::<関数>]`
+\ `.vliw::nest=1::<ビット数>::<命令のビット数>::<テンプレートのマスク>::<スロットのマスク>,...[::<関数>]`
 \ — var・pack のパケットの 1 スロットを `!!&` で結んだ命令の入れ子のバンドルとして組む
-\ (axx.py の vliwsub() と同じ)
-: vliwsub-impl ( row a u -- ) { r da du }
+\ (axx.py の vliw_nest() と同じ)
+: vliw-nest-impl ( row a u -- ) { r da du }
   r 4 rf vliw-trim nip 0= if
     mb-reset s"  error - " mb+ da du mb+ s"  needs bits=, insn= and slots=." mb+ mb-get diag-e exit
   then
@@ -658,19 +658,19 @@ create lay-new LAYSZ allot  variable lay-nt  variable lay-put  variable lay-t
   fa VG-FN vg fu move  fu VG-FNU vg !
   vm-tq VG-ST vg q!  vm-sq ns vmask-intern VG-SS vg ! ;
 : nest-name ( lv -- a u ) s" .vliw::nest=" rot n>s sconcat ;
-: exec-vliwsub ( row -- ) 1 nest-name vliwsub-impl ;
+: exec-vliw-nest ( row -- ) 1 nest-name vliw-nest-impl ;
 
-\ `.vliwreloc` の行の (位置, PC の基点, 関数) の綴り。欄が 1 つ (`.vliwreloc::word`) なら第 2 欄に入っている
-\ (axx.py の _vliwreloc_fields())
-: vliwreloc-fields ( row -- pa pu ba bu fa fu ) { r }
+\ `reloc=` の行の (位置, PC の基点, 関数) の綴り。欄が 1 つ (`.vliw::reloc::word`) なら第 2 欄に入っている
+\ (axx.py の _vliw_reloc_fields())
+: vliw-reloc-fields ( row -- pa pu ba bu fa fu ) { r }
   r 1 rf nip 0= if r 2 rf s" " s" " exit then
   r 1 rf r 2 rf r 3 rf ;
-\ `.vliwreloc::<位置>[::<PC の基点>[::<関数>]]` — 束の中のリロケーションの決め方。位置は word (欄の本当の
+\ `.vliw::reloc::<位置>[::<PC の基点>[::<関数>]]` — 束の中のリロケーションの決め方。位置は word (欄の本当の
 \ ワード位置) か式 (束の番地からのバイト。式の !!@ はスロットの番号)、PC の基点は bundle か offset (省けば
 \ word なら offset、式なら bundle)、関数は (型, スロットの番号) → 型。位置を省けば既定に戻す
-\ (axx.py の vliwreloc() と同じ)
-: exec-vliwreloc ( row -- ) { r }
-  r vliwreloc-fields vliw-trim { fa fu } vliw-trim { ba bu } vliw-trim { pa pu }
+\ (axx.py の vliw_reloc() と同じ)
+: exec-vliw-reloc ( row -- ) { r }
+  r vliw-reloc-fields vliw-trim { fa fu } vliw-trim { ba bu } vliw-trim { pa pu }
   pu 0= if false VG-HASR vg !  exit then
   pa pu s" word" str=ci { word }
   bu 0= if word else
@@ -686,12 +686,12 @@ create lay-new LAYSZ allot  variable lay-nt  variable lay-put  variable lay-t
   true VG-HASR vg !  word VG-RWORD vg !  pcoff VG-RPCOFF vg !
   word if s" " else pa pu intern then VG-RPOS vg cell+ ! VG-RPOS vg !
   fa fu intern VG-RFN vg cell+ ! VG-RFN vg ! ;
-\ `.vliwsub2` 〜 `.vliwsub255`: 段 lv の入れ子の宣言 (書き方は .vliwsub と同じ)。1 段目の欄で読んでから、段の
+\ `nest=2` 〜 `nest=255`: 段 lv の入れ子の宣言 (書き方は nest=1 と同じ)。1 段目の欄で読んでから、段の
 \ 宣言の表を写して段 lv を替え (同じ中身の表にまとめる)、1 段目の欄を元へ戻す
-create vsub-tmp SUBDSZ allot
-: exec-vliwsubn ( row lv -- ) { r lv }
-  vsub-tmp sub-save  false VG-HASS vg !
-  r lv nest-name vliwsub-impl
+create nest-tmp SUBDSZ allot
+: exec-vliw-nestn ( row lv -- ) { r lv }
+  nest-tmp sub-save  false VG-HASS vg !
+  r lv nest-name vliw-nest-impl
   VG-HASS vg @ if
     VG-NSUBD vg @ lv 1- max { nn }
     nn SUBDSZ * 1 max allocate throw { t }
@@ -701,4 +701,4 @@ create vsub-tmp SUBDSZ allot
     t nn SUBDSZ * vbytes-intern VG-SUBN vg !  nn VG-NSUBD vg !
     t free throw
   then
-  vsub-tmp sub-load ;
+  nest-tmp sub-load ;

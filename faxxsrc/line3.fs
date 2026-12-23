@@ -53,7 +53,7 @@ defer macro-reset-pass ( -- )
 : lstrip-sp ( a u -- a' u' ) begin dup 0> if over c@ 32 = else false then while 1 /string repeat ;
 : first-vliw? ( a u -- f ) lstrip-tab dup 0> if drop c@ vliw-sep? else 2drop false then ;
 : first-brk? ( a u -- f ) lstrip-tab dup 0> if drop c@ vliw-brk? else 2drop false then ;
-: first-sub? ( a u -- f ) lstrip-tab dup 0> if drop c@ VLIW-SUB-C = else 2drop false then ;
+: first-sub? ( a u -- f ) lstrip-tab dup 0> if drop c@ VLIW-NEST-C = else 2drop false then ;
 \ 束の先頭のスロットのディレクティブか (`.org 6 !! ad ...`。. で始まり、スロットの後ろに区切りが続く)
 : dir-slot? ( a u -- f )
   2dup lstrip-tab dup 0> if drop c@ 46 = else 2drop false then
@@ -209,7 +209,7 @@ defer lineassemble-rest ( la lu -- flag )
       report? if no-vliw-msg diag-e then
       false exit
     then
-    \ `.vliwsub` の無いパターンで `!!&` が続く行もエラー (axx.py の lineassemble() と同じ)
+    \ `nest=` の無いパターンで `!!&` が続く行もエラー (axx.py の lineassemble() と同じ)
     la idx + lu idx - lstrip-sp first-sub? if
       report? if s"  error - '!!&' joins the instructions of a nested bundle, but the pattern file has no .vliw::nest=1." diag-e then
       false exit

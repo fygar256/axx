@@ -89,13 +89,13 @@ SUB_OPEN = chr(0x1e)
 SUB_CLOSE = chr(0x1f)
 VLIW_SEP = chr(0x92)
 VLIW_STOP = chr(0x93)
-# `!!&`: 入れ子のバンドル（`.vliwsub`）の中の命令の区切り（caxx.c の VLIW_SUB_CHAR）。
-VLIW_SUB = chr(0x96)
+# `!!&`: 入れ子のバンドル（`nest=`）の中の命令の区切り（caxx.c の VLIW_NEST_CHAR）。
+VLIW_NEST = chr(0x96)
 # 書き方の誤った `!!&`（`!!&&`、`!!&(0)` など）。行を組む前にエラーにする（caxx.c の VLIW_BADSUB_CHAR）。
 VLIW_BADSUB = chr(0x97)
-# `.vliwlayout`・`.vliwsub` のスロットのマスクの数の上限（caxx.c の VLIW_MAXMASK。マスクは 256 ビットまで）。
+# `slots=`・`nest=` のスロットのマスクの数の上限（caxx.c の VLIW_MAXMASK。マスクは 256 ビットまで）。
 VLIW_MAXMASK = 256
-# 束のビット数の上限。`.vliw` の NOP と `.vliwlayout` のマスクは、数をそのまま書けばこの幅まで書ける。
+# 束のビット数の上限。`.vliw` の NOP と `slots=` のマスクは、数をそのまま書けばこの幅まで書ける。
 VLIW_MAXBITS = 8192
 # 長さを問わずそのまま読む数（16 進 `0x…` か 10 進）。式の整数（256 ビット）を超える NOP とマスクのため
 # （caxx.c の vliw_long_lit()）。後ろはカンマか欄の終わり。
@@ -354,12 +354,12 @@ def _pat_dir_line_invariant(i):
     if name == '.bits':
         return all(not f or StringUtils.upper(f) in ('BIG', 'LITTLE') or const(f)
                    for f in i[1:])
-    if name in ('.padding', '.vliw', '.vliwlayout'):
+    if name in ('.padding', '.vliw', '.vliw::slots'):
         return all(not f or const(f) for f in i[1:])
-    if name in _VLIWSUB_NAMES:
+    if name in _VLIW_NEST_NAMES:
         return (all(not f or const(f) for f in i[1:5])
                 and (len(i) < 6 or not i[5] or PatternMatcher._var_name_at(i[5].strip(), 0) == len(i[5].strip())))
-    if name == '.vliwreloc':
+    if name == '.vliw::reloc':
         # 位置の式は綴りのまま覚え、束ごとに評価する。
         return _vliw_pre_ok(i)
     if name == '.error':
@@ -378,24 +378,14 @@ def _pat_dir_line_invariant(i):
     return False
 
 
-# 入れ子のバンドルの宣言: `.vliwsub` が 1 段目、`.vliwsub2` 〜 `.vliwsub255` が 2 段目〜 255 段目
+# 入れ子のバンドルの宣言: `nest=1` が 1 段目、`nest=2` 〜 `nest=255` が 2 段目〜 255 段目
 # （caxx.c の VLIW_MAXLEVEL）。
-_VLIWSUB_NAMES = ('.vliwsub',) + tuple(f'.vliwsub{k}' for k in range(2, 256))
-
-def _vliw_dname(name):
-    """内部の VLIW の行の名前の、パターンファイルでの書き方（診断用。caxx.c の vliw_dname()）。"""
-    if name == '.vliwlayout':
-        return '.vliw::slots'
-    if name == '.vliwreloc':
-        return '.vliw::reloc'
-    if name[:8] == '.vliwsub':
-        return f'.vliw::nest={name[8:] or 1}'
-    return name
+_VLIW_NEST_NAMES = tuple(f'.vliw::nest={k}' for k in range(1, 256))
 
 
 _HOIST_FIELD_OF = {'.bits': 'bits', '.padding': 'padding', '.symbolc': 'symbolc',
-                   '.vliw': 'vliw', '.vliwlayout': 'vliw', '.vliwreloc': 'vliw'}
-_HOIST_FIELD_OF.update((n, 'vliw') for n in _VLIWSUB_NAMES)
+                   '.vliw': 'vliw', '.vliw::slots': 'vliw', '.vliw::reloc': 'vliw'}
+_HOIST_FIELD_OF.update((n, 'vliw') for n in _VLIW_NEST_NAMES)
 
 
 def _pat_hoist_scan(pat, isdir):
@@ -449,8 +439,8 @@ def _pat_hoist_scan(pat, isdir):
 _VLIW_NUM_RE = re.compile(r"^(?:0[xX][0-9a-fA-F]+(?![0-9a-fA-F])|[ \t\r\n\v\f0-9+\-*/%()<>|&^~,])*$")
 
 
-def _vliwreloc_fields(i):
-    """`.vliwreloc` の行の (位置, PC の基点, 関数) の綴り。欄が 1 つ（`.vliwreloc::word`）なら第 2 欄に入っている。"""
+def _vliw_reloc_fields(i):
+    """`reloc=` の行の (位置, PC の基点, 関数) の綴り。欄が 1 つ（`.vliw::reloc::word`）なら第 2 欄に入っている。"""
     f = [i[k] if k < len(i) and i[k] else '' for k in range(4)]
     if not f[1]:
         return f[2], '', ''
@@ -461,7 +451,7 @@ def _vliw_pre_ok(i):
     """VLIW の宣言の行を、位置によらずファイル全体に効かせてよいか（欄が定数で書かれているか）。
 
     数の欄は数字・16 進（0x…）・演算子・カンマ・空白だけ。`.vliw` の NOP は数か引用符の命令、組み方は
-    英字だけ。`.vliwsub` の関数は名前だけ。`.vliwreloc` の位置は何でも、PC の基点は英字だけ、関数は名前だけ。`.epic` の索引は `{` `}` `!!!!` も可、テンプレートの式は何でも、
+    英字だけ。`nest=` の関数は名前だけ。`reloc=` の位置は何でも、PC の基点は英字だけ、関数は名前だけ。`.epic` の索引は `{` `}` `!!!!` も可、テンプレートの式は何でも、
     並べ方は `sort` か数。caxx.c の vliw_pre_ok() と同じ。
     """
     name = i[0]
@@ -471,16 +461,16 @@ def _vliw_pre_ok(i):
         f4 = f[4].strip(' \t')
         return (all(num(f[k]) for k in (1, 2, 3)) and (f4[:1] == '"' or bool(num(f[4])))
                 and all('A' <= c <= 'Z' or 'a' <= c <= 'z' or c == ',' for c in f[5].strip(' \t')))
-    if name == '.vliwlayout':
+    if name == '.vliw::slots':
         return all(num(f[k]) for k in (1, 2, 3, 4))
-    if name in _VLIWSUB_NAMES:
+    if name in _VLIW_NEST_NAMES:
         fn = f[5].strip(' \t')
         return (all(num(f[k]) for k in (1, 2, 3, 4))
                 and (not fn or ('a' <= fn[0] <= 'z'
                                 and all('a' <= c <= 'z' or '0' <= c <= '9' or c == '_' for c in fn))))
-    if name == '.vliwreloc':
+    if name == '.vliw::reloc':
         # 位置の式は綴りのまま覚えて束ごとに評価するので何でもよい。PC の基点は英字だけ、関数は名前だけ。
-        _pos, base, fn = _vliwreloc_fields(i)
+        _pos, base, fn = _vliw_reloc_fields(i)
         fn = fn.strip(' \t')
         return (all('A' <= c <= 'Z' or 'a' <= c <= 'z' for c in base.strip(' \t'))
                 and (not fn or ('a' <= fn[0] <= 'z'
@@ -496,7 +486,7 @@ def _pat_dir_skip(_i):
 
 
 def _vliw_pre_rows(pat, isdir):
-    """VLIW の宣言（`.vliw`・`.vliwlayout`・`.vliwreloc`・`.vliwsub`〜・`.epic`）の行の並びと、定数でない宣言があるか。
+    """VLIW の宣言（`.vliw`・`.epic`）の行の並びと、定数でない宣言があるか。
 
     宣言は位置によらずファイル全体に効かせる（各行を組む前にファイルの順に処理し、照合の走査では飛ばす）。
     定数でない宣言（_vliw_pre_ok() が偽）があれば、`.setsym`・`.clearsym`・`.free` と一緒にファイルの順に
@@ -508,7 +498,7 @@ def _vliw_pre_rows(pat, isdir):
         if i is None or not isdir[r] or not i[0]:
             continue
         nm = i[0]
-        if (nm in ('.vliw', '.vliwlayout', '.vliwreloc') or nm in _VLIWSUB_NAMES
+        if (nm in ('.vliw', '.vliw::slots', '.vliw::reloc') or nm in _VLIW_NEST_NAMES
                 or (nm == '.epic' and len(i) > 1 and i[1] != '')):
             if not _vliw_pre_ok(i):
                 dyn = True
@@ -518,8 +508,8 @@ def _vliw_pre_rows(pat, isdir):
 
 # `.unordered` で使えないディレクティブ（位置の意味しか持たない）と、先に処理する設定もの。
 _UNORDERED_BANNED = ('.clearsym', '.clrcheck', '.clrenum', '.clrreloc', '.free')
-_UNORDERED_FIRST = ('.unordered', '.symbolc', '.bits', '.padding', '.vliw', '.vliwlayout',
-                    '.vliwreloc', '.passthru', '.eol', '.textmode') + _VLIWSUB_NAMES
+_UNORDERED_FIRST = ('.unordered', '.symbolc', '.bits', '.padding', '.vliw', '.vliw::slots',
+                    '.vliw::reloc', '.passthru', '.eol', '.textmode') + _VLIW_NEST_NAMES
 
 
 def _as_names(i):
@@ -529,8 +519,8 @@ def _as_names(i):
     return [t.strip() for t in dst.split(',') if t.strip()], src.strip()
 
 
-def _layout_num_text(f):
-    """`.vliwlayout` の番号の欄の、比べるための綴り（10 進 18 桁・16 進 15 桁までの数なら 10 進の値、ほかはそのまま）。
+def _format_num_text(f):
+    """`.vliw::slots` の行の番号の欄の、比べるための綴り（10 進 18 桁・16 進 15 桁までの数なら 10 進の値、ほかはそのまま）。
     caxx.c の unord_key() と同じ。"""
     t = f.strip(' \t')
     if re.fullmatch(r'0[xX][0-9a-fA-F]{1,15}', t):
@@ -553,12 +543,12 @@ def _unordered_key(i):
     if name == '.error':
         code = i[1].strip()
         return '.error ' + code, f"error code {code}"
-    if name == '.vliwlayout' and len(i) > 3 and _layout_num_text(i[3]) not in ('', '0'):
-        # 番号つきの `.vliwlayout` は番号ごとに別の定義（数で書いた番号は値で比べる）。
-        t = _layout_num_text(i[3])
-        return f'.vliwlayout {t}', f"'.vliw::format={t}'"
+    if name == '.vliw::slots' and len(i) > 3 and _format_num_text(i[3]) not in ('', '0'):
+        # `.vliw::format=` は番号ごとに別の定義（数で書いた番号は値で比べる）。
+        t = _format_num_text(i[3])
+        return f'.vliw::format={t}', f"'.vliw::format={t}'"
     if name in _UNORDERED_FIRST and name != '.unordered':
-        return name, f"'{_vliw_dname(name)}'"
+        return name, f"'{name}'"
     # `.epic` の行は表の項目なので、中身の違う行がいくつあってもよい。
     return None, None
 
@@ -1717,7 +1707,7 @@ class VLIWState:
     いる命令のバンドルの中の番号（0 起点、`!!#`）/ mode 'fixed'・'var'（埋めない）・'pack'（フェッチ
     パケットに詰める）/ noptext 埋める NOP をパターンで組むときの命令（空なら nop のバイト）/
     lowfirst スロット 0 を下位に置くか（命令のビット数を負に書いたとき）/ ltmask・lsmasks
-    `.vliwlayout` のテンプレートとスロットのマスク（無ければ None）/ sub `.vliwsub` の入れ子の
+    `slots=` のテンプレートとスロットのマスク（無ければ None）/ sub `nest=` の入れ子の
     バンドル (ビット数, 命令のビット数, テンプレートのマスク, スロットのマスク, 関数名) か None。
     slotset の項目は [索引の集合の並び, テンプレート, 途中の停止, 並べ方（None・'sort'・番号の並び）]。
     """
@@ -1738,14 +1728,14 @@ class VLIWState:
         self.lowfirst = False
         self.ltmask = None
         self.lsmasks = None
-        # 番号のない `.vliwlayout` の束のビット数（0 なら `.vliw` のビット数）と、番号つきの `.vliwlayout`
+        # `slots=` の束のビット数（0 なら `.vliw` のビット数）と、`.vliw::format=`
         # 番号 → (テンプレートのマスク, スロットのマスクの並び, 束のビット数（0 なら既定）)。`.epic` の番号が選ぶ。
         self.lbits = 0
-        self.layouts = {}
+        self.formats = {}
         self.sub = None
-        # 2 段目より深い入れ子のバンドルの宣言（`.vliwsub2` 〜 `.vliwsub255`）。段 → sub と同じ形。
+        # 2 段目より深い入れ子のバンドルの宣言（`nest=2` 〜 `nest=255`）。段 → sub と同じ形。
         self.subn = {}
-        # `.vliwreloc` の束の中のリロケーションの決め方 (位置, PC の基点, 関数名) か None（既定の決め方）。
+        # `reloc=` の束の中のリロケーションの決め方 (位置, PC の基点, 関数名) か None（既定の決め方）。
         # 位置は 'word'（欄のワード位置）か式の綴り、PC の基点は 'bundle' か 'offset'。
         self.reloc = None
         # `!!@`: いま組んでいる命令の、並べ替えた後の位置（並べ方が決まるまでは書いた順の番号）。
@@ -1790,7 +1780,7 @@ class VLIWState:
         return (self.bits, self.instbits, self.templatebits, self.flag,
                 list(self.nop), list(self.slotset) if slotset else None,
                 self.mode, self.noptext, self.lowfirst, self.ltmask, self.lsmasks, self.sub,
-                dict(self.subn), self.nopv, self.reloc, self.lbits, dict(self.layouts))
+                dict(self.subn), self.nopv, self.reloc, self.lbits, dict(self.formats))
 
     def load(self, snap):
         """save() で写した宣言の部分を戻す。"""
@@ -1803,7 +1793,7 @@ class VLIWState:
         self.nopv = snap[13]
         self.reloc = snap[14]
         self.lbits = snap[15]
-        self.layouts = dict(snap[16])
+        self.formats = dict(snap[16])
 
     def sub_decl(self, level):
         """段 level の入れ子のバンドルの宣言（無ければ None）。"""
@@ -1815,13 +1805,13 @@ class VLIWState:
 
     def has_template(self):
         """テンプレートがあるか（`.epic` の表を引くか）。"""
-        return self.templatebits != 0 or bool(self.ltmask) or bool(self.layouts)
+        return self.templatebits != 0 or bool(self.ltmask) or bool(self.formats)
 
-    def layout(self, num):
+    def format(self, num):
         """`.epic` の番号 num の束の形式 (テンプレートのマスク, スロットのマスクの並び, 束のビット数)。
-        0 は番号のない `.vliwlayout`（無ければ None）、宣言の無い番号も None。"""
+        0 は `slots=`（無ければ None）、宣言の無い番号も None。"""
         if num:
-            return self.layouts.get(num)
+            return self.formats.get(num)
         return None if self.lsmasks is None else (self.ltmask, self.lsmasks, self.lbits)
 
 
@@ -1832,7 +1822,7 @@ def _vliw_long(text, k=0):
 
 
 def _vliw_deposit(mask, v):
-    """値 v を mask の立っているビットへ下から順に詰める（`.vliwlayout`・`.vliwsub`）。"""
+    """値 v を mask の立っているビットへ下から順に詰める（`slots=`・`nest=`）。"""
     out = 0
     while mask:
         low = mask & -mask
@@ -2097,7 +2087,7 @@ class ElfState:
         self.var_to_label: dict = {}
         self.capturing_var: str | None = None
         self.insn_reloc_hint: dict = {}
-        # 入れ子のバンドル（`.vliwsub`）の語の中の型の欄。(語のワード位置, ラベル, 型, 加数,
+        # 入れ子のバンドル（`nest=`）の語の中の型の欄。(語のワード位置, ラベル, 型, 加数,
         # (語の中のマスク, 0, シフト, 補正), 語のバイト数)。行ごとに空にする。
         self.sub_fields: list = []
 
@@ -2155,7 +2145,7 @@ class AssemblerState:
         # 今の番地で定義したばかりのラベル（`.vliw` の pack で埋めたとき、埋めた後ろへ移す）。
         self.vliw_pend = []
         self.vliw_pend_at = None
-        # 入れ子のバンドル（`.vliwsub`）の中の命令を組んでいるか（索引を持つ行だけを試す）。
+        # 入れ子のバンドル（`nest=`）の中の命令を組んでいるか（索引を持つ行だけを試す）。
         self._in_sub = False
         self.pc_instr_start = 0
         self.pc_instr_end = 0
@@ -2640,7 +2630,7 @@ class StringUtils:
         """
         code, cut, _ = StringUtils._scan_comment_asm(l)
         c = code.rstrip(' \t\n\r')
-        if c.endswith((VLIW_SEP, VLIW_SUB)) or (next_lead and c and not c.endswith(VLIW_STOP)):
+        if c.endswith((VLIW_SEP, VLIW_NEST)) or (next_lead and c and not c.endswith(VLIW_STOP)):
             return l[:cut]
         return None
 
@@ -2712,7 +2702,7 @@ class StringUtils:
             elif l.startswith('!!&', i):
                 # `!!&` が 1 段目、`!!&(n)` が n 段目。段の数だけ印を並べる（caxx.c と同じ）。
                 lv, j = StringUtils.sub_level(l, i + 3)
-                out.append(VLIW_SUB * lv if lv else VLIW_BADSUB)
+                out.append(VLIW_NEST * lv if lv else VLIW_BADSUB)
                 i = j
                 continue
             elif l.startswith('!!', i):
@@ -2729,7 +2719,7 @@ class StringUtils:
     def get_param_to_spc(s, idx):
         """空白か VLIW スロット境界まで読む。返り値は (読んだ文字, 次の位置)。"""
         idx = j = StringUtils.skipspc(s, idx)
-        while j < len(s) and s[j] not in (' ', VLIW_SEP, VLIW_STOP, VLIW_SUB):
+        while j < len(s) and s[j] not in (' ', VLIW_SEP, VLIW_STOP, VLIW_NEST):
             j += 1
         return s[idx:j], j
 
@@ -2737,7 +2727,7 @@ class StringUtils:
     def get_param_to_eon(s, idx):
         """VLIW スロット境界（入れ子のバンドルの `!!&` も）まで読む（空白も含める）。"""
         idx = j = StringUtils.skipspc(s, idx)
-        while j < len(s) and s[j] not in (VLIW_SEP, VLIW_STOP, VLIW_SUB):
+        while j < len(s) and s[j] not in (VLIW_SEP, VLIW_STOP, VLIW_NEST):
             j += 1
         return s[idx:j], j
 
@@ -5121,7 +5111,7 @@ class DirectiveProcessor:
         return True
 
     def _vliw_masks(self, what, tf, sf, width):
-        """`.vliwlayout`・`.vliwsub` のテンプレートのマスクとスロットのマスクの並びを読む。
+        """`slots=`・`nest=` のテンプレートのマスクとスロットのマスクの並びを読む。
 
         どのスロットのマスクも 1〜width ビットを立て（立てたビットの数がそのスロットの命令の幅）、
         マスクどうし（テンプレートとも）は重ならないこと。
@@ -5180,15 +5170,15 @@ class DirectiveProcessor:
             seen |= m
         return tm, sms
 
-    def vliwlayout(self, i):
-        """`.vliwlayout::<テンプレートのマスク>::<スロットのマスク>,...[::<番号>[::<束のビット数>]]` — fixed の
+    def vliw_slots(self, i):
+        """`.vliw::slots::<テンプレートのマスク>::<スロットのマスク>,...[::<番号>[::<束のビット数>]]` — fixed の
         バンドルの欄の置き場所。
 
         テンプレートの値をテンプレートのマスクの、スロット k の命令をスロット k のマスクの立っている
         ビットへ下から詰める。番号（1〜255）をつければ、その番号を書いた `.epic` の行に当たった束だけが
-        使う形式（入れ子の束ではその段の `.vliwsub` のマスクの代わり）。番号 0 か省けば既定の形式。
+        使う形式（入れ子の束ではその段の `nest=` のマスクの代わり）。番号 0 か省けば既定の形式。
         束のビット数（1〜8192）を書けば、その形式の束はそのビット数（省けば `.vliw` のビット数）。
-        caxx.c の dir_vliwlayout() と同じ。
+        caxx.c の dir_vliw_slots() と同じ。
         """
         st = self.state
         num = bits = 0
@@ -5221,21 +5211,21 @@ class DirectiveProcessor:
             st.diag(f" error - {what}: a mask has bits beyond the bundle bits.", set_error=True)
             return True
         if num:
-            st.vliw.layouts[num] = (r[0], tuple(r[1]), bits)
+            st.vliw.formats[num] = (r[0], tuple(r[1]), bits)
         else:
             st.vliw.ltmask, st.vliw.lsmasks, st.vliw.lbits = r[0], r[1], bits
         return True
 
-    def vliwreloc(self, i):
-        """`.vliwreloc::<位置>[::<PC の基点>[::<関数>]]` — 束の中のリロケーションの決め方。
+    def vliw_reloc(self, i):
+        """`.vliw::reloc::<位置>[::<PC の基点>[::<関数>]]` — 束の中のリロケーションの決め方。
 
         位置は `word`（欄の本当のワード位置。スロットがバンドルのワードにそろうときだけ）か式（束の番地からの
         バイト。式の `!!@` は欄のあるスロットの番号）。PC の基点は `bundle`（束の頭）か `offset`（r_offset）で、
         省けば `word` なら offset、式なら bundle。関数は (型, スロットの番号) → 型。位置を省けば既定の
-        決め方に戻す。式は綴りのまま覚えて束ごとに評価する。caxx.c の dir_vliwreloc() と同じ。
+        決め方に戻す。式は綴りのまま覚えて束ごとに評価する。caxx.c の dir_vliw_reloc() と同じ。
         """
         st = self.state
-        pos, base, fn = _vliwreloc_fields(i)
+        pos, base, fn = _vliw_reloc_fields(i)
         base0 = base.strip(' \t')
         pos, base, fn = pos.strip(' \t'), base0.lower(), fn.strip(' \t')
         if not pos:
@@ -5251,16 +5241,16 @@ class DirectiveProcessor:
         st.vliw.reloc = ('word' if word else pos, base or ('offset' if word else 'bundle'), fn)
         return True
 
-    def vliwsub(self, i):
-        """`.vliwsub::<ビット数>::<命令のビット数>::<テンプレートのマスク>::<スロットのマスク>,...[::<関数>]`
+    def vliw_nest(self, i):
+        """`.vliw::nest=1::<ビット数>::<命令のビット数>::<テンプレートのマスク>::<スロットのマスク>,...[::<関数>]`
         — var・pack のパケットの 1 スロットを `!!&` で結んだ命令の入れ子のバンドルとして組む。
 
-        `.vliwsub2` 〜 `.vliwsub255` は 2 段目〜 255 段目（`!!&&` 〜）の入れ子の宣言（書き方は同じ）。
-        関数を書けば、組んだ値を (値, !!#, !!!) で渡し、返った語の並びを出す。caxx.c の dir_vliwsub() と同じ。
+        `nest=2` 〜 `nest=255` は 2 段目〜 255 段目（`!!&&` 〜）の入れ子の宣言（書き方は同じ）。
+        関数を書けば、組んだ値を (値, !!#, !!!) で渡し、返った語の並びを出す。caxx.c の dir_vliw_nest() と同じ。
         """
         st = self.state
-        level = int(i[0][8:]) if len(i[0]) > 8 else 1
-        name = _vliw_dname(i[0])
+        name = i[0]
+        level = int(name.partition('=')[2])
         if len(i) < 5 or not i[4].strip(' \t'):
             st.diag(f" error - {name} needs bits=, insn= and slots=.",
                     set_error=True)
@@ -5374,7 +5364,7 @@ class DirectiveProcessor:
                                     "different slot (0 to the number of instructions - 1).",
                                     set_error=True)
                     return False
-        # 第 4 欄: 束の形式の番号（番号つきの `.vliwlayout`。0 か省けば既定の形式）。
+        # 第 4 欄: 束の形式の番号（`.vliw::format=`。0 か省けば既定の形式）。
         num = 0
         f4 = i[4].strip(' \t') if len(i) > 4 else ''
         if f4:
@@ -6343,7 +6333,7 @@ class DirectiveProcessor:
 _PAT_DIRECTIVE_HANDLERS = {
     '.setsym': 'set_symbol', '.clearsym': 'clear_symbol', '.padding': 'paddingp',
     '.bits': 'bits', '.symbolc': 'symbolc', '.vliw': 'vliwp',
-    '.vliwlayout': 'vliwlayout', '.vliwreloc': 'vliwreloc',
+    '.vliw::slots': 'vliw_slots', '.vliw::reloc': 'vliw_reloc',
     '.check': 'check_processing', '.clrcheck': 'clrcheck_processing',
     '.reloc': 'reloc_processing', '.clrreloc': 'clrreloc_processing',
     '.map': 'map_processing', '.free': 'free_processing',
@@ -6360,7 +6350,7 @@ _ELF_DECLS = ('.elf', '.elftype', '.elfmachine', '.elfclass', '.elfrela', '.elfw
               '.elfrinfo', '.elfunit', '.elflink', '.elfgroup', '.elfcfi', '.elfcfiinit',
               '.elfcfireg', '.elfunaligned')
 _PAT_DIRECTIVE_HANDLERS.update((n, n[1:] + '_processing') for n in _ELF_DECLS)
-_PAT_DIRECTIVE_HANDLERS.update((n, 'vliwsub') for n in _VLIWSUB_NAMES)
+_PAT_DIRECTIVE_HANDLERS.update((n, 'vliw_nest') for n in _VLIW_NEST_NAMES)
 _PAT_DIRECTIVES = frozenset(_PAT_DIRECTIVE_HANDLERS)
 
 _CONST_SETSYM_RE = re.compile(r"^[\s0-9+\-*/%()<>|&^~]+$|^\s*0[xX][0-9a-fA-F]+\s*$")
@@ -6385,7 +6375,9 @@ _ELF_INTERNAL = frozenset((
     '.elfmachine', '.elfclass', '.elfrela', '.elfwidth', '.elfextern', '.elfdwarf', '.elfheader',
     '.elfpcguess', '.elfrelax', '.elfbuiltin', '.elfrinfo', '.elfunit', '.elffield', '.elfanchor',
     '.elfresolve', '.elfextra', '.elfdiff', '.elfencode', '.elfunaligned', '.elflink',
-    '.elfcfiinit', '.elfcfireg', '.vliwlayout', '.vliwreloc') + _VLIWSUB_NAMES)
+    '.elfcfiinit', '.elfcfireg',
+    # いまは `.vliw` の `slots=`・`format=`・`reloc=`・`nest=` で書く、古い宣言の名前
+    '.vliwlayout', '.vliwreloc', '.vliwsub') + tuple(f'.vliwsub{k}' for k in range(2, 256)))
 
 
 def _elf_attrs(fields):
@@ -6429,8 +6421,8 @@ _VLIW_MAIN_KEYS = ('bits', 'insn', 'template', 'side', 'nop', 'mode', 'first', '
 
 
 def _vliw_expand_row(row):
-    """`.vliw::<名前>=<値> ...` を、束の大きさ（`.vliw`）・欄（`.vliwlayout`）・入れ子（`.vliwsub`〜）・
-    リロケーション（`.vliwreloc`）の内部の行に開く。
+    """`.vliw::<名前>=<値> ...` を、束の大きさ（`.vliw`）・欄（`slots=`）・入れ子（`nest=1`〜）・
+    リロケーション（`reloc=`）の内部の行に開く。
 
     `nest=` があれば入れ子の形、`format=` があれば番号つきの形式。知らない性質は `.elf` の行に残し、
     elf_processing() が誤りにする。caxx.c の vliw_expand_row()、faxx の xv-vliw と同じ規則である。
@@ -6455,19 +6447,19 @@ def _vliw_expand_row(row):
             put('.elf', '.vliw', tok)
     if 'nest' in g:
         if lv:
-            put('.vliwsub' if lv == '1' else '.vliwsub' + lv, g.get('bits', ''), g.get('insn', ''),
+            put('.vliw::nest=' + lv, g.get('bits', ''), g.get('insn', ''),
                 g.get('template', '0'), g.get('slots', ''), g.get('func', ''))
         return out
     if 'format' in g:
-        put('.vliwlayout', g.get('template', '0'), g.get('slots', ''), g['format'], g.get('bits', ''))
+        put('.vliw::slots', g.get('template', '0'), g.get('slots', ''), g['format'], g.get('bits', ''))
         return out
     if not attrs or any(k in g for k in ('bits', 'insn', 'nop', 'mode', 'first', 'side')) or ('template' in g and 'slots' not in g):
         put('.vliw', g.get('bits', ''), g.get('insn', ''), '0' if 'slots' in g else g.get('template', '0'),
             g.get('nop', '0'), ','.join((g.get('mode', 'fixed'), g.get('first', 'high'), g.get('side', 'right'))))
     if 'slots' in g:
-        put('.vliwlayout', g.get('template', '0'), g['slots'])
+        put('.vliw::slots', g.get('template', '0'), g['slots'])
     if 'reloc' in g:
-        put('.vliwreloc', g['reloc'], g.get('pc', ''), g.get('reltype', ''))
+        put('.vliw::reloc', g['reloc'], g.get('pc', ''), g.get('reltype', ''))
     return out
 
 
@@ -10045,7 +10037,7 @@ class VLIWProcessor:
                     idx += 1
                 peek = line[idx:].lstrip()
                 # 空のスロット（`ad!!`、`ad!! !!!!`）はエラー。
-                if peek[:1] in ('', VLIW_SEP, VLIW_STOP, VLIW_SUB):
+                if peek[:1] in ('', VLIW_SEP, VLIW_STOP, VLIW_NEST):
                     st.diag(_VLIW_EMPTY_SLOT_MSG, set_error=True)
                     return False
                 if peek.startswith('.'):
@@ -10063,7 +10055,7 @@ class VLIWProcessor:
                 objs.append(objl)
                 idxlst.append(idxs)
                 opv.append(self._opsnap())
-            elif c == VLIW_SUB:
+            elif c == VLIW_NEST:
                 st.diag(_VLIW_NO_SUB_MSG, set_error=True)
                 return False
             else:
@@ -10130,8 +10122,8 @@ class VLIWProcessor:
         if k is None:
             st.diag(" error - No vliw instruction-set defined.", set_error=True)
             return False
-        # 束の形式: 当たった `.epic` の番号の `.vliwlayout`（0 なら番号のない `.vliwlayout`、無ければ `.vliw` の並び）。
-        lay = vl.layout(k[4])
+        # 束の形式: 当たった `.epic` の番号の `.vliw::format=`（0 なら `slots=`、無ければ `.vliw` の並び）。
+        lay = vl.format(k[4])
         if k[4] and lay is None:
             st.diag(f" error - VLIW: no .vliw::format={k[4]}.", set_error=True)
             return False
@@ -10140,8 +10132,8 @@ class VLIWProcessor:
             st.diag(" error - .vliw::slots: a mask has bits beyond the bundle bits.", set_error=True)
             return False
         x = self._epic_template(k, opv)
-        layout = lay is not None
-        if layout:
+        has_fmt = lay is not None
+        if has_fmt:
             ltmask, lsmasks = lay[0], lay[1]
             tbits = bin(ltmask).count('1')
             if lay[2]:
@@ -10151,13 +10143,13 @@ class VLIWProcessor:
         u = st.bts
         little = st.endian == 'little'
         ibyte = _vw(vl.instbits, u)
-        noi = len(lsmasks) if layout else (vbits - tbits) // vl.instbits
-        if layout and any(bin(m).count('1') > vl.instbits for m in lsmasks):
+        noi = len(lsmasks) if has_fmt else (vbits - tbits) // vl.instbits
+        if has_fmt and any(bin(m).count('1') > vl.instbits for m in lsmasks):
             st.diag(f" error - .vliw::slots: a slot mask must have 1 to {vl.instbits} bits set "
                     f"(the instruction bits).", set_error=True)
             return False
-        # `.vliwlayout` のスロット k の幅はマスクの立っているビットの数、バイト数は (幅 + 7) ÷ 8。
-        widths = [bin(m).count('1') for m in lsmasks] if layout else [vl.instbits] * max(noi, 0)
+        # `slots=` のスロット k の幅はマスクの立っているビットの数、バイト数は (幅 + 7) ÷ 8。
+        widths = [bin(m).count('1') for m in lsmasks] if has_fmt else [vl.instbits] * max(noi, 0)
         sizes = [_vw(wd, u) for wd in widths]
         offs = list(itertools.accumulate([0] + sizes))
         # 並べ方（`.epic` の第 3 欄）: k 番目に置く命令。2 スロット以上の命令はまとまりで動く。
@@ -10173,13 +10165,13 @@ class VLIWProcessor:
                     f"(insn={vl.instbits}).", set_error=True)
             return False
         values = [m for j in objs for m in j]
-        target_len = offs[-1] if layout else ibyte * noi
+        target_len = offs[-1] if has_fmt else ibyte * noi
         if len(values) > target_len:
             # 入りきらない命令は黙って落とさずにエラー（caxx.c と同じ）。
             st.diag(f" error - VLIW: the packet's instructions take {len(values)} "
                     f"byte(s) but its slots hold only {target_len}.", set_error=True)
             values = values[:target_len]
-        elif layout:
+        elif has_fmt:
             # 命令はスロットの境目で始まり境目で終わる（幅の違うスロットのため）。
             end = 0
             for o in objs:
@@ -10202,19 +10194,19 @@ class VLIWProcessor:
             values += pad + vl.nopw(rem, u, little)
         if (st.elf.objfile and st.relax.pas == 2
                 and (any(r[2] >= 0 for r in st.elf.label_refs_seen) or st.elf.sub_fields)):
-            # リロケーションの位置は `.vliwreloc` の決め方（_vbundle()）。宣言が無ければ、スロットがソースの順に
+            # リロケーションの位置は `reloc=` の決め方（_vbundle()）。宣言が無ければ、スロットがソースの順に
             # バイト単位で並ぶ形（テンプレートが無く、命令のビット数がワードの倍数で、バンドルに余りが無く、
             # スロット 0 が上位ならビッグエンディアン、下位ならリトルエンディアン）は欄のワード位置、ほかの形
-            # （`.vliwlayout` の束も）は IA-64 の psABI と同じくバンドルの番地＋スロットの番号で、PC 相対の欄は
+            # （`slots=` の束も）は IA-64 の psABI と同じくバンドルの番地＋スロットの番号で、PC 相対の欄は
             # バンドルの頭から数える（caxx.c の vliwprocess() と同じ）。
-            if layout:
+            if has_fmt:
                 masks = list(lsmasks)
             else:
                 masks = [((1 << vl.instbits) - 1)
                          << (vl.instbits * (j if vl.lowfirst else noi - 1 - j) + max(vl.templatebits, 0))
                          for j in range(noi)]
             vb = self._vbundle(offs[:-1], sizes, masks, widths, _vw(vbits, u),
-                               not layout and vl.templatebits == 0 and vl.instbits % u == 0
+                               not has_fmt and vl.templatebits == 0 and vl.instbits % u == 0
                                and vbits == noi * vl.instbits and little == vl.lowfirst)
             if vb is not None:
                 st.elf.vliw_bundle = vb
@@ -10225,7 +10217,7 @@ class VLIWProcessor:
         order = 'little' if st.endian == 'little' else 'big'
         r = 0
         for j in range(noi):
-            if layout:
+            if has_fmt:
                 vv = _w2i(values[offs[j]:offs[j + 1]], sizes[j], u, little) & ((1 << widths[j]) - 1)
                 r |= _vliw_deposit(lsmasks[j], vv)
                 continue
@@ -10235,7 +10227,7 @@ class VLIWProcessor:
             else:
                 r = (r << vl.instbits) | vv
         r &= (1 << vbits) - 1
-        if layout:
+        if has_fmt:
             res = r | _vliw_deposit(ltmask, templ)
         else:
             res = r | (templ << (vbits - tbits)) if vl.templatebits < 0 else (r << vl.templatebits) | templ
@@ -10253,7 +10245,7 @@ class VLIWProcessor:
         """束のリロケーションの位置の決め方（_VBundle）を作る（caxx.c の vliw_bundle_new() と同じ）。
 
         offs・sizes はスロット k の命令のワードの頭と数、masks・widths はバンドルの値の中のスロット k の
-        ビットとその幅、nb はバンドルのワード数。`.vliwreloc` が無ければ auto_word なら欄のワード位置、
+        ビットとその幅、nb はバンドルのワード数。`reloc=` が無ければ auto_word なら欄のワード位置、
         偽ならバンドルの番地＋スロットの番号（PC 相対はバンドルの頭から）。宣言の位置が式なら、スロットごとに
         `!!@`（と `!!#`）をスロットの番号にして評価する。作れなければ診断を出して None。
         """
@@ -10360,7 +10352,7 @@ class VLIWProcessor:
 
         `.vliw` の NOP の欄が命令なら、それを `!!#` = first, first+1, ...、`!!!` = total で
         パターンから組む。組めないか 1 スロットの長さと違えば None。sizes があれば k 番目の NOP の
-        長さ（`.vliwlayout` のスロットのバイト数。NOP のバイトはその長さだけ）。
+        長さ（`slots=` のスロットのバイト数。NOP のバイトはその長さだけ）。
         """
         st = self.state
         vl = st.vliw
@@ -10450,7 +10442,7 @@ class VLIWProcessor:
             self._remap_refs(lambda w, n=len(tpl): w + n)
         if (vl.reloc is not None and st.elf.objfile and st.relax.pas == 2
                 and (any(r[2] >= 0 for r in st.elf.label_refs_seen) or st.elf.sub_fields)):
-            # `.vliwreloc` の決め方: スロットは命令（並べ替えた後の順）、バンドルは書き出すワードの並び。
+            # `reloc=` の決め方: スロットは命令（並べ替えた後の順）、バンドルは書き出すワードの並び。
             o = len(tpl) if tpl and vl.templatebits < 0 else 0
             offs, sizes = [], []
             for ob in objs:
@@ -10665,7 +10657,7 @@ class AssemblyDirectiveProcessor:
         rest = text[idx:].strip(' \t')
         if not rest:
             return False
-        rest = re.sub(VLIW_SUB + '+', lambda m: _sub_sep_text(len(m.group(0))), rest)
+        rest = re.sub(VLIW_NEST + '+', lambda m: _sub_sep_text(len(m.group(0))), rest)
         rest = rest.replace(VLIW_STOP, '!!!!').replace(VLIW_SEP, '!!')
         self.state.diag(f" error - {name}: unexpected text after the argument: {rest!r}.",
                         set_error=True)
@@ -12840,7 +12832,7 @@ class _LineRelocs:
     def _vdelta(self, w, quiet=False):
         """出力ワード w の欄のリロケーションの位置の、行（束）の頭からのバイト（caxx.c の vb_delta()）。
 
-        束の中では `.vliwreloc` の決め方（_VBundle）で、`word` は欄の本当のワード位置、式はスロットの値。
+        束の中では `reloc=` の決め方（_VBundle）で、`word` は欄の本当のワード位置、式はスロットの値。
         `word` でスロットがバンドルのワードにそろわなければ診断を出して（quiet なら出さずに）ワード位置のまま。
         """
         vb = self.vb
@@ -12864,7 +12856,7 @@ class _LineRelocs:
     def _pcw(self, w):
         """出力ワード w の欄の PC 相対の基点（リンカが引く位置）の、行（束）の頭からのワード数。
 
-        ふつうの行と `.vliwreloc` の PC の基点 offset はリロケーションの位置（バイトはワードに切り捨て）、
+        ふつうの行と `reloc=` の PC の基点 offset はリロケーションの位置（バイトはワードに切り捨て）、
         bundle は束の頭で 0。
         """
         vb = self.vb
@@ -12879,7 +12871,7 @@ class _LineRelocs:
     def _put(self, off, sym, rtype, addend, nbytes, fmask=0, w=None, wmask=None):
         """リロケーションを 1 つ積む。
 
-        w は欄の（最初の）ワード位置。束の中なら `.vliwreloc` の関数で型を (型, スロットの番号) から選び、
+        w は欄の（最初の）ワード位置。束の中なら `reloc=` の関数で型を (型, スロットの番号) から選び、
         位置が式の束の REL では、wmask（欄の窓の中のマスク）があれば書き戻しの在りか（_Nest）を持たせる
         （fmask が _Nest なら、その入れ子の語をスロットの中に置いたもの）。caxx.c の elf_put_reloc() と同じ。
         """
@@ -13043,7 +13035,7 @@ class _LineRelocs:
                 if _prt is None:
                     self._no_pcrel_type(num_bytes, _pl)
                 else:
-                    # 加数の基点はリンカが引く位置（束の中は `.vliwreloc` の PC の基点）。
+                    # 加数の基点はリンカが引く位置（束の中は `reloc=` の PC の基点）。
                     _pwo = self._word_off(0) + self._pcw(first_widx)
                     if mach['is_rela']:
                         self._zero(first_widx, num_words)
@@ -13115,7 +13107,7 @@ class _LineRelocs:
         # PC 相対の型の欄の値は、パターンが `$$`（行・バンドルの頭。objl の 0 番目）から
         # 数えたもの。欄が頭に無い（`.elffield` のオフセット、バンドルの 2 つ目以降の
         # スロット）ときは、リンカが引く位置との差を加数に足す（caxx.c の lineassemble()）。
-        # 束の中では `.vliwreloc` の PC の基点から（bundle ならリンカもバンドルの頭から数えるので差は無い）。
+        # 束の中では `reloc=` の PC の基点から（bundle ならリンカもバンドルの頭から数えるので差は無い）。
         _pcd = self._pcw(_fw) * self.scale if rtype in self.pc_rel else 0
         # `.elfresolve`: 同じセクションの局所ラベルへの PC 相対の欄は、リンカが書く値
         # （ラベル + 加数 + 補正 − 位置）をシフトしてマスクへ詰め、リロケーションは
@@ -13294,7 +13286,7 @@ class _LineRelocs:
 
         # 加数はワードで求めてから単位（.elf::unit）に直す。
         if rtype in self.pc_rel:
-            # 束の中では PC は `.vliwreloc` の PC の基点（bundle ならバンドルの頭。リンカもそこから数える）。
+            # 束の中では PC は `reloc=` の PC の基点（bundle ならバンドルの頭。リンカもそこから数える）。
             _P_at = st.pc + self._pcw(first_widx)
             _P_adj = self.asm.label_manager._section_relative_offset(st.current_section, _P_at)
             _P_w = _P_adj if _P_adj is not None else _P_at
@@ -13429,7 +13421,7 @@ class Assembler:
         """idx から始まるスロットが `!!&` で結んだ入れ子のバンドルか。"""
         j = idx
         while j < len(line) and line[j] not in (VLIW_SEP, VLIW_STOP):
-            if line[j] == VLIW_SUB:
+            if line[j] == VLIW_NEST:
                 return True
             j += 1
         return False
@@ -13452,7 +13444,7 @@ class Assembler:
             st.symbols = dict(st.patsymbols)
 
     def lineassemble_slot(self, line, idx):
-        """1 スロットを組む。`.vliwsub` があり、スロットが `!!&` で結んだ命令なら入れ子のバンドル。
+        """1 スロットを組む。`nest=` があり、スロットが `!!&` で結んだ命令なら入れ子のバンドル。
 
         スロットの頭でディレクティブの状態を行の頭と同じに戻す（_line_dir_reset()）。
         """
@@ -13467,7 +13459,7 @@ class Assembler:
         n = 1
         j = idx
         while j < len(line) and line[j] not in (VLIW_SEP, VLIW_STOP):
-            if line[j] == VLIW_SUB:
+            if line[j] == VLIW_NEST:
                 r = self._sub_run(line, j)
                 if r < level:
                     break
@@ -13482,7 +13474,7 @@ class Assembler:
     def _sub_run(line, j):
         """j から続く入れ子の区切りの印の数（`!!&` なら 1、`!!&&` なら 2 …）。"""
         k = j
-        while k < len(line) and line[k] == VLIW_SUB:
+        while k < len(line) and line[k] == VLIW_NEST:
             k += 1
         return k - j
 
@@ -13496,7 +13488,7 @@ class Assembler:
         deeper = False
         j = idx
         while j < len(line) and line[j] not in (VLIW_SEP, VLIW_STOP):
-            if line[j] == VLIW_SUB:
+            if line[j] == VLIW_NEST:
                 r = self._sub_run(line, j)
                 if r < level:
                     break
@@ -13529,7 +13521,7 @@ class Assembler:
         try:
             while True:
                 j = StringUtils.skipspc(line, idx)
-                if j >= len(line) or line[j] in (VLIW_SEP, VLIW_STOP, VLIW_SUB):
+                if j >= len(line) or line[j] in (VLIW_SEP, VLIW_STOP, VLIW_NEST):
                     st.diag(_VLIW_EMPTY_SLOT_MSG, set_error=True)
                     return False, objs, idxlst, opv, j
                 # 入れ子の命令のディレクティブ（`ad !!& .org 6`）は、組む（実行する）前にエラー。
@@ -13587,7 +13579,7 @@ class Assembler:
             vl.used_at.discard(level)
 
     def _subbundle_body(self, line, idx, level):
-        """段 level の区切りで結んだ命令を、その段の `.vliwsub` の入れ子のバンドルとして 1 語に組む
+        """段 level の区切りで結んだ命令を、その段の `nest=` の入れ子のバンドルとして 1 語に組む
         （caxx.c の subbundle()）。
 
         命令は索引（第 4 欄）を持つパターン行だけで組み（深い段の入れ子は索引 0 の 1 つの命令）、
@@ -13636,10 +13628,10 @@ class Assembler:
                 # 副命令の error_patterns が成り立った（診断を出して語が空）なら、重ねて出さない。
                 if st.had_error and any(not o for o in objs):
                     return 0, [], False, idx
-                # 当たった `.epic` の番号の `.vliwlayout` のマスクを、この段の `.vliwsub` のマスクの代わりに使う
+                # 当たった `.epic` の番号の `.vliw::format=` のマスクを、この段の `nest=` のマスクの代わりに使う
                 # （束のビット数を書いていればそのビット数）。
                 if k[4]:
-                    lay = vl.layouts.get(k[4])
+                    lay = vl.formats.get(k[4])
                     if lay is None:
                         st.diag(f" error - VLIW: no .vliw::format={k[4]}.", set_error=True)
                         return 0, [], False, idx
@@ -13741,7 +13733,7 @@ class Assembler:
 
         仮のワード位置 (level << 20) + (j << 12) + d に積んだ参照を、ふつうの行と同じく（ラベル, 続く
         ワード）で束ねる。型の欄（`.reloc` の型に `.elffield` があるもの）は、命令のワード列の中で
-        数えた欄のマスクを命令の値のビットに直し、その段の `.vliwsub` のスロットのマスクへ詰めて
+        数えた欄のマスクを命令の値のビットに直し、その段の `nest=` のスロットのマスクへ詰めて
         語の中のマスクにして、state.elf.sub_fields に積む。欄は参照のあるワードから数え（`.elffield` の
         オフセットは命令の頭から欄までの距離とみなす）、`.reloc` の追加の再配置 `型@k` は語の頭から
         k − オフセット のバイトに置く（関数が語の前に出したワード。関数の出力の中に限る）。
@@ -14218,7 +14210,7 @@ class Assembler:
             if not any(i):
                 continue
 
-            # `.vliwsub` があるとき（その行までに処理したとき）、索引（第 4 欄）を持つ行は入れ子の
+            # `nest=` があるとき（その行までに処理したとき）、索引（第 4 欄）を持つ行は入れ子の
             # バンドルの中だけ、持たない行は外だけ。
             if _vl.sub is not None and i[0] != '' and (len(i) > 3 and i[3] != '') != st._in_sub:
                 continue
@@ -14456,7 +14448,7 @@ class Assembler:
         if not flag:
             # 先頭のスロットが空の行（`!!ad ...`、`!!!!` だけ）はエラー（caxx.c の lineassemble()）。
             _vl = line.lstrip(' \t')
-            if _vl[:1] in (VLIW_SEP, VLIW_STOP, VLIW_SUB) and st.should_report_errors():
+            if _vl[:1] in (VLIW_SEP, VLIW_STOP, VLIW_NEST) and st.should_report_errors():
                 st.diag(_VLIW_EMPTY_SLOT_MSG, set_error=True)
             return False
 
@@ -14473,8 +14465,8 @@ class Assembler:
             if st.should_report_errors():
                 st.diag(_VLIW_NO_VLIW_MSG, set_error=True)
             return False
-        # `.vliwsub` の無いパターンファイルで `!!&` が続く行もエラー（caxx.c の lineassemble()）。
-        if _vrest[:1] == VLIW_SUB:
+        # `nest=` の無いパターンファイルで `!!&` が続く行もエラー（caxx.c の lineassemble()）。
+        if _vrest[:1] == VLIW_NEST:
             if st.should_report_errors():
                 st.diag(_VLIW_NO_SUB_MSG, set_error=True)
             return False

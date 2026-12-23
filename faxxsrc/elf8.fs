@@ -61,7 +61,7 @@ variable g-na  variable g-nu  variable g-abs  variable g-first  variable g-nw  v
   d 0< if d negate e-bpw @ + 1- e-bpw @ / negate else d e-bpw @ / then ;
 \ nw ワードの欄の全部のビット (64 ビットまで)
 : vbr-full ( nw -- m ) bts @ * dup 64 >= if drop -1 else 1 swap lshift 1- then ;
-\ .vliwreloc の関数があるかと、位置が式の束の REL の大きさを確かめる (axx.py の VLIWProcessor._vbundle() の検査)
+\ reloc= の関数があるかと、位置が式の束の REL の大きさを確かめる (axx.py の VLIWProcessor._vbundle() の検査)
 : vbr-check-impl ( -- ok )
   VG-RFN vg @ VG-RFN vg cell+ @ { fa fu }
   fu if
@@ -72,7 +72,7 @@ variable g-na  variable g-nu  variable g-abs  variable g-first  variable g-nw  v
   true ;
 bind vbr-check-impl vbr-check
 \ いま積んだリロケーション (記録の最後) を束の中の決め方に合わせる (_LineRelocs._put()、caxx.c の vb_fix_last())。
-\ .vliwreloc の関数で型を (型, スロットの番号) から選び、位置が式の束の REL では、has なら書き戻しの在りか
+\ reloc= の関数で型を (型, スロットの番号) から選び、位置が式の束の REL では、has なら書き戻しの在りか
 \ (入れ子の欄の在りかと同じ形。窓の中のマスク wm) を持たせる (記録が入れ子の語の欄なら、その語をスロットの中に
 \ 置いたもの)。w は欄の (最初の) ワード位置。欄がスロットをはみ出せば診断を出してそのまま
 create vbr-mtmp MBQ allot
@@ -197,7 +197,7 @@ create vbr-mtmp MBQ allot
     then
     true exit
   then
-  \ 加数の基点はリンカが引く位置 (束の中は .vliwreloc の PC の基点)
+  \ 加数の基点はリンカが引く位置 (束の中は reloc= の PC の基点)
   0 field-pw g-first @ vbr-pcw + { pwo }
   mt-rela? if g-first @ g-nw @ words-zero then
   e-sa @ e-su @ g-first @ sec-bytes pa pu prt

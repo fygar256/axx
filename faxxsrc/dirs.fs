@@ -34,13 +34,13 @@ create vliw-idx-a VLIW-SET-MAX cells allot      \ 各組の添字リスト (arr 
 create vliw-pat-a VLIW-SET-MAX cells allot
 create vliw-pat-u VLIW-SET-MAX cells allot
 create vliw-stops-a VLIW-SET-MAX cells allot    \ 各組の束の途中の停止 (ビット k がスロット k の後ろ)
-create vliw-num-a VLIW-SET-MAX cells allot      \ 各組の束の形式の番号 (番号つきの .vliwlayout。0 なら既定)
+create vliw-num-a VLIW-SET-MAX cells allot      \ 各組の束の形式の番号 (.vliw::format=。0 なら既定)
 variable vliw-lowfirst                 \ スロット 0 を下位に置くか (命令のビット数を負に書いたとき)
 \ いま -o のリロケーションを付けている束の、位置の決め方 (axx.py の _VBundle、caxx.c の VBundle)。vbr-on が 0 なら
 \ 束の外か、決め方がふつうの行と同じ束 (var・pack の既定)。vbr-n 個のスロットの、命令のワード (参照のワード位置の
 \ 並びの中) の頭・数、バンドルの値の中の幅・いちばん下のビット・続いているか、束の番地からのバイト (位置が式の
 \ とき) は vbr@ の 0〜5。vbr-nb はバンドルのワード数、vbr-word は位置が欄の本当のワード位置か、vbr-pcoff は
-\ PC 相対の基点が r_offset か、vbr-lm は .vliwlayout のマスクの並び (bq の並び) か 0、vbr-fa vbr-fu は型を選ぶ関数
+\ PC 相対の基点が r_offset か、vbr-lm は slots= のマスクの並び (bq の並び) か 0、vbr-fa vbr-fu は型を選ぶ関数
 variable vbr-on  0 vbr-on !  variable vbr-n  variable vbr-nb  variable vbr-word  variable vbr-pcoff
 variable vbr-lm  variable vbr-fa  variable vbr-fu  0 vbr-fu !
 variable vbr-a  0 vbr-a !  variable vbr-cap  0 vbr-cap !
@@ -50,10 +50,10 @@ variable vbr-a  0 vbr-a !  variable vbr-cap  0 vbr-cap !
     vbr-a @ ?dup if free throw then
     n 6 * cells allocate throw vbr-a !  n vbr-cap !
   then ;
-\ `.vliwlayout` (fixed のバンドルの欄の置き場所) と `.vliwsub` (入れ子のバンドル) の宣言。
+\ `slots=` (fixed のバンドルの欄の置き場所) と `nest=` (入れ子のバンドル) の宣言。
 \ 写しを 1 回の move で取れるように 1 つの領域に並べる (caxx.c の VliwGeo)。
 256 constant VLIW-MAXMASK          \ スロットのマスクの数の上限
-\ 束のビット数の上限。.vliw の NOP と .vliwlayout のマスクは、数をそのまま書けばこの幅まで書ける (axx.py の
+\ 束のビット数の上限。.vliw の NOP と slots= のマスクは、数をそのまま書けばこの幅まで書ける (axx.py の
 \ VLIW_MAXBITS)。bq はこの幅までのマスク (MBQ バイト、ビット p はバイト p/8 のビット p mod 8。axx.py では int)
 8192 constant VLIW-MAXBITS
 VLIW-MAXBITS 8 / constant MBQ
@@ -70,12 +70,12 @@ VLIW-MAXBITS 8 / constant MBQ
 : bq-or! ( a b -- ) { a b } MBQ 0 ?do a i + c@ b i + c@ or a i + c! loop ;          \ a |= b
 \ 立っているいちばん上のビットの位置 + 1 (0 なら 0。Python の int.bit_length())
 : bq-bitlen ( a -- n ) { a } 0 VLIW-MAXBITS 0 ?do a i bq-bit if drop i 1+ then loop ;
-\ 番号つきの .vliwlayout (束の形式。.epic の番号が選ぶ) の 1 項目: [番号][束のビット数 (0 なら既定)]
+\ .vliw::format= (束の形式。.epic の番号が選ぶ) の 1 項目: [番号][束のビット数 (0 なら既定)]
 \ [スロットのマスクの数][テンプレートのマスク (bq の番地)][スロットのマスクの並び (bq の並びの番地)]
 5 cells constant LAYSZ
-0 constant VG-HASL                 \ 番号のない .vliwlayout があるか
+0 constant VG-HASL                 \ slots= があるか
 1 cells constant VG-NLS            \ スロットのマスクの数
-2 cells constant VG-HASS           \ .vliwsub があるか
+2 cells constant VG-HASS           \ nest= があるか
 3 cells constant VG-SBITS          \ 入れ子のバンドルのビット数
 4 cells constant VG-SN             \ その命令のビット数
 5 cells constant VG-NSM            \ そのスロットのマスクの数
@@ -87,13 +87,13 @@ VG-LS 1 cells + constant VG-ST     \ 入れ子のテンプレートのマスク
 VG-ST QB + constant VG-SS          \ 入れ子のスロットのマスクの並び (q の並びの番地)
 VG-SS 1 cells + constant VG-SUBN   \ 2 段目〜の入れ子の宣言の表の番地 (SUBDSZ ずつ。2 段目が頭。vbytes-intern の表)
 VG-SUBN 1 cells + constant VG-NSUBD  \ その表の段の数
-VG-NSUBD 1 cells + constant VG-HASR  \ .vliwreloc があるか (axx.py の VLIWState の reloc)
+VG-NSUBD 1 cells + constant VG-HASR  \ reloc= があるか (axx.py の VLIWState の reloc)
 VG-HASR 1 cells + constant VG-RWORD  \ 位置が word か
 VG-RWORD 1 cells + constant VG-RPCOFF  \ PC の基点が offset か
 VG-RPCOFF 1 cells + constant VG-RPOS   \ 位置の式の綴り (a u。intern の表)
 VG-RPOS 2 cells + constant VG-RFN      \ 型を選ぶ関数の名前 (a u。intern の表)
-VG-RFN 2 cells + constant VG-LBITS     \ 番号のない .vliwlayout の束のビット数 (0 なら .vliw のビット数)
-VG-LBITS 1 cells + constant VG-LAYS    \ 番号つきの .vliwlayout の表 (LAYSZ ずつ番号の順。vbytes-intern の表)
+VG-RFN 2 cells + constant VG-LBITS     \ slots= の束のビット数 (0 なら .vliw のビット数)
+VG-LBITS 1 cells + constant VG-LAYS    \ .vliw::format= の表 (LAYSZ ずつ番号の順。vbytes-intern の表)
 VG-LAYS 1 cells + constant VG-NLAYS    \ その数
 VG-LT VG-HASS - constant SUBDA                 \ 1 つの段の宣言の前半 (VG-HASS 〜 VG-FN の終わり)
 VG-SUBN VG-ST - constant SUBDB                 \ 後半 (VG-ST 〜 VG-SS の終わり)
@@ -132,8 +132,8 @@ create subd-none SUBDSZ allot  subd-none SUBDSZ erase     \ 宣言の無い段
 : sub-save ( dst -- ) { d } VG-HASS vg d SUBDA move  VG-ST vg d SUBDA + SUBDB move ;
 : sub-load ( src -- ) { s } s VG-HASS vg SUBDA move  s SUBDA + VG-ST vg SUBDB move ;
 : sub-has? ( lv -- f ) dup 1 = if drop VG-HASS vg @ exit then dup 2 < over 255 > or if drop false exit then subd@ @ ;
-\ 番号 num の束の形式 (番号つきの .vliwlayout の項目の番地。無ければ 0)
-: vg-layout ( num -- a|0 ) { num }
+\ 番号 num の束の形式 (.vliw::format= の項目の番地。無ければ 0)
+: vg-format ( num -- a|0 ) { num }
   VG-NLAYS vg @ 0 ?do VG-LAYS vg @ i LAYSZ * + dup @ num = if unloop exit then drop loop 0 ;
 variable vsub-on                    \ 入れ子のバンドルの中の命令を組んでいるか
 

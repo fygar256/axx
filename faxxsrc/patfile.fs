@@ -148,18 +148,12 @@ variable nrows
 : raux ( i -- a ) row 15 cells + ;
 
 \ ---- ディレクティブ名 ----
-\ `.vliwsub2` 〜 `.vliwsub255` (先頭に 0 の無い数) なら段の番号、ほかは 0 (axx.py の _VLIWSUB_NAMES)
-: vsub-level ( a u -- n ) { a u }
-  u 9 < if 0 exit then
-  a 8 s" .vliwsub" str=cs 0= if 0 exit then
-  a 8 + c@ 49 58 within 0= if 0 exit then
-  0 { v }
-  u 8 ?do
-    a i + c@ 48 58 within 0= if 0 unloop exit then
-    v 10 * a i + c@ 48 - + to v
-    v 255 > if 0 unloop exit then
-  loop
-  v 2 >= if v else 0 then ;
+\ 入れ子の宣言の内部の行の名前 (.vliw::nest=1 〜 .vliw::nest=255) なら段の番号、ほかは 0。名前は elfexp.fs の
+\ xv-nest が作る (axx.py の _VLIW_NEST_NAMES)
+: nest-level ( a u -- n ) { a u }
+  u 13 < if 0 exit then
+  a 12 s" .vliw::nest=" str=cs 0= if 0 exit then
+  0 u 12 ?do 10 * a i + c@ 48 - + loop ;
 : dir-id ( a u -- id )
   2dup s" .setsym" str=cs if 2drop 1 exit then
   2dup s" .clearsym" str=cs if 2drop 2 exit then
@@ -167,10 +161,9 @@ variable nrows
   2dup s" .bits" str=cs if 2drop 4 exit then
   2dup s" .symbolc" str=cs if 2drop 5 exit then
   2dup s" .vliw" str=cs if 2drop 6 exit then
-  2dup s" .vliwlayout" str=cs if 2drop 23 exit then
-  2dup s" .vliwsub" str=cs if 2drop 24 exit then
-  2dup s" .vliwreloc" str=cs if 2drop 32 exit then
-  2dup vsub-level 2 >= if 2drop 31 exit then
+  2dup s" .vliw::slots" str=cs if 2drop 23 exit then
+  2dup s" .vliw::reloc" str=cs if 2drop 32 exit then
+  2dup nest-level ?dup if nip nip 1 = if 24 else 31 then exit then
   2dup s" .check" str=cs if 2drop 7 exit then
   2dup s" .clrcheck" str=cs if 2drop 8 exit then
   2dup s" .reloc" str=cs if 2drop 9 exit then

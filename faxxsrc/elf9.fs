@@ -17,7 +17,7 @@ variable h-nest  0 h-nest !         \ 入れ子のバンドルの中の欄の在
 \ 書き替え方: na-op が 0 なら欄を 0 に、1 なら na-sv を欄へ詰め、2 なら .elfencode の関数 (na-ea na-eu) を
 \ (窓の値, na-val) で呼んだ値にする
 variable na-op  create na-sv QB allot  variable na-ea  variable na-eu  create na-val QB allot
-\ 段は入れ子の 255 段と、.vliwreloc の式の位置の束の REL で外に足す 1 段まで。段 0 は束のこともあるので
+\ 段は入れ子の 255 段と、reloc= の式の位置の束の REL で外に足す 1 段まで。段 0 は束のこともあるので
 \ VLIW-MAXBITS ワード、深い段は 256 ワードまで
 256 256 * cells lazy na-w  256 256 * cells lazy na-i  create na-ib 256 cells allot
 VLIW-MAXBITS cells lazy na-w0  VLIW-MAXBITS cells lazy na-i0
@@ -122,7 +122,7 @@ VLIW-MAXBITS cells lazy na-buf
 
 \ PC 相対の型 rt の欄が出力の w 番目のワードにあるとき、加数に足す「欄の位置 − 行・バンドルの
 \ 頭 ($$)」。パターンは $$ から数えるので (axx.py の _LineRelocs._field() の _pcd と同じ)。
-\ 束の中では .vliwreloc の PC の基点から (bundle ならリンカもバンドルの頭から数えるので差は無い)。
+\ 束の中では reloc= の PC の基点から (bundle ならリンカもバンドルの頭から数えるので差は無い)。
 : pcd-q ( rt w -- q ) { rt w } q0 rt mt-pc? if drop w vbr-pcw qn scale* then ;
 
 \ .elfresolve: 同じセクションの局所ラベルならリロケーションを出さず値を詰める。処理したら true
@@ -297,7 +297,7 @@ variable d-raw-q 4 cells allot
   then
   q0 { addend }
   d-rtype @ mt-pc? if
-    \ 束の中では PC は .vliwreloc の PC の基点 (bundle ならバンドルの頭。axx.py の _LineRelocs._guess() と同じ)
+    \ 束の中では PC は reloc= の PC の基点 (bundle ならバンドルの頭。axx.py の _LineRelocs._guess() と同じ)
     g-first @ vbr-pcw { pwo }
     e-sa @ e-su @ pc @ pwo + sec-rel-offset-impl 0= if pc @ pwo + then { pw }
     v-hint-q { cst }
@@ -430,7 +430,7 @@ bind trk-remap vliw-remap
 MAXREFS REFSZ * lazy srefs     variable nsr
 MAXSUBF SUBFSZ * lazy ssubfs   variable nssf             \ 深い段の入れ子が積んだ語の中の欄の写し
 variable sr-sw0                                          \ この段の仮のワード位置の始まり (lv << 20)
-create sr-dn 32 allot  variable sr-dnu                   \ この段の宣言の名前 (.vliwsub・.vliwsub2 …)
+create sr-dn 32 allot  variable sr-dnu                   \ この段の宣言の名前 (nest=1・nest=2 …)
 : sr-dname ( -- a u ) sr-dn sr-dnu @ ;
 : ssubf@ ( i -- addr ) SUBFSZ * ssubfs + ;
 MAXH HSZ * lazy shints         MAXH QB * lazy shintq     variable nsh

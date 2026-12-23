@@ -89,7 +89,7 @@ create sub-sep-buf 16 allot
   41 sub-sep-buf 4 + nu + c!
   sub-sep-buf nu 5 + ;
 \ VLIW の区切り (内部の文字) を書いたとおりの !! / !!!! / !!& / !!&(n) に戻す (解放は呼び手)。
-\ 254 / 255 / 249 は line1.fs の VLIW-SEP-C / VLIW-STOP-C / VLIW-SUB-C (ここより後で読み込む)
+\ 254 / 255 / 249 は line1.fs の VLIW-SEP-C / VLIW-STOP-C / VLIW-NEST-C (ここより後で読み込む)
 : vliw-unsep ( a u -- a' u' ) { a u }
   u 4 * 1+ allocate throw 0 0 0 { b n k lv }
   begin k u < while

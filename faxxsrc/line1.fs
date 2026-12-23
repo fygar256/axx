@@ -24,7 +24,7 @@ defer la-hash ( -- h )                 \ 収束を確かめるための、この
 
 254 constant VLIW-SEP-C
 255 constant VLIW-STOP-C
-249 constant VLIW-SUB-C            \ `!!&`: 入れ子のバンドル (.vliwsub) の中の命令の区切り
+249 constant VLIW-NEST-C            \ `!!&`: 入れ子のバンドル (nest=) の中の命令の区切り
 248 constant VLIW-BADSUB-C         \ 書き方の誤った `!!&` (`!!&&`、`!!&(0)` など)。行を組む前にエラーにする
 
 \ 文字定数 'c' の終わり (skip_squote_literal)
@@ -140,7 +140,7 @@ variable split-cpos
                   k 2 + u < if a k 2 + + c@ 38 = else false then if
                     \ `!!&` が 1 段目、`!!&(n)` が n 段目。段の数だけ印を並べる (axx.py と同じ)
                     a u k 3 + sub-level to k
-                    dup 0= if drop VLIW-BADSUB-C cmt-b sb-c else 0 ?do VLIW-SUB-C cmt-b sb-c loop then
+                    dup 0= if drop VLIW-BADSUB-C cmt-b sb-c else 0 ?do VLIW-NEST-C cmt-b sb-c loop then
                   else
                     VLIW-SEP-C cmt-b sb-c k 2 + to k
                   then
@@ -165,7 +165,7 @@ variable split-cpos
 : vliw-cut ( a u nl -- n ) { a u nl } ar-mark -1 false { m r c }
   true split-quiet !  a u split-comment 2drop rstrip-ws { ca cu }  false split-quiet !
   cu 0> if
-    ca cu + 1- c@ dup VLIW-SEP-C = swap VLIW-SUB-C = or to c
+    ca cu + 1- c@ dup VLIW-SEP-C = swap VLIW-NEST-C = or to c
     nl if ca cu + 1- c@ VLIW-STOP-C <> if true to c then then
   then
   c if split-cpos @ to r  r 0< if u to r then then

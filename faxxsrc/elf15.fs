@@ -28,7 +28,7 @@ decimal
     iv endian-big @ 0= if i e-bts @ * else nw 1- i - e-bts @ * then qsar e-mask qand q>n a i e-bpw @ * + rp-word!
   loop ;
 
-\ 入れ子のバンドルの中の欄 (と .vliwreloc の式の位置の束の欄) の加数を、語から命令の窓を取り出して書く
+\ 入れ子のバンドルの中の欄 (と reloc= の式の位置の束の欄) の加数を、語から命令の窓を取り出して書く
 \ (gforth 0.7.3 の局所の数のため rel-patch-one から分ける)
 : rel-patch-nest ( sidx off aq rt ns -- ) { sidx off aq rt ns }
   \ 欄の宣言の無い型 (幅で決めた型) はシフト 0

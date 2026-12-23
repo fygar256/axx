@@ -19,7 +19,7 @@ defer cand-end-fail ( -- )
 : cand-end-fail-nn29 ; bind cand-end-fail-nn29 cand-end-fail
 
 : vliw-sep? ( c -- f ) dup VLIW-SEP-C = swap VLIW-STOP-C = or ;
-: vliw-brk? ( c -- f ) dup vliw-sep? swap VLIW-SUB-C = or ;     \ スロットか入れ子の命令の区切り
+: vliw-brk? ( c -- f ) dup vliw-sep? swap VLIW-NEST-C = or ;     \ スロットか入れ子の命令の区切り
 
 \ ---- 語を読む ----
 : p-spc ( a u i -- ta tu i' ) { a u i }                  \ get_param_to_spc
@@ -472,7 +472,7 @@ variable sc-sent  variable sc-idxs
         best-row @ 0< if vars-reset  row 3 rf 0 expr-pat drop sc-idxs ! then
         npalways @ to ai  ncand @ to ci
       else
-        \ `.vliwsub` があるとき (その行までに処理したとき)、索引 (第 4 欄) を持つ行は入れ子の
+        \ `nest=` があるとき (その行までに処理したとき)、索引 (第 4 欄) を持つ行は入れ子の
         \ バンドルの中だけ、持たない行は外だけ (axx.py の _match_line() と同じ)
         VG-HASS vg @ if row 3 rf nip 0<> vsub-on @ 0<> <> else false then 0= if
           ar-mark { mk }

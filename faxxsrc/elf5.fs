@@ -387,7 +387,7 @@ bind trk-has-refs? elf-has-refs?
 
 \ ---- vliw.fs の vliw-hook ----
 : refs-since? ( n0 -- f ) { n0 } false nrefs @ n0 max n0 ?do i ref@ ref-widx 0>= if drop true leave then loop ;
-\ `.vliwsub` の関数を (値, !!#, !!!) で呼び、出したワードと返り値を objl に積む (axx.py の _subbundle())
+\ `nest=` の関数を (値, !!#, !!!) で呼び、出したワードと返り値を objl に積む (axx.py の _subbundle())
 variable vsub-quiet  false vsub-quiet !       \ 真なら関数の誤りの診断を出さない (sr-probe の試し)
 : vsub-call ( w slot cnt -- ok ) { w sl cn }
   VG-FN vgs VG-FNU vgs @ { fa fu }
