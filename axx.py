@@ -32,6 +32,7 @@ except ImportError:
     pass
 import argparse
 import bisect
+import contextlib
 import functools
 import itertools
 import struct
@@ -1305,8 +1306,6 @@ _CFI_OPS = {
     'negate_ra_state': '', 'escape': '*', 'personality': 'ns', 'lsda': 'ns',
 }
 
-_struct_pack = struct.pack
-
 
 def _cfi_uleb(v):
     """符号なし LEB128。"""
@@ -1868,7 +1867,7 @@ def _vliw_gather(mask, v):
 
 
 class _Nest:
-    """入れ子のバンドルの中の型の欄の在りか（Assembler._sub_relocs() が作り、リロケーションの記録が持つ）。
+    """入れ子のバンドルの中の型の欄の在りか（_SubRelocs が作り、リロケーションの記録が持つ）。
 
     levels は外の段から順に (スロットのマスク, スロットの幅, 語のバイト数, 親の段の命令の中の語の位置)
     （いちばん外の位置は、リロケーションの位置から語の頭までのバイト。束の番地＋スロットの番号のように
@@ -4882,7 +4881,6 @@ class DirectiveProcessor:
     # 定数の値欄の評価結果などを覚える（2 度目からは評価も診断も走らない）。
     _const_setsym_cache = {}
     _check_cache = {}
-    _elftype_cache = {}
     _elfdecl_cache = {}
 
     def set_symbol(self, i):
@@ -5018,34 +5016,26 @@ class DirectiveProcessor:
         """
         st = self.state
         if not i[1].strip(' \t') or not i[2].strip(' \t'):
-            st.diag(" error - .vliw: bits= and insn= are required.", set_error=True)
-            return True
+            return self._err(".vliw: bits= and insn= are required.")
         noptext = ''
         f4 = i[4].strip(' \t')
         if f4[:1] == '"':
             if len(f4) < 2 or f4[-1] != '"':
-                st.diag(" error - .vliw: the NOP instruction must be a quoted string.", set_error=True)
-                return True
+                return self._err(".vliw: the NOP instruction must be a quoted string.")
             noptext = StringUtils.normalize_ws(f4[1:-1]).strip(' \t')
             if noptext == '' or noptext[0] == '.':
-                st.diag(" error - .vliw: the NOP instruction must be an instruction "
-                        "(not empty and not a directive).", set_error=True)
-                return True
+                return self._err(".vliw: the NOP instruction must be an instruction (not empty and not a directive).")
             if len(noptext.encode('utf-8', 'surrogateescape')) >= 256:
-                st.diag(" error - .vliw: the NOP instruction is too long (at most 255 characters).", set_error=True)
-                return True
+                return self._err(".vliw: the NOP instruction is too long (at most 255 characters).")
         # 第 5 欄は「組み方,スロット 0 の側,テンプレートの側」（_vliw_expand_row()）。
         mode0, first0, side0 = (f.strip(' \t') for f in i[5].rsplit(',', 2))
         mode, first, side = mode0.lower(), first0.lower(), side0.lower()
         if mode not in ('fixed', 'var', 'pack'):
-            st.diag(f" error - .vliw: the mode must be fixed, var or pack, got '{mode0}'.", set_error=True)
-            return True
+            return self._err(f".vliw: the mode must be fixed, var or pack, got '{mode0}'.")
         if first not in ('high', 'low'):
-            st.diag(f" error - .vliw: first= must be high or low, got '{first0}'.", set_error=True)
-            return True
+            return self._err(f".vliw: first= must be high or low, got '{first0}'.")
         if side not in ('right', 'left'):
-            st.diag(f" error - .vliw: side= must be right or left, got '{side0}'.", set_error=True)
-            return True
+            return self._err(f".vliw: side= must be right or left, got '{side0}'.")
         lowfirst, left = first == 'low', side == 'left'
         vs = []
         for k, after in ((1, 'the bundle bits'), (2, 'the instruction bits'), (3, 'the template bits')):
@@ -5067,41 +5057,30 @@ class DirectiveProcessor:
         try:
             b, n, t = int(v1), int(v2), int(v3)
         except (OverflowError, ValueError):
-            st.diag(" error - .vliw: non-finite parameter value.", set_error=True)
-            return True
+            return self._err(".vliw: non-finite parameter value.")
         try:
             v4 = int(v4) if lit is not None else int(v4) & ((1 << 256) - 1)
         except (OverflowError, ValueError):
-            st.diag(" error - .vliw: non-finite nop value.", set_error=True)
-            return True
+            return self._err(".vliw: non-finite nop value.")
         if v4.bit_length() > VLIW_MAXBITS:
-            st.diag(f" error - .vliw: the nop value has more than {VLIW_MAXBITS} bits.", set_error=True)
-            return True
+            return self._err(f".vliw: the nop value has more than {VLIW_MAXBITS} bits.")
         if not (0 <= b <= 8192):
-            st.diag(" error - .vliw: bits= is out of range (must be 0..8192).", set_error=True)
-            return True
+            return self._err(".vliw: bits= is out of range (must be 0..8192).")
         if not (0 <= n <= 8192):
             # 値そのものを示す（以前は下位 64 ビットを符号付きで読んだので 0xffffffffffffffff が
             # 「-1 は範囲外」と出た）。caxx.c の dir_vliwp()、Faxx の .vliw の宣言と同じ。
-            st.diag(f" error - .vliw: insn={n} is out of range "
-                    f"(must be 0..8192).", set_error=True)
-            return True
+            return self._err(f".vliw: insn={n} is out of range (must be 0..8192).")
         if not (0 <= t <= 8192):
-            st.diag(" error - .vliw: template= is out of range (must be 0..8192).", set_error=True)
-            return True
+            return self._err(".vliw: template= is out of range (must be 0..8192).")
         if mode != 'fixed':
             # テンプレートはバンドルの前（負）か後ろ（正）に置くバイトの語なので、8 の倍数。
             if t % 8:
-                st.diag(" error - .vliw: the var and pack modes need template= "
-                        "that is a multiple of 8.", set_error=True)
-                return True
+                return self._err(".vliw: the var and pack modes need template= that is a multiple of 8.")
             if lowfirst:
-                st.diag(" error - .vliw: first=low works only in the fixed mode.", set_error=True)
-                return True
+                return self._err(".vliw: first=low works only in the fixed mode.")
             if b <= 0 or b % 8 or n <= 0 or n % 8:
-                st.diag(" error - .vliw: the var and pack modes need bits= and insn= "
-                        "that are positive multiples of 8.", set_error=True)
-                return True
+                return self._err(".vliw: the var and pack modes need bits= and insn= that are positive multiples "
+                                 "of 8.")
         vl = st.vliw
         # 組む側では、テンプレートを左端（命令の前）に置くことを負のビット数で表す。
         vl.bits, vl.instbits, vl.templatebits, vl.flag = b, n, -t if left else t, True
@@ -5195,21 +5174,17 @@ class DirectiveProcessor:
                     return True
                 bits = int(v)
                 if not 1 <= bits <= VLIW_MAXBITS:
-                    st.diag(f" error - {what}: the bundle bits must be 1 to {VLIW_MAXBITS}.", set_error=True)
-                    return True
+                    return self._err(f"{what}: the bundle bits must be 1 to {VLIW_MAXBITS}.")
         except (OverflowError, ValueError):
-            st.diag(f" error - {what}: non-finite parameter value.", set_error=True)
-            return True
+            return self._err(f"{what}: non-finite parameter value.")
         if not 0 <= num <= 255:
-            st.diag(f" error - {what}: the number must be 0 to 255.", set_error=True)
-            return True
+            return self._err(f"{what}: the number must be 0 to 255.")
         r = self._vliw_masks(what, i[1] if len(i) > 1 else '',
                              i[2] if len(i) > 2 else '', None)
         if r is None:
             return True
         if bits and max([r[0]] + r[1]).bit_length() > bits:
-            st.diag(f" error - {what}: a mask has bits beyond the bundle bits.", set_error=True)
-            return True
+            return self._err(f"{what}: a mask has bits beyond the bundle bits.")
         if num:
             st.vliw.formats[num] = (r[0], tuple(r[1]), bits)
         else:
@@ -5233,11 +5208,9 @@ class DirectiveProcessor:
             return True
         word = pos.lower() == 'word'
         if base not in ('', 'bundle', 'offset'):
-            st.diag(f" error - .vliw::reloc: the PC base must be bundle or offset, got '{base0}'.", set_error=True)
-            return True
+            return self._err(f".vliw::reloc: the PC base must be bundle or offset, got '{base0}'.")
         if fn and not ('a' <= fn[0] <= 'z' and all('a' <= c <= 'z' or '0' <= c <= '9' or c == '_' for c in fn)):
-            st.diag(f" error - .vliw::reloc: the function must be a name, got '{fn}'.", set_error=True)
-            return True
+            return self._err(f".vliw::reloc: the function must be a name, got '{fn}'.")
         st.vliw.reloc = ('word' if word else pos, base or ('offset' if word else 'bundle'), fn)
         return True
 
@@ -5252,9 +5225,7 @@ class DirectiveProcessor:
         name = i[0]
         level = int(name.partition('=')[2])
         if len(i) < 5 or not i[4].strip(' \t'):
-            st.diag(f" error - {name} needs bits=, insn= and slots=.",
-                    set_error=True)
-            return True
+            return self._err(f"{name} needs bits=, insn= and slots=.")
         try:
             bv, _ix, bad = self._vexpr(name, 'the bits', i[1])
             if bad:
@@ -5264,22 +5235,17 @@ class DirectiveProcessor:
                 return True
             b, n = int(bv), int(nv)
         except (OverflowError, ValueError):
-            st.diag(f" error - {name}: non-finite parameter value.", set_error=True)
-            return True
+            return self._err(f"{name}: non-finite parameter value.")
         if not (1 <= b <= 256) or not (1 <= n <= b):
-            st.diag(f" error - {name}: the bits must be 1-256 and the instruction bits 1 to the bits.",
-                    set_error=True)
-            return True
+            return self._err(f"{name}: the bits must be 1-256 and the instruction bits 1 to the bits.")
         r = self._vliw_masks(name, i[3], i[4], n)
         if r is None:
             return True
         if (r[0] | functools.reduce(lambda x, y: x | y, r[1])) >> b:
-            st.diag(f" error - {name}: a mask has bits beyond the bundle bits.", set_error=True)
-            return True
+            return self._err(f"{name}: a mask has bits beyond the bundle bits.")
         fn = i[5].strip(' \t') if len(i) > 5 else ''
         if fn and PatternMatcher._var_name_at(fn, 0) != len(fn):
-            st.diag(f" error - {name}: '{fn}' is not a function name.", set_error=True)
-            return True
+            return self._err(f"{name}: '{fn}' is not a function name.")
         if level == 1:
             st.vliw.sub = (b, n, r[0], tuple(r[1]), fn)
         else:
@@ -5516,12 +5482,10 @@ class DirectiveProcessor:
         elif i[2].strip():
             var_field, syms_field = i[2], ''
         else:
-            st.diag(" error - .check: variable name is not specified.", set_error=True)
-            return True
+            return self._err(".check: variable name is not specified.")
         var = self._dir_var(var_field)
         if var is None:
-            st.diag(f" error - .check: variable should be a lower case name ('{var_field}').", set_error=True)
-            return True
+            return self._err(f".check: variable should be a lower case name ('{var_field}').")
         cache = DirectiveProcessor._check_cache
         ck = (var, syms_field)
         ce = cache.get(ck)
@@ -5542,34 +5506,12 @@ class DirectiveProcessor:
         value_field = i[2] if i[1] else ''
         nm = name_field.replace(' ', '').replace('\t', '').translate(_ALOWER)
         if not nm:
-            st.diag(" error - .elftype: type name is not specified.", set_error=True)
-            return True
+            return self._err(".elftype: type name is not specified.")
         if not value_field:
-            st.diag(f" error - .elftype: type number is not specified ('{nm}').", set_error=True)
-            return True
-        cache = DirectiveProcessor._elftype_cache
-        v = cache.get(value_field, _SETSYM_MISS)
-        if v is _SETSYM_MISS:
-            st.error_undefined_label = False
-            st.expr_missing = False
-            v, _idx = self.expr_eval.expression_pat(value_field, 0)
-            # 式の後ろの文字や欠けた因子も誤り（ほかの数の欄と同じ。_elf_decl_num()）。
-            junk = st.expr_missing or value_field[_idx:].strip(' \t') != ''
-            st.expr_missing = False
-            try:
-                v = int(v)
-            except (OverflowError, ValueError):
-                v = None
-            if junk or st.error_undefined_label or v is None or v < 1 or v > 2147483647:
-                v = None
-            st.error_undefined_label = False
-            if len(cache) >= 65536:
-                cache.clear()
-            cache[value_field] = v
+            return self._err(f".elftype: type number is not specified ('{nm}').")
+        v = self._decl_int(value_field, 1, 2147483647)
         if v is None:
-            st.diag(" error - .elftype: type number must be an integer in "
-                    f"1..2147483647, got '{value_field}'.", set_error=True)
-            return True
+            return self._err(f".elftype: type number must be an integer in 1..2147483647, got '{value_field}'.")
         e = st.elf
         w = pc = None
         if len(i) > 3 and i[3] and i[3].strip():
@@ -5601,25 +5543,26 @@ class DirectiveProcessor:
         f2 = i[2] if len(i) > 2 and i[2] else ''
         return (f1, f2) if f1 else (f2, '')
 
-    def _elf_decl_num(self, dname, field, lo, hi):
-        """ELF 宣言の数値欄を lo..hi の整数として読む（範囲外は None）。結果は綴りごとに覚える。
+    def _err(self, msg):
+        """宣言の誤りを知らせる。ハンドラの返り値の True を返す。"""
+        self.state.diag(" error - " + msg, set_error=True)
+        return True
+
+    def _decl_int(self, text, lo, hi):
+        """宣言の式 text を lo..hi の整数として読む（読めなければ None）。結果は綴りごとに覚える。
 
         式の後ろに文字が残る（`164 junk`、`0x3e,1`）か因子が欠けている（`1+`）欄も None にする
         （黙って捨てない）。caxx.c の elf_decl_read() と同じ規則である。
         """
         st = self.state
-        text = field.strip() if field else ''
-        if not text:
-            st.diag(f" error - {dname}: a number is required.", set_error=True)
-            return None
         cache = DirectiveProcessor._elfdecl_cache
         key = (text, lo, hi)
         v = cache.get(key, _SETSYM_MISS)
         if v is _SETSYM_MISS:
             st.error_undefined_label = False
             st.expr_missing = False
-            v, _idx = self.expr_eval.expression_pat(text, 0)
-            junk = st.expr_missing or text[_idx:].strip(' \t') != ''
+            v, idx = self.expr_eval.expression_pat(text, 0)
+            junk = st.expr_missing or text[idx:].strip(' \t') != ''
             st.expr_missing = False
             try:
                 v = int(v)
@@ -5631,9 +5574,17 @@ class DirectiveProcessor:
             if len(cache) >= 65536:
                 cache.clear()
             cache[key] = v
+        return v
+
+    def _elf_decl_num(self, dname, field, lo, hi):
+        """ELF 宣言の数値欄を lo..hi の整数として読む（空と範囲外は診断を出して None）。"""
+        text = field.strip() if field else ''
+        if not text:
+            self._err(f"{dname}: a number is required.")
+            return None
+        v = self._decl_int(text, lo, hi)
         if v is None:
-            st.diag(f" error - {dname}: value must be an integer in "
-                    f"{lo}..{hi}, got '{text}'.", set_error=True)
+            self._err(f"{dname}: value must be an integer in {lo}..{hi}, got '{text}'.")
         return v
 
     def _elf_decl_set(self, attr, value):
@@ -5643,13 +5594,55 @@ class DirectiveProcessor:
             setattr(e, attr, value)
             e.decl_gen += 1
 
-    def _elf_decl_type_text(self, i, dname, attr):
-        """型の綴りを 1 つ取る宣言（`extern=` / `dwarf=`）。"""
-        t = self._elf_decl_fields(i)[0].strip()
+    # 値が決まった綴りだけの宣言: 名前 → (ElfState の属性, 綴り → 値, 英字の大小を問わないか, 診断の綴り)。
+    # `pcguess=` は幅から推定した絶対型を、値がラベルと違えば PC 相対型にするか。`relax=` はリンカが
+    # コードを縮める機種か（無ければ `diff=` の有無）。`builtin=` は組み込みのマシン表を土台にするか。
+    _ELF_CHOICES = {
+        '.elf::class': ('decl_class', {'32': 1, '64': 2}, False, '32 or 64'),
+        '.elf::rela': ('decl_rela', {'1': 1, 'rela': 1, '0': 0, 'rel': 0}, True, '1/rela or 0/rel'),
+        '.elf::unit': ('decl_unit', {'byte': 'byte', 'word': 'word'}, True, 'byte or word'),
+        '.elf::pcguess': ('decl_pcguess', {'0': 0, '1': 1}, False, '0 or 1'),
+        '.elf::relax': ('decl_relax', {'0': 0, '1': 1}, False, '0 or 1'),
+        '.elf::builtin': ('decl_builtin', {'0': 0, '1': 1}, False, '0 or 1'),
+    }
+    # 名前を 1 つ書く宣言: 名前 → (ElfState の属性, 空のときの診断)。
+    _ELF_NAMES = {
+        '.elf::extern': ('decl_extern', 'relocation type is not specified.'),
+        '.elf::dwarf': ('decl_dwarf', 'relocation type is not specified.'),
+        '.elf::rinfo': ('decl_rinfo', 'a function name is required.'),
+    }
+    # 印を付ける型を宣言の順に集める宣言: 名前 → ElfState の属性（リスト）。
+    _ELF_TYPELISTS = {'.elftype::anchor': 'decl_anchor', '.elftype::resolve': 'decl_resolve'}
+
+    def elf_choice(self, i):
+        """_ELF_CHOICES の宣言（`class=`・`rela=`・`unit=`・`pcguess=`・`relax=`・`builtin=`）。"""
+        attr, values, fold, want = self._ELF_CHOICES[i[0]]
+        text = self._elf_decl_fields(i)[0].strip()
+        if fold:
+            text = text.translate(_ALOWER)
+        if text not in values:
+            return self._err(f"{i[0]}: value must be {want}, got '{text}'.")
+        self._elf_decl_set(attr, values[text])
+        return True
+
+    def elf_name(self, i):
+        """_ELF_NAMES の宣言（`extern=`・`dwarf=`・`rinfo=`）。"""
+        attr, missing = self._ELF_NAMES[i[0]]
+        text = self._elf_decl_fields(i)[0].strip()
+        if not text:
+            return self._err(f"{i[0]}: {missing}")
+        self._elf_decl_set(attr, text)
+        return True
+
+    def elf_typelist(self, i):
+        """_ELF_TYPELISTS の宣言（`anchor`: 行のアンカーを指す型、`resolve`: axx が解く PC 相対の型）。"""
+        types = getattr(self.state.elf, self._ELF_TYPELISTS[i[0]])
+        t = self._elf_decl_fields(i)[0].lstrip(' \t').rstrip(' \t\r\n')
         if not t:
-            self.state.diag(f" error - {dname}: relocation type is not specified.", set_error=True)
-        else:
-            self._elf_decl_set(attr, t)
+            return self._err(f"{i[0]}: relocation type is not specified.")
+        if t not in types:
+            types.append(t)
+            self.state.elf.decl_gen += 1
         return True
 
     def elf_processing(self, i):
@@ -5674,26 +5667,6 @@ class DirectiveProcessor:
             e.decl_gen += 1
         return True
 
-    def elf_class_processing(self, i):
-        """`class=` — ELF32 / ELF64 の既定値（`-f` より弱い）。"""
-        text = self._elf_decl_fields(i)[0].strip()
-        if text in ('32', '64'):
-            self._elf_decl_set('decl_class', 1 if text == '32' else 2)
-        else:
-            self.state.diag(f" error - .elf::class: value must be 32 or 64, got '{text}'.",
-                            set_error=True)
-        return True
-
-    def elf_rela_processing(self, i):
-        """`rela=` — .rela（加数を欄に持つ）か .rel か。"""
-        text = self._elf_decl_fields(i)[0].strip().translate(_ALOWER)
-        if text in ('1', 'rela', '0', 'rel'):
-            self._elf_decl_set('decl_rela', 1 if text in ('1', 'rela') else 0)
-        else:
-            self.state.diag(f" error - .elf::rela: value must be 1/rela or 0/rel, "
-                            f"got '{text}'.", set_error=True)
-        return True
-
     def elf_data_processing(self, i):
         """`data=`・`data<n>=` — 欄の幅（2 のべき乗でなくてよい）から型を推測する対応。"""
         wf, tf = self._elf_decl_fields(i)
@@ -5702,21 +5675,9 @@ class DirectiveProcessor:
             return True
         t = tf.strip()
         if not t:
-            self.state.diag(" error - .elf::data: relocation type is not specified.", set_error=True)
-            return True
-        e = self.state.elf
-        if e.decl_width.get(w) != t:
-            e.decl_width[w] = t
-            e.decl_gen += 1
+            return self._err(".elf::data: relocation type is not specified.")
+        self._elf_decl_put(self.state.elf.decl_width, w, t)
         return True
-
-    def elf_extern_processing(self, i):
-        """`extern=` — 外部シンボル参照に使う既定の型。"""
-        return self._elf_decl_type_text(i, '.elf::extern', 'decl_extern')
-
-    def elf_dwarf_processing(self, i):
-        """`dwarf=` — DWARF セクション内の絶対参照に使う型。"""
-        return self._elf_decl_type_text(i, '.elf::dwarf', 'decl_dwarf')
 
     _ELF_HDR_FIELDS = {
         'type':       (0, 0xFFFF),
@@ -5738,31 +5699,19 @@ class DirectiveProcessor:
         """欄 k を前後の空白を落として（無ければ ''）。"""
         return (i[k] if len(i) > k else '').strip()
 
-    def _opt_num(self, dname, i, k, lo, hi, default=0):
-        """省略できる数値欄 k。返り値は (読めたか, 値)。"""
-        if len(i) > k and i[k] and i[k].strip():
-            v = self._elf_decl_num(dname, i[k], lo, hi)
-            return v is not None, v
-        return True, default
+    def _nums(self, dname, i, specs):
+        """数値欄を順に読む。specs は (欄, 下限, 上限) か、省略できる欄なら (欄, 下限, 上限, 既定)。
 
-    def _elf_decl_flag(self, i, dname, attr):
-        """0 か 1 の宣言（`pcguess=` / `relax=` / `builtin=`）。"""
-        text = self._elf_decl_fields(i)[0].strip()
-        if text in ('0', '1'):
-            self._elf_decl_set(attr, int(text))
-        else:
-            self.state.diag(f" error - {dname}: value must be 0 or 1, got '{text}'.", set_error=True)
-        return True
-
-    def _elf_decl_typelist(self, i, dname, lst):
-        """型の綴りを宣言順に並べる宣言（`anchor` / `resolve`）。"""
-        t = self._elf_decl_fields(i)[0].lstrip(' \t').rstrip(' \t\r\n')
-        if not t:
-            self.state.diag(f" error - {dname}: relocation type is not specified.", set_error=True)
-        elif t not in lst:
-            lst.append(t)
-            self.state.elf.decl_gen += 1
-        return True
+        値の並びを返す。1 つでも誤りなら、そこで止めて None（診断済み）。
+        """
+        out = []
+        for k, lo, hi, *default in specs:
+            text = i[k] if len(i) > k and i[k] else ''
+            v = default[0] if default and not text.strip() else self._elf_decl_num(dname, text, lo, hi)
+            if v is None and not (default and not text.strip()):
+                return None
+            out.append(v)
+        return out
 
     def elf_header_processing(self, i):
         """`flags=` など — ELF ヘッダの欄（e_flags など）を直接書く。"""
@@ -5770,9 +5719,7 @@ class DirectiveProcessor:
         fld = ff.replace(' ', '').replace('\t', '').translate(_ALOWER)
         rng = DirectiveProcessor._ELF_HDR_FIELDS.get(fld)
         if rng is None:
-            self.state.diag(f" error - .elf: unknown field '{fld}' (type, flags, "
-                            f"version, entry, osabi, abiversion).", set_error=True)
-            return True
+            return self._err(f".elf: unknown field '{fld}' (type, flags, version, entry, osabi, abiversion).")
         v = self._elf_decl_num('.elf::' + fld, vf, rng[0], rng[1])
         if v is not None:
             self._elf_decl_put(self.state.elf.decl_hdr, fld, v)
@@ -5787,41 +5734,16 @@ class DirectiveProcessor:
         tf, mf = self._elf_decl_fields(i)
         t = tf.strip()
         if not t:
-            self.state.diag(" error - .elftype::mask: relocation type is not specified.", set_error=True)
-            return True
-        m = self._elf_decl_num('.elftype::mask', mf, 1, 0xFFFFFFFFFFFFFFFF)
-        if m is None:
-            return True
-        ok, off = self._opt_num('.elftype::offset', i, 3, 0, 255)
-        if not ok:
-            return True
-        ok, sh = self._opt_num('.elftype::shift', i, 4, 0, 63)
-        if not ok:
-            return True
-        ok, bias = self._opt_num('.elftype::bias', i, 5, -0x7FFFFFFF, 0x7FFFFFFF)
-        if ok:
-            self._elf_decl_put(self.state.elf.decl_field, t, (m, off, sh, bias))
+            return self._err(".elftype::mask: relocation type is not specified.")
+        vals = [self._elf_decl_num('.elftype::mask', mf, 1, 0xFFFFFFFFFFFFFFFF)]
+        for name, *spec in (('offset', 3, 0, 255, 0), ('shift', 4, 0, 63, 0),
+                            ('bias', 5, -0x7FFFFFFF, 0x7FFFFFFF, 0)):
+            if vals[-1] is None:
+                return True
+            vals.append((self._nums('.elftype::' + name, i, (spec,)) or (None,))[0])
+        if vals[-1] is not None:
+            self._elf_decl_put(self.state.elf.decl_field, t, tuple(vals))
         return True
-
-    def elf_pcguess_processing(self, i):
-        """`pcguess=` — 幅から推定した絶対型を、値がラベルと違えば PC 相対型にするか。caxx.c の dir_elf_pcguess()。"""
-        return self._elf_decl_flag(i, '.elf::pcguess', 'decl_pcguess')
-
-    def elftype_anchor_processing(self, i):
-        """`anchor` — `.reloc` の追加の再配置のうち行のアンカーを指す型。caxx.c の dir_elftype_anchor()。"""
-        return self._elf_decl_typelist(i, '.elftype::anchor', self.state.elf.decl_anchor)
-
-    def elftype_resolve_processing(self, i):
-        """`resolve` — 同じセクションの局所ラベルへのこの型の PC 相対の欄は axx が解く。caxx.c の dir_elftype_resolve()。"""
-        return self._elf_decl_typelist(i, '.elftype::resolve', self.state.elf.decl_resolve)
-
-    def elf_relax_processing(self, i):
-        """`relax=` — リンカがコードを縮める機種か（無ければ `diff=` の有無）。caxx.c の dir_elf_relax()。"""
-        return self._elf_decl_flag(i, '.elf::relax', 'decl_relax')
-
-    def elf_builtin_processing(self, i):
-        """`builtin=` — 組み込みのマシン表を土台にするか（0 なら宣言だけ）。caxx.c の dir_elf_builtin()。"""
-        return self._elf_decl_flag(i, '.elf::builtin', 'decl_builtin')
 
     def elftype_extra_processing(self, i):
         """`.elftype::extra::<型>::<添える型>[::<シンボル>]` — 同じ位置へもう 1 つ添える。caxx.c の dir_elftype_extra()。
@@ -5830,16 +5752,11 @@ class DirectiveProcessor:
         """
         t, c = self._fld(i, 1), self._fld(i, 2)
         if not t or not c:
-            self.state.diag(" error - .elftype::extra: two relocation types are required.", set_error=True)
-            return True
-        ok, sym = self._opt_num('.elftype::extra', i, 3, 0, 1)
-        if not ok:
-            return True
-        e = self.state.elf
-        comps = e.decl_extra.get(t)
-        if comps is None or comps.get(c) != sym:
-            e.decl_extra[t] = {**(comps or {}), c: sym}
-            e.decl_gen += 1
+            return self._err(".elftype::extra: two relocation types are required.")
+        v = self._nums('.elftype::extra', i, ((3, 0, 1, 0),))
+        if v is not None:
+            extra = self.state.elf.decl_extra
+            self._elf_decl_put(extra, t, {**extra.get(t, {}), c: v[0]})
         return True
 
     def elf_diff_processing(self, i):
@@ -5855,10 +5772,8 @@ class DirectiveProcessor:
             if f1 is None:
                 return True
         if not a or not b:
-            self.state.diag(f" error - {'.elftype' if typed else '.elf'}::diff: an add type and a "
-                            f"subtract type are required.",
-                            set_error=True)
-            return True
+            return self._err(f"{'.elftype' if typed else '.elf'}::diff: an add type and a subtract type are "
+                             "required.")
         self._elf_decl_put(e.decl_diff_t if typed else e.decl_diff, f1, (a, b))
         return True
 
@@ -5889,25 +5804,6 @@ class DirectiveProcessor:
             self._elf_decl_put(self.state.elf.decl_encode_rng, t, r == '1')
         return True
 
-    def elf_rinfo_processing(self, i):
-        """`rinfo=` — r_info を組む関数（シンボル番号, 型番号）→ r_info。caxx.c の dir_elf_rinfo()。"""
-        f = self._elf_decl_fields(i)[0].strip()
-        if not f:
-            self.state.diag(" error - .elf::rinfo: a function name is required.", set_error=True)
-        else:
-            self._elf_decl_set('decl_rinfo', f)
-        return True
-
-    def elf_unit_processing(self, i):
-        """`unit=` — 加数とシンボル値の単位（byte / word）。caxx.c の dir_elf_unit()。"""
-        text = self._elf_decl_fields(i)[0].strip().translate(_ALOWER)
-        if text in ('byte', 'word'):
-            self._elf_decl_set('decl_unit', text)
-        else:
-            self.state.diag(f" error - .elf::unit: value must be byte or word, got '{text}'.",
-                            set_error=True)
-        return True
-
     def elfsection_link_processing(self, i):
         """`.elfsection::link::<セクション>::<sh_link>[::<sh_info>]`（値は名前か数）。caxx.c の dir_elfsection_link()。"""
         nm = self._fld(i, 1)
@@ -5920,27 +5816,17 @@ class DirectiveProcessor:
 
     def elfcfi_processing(self, i):
         """`.elfcfi::<戻り番地の列>::<コード整列>::<データ整列>[::<詰めの整列>]` — CIE の欄。caxx.c の dir_elfcfi()。"""
-        fld = lambda k: i[k] if len(i) > k else ''
-        ra = self._elf_decl_num('.elfcfi', fld(1), 0, 0xFFFF)
-        if ra is None:
+        v = self._nums('.elfcfi', i, ((1, 0, 0xFFFF), (2, 1, 0xFFFF), (3, -0xFFFF, 0xFFFF)))
+        if v is None:
             return True
-        ca = self._elf_decl_num('.elfcfi', fld(2), 1, 0xFFFF)
-        if ca is None:
+        if v[2] == 0:
+            return self._err(".elfcfi: the data alignment factor must not be 0.")
+        pad = self._nums('.elfcfi', i, ((4, 1, 64, 0),))
+        if pad is None:
             return True
-        da = self._elf_decl_num('.elfcfi', fld(3), -0xFFFF, 0xFFFF)
-        if da is None:
-            return True
-        if da == 0:
-            self.state.diag(" error - .elfcfi: the data alignment factor must not be 0.", set_error=True)
-            return True
-        ok, pad = self._opt_num('.elfcfi', i, 4, 1, 64)
-        if not ok:
-            return True
-        if pad & (pad - 1):
-            self.state.diag(f" error - .elfcfi: the padding alignment must be a power "
-                            f"of two, got '{pad}'.", set_error=True)
-            return True
-        self._elf_decl_set('decl_cfi', (ra, ca, da, pad))
+        if pad[0] & (pad[0] - 1):
+            return self._err(f".elfcfi: the padding alignment must be a power of two, got '{pad[0]}'.")
+        self._elf_decl_set('decl_cfi', tuple(v + pad))
         return True
 
     def elfcfi_init_processing(self, i):
@@ -5956,8 +5842,7 @@ class DirectiveProcessor:
         """`.elfcfi::reg` — CFI の指令に書くレジスタ名と DWARF の番号。caxx.c の dir_elfcfi_reg()。"""
         nm = self._fld(i, 1).translate(_ALOWER)
         if not nm:
-            self.state.diag(" error - .elfcfi::reg: a register name is required.", set_error=True)
-            return True
+            return self._err(".elfcfi::reg: a register name is required.")
         v = self._elf_decl_num('.elfcfi::reg', i[2] if len(i) > 2 else '', 0, 0xFFFF)
         if v is not None:
             self._elf_decl_put(self.state.elf.decl_cfireg, nm, v)
@@ -5967,16 +5852,13 @@ class DirectiveProcessor:
         """`.elfgroup::<グループ名>::<署名>::<フラグ>::<メンバー>[,...]` — SHT_GROUP。caxx.c の dir_elfgroup()。"""
         gn, sig = self._fld(i, 1), self._fld(i, 2)
         if not gn or not sig:
-            self.state.diag(" error - .elfgroup: a group name and a signature symbol are required.",
-                            set_error=True)
-            return True
+            return self._err(".elfgroup: a group name and a signature symbol are required.")
         fl = self._elf_decl_num('.elfgroup', i[3] if len(i) > 3 else '', 0, 0xFFFFFFFF)
         if fl is None:
             return True
         mem = tuple(m.strip() for m in (i[4] if len(i) > 4 else '').split(',') if m.strip())
         if not mem:
-            self.state.diag(" error - .elfgroup: no member section is given.", set_error=True)
-            return True
+            return self._err(".elfgroup: no member section is given.")
         self._elf_decl_put(self.state.elf.decl_group, (gn.translate(_ALOWER), sig), (gn, sig, fl, mem))
         return True
 
@@ -5985,24 +5867,18 @@ class DirectiveProcessor:
         nf, ff = self._elf_decl_fields(i)
         nm = nf.strip()
         if not nm:
-            self.state.diag(" error - .elfsection: section name is not specified.", set_error=True)
-            return True
+            return self._err(".elfsection: section name is not specified.")
         fl = self._elf_decl_num('.elfsection', ff, 0, 0xFFFFFFFF)
         if fl is None:
             return True
-        ok, ty = self._opt_num('.elfsection', i, 3, 0, 0xFFFFFFFF, None)
-        if not ok:
+        v = self._nums('.elfsection', i, ((3, 0, 0xFFFFFFFF, None), (4, 0, 0x40000000, None)))
+        if v is None:
             return True
-        ok, al = self._opt_num('.elfsection', i, 4, 0, 0x40000000, None)
-        if not ok:
-            return True
-        if al is not None and al & (al - 1):
-            self.state.diag(" error - .elfsection: alignment must be 0 or a "
-                            f"power of two, got '{al}'.", set_error=True)
-            return True
-        ok, es = self._opt_num('.elfsection', i, 5, 0, 0xFFFFFFFF, None)
-        if ok:
-            self._elf_decl_put(self.state.elf.decl_sec, nm.translate(_ALOWER), (fl, ty, al, es))
+        if v[1] is not None and v[1] & (v[1] - 1):
+            return self._err(f".elfsection: alignment must be 0 or a power of two, got '{v[1]}'.")
+        es = self._nums('.elfsection', i, ((5, 0, 0xFFFFFFFF, None),))
+        if es is not None:
+            self._elf_decl_put(self.state.elf.decl_sec, nm.translate(_ALOWER), (fl, *v, *es))
         return True
 
     def reloc_processing(self, i):
@@ -6014,17 +5890,14 @@ class DirectiveProcessor:
         """
         st = self.state
         if not i[1].strip():
-            st.diag(" error - .reloc: variable name is not specified.", set_error=True)
-            return True
+            return self._err(".reloc: variable name is not specified.")
         var_field, type_field = i[1], (i[2] if len(i) > 2 else '')
         var = self._dir_var(var_field)
         if var is None:
-            st.diag(f" error - .reloc: variable should be a lower case name ('{var_field}').", set_error=True)
-            return True
+            return self._err(f".reloc: variable should be a lower case name ('{var_field}').")
         tname = type_field.strip()
         if not tname:
-            st.diag(" error - .reloc: relocation type is not specified.", set_error=True)
-            return True
+            return self._err(".reloc: relocation type is not specified.")
         if not st.elf.objfile:
             return True
         mach = elf_machine_table(st)
@@ -6039,9 +5912,7 @@ class DirectiveProcessor:
         fmask = 0
         if len(i) > 3 and i[3].strip():
             if insn_reloc_field_decl(st, rtype) is None:
-                st.diag(f" error - .reloc: a field mask needs a type declared with "
-                        f"mask= ('{type_field}').", set_error=True)
-                return True
+                return self._err(f".reloc: a field mask needs a type declared with mask= ('{type_field}').")
             fmask = self._elf_decl_num('.reloc', i[3], 1, 0xFFFFFFFFFFFFFFFF)
             if fmask is None:
                 return True
@@ -6052,27 +5923,20 @@ class DirectiveProcessor:
                 if not it:
                     continue
                 if '@' not in it:
-                    st.diag(" error - .reloc: an extra relocation is written "
-                            f"<type>@<offset> ('{it.lstrip(' \t').rstrip(' \t\r\n')}').",
-                            set_error=True)
-                    return True
+                    return self._err(".reloc: an extra relocation is written <type>@<offset> "
+                                     f"('{it.lstrip(' \t').rstrip(' \t\r\n')}').")
                 tn, po = it.rsplit('@', 1)
                 pn = tn.lstrip(' \t').rstrip(' \t\r\n').translate(_ALOWER)
                 prt = _reloc_named(st, mach, pn)
                 if prt is None or prt <= 0:
-                    st.diag(f" error - .reloc: unknown relocation type '{pn}' for "
-                            f"{mach['name']}.", set_error=True)
-                    return True
+                    return self._err(f".reloc: unknown relocation type '{pn}' for {mach['name']}.")
                 if insn_reloc_field_decl(st, prt) is None:
-                    st.diag(f" error - .reloc: an extra relocation needs a type declared "
-                            f"with mask= ('{pn}').", set_error=True)
-                    return True
+                    return self._err(f".reloc: an extra relocation needs a type declared with mask= ('{pn}').")
                 poff = self._elf_decl_num('.reloc', po, 0, 255)
                 if poff is None:
                     return True
                 if len(xs) >= 8:
-                    st.diag(" error - .reloc: at most 8 extra relocations.", set_error=True)
-                    return True
+                    return self._err(".reloc: at most 8 extra relocations.")
                 xs.append((prt, poff))
         st.reloc_constraints[var] = rtype
         for d, v in ((st.reloc_masks, fmask), (st.reloc_pairs, tuple(xs))):
@@ -6162,8 +6026,7 @@ class DirectiveProcessor:
         st = self.state
         names = (i[2] if len(i) >= 3 and i[2] else (i[1] if len(i) >= 2 else ''))
         if not names.strip():
-            st.diag(" error - .free: needs '.free::<name,name,...>'.", set_error=True)
-            return True
+            return self._err(".free: needs '.free::<name,name,...>'.")
         for nm in names.split(','):
             nm = nm.strip()
             if not nm:
@@ -6251,8 +6114,7 @@ class DirectiveProcessor:
         expr_field = i[3] if len(i) >= 4 else ''
         var = self._dir_var(var_field)
         if var is None:
-            st.diag(f" error - .enum: variable should be a lower case name ('{var_field}').", set_error=True)
-            return True
+            return self._err(f".enum: variable should be a lower case name ('{var_field}').")
         names = []
         for nm in self.elem_list_expand(names_field):
             if nm and nm not in names:
@@ -6273,14 +6135,12 @@ class DirectiveProcessor:
         st = self.state
         dsts, src = _as_names(i)
         if not dsts or not src:
-            st.diag(" error - .as: needs '.as::<variable,...>::<variable>'.", set_error=True)
-            return True
+            return self._err(".as: needs '.as::<variable,...>::<variable>'.")
         vs = []
         for f in dsts + [src]:
             v = self._dir_var(f)
             if v is None:
-                st.diag(f" error - .as: variable should be a lower case name ('{f}').", set_error=True)
-                return True
+                return self._err(f".as: variable should be a lower case name ('{f}').")
             vs.append(v)
         sv = vs.pop()
         for dv in vs:
@@ -6304,8 +6164,7 @@ class DirectiveProcessor:
         n_field = i[1].strip() if len(i) >= 2 else ''
         msg_field = i[2] if len(i) >= 3 else ''
         if not n_field:
-            st.diag(" error - .error directive requires an error code (number).", set_error=True)
-            return True
+            return self._err(".error directive requires an error code (number).")
         st.error_undefined_label = False
         n, _idx = self.expr_eval.expression_pat(n_field, 0)
         bad = st.error_undefined_label or _is_undef_derived(n)
@@ -6317,12 +6176,9 @@ class DirectiveProcessor:
             except (OverflowError, ValueError, TypeError):
                 pass
         if n_int is None or n_int != n or not 0 <= n_int <= 1000000:
-            st.diag(f" error - .error: error code must be a non-negative integer "
-                    f"(0-1000000), got {n_field!r}.", set_error=True)
-            return True
+            return self._err(f".error: error code must be a non-negative integer (0-1000000), got {n_field!r}.")
         if not msg_field.strip().startswith('"'):
-            st.diag(f" error - .error: message must be a double-quoted string, got {msg_field!r}.", set_error=True)
-            return True
+            return self._err(f".error: message must be a double-quoted string, got {msg_field!r}.")
         if n_int >= len(st.errors):
             st.errors.extend([''] * (n_int + 1 - len(st.errors)))
         st.errors[n_int] = StringUtils.get_string(msg_field.strip())
@@ -6344,13 +6200,15 @@ _PAT_DIRECTIVE_HANDLERS = {
     '.as': 'as_processing', '.epic': 'epic',
 }
 # ELF 記述の宣言（ソースを読む前に register_elfdecls() が先に通す）。
-_ELF_DECLS = ('.elf', '.elftype', '.elf::machine', '.elf::class', '.elf::rela', '.elf::data', '.elf::extern',
-              '.elf::dwarf', '.elf::header', '.elfsection', '.elftype::mask', '.elf::pcguess', '.elf::relax',
-              '.elftype::anchor', '.elftype::resolve', '.elf::builtin', '.elftype::extra', '.elf::diff', '.elftype::diff', '.elftype::encode',
-              '.elf::rinfo', '.elf::unit', '.elfsection::link', '.elfgroup', '.elfcfi', '.elfcfi::init',
-              '.elfcfi::reg', '.elftype::unaligned')
-_PAT_DIRECTIVE_HANDLERS.update((n, n[1:].replace('::', '_') + '_processing') for n in _ELF_DECLS)
-_PAT_DIRECTIVE_HANDLERS['.elftype::diff'] = 'elf_diff_processing'
+_ELF_DECL_HANDLERS = {n: n[1:].replace('::', '_') + '_processing' for n in (
+    '.elf', '.elftype', '.elf::machine', '.elf::data', '.elf::header', '.elfsection', '.elftype::mask',
+    '.elftype::extra', '.elf::diff', '.elftype::encode', '.elfsection::link', '.elfgroup', '.elfcfi',
+    '.elfcfi::init', '.elfcfi::reg', '.elftype::unaligned')}
+_ELF_DECL_HANDLERS['.elftype::diff'] = 'elf_diff_processing'
+_ELF_DECL_HANDLERS.update(dict.fromkeys(DirectiveProcessor._ELF_CHOICES, 'elf_choice'))
+_ELF_DECL_HANDLERS.update(dict.fromkeys(DirectiveProcessor._ELF_NAMES, 'elf_name'))
+_ELF_DECL_HANDLERS.update(dict.fromkeys(DirectiveProcessor._ELF_TYPELISTS, 'elf_typelist'))
+_PAT_DIRECTIVE_HANDLERS.update(_ELF_DECL_HANDLERS)
 _PAT_DIRECTIVE_HANDLERS.update((n, 'vliw_nest') for n in _VLIW_NEST_NAMES)
 _PAT_DIRECTIVES = frozenset(_PAT_DIRECTIVE_HANDLERS)
 
@@ -7625,10 +7483,6 @@ class PatternFileReader:
 
     def compile_funcs(self):
         """集めた `.func` の本文を構文木にする。"""
-        saved_reclimit = sys.getrecursionlimit()
-        if saved_reclimit < _MINI_RECLIMIT:
-            sys.setrecursionlimit(_MINI_RECLIMIT)
-
         def walk(table):
             for f in table.values():
                 try:
@@ -7641,10 +7495,8 @@ class PatternFileReader:
                          f"too deeply to parse.", set_error=True)
                     f.body = []
                 walk(f.children)
-        try:
+        with _mini_stack():
             walk(self.funcs)
-        finally:
-            sys.setrecursionlimit(saved_reclimit)
 
     def check_sub_refs(self, pat):
         """`!S{{表}}` の参照（未知の表名と循環）を、ファイル全体を読んでから一度だけ検査する。"""
@@ -7736,6 +7588,29 @@ class _MiniReturn(Exception):
 
 
 _MINI_RECLIMIT = 20000
+
+
+@contextlib.contextmanager
+def _mini_stack():
+    """ミニ言語を読む・動かす間だけ、再帰の上限を _MINI_RECLIMIT まで上げる。"""
+    saved = sys.getrecursionlimit()
+    if saved < _MINI_RECLIMIT:
+        sys.setrecursionlimit(_MINI_RECLIMIT)
+    try:
+        yield
+    finally:
+        sys.setrecursionlimit(saved)
+
+
+def _mini_words(words, ret):
+    """関数が出したワードの後ろに返り値を足す（配列は要素ごと、文字列（の要素）は 1 バイト 1 ワード）。"""
+    if ret is None:
+        return words
+    if isinstance(ret, list):
+        ret = [w for e in ret for w in (e if isinstance(e, bytes) else (e,))]
+    return words + (list(ret) if isinstance(ret, (list, bytes)) else [ret])
+
+
 # 入れ子の上限: ミニ言語の式と文（caxx.c の MINI_EXPR_MAX_DEPTH / MINI_BLOCK_MAX_DEPTH）、
 # 本体の式（EXPR_MAX_DEPTH。括弧 1 段で十数フレーム使うので再帰の上限も上げる）。
 _MINI_EXPR_MAX_DEPTH = 1000
@@ -9050,27 +8925,18 @@ class ObjectGenerator:
         args = self._mini_args(arg_text + chr(0), name, False)
         if args is None:
             return [], idx
-        saved_reclimit = sys.getrecursionlimit()
-        if saved_reclimit < _MINI_RECLIMIT:
-            sys.setrecursionlimit(_MINI_RECLIMIT)
         try:
-            words, ret = MiniInterp(self.state, self.expr_eval).run(fn, args, (fn.file, fn.line))
+            with _mini_stack():
+                words, ret = MiniInterp(self.state, self.expr_eval).run(fn, args, (fn.file, fn.line))
         except MiniLangError as e:
             self._mini_diag(f" error - {e}")
             return [], idx
         except RecursionError:
             self._mini_diag(f" error - '.call {name}': expression nesting too deep.")
             return [], idx
-        finally:
-            sys.setrecursionlimit(saved_reclimit)
-        if ret is not None:
-            if isinstance(ret, bytes):
-                self.call_text = ret.split(b'\0', 1)[0].decode('utf-8', 'surrogateescape')
-            # 配列は要素ごとに、文字列（の要素）は 1 バイト 1 ワードで出す。
-            if isinstance(ret, list):
-                ret = [w for e in ret for w in (e if isinstance(e, bytes) else (e,))]
-            words = words + (list(ret) if isinstance(ret, (list, bytes)) else [ret])
-        return words, idx
+        if isinstance(ret, bytes):
+            self.call_text = ret.split(b'\0', 1)[0].decode('utf-8', 'surrogateescape')
+        return _mini_words(words, ret), idx
 
     @staticmethod
     def _mini_skip_str(s, k):
@@ -9930,6 +9796,11 @@ class VLIWProcessor:
         self.expr_eval = expr_eval
         self.binary_writer = binary_writer
         self.relocs_func = None         # Assembler._line_relocations（-o のリロケーション）
+        self.slot_func = None           # Assembler.lineassemble_slot（1 スロットを組む）
+
+    def linking(self):
+        """-o のパス2（リロケーションを積むとき）か。"""
+        return bool(self.state.elf.objfile) and self.state.relax.pas == 2
 
     def _track_slot(self, base, full=False):
         """-o のパス2で、次のスロットの参照をバンドルの中のワード位置 base から積む。
@@ -9937,7 +9808,7 @@ class VLIWProcessor:
         full なら行の頭と同じに、積んだ参照も捨てる（caxx.c の vliw_track_slot() と同じ）。
         """
         st = self.state
-        if not (st.elf.objfile and st.relax.pas == 2):
+        if not self.linking():
             return
         e = st.elf
         if full:
@@ -9962,12 +9833,51 @@ class VLIWProcessor:
         e.tracking = False
         e.widx_base = 0
 
-    def _bundle_relocs(self, values):
-        """バンドルのワード列 values に -o のリロケーションを付ける（積んだ参照があるとき）。"""
+    def _slot(self, line, idx, k, base, full=False):
+        """書いた順 k 番目のスロットを line の idx から組む。返り値は slot_func() のもの。
+
+        -o の参照はバンドルの中のワード位置 base から積む（full は _track_slot() のもの）。
+        """
+        vl = self.state.vliw
+        vl.slot = k
+        vl.pos = vl.posmap[k] if vl.posmap and k < len(vl.posmap) else k
+        self._track_slot(base, full)
+        try:
+            return self.slot_func(line, idx)
+        finally:
+            self._track_end()
+
+    def _rewind_globals(self):
+        """ミニ言語のグローバルを行の頭の状態へ戻す。"""
         st = self.state
-        if (st.elf.objfile and st.relax.pas == 2 and values
-                and (any(r[2] >= 0 for r in st.elf.label_refs_seen) or st.elf.sub_fields)):
-            self.relocs_func(values)
+        if st.mini_line_snap is not None:
+            st.mini_globals = _mini_gcopy(st.mini_line_snap)
+
+    def _rebuild(self, line):
+        """束を先頭のスロットから組み直す（-o の参照も行の頭の状態へ戻す）。"""
+        idxs, objl, flag, idx = self._slot(line, 0, 0, 0, full=True)
+        return bool(flag) and self.vliwprocess(line, idxs, objl, idx)
+
+    def _has_refs(self):
+        """リロケーションにする参照が積んであるか。"""
+        e = self.state.elf
+        return self.linking() and (any(r[2] >= 0 for r in e.label_refs_seen) or bool(e.sub_fields))
+
+    def _bundle_relocs(self, values, vb=None):
+        """バンドルのワード列 values に、決め方 vb（_VBundle）で -o のリロケーションを付ける。"""
+        if values and self._has_refs():
+            self.state.elf.vliw_bundle = vb
+            try:
+                self.relocs_func(values)
+            finally:
+                self.state.elf.vliw_bundle = None
+
+    def _write(self, words):
+        """ワードの並びをいまの番地に書き出し、番地を進める。"""
+        st = self.state
+        for cnt, b in enumerate(words):
+            self.binary_writer.outbin(st.pc + cnt, b)
+        st.pc += len(words)
 
     def _remap_refs(self, fn):
         """-o の参照・ヒント・欄の境目・入れ子の欄のワード位置を fn で付け替える（caxx.c の vliw_remap_refs()）。"""
@@ -9986,8 +9896,9 @@ class VLIWProcessor:
         命令は何スロットでもよい。-o のパス2では、参照のワード位置を命令の新しい位置へ付け替え、
         命令の頭を欄の境目にする（caxx.c の vliw_reorder() と同じ）。
         """
-        st = self.state
-        if st.elf.objfile and st.relax.pas == 2:
+        if perm == list(range(len(objs))):
+            return objs
+        if self.linking():
             old, new = [], [0] * len(objs)
             o = 0
             for ob in objs:
@@ -10004,26 +9915,42 @@ class VLIWProcessor:
                         return new[j] + w - old[j]
                 return w
             self._remap_refs(fn)
-            st._elf_field_breaks |= {b for b in new if b}
+            self.state._elf_field_breaks |= {b for b in new if b}
         return [objs[j] for j in perm]
 
-    def vliwprocess(self, line, idxs, objl, flag, idx, lineassemble2_func):
-        """1 バンドルを組み立てて出力する。
+    def vliwprocess(self, line, idxs, objl, idx):
+        """1 バンドルを組み立てて出力する。idxs・objl は組み終えた先頭のスロット、idx はその次の位置。
 
-        各スロットを lineassemble2_func でアセンブルし、インデックスコードの並びで `.epic`
-        を引いてテンプレートを決める（幅が正なら右端、負なら左端）。バイト順は `.bits` に従う。
-        `.vliw` の組み方が var / pack なら _vliw_emit_var() が書き出す。
+        残りのスロットを組み、インデックスコードの並びで `.epic` を引いてテンプレートと並べ方を決める。
+        `.vliw` の組み方が fixed なら _emit_fixed()、var / pack なら _emit_flow() が書き出す。
+        命令の式がまだ組んでいない命令の `変数[k]` を読めば、1 回目の写しを読んで組み直す。
+        """
+        vl = self.state.vliw
+        r = self._collect(line, idxs, objl, idx)
+        if r is None:
+            return False
+        objs, idxlst, opv, stops = r
+        if vl.opv_fwd and vl.opv_full is None and vl.opv_cur is not None:
+            vl.opv_full = opv
+            vl.opv_cur = []
+            self._rewind_globals()
+            return self._rebuild(line)
+        emit = self._emit_fixed if vl.mode == 'fixed' else self._emit_flow
+        return emit(line, objs, idxlst, opv, stops)
+
+    def _collect(self, line, idxs, objl, idx):
+        """バンドルの残りのスロットを組む。誤りは None（診断済み）。
+
+        返り値は (命令のワード列の並び, 索引の並び, 変数の写しの並び, 途中の停止)。変数の写しは命令を組んだ
+        直後のもので、テンプレートの式と命令の式の `変数[k]` が読む。途中の停止（`!!!!` の後ろに命令か `!!` が
+        続く）は、ビット k がスロット k の後ろ。
         """
         st = self.state
         vl = st.vliw
-        objs = [objl]
-        idxlst = [idxs]
-        # 書いた順の命令ごとの、組んだ直後の変数の写し（テンプレートの式と命令の式の `変数[k]` が読む）。
-        opv = [self._opsnap()]
+        objs, idxlst, opv = [objl], [idxs], [self._opsnap()]
         if vl.opv_cur is not None:
             vl.opv_cur = opv
         vl.stop = 0
-        # 束の途中の停止（`!!!!` の後ろに命令か `!!` が続く）。ビット k がスロット k の後ろ。
         stops = 0
         while True:
             idx = StringUtils.skipspc(line, idx)
@@ -10041,207 +9968,172 @@ class VLIWProcessor:
                 # 空のスロット（`ad!!`、`ad!! !!!!`）はエラー。
                 if peek[:1] in ('', VLIW_SEP, VLIW_STOP, VLIW_NEST):
                     st.diag(_VLIW_EMPTY_SLOT_MSG, set_error=True)
-                    return False
+                    return None
                 if peek.startswith('.'):
                     st.diag(_VLIW_DIR_SLOT_MSG, set_error=True)
-                    return False
-                vl.slot = len(objs)
-                vl.pos = vl.posmap[vl.slot] if vl.posmap and vl.slot < len(vl.posmap) else vl.slot
-                self._track_slot(sum(len(o) for o in objs))
-                try:
-                    idxs, objl, flag, idx = lineassemble2_func(line, idx)
-                finally:
-                    self._track_end()
+                    return None
+                idxs, objl, flag, idx = self._slot(line, idx, len(objs), sum(len(o) for o in objs))
                 if not flag:
-                    return False
+                    return None
                 objs.append(objl)
                 idxlst.append(idxs)
                 opv.append(self._opsnap())
             elif c == VLIW_NEST:
                 st.diag(_VLIW_NO_SUB_MSG, set_error=True)
-                return False
+                return None
             else:
-                break
+                return objs, idxlst, opv, stops
 
-        if vl.opv_fwd and vl.opv_full is None and vl.opv_cur is not None:
-            # 命令の式がまだ組んでいない命令の `変数[k]` を読んだ: 1 回目の写しを読んで束を組み直す
-            # （ミニ言語のグローバルと -o の参照は行の頭の状態へ戻す。caxx.c の vliwprocess()）。
-            vl.opv_full = opv
-            vl.opv_cur = []
-            if st.mini_line_snap is not None:
-                st.mini_globals = _mini_gcopy(st.mini_line_snap)
-            vl.slot = 0
-            vl.pos = vl.posmap[0] if vl.posmap else 0
-            self._track_slot(0, full=True)
-            try:
-                idxs, objl, flag, idx = lineassemble2_func(line, 0)
-            finally:
-                self._track_end()
-            if not flag:
+    def epic_row(self, idxlst, stops):
+        """索引の並びに当たる `.epic` の行（無ければ診断を出して None）。"""
+        st = self.state
+        k = next((k for k in st.vliw.slotset if _epic_match(k, idxlst, stops)), None)
+        if k is None:
+            st.diag(" error - No vliw instruction-set defined.", set_error=True)
+        return k
+
+    def _emit_flow(self, line, objs, idxlst, opv, stops):
+        """var / pack の束: `.epic` でテンプレートの語と並べ方を決め、_vliw_emit_var() で書き出す。"""
+        st = self.state
+        vl = st.vliw
+        tpl = None
+        if vl.templatebits:
+            idxlst = [int(v) for v in idxlst]
+            k = self.epic_row(idxlst, stops)
+            if k is None:
                 return False
-            return self.vliwprocess(line, idxs, objl, flag, idx, lineassemble2_func)
+            if k[4]:
+                st.diag(" error - VLIW: format= of .epic works only in the fixed mode "
+                        "and in nested bundles.", set_error=True)
+                return False
+            x = self.epic_template(k, opv)
+            perm = _epic_order(k, idxlst)
+            r = self._repos(perm, line)
+            if r is not None:
+                return r
+            objs = self._reorder(objs, perm)
+            u = st.bts
+            if abs(vl.templatebits) % u:
+                st.diag(f" error - .vliw: the var and pack modes need template= that is "
+                        f"a multiple of the word bits ({u}).", set_error=True)
+                return False
+            tb = abs(vl.templatebits) // u
+            tpl = _i2w(int(x) & ((1 << (u * tb)) - 1), tb, u, st.endian == 'little')
+        return self._vliw_emit_var(line, objs, tpl)
 
-        if vl.mode != 'fixed':
-            # テンプレートがあれば `.epic` を引いて値と並べ方を決め、テンプレートの語を
-            # 命令の前（負）か後ろ（正）に置く（caxx.c の vliwprocess() と同じ）。
-            tpl = None
-            if vl.templatebits:
-                idxlst = [int(v) for v in idxlst]
-                k = next((k for k in vl.slotset if _epic_match(k, idxlst, stops)), None)
-                if k is None:
-                    st.diag(" error - No vliw instruction-set defined.", set_error=True)
-                    return False
-                if k[4]:
-                    st.diag(" error - VLIW: format= of .epic works only in the fixed mode "
-                            "and in nested bundles.", set_error=True)
-                    return False
-                x = self._epic_template(k, opv)
-                perm = _epic_order(k, idxlst)
-                done, r = self._repos(perm, line, lineassemble2_func)
-                if done:
-                    return r
-                if perm != list(range(len(objs))):
-                    objs = self._reorder(objs, perm)
-                u = st.bts
-                if abs(vl.templatebits) % u:
-                    st.diag(f" error - .vliw: the var and pack modes need template= that is "
-                            f"a multiple of the word bits ({u}).", set_error=True)
-                    return False
-                tb = abs(vl.templatebits) // u
-                tpl = _i2w(int(x) & ((1 << (u * tb)) - 1), tb, u, st.endian == 'little')
-            return self._vliw_emit_var(line, objs, lineassemble2_func, tpl)
-        has_t = vl.has_template()
-        vbits = abs(vl.bits)
-        tbits = abs(vl.templatebits)
+    def _emit_fixed(self, line, objs, idxlst, opv, stops):
+        """fixed の束: 命令をスロットに詰め、空きを NOP で埋め、テンプレートと合わせて書き出す。"""
+        st = self.state
+        vl = st.vliw
         if vl.instbits == 0:
             st.diag(" error - .vliw: insn= is zero; cannot compute instruction slots.", set_error=True)
             return False
         idxlst = [int(v) for v in idxlst]
-        if has_t:
-            k = next((k for k in vl.slotset if _epic_match(k, idxlst, stops)), None)
-        else:
-            k = [[[0]], "0", 0, None, 0]
+        has_t = vl.has_template()
+        k = self.epic_row(idxlst, stops) if has_t else [[[0]], "0", 0, None, 0]
         if k is None:
-            st.diag(" error - No vliw instruction-set defined.", set_error=True)
             return False
-        # 束の形式: 当たった `.epic` の番号の `.vliw::format=`（0 なら `slots=`、無ければ `.vliw` の並び）。
-        lay = vl.format(k[4])
-        if k[4] and lay is None:
-            st.diag(f" error - VLIW: no .vliw::format={k[4]}.", set_error=True)
+        f = self._fixed_format(k[4])
+        if f is None:
             return False
-        # 形式のマスクは束のビット数の中（外のビットを黙って捨てない。caxx.c の vliwprocess()）。
-        if lay is not None and max((lay[0],) + tuple(lay[1])).bit_length() > (lay[2] or vbits):
-            st.diag(" error - .vliw::slots: a mask has bits beyond the bundle bits.", set_error=True)
-            return False
-        x = self._epic_template(k, opv)
-        has_fmt = lay is not None
-        if has_fmt:
-            ltmask, lsmasks = lay[0], lay[1]
-            tbits = bin(ltmask).count('1')
-            if lay[2]:
-                vbits = lay[2]
-        templ = x & ((1 << tbits) - 1)
-        # 命令・スロットの大きさは u ビット（.bits）のワードで数える。
-        u = st.bts
-        little = st.endian == 'little'
-        ibyte = _vw(vl.instbits, u)
-        noi = len(lsmasks) if has_fmt else (vbits - tbits) // vl.instbits
-        if has_fmt and any(bin(m).count('1') > vl.instbits for m in lsmasks):
+        templ = self.epic_template(k, opv) & ((1 << bin(f.tmask).count('1')) - 1)
+        if f.slots and max(f.widths) > vl.instbits:
             st.diag(f" error - .vliw::slots: a slot mask must have 1 to {vl.instbits} bits set "
                     f"(the instruction bits).", set_error=True)
             return False
-        # `slots=` のスロット k の幅はマスクの立っているビットの数、バイト数は (幅 + 7) ÷ 8。
-        widths = [bin(m).count('1') for m in lsmasks] if has_fmt else [vl.instbits] * max(noi, 0)
-        sizes = [_vw(wd, u) for wd in widths]
-        offs = list(itertools.accumulate([0] + sizes))
         # 並べ方（`.epic` の第 3 欄）: k 番目に置く命令。2 スロット以上の命令はまとまりで動く。
         perm = _epic_order(k, idxlst) if has_t else list(range(len(objs)))
-        done, r = self._repos(perm, line, lineassemble2_func)
-        if done:
+        r = self._repos(perm, line)
+        if r is not None:
             return r
-        if perm != list(range(len(objs))):
-            objs = self._reorder(objs, perm)
-        if noi <= 0:
+        objs = self._reorder(objs, perm)
+        if not f.masks:
             st.diag(f" error - .vliw: template= ({abs(vl.templatebits)}) "
-                    f"leaves no room for instruction slots in a {vbits}-bit packet "
+                    f"leaves no room for instruction slots in a {f.bits}-bit packet "
                     f"(insn={vl.instbits}).", set_error=True)
             return False
-        values = [m for j in objs for m in j]
-        target_len = offs[-1] if has_fmt else ibyte * noi
-        if len(values) > target_len:
-            # 入りきらない命令は黙って落とさずにエラー（caxx.c と同じ）。
-            st.diag(f" error - VLIW: the packet's instructions take {len(values)} "
-                    f"byte(s) but its slots hold only {target_len}.", set_error=True)
-            values = values[:target_len]
-        elif has_fmt:
-            # 命令はスロットの境目で始まり境目で終わる（幅の違うスロットのため）。
-            end = 0
-            for o in objs:
-                end += len(o)
-                if end not in offs:
-                    st.diag(f" error - VLIW: an instruction of {len(o)} byte(s) does not end on a "
-                            f"slot boundary of the slots= bundle.", set_error=True)
-                    return False
-            s0 = offs.index(len(values))
-            pad = self._vliw_nops(noi - s0, len(objs), len(objs) + noi - s0, lineassemble2_func,
-                                  sizes[s0:])
-            if pad is None:
-                return False
-            values += pad
-        else:
-            full, rem = divmod(target_len - len(values), ibyte)
-            pad = self._vliw_nops(full, len(objs), len(objs) + full, lineassemble2_func)
-            if pad is None:
-                return False
-            values += pad + vl.nopw(rem, u, little)
-        if (st.elf.objfile and st.relax.pas == 2
-                and (any(r[2] >= 0 for r in st.elf.label_refs_seen) or st.elf.sub_fields)):
+        values = self._fill_slots(objs, f)
+        if values is None:
+            return False
+        u = st.bts
+        little = st.endian == 'little'
+        nb = _vw(f.bits, u)
+        if self._has_refs():
             # リロケーションの位置は `reloc=` の決め方（_vbundle()）。宣言が無ければ、スロットがソースの順に
             # バイト単位で並ぶ形（テンプレートが無く、命令のビット数がワードの倍数で、バンドルに余りが無く、
             # スロット 0 が上位ならビッグエンディアン、下位ならリトルエンディアン）は欄のワード位置、ほかの形
             # （`slots=` の束も）は IA-64 の psABI と同じくバンドルの番地＋スロットの番号で、PC 相対の欄は
             # バンドルの頭から数える（caxx.c の vliwprocess() と同じ）。
-            if has_fmt:
-                masks = list(lsmasks)
-            else:
-                masks = [((1 << vl.instbits) - 1)
-                         << (vl.instbits * (j if vl.lowfirst else noi - 1 - j) + max(vl.templatebits, 0))
-                         for j in range(noi)]
-            vb = self._vbundle(offs[:-1], sizes, masks, widths, _vw(vbits, u),
-                               not has_fmt and vl.templatebits == 0 and vl.instbits % u == 0
-                               and vbits == noi * vl.instbits and little == vl.lowfirst)
+            vb = self._vbundle(f.offs[:-1], f.sizes, f.masks, f.widths, nb,
+                               not f.slots and vl.templatebits == 0 and vl.instbits % u == 0
+                               and f.bits == len(f.masks) * vl.instbits and little == vl.lowfirst)
             if vb is not None:
-                st.elf.vliw_bundle = vb
-                try:
-                    self._bundle_relocs(values)
-                finally:
-                    st.elf.vliw_bundle = None
-        order = 'little' if st.endian == 'little' else 'big'
-        r = 0
-        for j in range(noi):
-            if has_fmt:
-                vv = _w2i(values[offs[j]:offs[j + 1]], sizes[j], u, little) & ((1 << widths[j]) - 1)
-                r |= _vliw_deposit(lsmasks[j], vv)
-                continue
-            vv = _w2i(values[j * ibyte:(j + 1) * ibyte], ibyte, u, little) & ((1 << vl.instbits) - 1)
-            if vl.lowfirst:
-                r |= vv << (vl.instbits * j)
-            else:
-                r = (r << vl.instbits) | vv
-        r &= (1 << vbits) - 1
-        if has_fmt:
-            res = r | _vliw_deposit(ltmask, templ)
-        else:
-            res = r | (templ << (vbits - tbits)) if vl.templatebits < 0 else (r << vl.templatebits) | templ
-        if vbits < u:
-            self.binary_writer.outbin(st.pc, res & ((1 << vbits) - 1))
-            st.pc += 1
-        else:
-            nb = _vw(vbits, u)
-            for cnt, b in enumerate(_i2w(res, nb, u, little)):
-                self.binary_writer.outbin(st.pc + cnt, b)
-            st.pc += nb
+                self._bundle_relocs(values, vb)
+        res = _vliw_deposit(f.tmask, templ)
+        for j, m in enumerate(f.masks):
+            res |= _vliw_deposit(m, _w2i(values[f.offs[j]:f.offs[j + 1]], f.sizes[j], u, little))
+        self._write(_i2w(res, nb, u, little))
         return True
+
+    def _fixed_format(self, num):
+        """`.epic` の番号 num の fixed の束の形（使えなければ診断を出して None）。
+
+        番号の `.vliw::format=`、0 なら `slots=`、無ければ `.vliw` の並び（slots が偽）。bits は束のビット数、
+        tmask・masks はテンプレートとスロットの置き場のマスク、widths・sizes はスロットのビット数とワード数、
+        offs はスロットの頭のワード位置（最後は全体のワード数）。
+        """
+        st = self.state
+        vl = st.vliw
+        n, bits = vl.instbits, abs(vl.bits)
+        lay = vl.format(num)
+        if num and lay is None:
+            st.diag(f" error - VLIW: no .vliw::format={num}.", set_error=True)
+            return None
+        if lay is not None:
+            tmask, masks, bits = lay[0], list(lay[1]), lay[2] or bits
+            # 形式のマスクは束のビット数の中（外のビットを黙って捨てない。caxx.c の vliwprocess()）。
+            if max([tmask] + masks).bit_length() > bits:
+                st.diag(" error - .vliw::slots: a mask has bits beyond the bundle bits.", set_error=True)
+                return None
+            widths = [bin(m).count('1') for m in masks]
+        else:
+            t = abs(vl.templatebits)
+            tmask = ((1 << t) - 1) << (max(bits - t, 0) if vl.templatebits < 0 else 0)
+            count = max((bits - t) // n, 0)
+            low = max(vl.templatebits, 0)
+            masks = [((1 << n) - 1) << (n * (j if vl.lowfirst else count - 1 - j) + low) for j in range(count)]
+            widths = [n] * count
+        sizes = [_vw(wd, st.bts) for wd in widths]
+        return SimpleNamespace(slots=lay is not None, bits=bits, tmask=tmask, masks=masks, widths=widths,
+                               sizes=sizes, offs=list(itertools.accumulate([0] + sizes)))
+
+    def _fill_slots(self, objs, f):
+        """命令を並べ、空いたスロットを NOP で埋めたワード列（誤りは None）。f は _fixed_format() の形。"""
+        st = self.state
+        values = [m for j in objs for m in j]
+        total = f.offs[-1]
+        if len(values) > total:
+            # 入りきらない命令は黙って落とさずにエラー（caxx.c と同じ）。
+            st.diag(f" error - VLIW: the packet's instructions take {len(values)} "
+                    f"byte(s) but its slots hold only {total}.", set_error=True)
+            return values[:total]
+        rest = []
+        if f.slots:
+            # 命令はスロットの境目で始まり境目で終わる（幅の違うスロットのため）。
+            end = 0
+            for o in objs:
+                end += len(o)
+                if end not in f.offs:
+                    st.diag(f" error - VLIW: an instruction of {len(o)} byte(s) does not end on a "
+                            f"slot boundary of the slots= bundle.", set_error=True)
+                    return None
+            sizes = f.sizes[f.offs.index(len(values)):]
+        else:
+            full, rem = divmod(total - len(values), f.sizes[0])
+            sizes = f.sizes[:full]
+            rest = st.vliw.nopw(rem, st.bts, st.endian == 'little')
+        pad = self._vliw_nops(len(objs), len(objs) + len(sizes), sizes)
+        return None if pad is None else values + pad + rest
 
     def _vbundle(self, offs, sizes, masks, widths, nb, auto_word):
         """束のリロケーションの位置の決め方（_VBundle）を作る（caxx.c の vliw_bundle_new() と同じ）。
@@ -10296,16 +10188,20 @@ class VLIWProcessor:
         st = self.state
         return (dict(st.vars), dict(st.vars_undef), dict(st.vars_float))
 
-    def _epic_template(self, k, opv):
-        """当たった `.epic` の行 k のテンプレートの式を評価する（`!!#` は 0。caxx.c と同じ）。
+    def epic_template(self, k, opv, level=0):
+        """当たった `.epic` の行 k のテンプレートの式を評価する（caxx.c と同じ）。
 
-        opv は書いた順の命令ごとの変数の写しで、式の `変数[k]` が読む。
+        opv は書いた順の命令ごとの変数の写しで、式の `変数[k]` が読む。いちばん外の束（level が 0）では
+        `!!#` と `!!@`、段 level の入れ子では `!!@` とその段の番号・位置を 0 にして読む。
         """
         st = self.state
         vl = st.vliw
-        vl.slot = 0
+        if level:
+            vl.nest[level][1:] = [0, 0]
+        else:
+            vl.slot = 0
         pos0, used0 = vl.pos, vl.pos_used
-        vl.pos = 0              # テンプレートの式では `!!@` も 0
+        vl.pos = 0
         prior = st.error_undefined_label
         st.error_undefined_label = False
         st.tpl_opvars = opv
@@ -10322,84 +10218,64 @@ class VLIWProcessor:
         st.error_undefined_label = prior or st.error_undefined_label
         return x
 
-    def _repos(self, perm, line, lineassemble2_func):
+    def _repos(self, perm, line):
         """`!!@` を読んだ命令があり、並べ方 perm で順が変わったとき、並べた後の位置で束を組み直す
-        （caxx.c の vliw_repos()）。
-
-        ミニ言語のグローバルと -o の参照は行の頭の状態へ戻し、先頭のスロットから組み直す。
-        返り値は (組み直したか, 組み直したときの vliwprocess() の結果)。
+        （caxx.c の vliw_repos()）。組み直した vliwprocess() の結果を返し、組み直さなければ None。
         """
-        st = self.state
-        vl = st.vliw
+        vl = self.state.vliw
         if not (vl.pos_used or 0 in vl.used_at) or vl.posmap is not None or perm == list(range(len(perm))):
-            return False, None
+            return None
         vl.posmap = [perm.index(q) for q in range(len(perm))]
-        if st.mini_line_snap is not None:
-            st.mini_globals = _mini_gcopy(st.mini_line_snap)
+        self._rewind_globals()
         if vl.opv_cur is not None:
             vl.opv_cur = []
-        vl.slot = 0
-        vl.pos = vl.posmap[0]
-        self._track_slot(0, full=True)
-        try:
-            idxs, objl, flag, idx = lineassemble2_func(line, 0)
-        finally:
-            self._track_end()
-        if not flag:
-            return True, False
-        return True, self.vliwprocess(line, idxs, objl, flag, idx, lineassemble2_func)
+        return self._rebuild(line)
 
-    def _vliw_nops(self, n, first, total, lineassemble2_func, sizes=None):
-        """埋める NOP を n 個作る（caxx.c の vliw_nops() と同じ）。
+    def _vliw_nops(self, first, total, sizes):
+        """長さが sizes（ワード数の並び）の NOP を作る（caxx.c の vliw_nops() と同じ）。
 
         `.vliw` の NOP の欄が命令なら、それを `!!#` = first, first+1, ...、`!!!` = total で
-        パターンから組む。組めないか 1 スロットの長さと違えば None。sizes があれば k 番目の NOP の
-        長さ（`slots=` のスロットのバイト数。NOP のバイトはその長さだけ）。
+        パターンから組む。組めないかスロットの長さと違えば None。
         """
         st = self.state
         vl = st.vliw
-        u = st.bts
-        ibyte = _vw(vl.instbits, u)
-        if sizes is None:
-            sizes = [ibyte] * n
         if not vl.noptext:
-            return [b for z in sizes for b in vl.nopw(z, u, st.endian == 'little')]
+            return [b for z in sizes for b in vl.nopw(z, st.bts, st.endian == 'little')]
         out = []
         saved = (vl.cnt, vl.slot, vl.pos)
         try:
             vl.cnt = total
-            for k in range(n):
-                vl.slot = first + k
-                vl.pos = vl.slot
-                _i, o, ok, _x = lineassemble2_func(vl.noptext, 0)
+            for k, size in enumerate(sizes):
+                vl.slot = vl.pos = first + k
+                _i, o, ok, _x = self.slot_func(vl.noptext, 0)
                 if not ok:
                     st.diag(f" error - VLIW: the NOP instruction '{vl.noptext}' does not assemble.", set_error=True)
                     return None
-                if len(o) != sizes[k]:
+                if len(o) != size:
                     st.diag(f" error - VLIW: the NOP instruction '{vl.noptext}' takes {len(o)} "
-                            f"byte(s) but a slot holds {sizes[k]}.", set_error=True)
+                            f"byte(s) but a slot holds {size}.", set_error=True)
                     return None
                 out += o
         finally:
             vl.cnt, vl.slot, vl.pos = saved
         return out
 
-    def _vliw_emit_var(self, line, objs, lineassemble2_func, tpl=None):
+    def _vliw_emit_var(self, line, objs, tpl):
         """var / pack の組み方でバンドルを書き出す（caxx.c の vliw_emit_var() と同じ）。
 
         命令はソースの順に低い番地から並べ、埋めない。tpl はテンプレートの語のバイト（無ければ None）で、
         テンプレートのビット数が負なら命令の前、正なら後ろに置く。pack では、バンドルが今の
-        フェッチパケット（`.vliw` のバンドルのビット数）の境目をまたぐなら、残りを NOP で
-        埋め（NOP の `!!#` は 0 から、`!!!` は NOP の数）、今の番地で定義したばかりの
-        ラベルを埋めた後ろへ移し、バンドルを次のフェッチパケットの頭で組み直す。
+        フェッチパケット（`.vliw` のバンドルのビット数）の境目をまたぐなら、残りを埋めて（_pack_pad()）、
+        バンドルを次のフェッチパケットの頭で組み直す。
         """
         st = self.state
         vl = st.vliw
-        values = [m for j in objs for m in j]
-        if tpl:
-            values = tpl + values if vl.templatebits < 0 else values + tpl
-        # 大きさは u ビット（.bits）のワードで数える。
         u = st.bts
+        lead = tpl if tpl and vl.templatebits < 0 else []
+        values = lead + [m for j in objs for m in j]
+        if tpl and not lead:
+            values += tpl
+        # 大きさは u ビット（.bits）のワードで数える。
         if vl.bits % u or vl.instbits % u:
             st.diag(f" error - .vliw: the var and pack modes need bits= and insn= that are "
                     f"multiples of the word bits ({u}).", set_error=True)
@@ -10411,61 +10287,47 @@ class VLIWProcessor:
             values = values[:fp]
         off = st.pc % fp
         if vl.mode == 'pack' and off and off + len(values) > fp:
-            full, rem = divmod(fp - off, vl.instbits // u)
-            # 組み直すバンドルと埋める NOP は、バンドルの前のグローバルから（caxx.c と同じ）。
-            if st.mini_line_snap is not None:
-                st.mini_globals = _mini_gcopy(st.mini_line_snap)
-            pad = self._vliw_nops(full, 0, full, lineassemble2_func)
-            if pad is None:
-                return False
-            pad = vl.nopw(rem, u, st.endian == 'little') + pad
-            old = st.pc
-            for cnt, b in enumerate(pad):
-                self.binary_writer.outbin(old + cnt, b)
-            st.pc = old + len(pad)
-            if st.vliw_pend_at == (old, st.current_section):
-                for name in st.vliw_pend:
-                    e = st.labels.get(name)
-                    if e is not None and e[0] == old and e[1] == st.current_section:
-                        e[0] = st.pc
-                st.vliw_pend_at = (st.pc, st.current_section)
-            vl.slot = 0
-            vl.pos = vl.posmap[0] if vl.posmap else 0
-            self._track_slot(0, full=True)
-            try:
-                idxs, objl, flag, idx = lineassemble2_func(line, 0)
-            finally:
-                self._track_end()
-            if not flag:
-                return False
-            return self.vliwprocess(line, idxs, objl, flag, idx, lineassemble2_func)
-        if tpl and vl.templatebits < 0 and st.elf.objfile and st.relax.pas == 2:
+            return self._pack_pad(fp - off) and self._rebuild(line)
+        if lead and self.linking():
             # 命令の前にテンプレートの語を置いたぶん、参照のワード位置をずらす。
-            self._remap_refs(lambda w, n=len(tpl): w + n)
-        if (vl.reloc is not None and st.elf.objfile and st.relax.pas == 2
-                and (any(r[2] >= 0 for r in st.elf.label_refs_seen) or st.elf.sub_fields)):
+            self._remap_refs(lambda w: w + len(lead))
+        if vl.reloc is None:
+            self._bundle_relocs(values)
+        elif self._has_refs():
             # `reloc=` の決め方: スロットは命令（並べ替えた後の順）、バンドルは書き出すワードの並び。
-            o = len(tpl) if tpl and vl.templatebits < 0 else 0
-            offs, sizes = [], []
-            for ob in objs:
-                offs.append(o)
-                sizes.append(len(ob))
-                o += len(ob)
+            sizes = [len(ob) for ob in objs]
+            offs = list(itertools.accumulate([len(lead)] + sizes))[:-1]
             nb = len(values)
             little = st.endian == 'little'
             masks = [((1 << (z * u)) - 1) << ((f if little else nb - f - z) * u) for f, z in zip(offs, sizes)]
             vb = self._vbundle(offs, sizes, masks, [z * u for z in sizes], nb, True)
             if vb is not None:
-                st.elf.vliw_bundle = vb
-                try:
-                    self._bundle_relocs(values)
-                finally:
-                    st.elf.vliw_bundle = None
-        else:
-            self._bundle_relocs(values)
-        for cnt, b in enumerate(values):
-            self.binary_writer.outbin(st.pc + cnt, b)
-        st.pc += len(values)
+                self._bundle_relocs(values, vb)
+        self._write(values)
+        return True
+
+    def _pack_pad(self, room):
+        """フェッチパケットの残り room ワードを NOP で埋める（NOP の `!!#` は 0 から、`!!!` は NOP の数）。
+
+        いまの番地で定義したばかりのラベルは、埋めた後ろへ移す。NOP が組めなければ偽。
+        """
+        st = self.state
+        vl = st.vliw
+        size = vl.instbits // st.bts
+        full, rem = divmod(room, size)
+        # 組み直すバンドルと埋める NOP は、バンドルの前のグローバルから（caxx.c と同じ）。
+        self._rewind_globals()
+        pad = self._vliw_nops(0, full, [size] * full)
+        if pad is None:
+            return False
+        old = st.pc
+        self._write(vl.nopw(rem, st.bts, st.endian == 'little') + pad)
+        if st.vliw_pend_at == (old, st.current_section):
+            for name in st.vliw_pend:
+                e = st.labels.get(name)
+                if e is not None and e[0] == old and e[1] == st.current_section:
+                    e[0] = st.pc
+            st.vliw_pend_at = (st.pc, st.current_section)
         return True
 
 
@@ -12737,6 +12599,27 @@ _BUILTINS = {
 }
 
 
+def _ref_groups(refs, breaks=frozenset()):
+    """ラベル参照 (名前, 値, ワード位置) を、同じラベルが続くワードごとに (名前, 値, 頭の位置, ワード数) へ束ねる。
+
+    同じ（ラベル, 位置）は最初の 1 つだけ。違うラベルが重なるワードは捨てる。breaks の位置では必ず切る。
+    """
+    at = {}
+    for nm, v, w in sorted(refs, key=lambda r: r[2]):
+        at.setdefault(w, {}).setdefault(nm, v)
+    groups = []
+    for w, d in at.items():
+        if len(d) != 1:
+            continue
+        (nm, v), = d.items()
+        g = groups[-1] if groups else None
+        if g and g[0] == nm and g[2] + g[3] == w and w not in breaks:
+            g[3] += 1
+        else:
+            groups.append([nm, v, w, 1])
+    return groups
+
+
 class _LineRelocs:
     """1 行のワード列 objl に、照合中に見えたラベル参照からリロケーションを付ける（-o のパス2）。
 
@@ -12771,33 +12654,9 @@ class _LineRelocs:
     def run(self):
         """参照を束ねて 1 群ずつ処理する。"""
         st = self.st
-        valid_refs = sorted((r for r in st.elf.label_refs_seen if r[2] >= 0),
-                            key=lambda r: r[2])
-        # 同じ（ラベル, ワード位置）は最初の 1 つだけ。
-        _seen = set()
-        valid_refs = [r for r in valid_refs
-                      if (r[0], r[2]) not in _seen and not _seen.add((r[0], r[2]))]
-
-        _widx_labels = {}
-        for _ln, _, _wi in valid_refs:
-            _widx_labels.setdefault(_wi, set()).add(_ln)
-        _ambiguous = {_wi for _wi, ns in _widx_labels.items() if len(ns) > 1}
-        valid_refs = [r for r in valid_refs if r[2] not in _ambiguous]
-
-        groups = []
-        gi = 0
-        while gi < len(valid_refs):
-            lname, abs_w, widx = valid_refs[gi]
-            gj = gi + 1
-            while (gj < len(valid_refs) and valid_refs[gj][0] == lname
-                   and valid_refs[gj][2] == widx + (gj - gi)
-                   and valid_refs[gj][2] not in st._elf_field_breaks):
-                gj += 1
-            groups.append((lname, abs_w, widx, gj - gi))
-            gi = gj
-        for lname, abs_w, first_widx, num_words in groups:
-            self._group(lname, abs_w, first_widx, num_words)
-        # 入れ子のバンドルの語の中の型の欄（VLIWProcessor の _sub_relocs() が積んだ順）。
+        for group in _ref_groups([r for r in st.elf.label_refs_seen if r[2] >= 0], st._elf_field_breaks):
+            self._group(*group)
+        # 入れ子のバンドルの語の中の型の欄（_SubRelocs が積んだ順）。
         for widx, lname, rtype, addend, fdecl, nbytes, pair, nest in st.elf.sub_fields:
             self._field(lname, widx, rtype, addend, fdecl[0], pair, fdecl, nbytes, nest)
 
@@ -12808,11 +12667,7 @@ class _LineRelocs:
 
     def _field_raw(self, first, nwords):
         """欄のワード列を 1 つの整数に読み、符号を付ける。"""
-        objl = self.objl
-        rv = 0
-        for k in range(nwords):
-            if first + k < len(objl):
-                rv |= (int(objl[first + k]) & self.wm) << self._wsh(k, nwords)
+        rv = _w2i(self.objl[first:first + nwords], nwords, self.bts, self.little)
         fb = nwords * self.bts
         if fb > 0 and rv >= (1 << (fb - 1)):
             rv -= (1 << fb)
@@ -12963,6 +12818,62 @@ class _LineRelocs:
                 return
         self._guess(lname, abs_w, first_widx, num_words, num_bytes, _forced_rtype, _src_rtype)
 
+    def _put_pcrel(self, lname, first_widx, num_words, addend):
+        """ラベルのデータの欄を PC 相対にする（加数はワード数）。型は参照の型か、その幅の PC 相対の型。
+
+        どちらでもその幅の `diff=` があれば対にし、引く項はこの欄のアンカー（llvm-mc が RISC-V の
+        `.quad ext-.` に付ける形）。
+        """
+        mach = self.mach
+        num_bytes = num_words * self.bpw
+        rtype = self._src_type(self.st.labels.get(lname), lname, num_bytes)
+        pair = mach['diff'].get(num_bytes) if rtype is None else None
+        if pair is not None:
+            rtype = pair[0]
+        elif rtype is None:
+            rtype = _reloc_data_pcrel(mach, num_bytes)
+            if rtype is None:
+                self._no_pcrel_type(num_bytes, lname)
+                return
+        if self.is_rela:
+            self._zero(first_widx, num_words)
+        off = self._sec_off(first_widx)
+        self._put(off, lname, rtype, addend * self.scale, num_bytes, w=first_widx,
+                  wmask=(1 << (num_words * self.bts)) - 1)
+        if pair is not None:
+            self._put(off, _elf_anchor_at(self.st, self.sec, off), pair[1], 0, num_bytes, w=first_widx)
+
+    def _diff_from_pc(self, terms, cst, first_widx, num_words):
+        """「ラベル − `$$`」（`pcguess=1`）を片付けて真。同じセクションのラベルなら欄の値のまま、
+        違えば PC 相対で加数は定数部（caxx.c の lineassemble() と同じ）。
+        """
+        plus = next((n for sg, n in terms if sg > 0), None)
+        if len(terms) != 2 or plus is None or (-1, '$$') not in terms:
+            return False
+        le = self.st.labels.get(plus)
+        if le is None or le[3] or le[1] != self.sec:
+            self._put_pcrel(plus, first_widx, num_words, cst)
+        return True
+
+    def _diff_to_here(self, terms, cst, first_widx, num_words):
+        """`pcguess=1` でその幅の `diff=` が無いときの、型の無い「ラベル − いまのセクションのラベル」は、
+        その位置からの PC 相対（GNU as と llvm-mc の形）。加数は定数部に「欄の位置 − 引くラベルの位置」を
+        足したもの（caxx.c の lineassemble() と同じ）。片付けたら真。
+        """
+        plus = next((n for sg, n in terms if sg > 0), None)
+        minus = next((n for sg, n in terms if sg < 0), None)
+        le = self.st.labels.get(minus) if minus is not None else None
+        if (not self.mach['pcrel_guess'] or len(terms) != 2 or plus is None or le is None or le[3]
+                or not le[1] or le[1] != self.sec
+                or self.mach['diff'].get(num_words * self.bpw) is not None):
+            return False
+        at = self.asm.label_manager._section_relative_offset(self.sec, int(le[0]))
+        if at is None:
+            return False
+        # 加数の基点はリンカが引く位置（束の中は `reloc=` の PC の基点）。
+        self._put_pcrel(plus, first_widx, num_words, cst + self._word_off(0) + self._pcw(first_widx) - at)
+        return True
+
     def _diff(self, dinfo, abs_w, first_widx, num_words, num_bytes):
         """ラベル差（ラベルの 1 次結合）。足す項には足す型、引く項には引く型を同じ位置に。
 
@@ -12970,124 +12881,85 @@ class _LineRelocs:
         """
         st = self.st
         mach = self.mach
-        objl = self.objl
         bpw = self.bpw
-        if first_widx >= len(objl):
+        if first_widx >= len(self.objl):
             return
-        _dterms, _drt, _dcst, _dfmask = dinfo
-        if _drt is None and len(_dterms) == 2:
-            # 「ラベル − `$$`」（`pcguess=1`）。同じセクションのラベルなら欄の値のまま、
-            # 違えばその幅の PC 相対の型で加数は定数部（caxx.c の lineassemble() と同じ）。
-            _pl = next((n for sg, n in _dterms if sg > 0), None)
-            if _pl is not None and any(sg < 0 and n == '$$' for sg, n in _dterms):
-                _ple = st.labels.get(_pl)
-                _same = (_ple is not None and not _ple[3] and _ple[1] == self.sec)
-                if not _same:
-                    _prt = self._src_type(_ple, _pl, num_bytes)
-                    # その幅の `diff=` があれば対にし、引く項はこの欄のアンカー
-                    # （llvm-mc が RISC-V の `.quad ext-.` に付ける形）。
-                    _ppair = (mach['diff'].get(num_bytes) if _prt is None else None)
-                    if _prt is None and _ppair is None:
-                        _prt = _reloc_data_pcrel(mach, num_bytes)
-                    if _prt is None and _ppair is None:
-                        self._no_pcrel_type(num_bytes, _pl)
-                    else:
-                        if mach['is_rela']:
-                            self._zero(first_widx, num_words)
-                        _psec = self._sec_off(first_widx)
-                        self._put(_psec, _pl, _ppair[0] if _ppair is not None else _prt,
-                                  _dcst * self.scale, num_bytes, w=first_widx,
-                                  wmask=(1 << (num_words * self.bts)) - 1)
-                        if _ppair is not None:
-                            _anc = _elf_anchor_at(st, self.sec, _psec)
-                            self._put(_psec, _anc, _ppair[1], 0, num_bytes, w=first_widx)
-                return
-        _dexpr = ''.join(('+' if sg > 0 else '-') + n for sg, n in _dterms)
-        _dexpr = _dexpr[1:] if _dexpr.startswith('+') else _dexpr
+        terms, rtype, cst, fmask = dinfo
+        if rtype is None and self._diff_from_pc(terms, cst, first_widx, num_words):
+            return
         # 緩和しない機種で、全ラベルが 1 つのセクションにあり足す項と引く項の数が同じ差は
         # 定数（欄の値のまま。caxx.c の lineassemble() と同じ）。
-        if not _elf_relaxing(st):
-            _dsecs = set()
-            _dok = True
-            for _sg, _n in _dterms:
-                _dle = st.labels.get(_n)
-                if _dle is None or _dle[3] or not _dle[1]:
-                    _dok = False
-                    break
-                _dsecs.add(_dle[1])
-            if _dok and len(_dsecs) == 1 and sum(sg for sg, _n in _dterms) == 0:
+        if not _elf_relaxing(st) and sum(sg for sg, _n in terms) == 0:
+            les = [st.labels.get(n) for _sg, n in terms]
+            if all(le is not None and not le[3] and le[1] for le in les) and len({le[1] for le in les}) == 1:
                 return
-        # `pcguess=1` でその幅の `diff=` が無いとき、「ラベル − いまのセクションの
-        # ラベル」はその位置からの PC 相対（GNU as と llvm-mc の形）。加数は定数部に
-        # 「欄の位置 − 引くラベルの位置」を足したもの（caxx.c の lineassemble() と同じ）。
-        if (_drt is None and len(_dterms) == 2 and mach['pcrel_guess']):
-            _pl = next((n for sg, n in _dterms if sg > 0), None)
-            _pm = next((n for sg, n in _dterms if sg < 0), None)
-            _mle = st.labels.get(_pm) if _pm is not None else None
-            _mw = None
-            if (_pl is not None and _mle is not None
-                    and not _mle[3] and _mle[1]
-                    and _mle[1] == self.sec
-                    and mach['diff'].get(num_bytes) is None):
-                _mw = self.asm.label_manager._section_relative_offset(self.sec, int(_mle[0]))
-            if _mw is not None:
-                _prt = self._src_type(st.labels.get(_pl), _pl, num_bytes)
-                if _prt is None:
-                    _prt = _reloc_data_pcrel(mach, num_bytes)
-                if _prt is None:
-                    self._no_pcrel_type(num_bytes, _pl)
-                else:
-                    # 加数の基点はリンカが引く位置（束の中は `reloc=` の PC の基点）。
-                    _pwo = self._word_off(0) + self._pcw(first_widx)
-                    if mach['is_rela']:
-                        self._zero(first_widx, num_words)
-                    self._put(self._sec_off(first_widx), _pl, _prt, (_dcst + (_pwo - _mw)) * self.scale,
-                              num_bytes, w=first_widx, wmask=(1 << (num_words * self.bts)) - 1)
-                return
-        _dfd = None
-        if _drt is not None:
-            _dpair = mach['diff_t'].get(_drt)
-            _dfd = mach['field'].get(_drt)
-            if _dfd is not None and _dfmask:
-                _dfd = (_dfmask,) + tuple(_dfd[1:])
-        else:
-            _dpair = mach['diff'].get(num_bytes)
-        if _dpair is None:
-            if st.debug:
-                st.diag(f" warning - no diff= pair for the difference "
-                        f"'{_dexpr}'; relocation omitted.", set_error=False)
+        if rtype is None and self._diff_to_here(terms, cst, first_widx, num_words):
             return
-        if _drt is not None:
+        pair = mach['diff'].get(num_bytes) if rtype is None else mach['diff_t'].get(rtype)
+        if pair is None:
+            if st.debug:
+                text = ''.join(('+' if sg > 0 else '-') + n for sg, n in terms).removeprefix('+')
+                st.diag(f" warning - no diff= pair for the difference "
+                        f"'{text}'; relocation omitted.", set_error=False)
+            return
+        w, nb, fdecl = first_widx, num_bytes, None
+        if rtype is not None:
             # 型付きの差: 欄は `mask=` があればその位置と幅、無ければこの参照のワード列。
-            _dconst = _dcst * self.scale
-            _dw = first_widx + (_dfd[1] // bpw if _dfd is not None else 0)
-            _dnb = (mach['reloc_bytes'].get(_drt, 0) or num_bytes) \
-                if _dfd is not None else num_bytes
-            if _dfd is not None and mach['is_rela']:
-                _nw = max(1, _dnb // bpw)
-                if _dw + _nw <= len(objl):
-                    self._clear_mask(_dw, _nw, _dfd[0])
+            addend = cst * self.scale
+            fdecl = mach['field'].get(rtype)
+            if fdecl is not None:
+                if fmask:
+                    fdecl = (fmask,) + tuple(fdecl[1:])
+                w += fdecl[1] // bpw
+                nb = mach['reloc_bytes'].get(rtype, 0) or num_bytes
+                nw = max(1, nb // bpw)
+                if self.is_rela and w + nw <= len(self.objl):
+                    self._clear_mask(w, nw, fdecl[0])
         else:
-            _dconst = (self._field_raw(first_widx, num_words) - int(abs_w)) * self.scale
-            _dw = first_widx
-            _dnb = num_bytes
-            if mach['is_rela']:
+            addend = (self._field_raw(first_widx, num_words) - int(abs_w)) * self.scale
+            if self.is_rela:
                 self._zero(first_widx, num_words)
-        _dsec = self._sec_off(_dw)
-        # 足す項を先に（SET 型のように欄を上書きする足す型が先に効くように）。
-        _dput = False
-        _has_plus = any(sg > 0 for sg, _n in _dterms)
-        _dord = [t for t in _dterms if t[0] > 0] + [t for t in _dterms if t[0] < 0]
-        for sg, n in _dord:
-            _da = 0
-            _dm = None
-            if not _dput and (sg > 0 or not _has_plus):
-                _da = _dconst if sg > 0 else -_dconst
-                _dput = True
-                # REL で加数を書き戻すのはこの項目だけ（束の中の書き戻しの在りかもこれだけに）。
-                _dm = _dfd[0] if _dfd is not None else (1 << (max(1, _dnb // bpw) * self.bts)) - 1
-            self._put(_dsec, n, _dpair[0] if sg > 0 else _dpair[1], _da, _dnb,
-                      _dfmask if _dfd is not None else 0, w=_dw, wmask=_dm)
+        off = self._sec_off(w)
+        # 足す項を先に（SET 型のように欄を上書きする足す型が先に効くように）。加数を持ち、REL で
+        # 書き戻すのは最初の項目だけ（束の中の書き戻しの在りかもこれだけに）。
+        window = fdecl[0] if fdecl is not None else (1 << (max(1, nb // bpw) * self.bts)) - 1
+        for k, (sg, n) in enumerate(sorted(terms, key=lambda t: t[0] <= 0)):
+            self._put(off, n, pair[0] if sg > 0 else pair[1], 0 if k else addend if sg > 0 else -addend, nb,
+                      fmask if fdecl is not None else 0, w=w, wmask=None if k else window)
+
+    def _resolve_field(self, lname, fw, nw, rtype, addend, fmask, fsh, nest):
+        """`resolve`: 同じセクションの局所ラベルへの PC 相対の欄。リンカが書く値（ラベル + 加数 − 位置）を
+        シフトしてマスクへ詰め、リロケーションは出さない（収まらなければエラー。caxx.c の lineassemble() と同じ）。
+        """
+        st = self.st
+        mach = self.mach
+        at = int(st.labels[lname][0])
+        lw = self.asm.label_manager._section_relative_offset(self.sec, at)
+        # `.section` の無いソースでは範囲の記録が無いので番地のまま。
+        val = ((at if lw is None else lw) - self._word_off(0) - self._pcw(fw)) * self.scale + addend
+        sv = val >> fsh
+        nb = bin(fmask).count('1')
+        fits = ((nb >= 64 or -(1 << (nb - 1)) <= sv < (1 << (nb - 1)))
+                and not (0 < fsh < 63 and val & ((1 << fsh) - 1)))
+        # `encode=` の第 3 欄が 1 の型は、収まるかを関数が確かめる。
+        if not fits and rtype not in mach['encode_rng'] and st.should_report_errors():
+            st.diag(f" error - the reference to '{lname}' resolved in its section does not fit the field.  "
+                    f"[{st.current_file}:{st.ln}]", set_error=True)
+
+        def fill(iv):
+            # ビットが並び替わる型（AArch64 の adr、RISC-V の B / J）は `encode=`。
+            fn = mach['encode'].get(rtype)
+            if fn is None:
+                return (iv & ~fmask) | _field_deposit(fmask, sv)
+            r = self.asm._elf_call_func('.elftype::encode', fn, [iv, val])
+            return iv if r is None else int(r)
+
+        objl = self.objl
+        if nest is not None:
+            _nest_apply(objl, fw, nest, self.bts, self.little, fill)
+        else:
+            iv = fill(_w2i(objl[fw:fw + nw], nw, self.bts, self.little))
+            objl[fw:fw + nw] = _i2w(iv, nw, self.bts, self.little)
 
     def _field(self, lname, first_widx, rtype, addend, fmask, pair, fdecl, insn_bytes=0, nest=None):
         """`.reloc` で型が決まり `mask=` の欄を持つ参照。
@@ -13111,58 +12983,11 @@ class _LineRelocs:
         # スロット）ときは、リンカが引く位置との差を加数に足す（caxx.c の lineassemble()）。
         # 束の中では `reloc=` の PC の基点から（bundle ならリンカもバンドルの頭から数えるので差は無い）。
         _pcd = self._pcw(_fw) * self.scale if rtype in self.pc_rel else 0
-        # `resolve`: 同じセクションの局所ラベルへの PC 相対の欄は、リンカが書く値
-        # （ラベル + 加数 + 補正 − 位置）をシフトしてマスクへ詰め、リロケーションは
-        # 出さない（収まらなければエラー。caxx.c の lineassemble() と同じ）。
-        if (mach.get('resolve') and not _elf_relaxing(st)
-                and rtype in mach['resolve']
-                and _fw + _insn_words <= len(objl)):
-            _lw = None
-            if self._local_here(lname):
-                _rle = st.labels[lname]
-                _lw = self.asm.label_manager._section_relative_offset(self.sec, int(_rle[0]))
-                # `.section` の無いソースでは範囲の記録が無いので番地のまま。
-                if _lw is None:
-                    _lw = int(_rle[0])
-            if _lw is not None:
-                _pw = self._word_off(0) + self._pcw(_fw)
-                _val = (_lw - _pw) * self.scale + addend * self.scale + _fbias + _pcd
-                _sv = _val >> _fsh
-                _nb = bin(_fmask).count('1')
-                _fits = _nb >= 64 or (-(1 << (_nb - 1)) <= _sv < (1 << (_nb - 1)))
-                if 0 < _fsh < 63 and (_val & ((1 << _fsh) - 1)) != 0:
-                    _fits = False
-                # `encode=` の第 3 欄が 1 の型は、収まるかを関数が確かめる。
-                if rtype in mach['encode_rng']:
-                    _fits = True
-                if not _fits and st.should_report_errors():
-                    st.diag(
-                        f" error - the reference to '{lname}' resolved in its "
-                        f"section does not fit the field.  "
-                        f"[{st.current_file}:{st.ln}]",
-                        set_error=True)
-                # ビットが並び替わる型（AArch64 の adr、RISC-V の B / J）は `encode=`。
-                _renc = mach['encode'].get(rtype)
-                if nest is not None:
-                    def _rfn(iv):
-                        if _renc is not None:
-                            r = self.asm._elf_call_func('.elftype::encode', _renc, [iv, _val])
-                            return iv if r is None else int(r)
-                        return (iv & ~_fmask) | _field_deposit(_fmask, _sv)
-                    _nest_apply(objl, _fw, nest, self.bts, self.little, _rfn)
-                    return
-                _iv = 0
-                for _k in range(_insn_words):
-                    _iv |= (int(objl[_fw + _k]) & self.wm) << self._wsh(_k, _insn_words)
-                if _renc is not None:
-                    _rnv = self.asm._elf_call_func('.elftype::encode', _renc, [_iv, _val])
-                    if _rnv is not None:
-                        _iv = int(_rnv)
-                else:
-                    _iv = (_iv & ~_fmask) | _field_deposit(_fmask, _sv)
-                for _k in range(_insn_words):
-                    objl[_fw + _k] = (_iv >> self._wsh(_k, _insn_words)) & self.wm
-                return
+        if (rtype in mach['resolve'] and not _elf_relaxing(st) and _fw + _insn_words <= len(objl)
+                and self._local_here(lname)):
+            self._resolve_field(lname, _fw, _insn_words, rtype, addend * self.scale + _fbias + _pcd,
+                                _fmask, _fsh, nest)
+            return
         if nest is not None:
             _nest_apply(objl, _fw, nest, self.bts, self.little, lambda iv: iv & ~_fmask)
         elif _fw + _insn_words <= len(objl):
@@ -13190,43 +13015,37 @@ class _LineRelocs:
             self._put(self._sec_off(_pw), _psym, _prt_p,
                       (0 if _panc else addend * self.scale) + _pfd[3] + _ppcd, _pbytes, w=_pw, wmask=_pfd[0])
 
+    def _guess_type(self, lname, first_widx, num_bytes, forced_rtype, src_rtype):
+        """普通の参照の型。返り値は (型, 幅からの推測か)。推測でない型は絶対／PC 相対の選び直しにかけない。
+
+        `.reloctype` はその幅の推測の型（型を書かない `.extern` の既定の型も）を上書きする（caxx.c と同じ）。
+        """
+        if forced_rtype is not None:
+            return forced_rtype, False
+        # 型を書かない `.extern` で機種の既定の型が無い（0）ものは、型の無い参照として幅で推測する
+        # （以前は型 0 を使ってリロケーションを黙って落としていた。caxx.c の lineassemble() と同じ）。
+        untyped = _ref_untyped(self.st, lname)
+        if src_rtype == 0 and untyped:
+            src_rtype = None
+        overridden = self.st.elf.reloctype_override.get(num_bytes) is not None
+        # `.db` などの欄は式の値そのものなので、推測の型は同じ幅の絶対型にする（x86-64 の
+        # 4 バイトの推測は rel32 向けの PC 相対のため）。caxx.c の lineassemble() と同じ。
+        if first_widx in self.st._elf_data_fields and not overridden and (src_rtype is None or untyped):
+            abs_type = _reloc_same_width(self.mach, num_bytes, False)
+            if abs_type is not None:
+                return abs_type, False
+        if src_rtype is not None and not (overridden and untyped):
+            expected = self.mach['reloc_bytes'].get(src_rtype)
+            if expected is None or expected == num_bytes:
+                return src_rtype, False
+        return self.rmap.get(num_bytes, 0), not overridden
+
     def _guess(self, lname, abs_w, first_widx, num_words, num_bytes, forced_rtype, src_rtype):
         """型を `.reloctype` / ラベルの型 / 幅の推測で決める普通の参照。"""
         st = self.st
         mach = self.mach
         objl = self.objl
-        # 型を書かない `.extern` で機種の既定の型が無い（0）ものは、型の無い参照として幅で推測する
-        # （以前は型 0 を使ってリロケーションを黙って落としていた。caxx.c の lineassemble() と同じ）。
-        if src_rtype == 0 and _ref_untyped(st, lname):
-            src_rtype = None
-        rtype = 0
-        _rtype_is_default_guess = False
-        # `.reloctype` はその幅の推測の型（型を書かない `.extern` の既定の型も）を上書きし、
-        # 上書きした型は絶対／PC 相対の選び直しにかけない（caxx.c と同じ）。
-        _rt_src_ovr = st.elf.reloctype_override.get(num_bytes)
-        if forced_rtype is not None:
-            rtype = forced_rtype
-        elif (src_rtype is not None
-              and not (_rt_src_ovr is not None and _ref_untyped(st, lname))):
-            expected = mach['reloc_bytes'].get(src_rtype)
-            if expected is None or expected == num_bytes:
-                rtype = src_rtype
-            else:
-                rtype = self.rmap.get(num_bytes, 0)
-                _rtype_is_default_guess = _rt_src_ovr is None
-        else:
-            rtype = self.rmap.get(num_bytes, 0)
-            _rtype_is_default_guess = _rt_src_ovr is None
-        # `.db` などの欄は式の値そのものなので、推測の型は同じ幅の絶対型にする（x86-64 の
-        # 4 バイトの推測は rel32 向けの PC 相対のため）。caxx.c の lineassemble() と同じ。
-        if (first_widx in st._elf_data_fields
-                and forced_rtype is None and _rt_src_ovr is None
-                and (src_rtype is None or _ref_untyped(st, lname))):
-            _dabs = _reloc_same_width(mach, num_bytes, False)
-            if _dabs is not None:
-                rtype = _dabs
-                _rtype_is_default_guess = False
-
+        rtype, is_guess = self._guess_type(lname, first_widx, num_bytes, forced_rtype, src_rtype)
         if first_widx >= len(objl):
             return
         if rtype == 0:
@@ -13238,13 +13057,8 @@ class _LineRelocs:
             return
 
         sec_rel = self._sec_off(first_widx)
-        raw_val = 0
-        for k in range(num_words):
-            if first_widx + k < len(objl):
-                if self.little:
-                    raw_val |= (int(objl[first_widx + k]) & self.wm) << (self.bts * k)
-                else:
-                    raw_val = (raw_val << self.bts) | (int(objl[first_widx + k]) & self.wm)
+        words = objl[first_widx:first_widx + num_words]
+        raw_val = _w2i(words, len(words), self.bts, self.little)
 
         if (isinstance(abs_w, float) and not math.isfinite(abs_w)) or \
            _is_undef_derived(abs_w):
@@ -13256,7 +13070,7 @@ class _LineRelocs:
 
         abs_wi = int(abs_w)
 
-        if (_rtype_is_default_guess and rtype in self.pc_rel
+        if (is_guess and rtype in self.pc_rel
                 and raw_val == abs_wi):
             _alt = _reloc_same_width(mach, num_bytes, False)
             if _alt is not None:
@@ -13267,7 +13081,7 @@ class _LineRelocs:
         _pcg_d = raw_val - (abs_wi + st.elf.insn_reloc_hint.get(('v', first_widx), 0))
         if 0 < _field_bits < 64:
             _pcg_d &= (1 << _field_bits) - 1
-        if (_rtype_is_default_guess and mach['pcrel_guess']
+        if (is_guess and mach['pcrel_guess']
                 and rtype not in self.pc_rel
                 and _pcg_d != 0):
             _alt = _reloc_data_pcrel(mach, num_bytes)
@@ -13282,8 +13096,7 @@ class _LineRelocs:
         # `resolve`: この型が同じセクションの局所ラベルを指すなら、欄はパターンが
         # 書いたまま（-b と同じ計算）でリロケーションは出さない（緩和する機種は除く）。
         # `mask=` の無い型（x86-64 の pc32 など）はここで見る。caxx.c と同じ。
-        if (mach.get('resolve') and not _elf_relaxing(st)
-                and rtype in mach['resolve'] and self._local_here(lname)):
+        if rtype in mach['resolve'] and not _elf_relaxing(st) and self._local_here(lname):
             return
 
         # 加数はワードで求めてから単位（.elf::unit）に直す。
@@ -13311,6 +13124,618 @@ class _LineRelocs:
                   wmask=(1 << (num_words * self.bts)) - 1)
 
 
+class _SubRelocs:
+    """段 level の入れ子のバンドルの命令の -o の参照を、組んだ語の中へ移す（caxx.c の sub_relocs()）。
+
+    仮のワード位置 (level << 20) + (j << 12) + d に積んだ参照を、ふつうの行と同じく（ラベル, 続く
+    ワード）で束ねる。型の欄（`.reloc` の型に `mask=` があるもの）は、命令のワード列の中で
+    数えた欄のマスクを命令の値のビットに直し、その段の `nest=` のスロットのマスクへ詰めて
+    語の中のマスクにして、state.elf.sub_fields に積む（_field()）。ほかの参照は、命令の 1 ワードが語の
+    1 バイトにそのまま移るときだけ、そのワード位置へ付け替える（_plain()）。深い段の入れ子が積んだ語の中の
+    欄（仮のワード位置にあるもの）も、同じくこの段の語の中のマスクへ移す（_deeper()）。
+    語は出力 out の最後の (ビット数 + 7) ÷ 8 ワードで、関数が出したときは欄のビットの行き先を確かめて
+    移す（_probe()）。base0 はこのスロットの（外の）ワード位置、gpre は関数を呼ぶ前のミニ言語のグローバル。
+    """
+
+    def __init__(self, asm, level, perm, w, out, base0, shape, gpre):
+        st = asm.state
+        self.asm, self.st, self.e = asm, st, st.elf
+        self.w, self.out, self.base0, self.gpre = w, out, base0, gpre
+        self.bits, _n, _tm, self.sms, self.fn = shape
+        self.dname = f'.vliw::nest={level}'
+        self.sw0 = level << 20
+        # 大きさは u ビット（.bits）のワードで数える。
+        self.u = st.bts
+        self.wm = (1 << self.u) - 1
+        self.bpw = max(1, (self.u + 7) // 8)
+        self.little = st.endian == 'little'
+        self.nb = _vw(self.bits, self.u)
+        # 語は出力の最後の nb ワードとして積む（関数が欄を動かしたら後で付け替える）。
+        self.wo = max(len(out) - self.nb, 0)
+        # スロット s の命令の幅はマスクの立っているビットの数。
+        self.swidth = [bin(m).count('1') for m in self.sms]
+        self.slot_of = {j: s for s, j in enumerate(perm)}
+        self.mach = elf_machine_table(st)
+        self.used = 0               # 参照の欄が占める語のビット
+
+    def _err(self, msg):
+        self.st.diag(f" error - VLIW: {msg}", set_error=True)
+        return False
+
+    def _beyond(self, lname):
+        return self._err(f"the field of the relocation to '{lname}' goes beyond the "
+                         f"instruction in a nested bundle ({self.dname}).")
+
+    def _sh(self, k, nw):
+        """nw ワードの並びのワード k の、値の中のシフト量。"""
+        return self.u * (k if self.little else nw - 1 - k)
+
+    def _words_of(self, rtype):
+        """型 rtype の欄のワード数。"""
+        return max(1, (self.mach['reloc_bytes'].get(rtype, 0) or 4) // self.bpw)
+
+    def _word_mask(self, fmask, iw, d0, s):
+        """スロット s の命令のワード d0 から iw ワードの欄のマスク fmask を、語の中のマスクに直す（はみ出せば None）。"""
+        ib = _vw(self.swidth[s], self.u)
+        vm = 0
+        for k in range(iw):
+            b = (fmask >> self._sh(k, iw)) & self.wm
+            if b:
+                if not 0 <= d0 + k < ib:
+                    return None
+                vm |= b << self._sh(d0 + k, ib)
+        return None if vm >> self.swidth[s] else _vliw_deposit(self.sms[s], vm)
+
+    def _add_field(self, m, lname, rtype, addend, rest, xs, nest):
+        """語の中のマスク m の欄を積む。rest は宣言の (シフト, 補正)、xs は追加の再配置。"""
+        self.e.sub_fields.append((self.base0 + self.wo, lname, rtype, addend, (m, 0) + tuple(rest), self.nb,
+                                  tuple(xs), nest))
+        self.used |= m
+
+    def run(self):
+        """参照を移す。移せなければ診断を出して偽。"""
+        refs, hints, subf = self._take()
+        if not refs and not subf:
+            return True
+        st = self.st
+        e = self.e
+        # この段で積むものの頭と、前からあるヒントと境目（_probe() はこの段が積んだものだけを付け替える）。
+        # br_add はこの段が足す欄の境目（前からある境目と同じ番地でも別に数える。caxx.c の elf_breaks の br0 から後ろ）。
+        self.sf0, self.rf0 = len(e.sub_fields), len(e.label_refs_seen)
+        self.hk0, self.br0 = set(e.insn_reloc_hint), set(st._elf_field_breaks)
+        self.br_add = []
+        for lname, lval, wi, nw in _ref_groups(refs):
+            hint = hints.get(wi)
+            fdecl = None
+            if hint is not None and ('d', wi) not in hints:
+                rtype = _ref_rtype(st, lname, st.labels.get(lname))
+                if rtype is None or _ref_untyped(st, lname):
+                    rtype = hint[0]
+                fdecl = insn_reloc_field_decl(st, rtype)
+            if not (self._plain(lname, lval, wi, nw, hints) if fdecl is None
+                    else self._field(lname, wi, rtype, hint, fdecl)):
+                return False
+        if not all(self._deeper(*f) for f in subf):
+            return False
+        return not (self.fn and self.used) or self._probe()
+
+    def _take(self):
+        """仮のワード位置に積んだ (参照, ヒント, 入れ子の欄) を取り出し、state からは除く。"""
+        e = self.e
+        sw0 = self.sw0
+        refs = [r for r in e.label_refs_seen if r[2] >= sw0]
+        hints = {k: v for k, v in e.insn_reloc_hint.items() if (k[1] if isinstance(k, tuple) else k) >= sw0}
+        subf = [f for f in e.sub_fields if f[0] >= sw0]
+        self.asm._sub_discard(sw0)
+        return refs, hints, subf
+
+    def _field(self, lname, wi, rtype, hint, fdecl):
+        """型の欄を語の中の欄にする。
+
+        欄は参照のあるワードから数え（`mask=` のオフセットは命令の頭から欄までの距離とみなす）、`.reloc` の
+        追加の再配置 `型@k` は語の頭から k − オフセット のバイトに置く（関数が語の前に出したワード。関数の
+        出力の中に限る）。
+        """
+        j, d0 = (wi - self.sw0) >> 12, (wi - self.sw0) & 0xfff
+        s = self.slot_of[j]
+        _rt, addend, hmask, pairs = hint
+        fmask, foff, *rest = fdecl
+        fmask = hmask or fmask
+        iw = max(1, self.mach['reloc_bytes'].get(rtype, 4) // self.bpw)
+        m = self._word_mask(fmask, iw, d0, s)
+        if m is None:
+            return self._beyond(lname)
+        xs = []
+        for prt, k in pairs:
+            xo = (k - foff) // self.bpw
+            if self.wo + xo < 0 or self.wo + xo + self._words_of(prt) > len(self.out):
+                return self._err(f"the extra relocation of .reloc to '{lname}' inside a nested "
+                                 f"bundle ({self.dname}) must fall on the words that the function "
+                                 f"'{self.fn}' puts before the bundle word.")
+            xs.append((prt, xo * self.bpw))
+        self._add_field(m, lname, rtype, addend, rest, xs,
+                        _Nest(((self.sms[s], self.swidth[s], self.nb, 0),), d0, iw, fmask))
+        return True
+
+    def _plain(self, lname, lval, wi, nw, hints):
+        """型の欄でない参照を、語のワード位置へ付け替える。"""
+        st = self.st
+        e = self.e
+        j, d0 = (wi - self.sw0) >> 12, (wi - self.sw0) & 0xfff
+        s = self.slot_of[j]
+        ks = []
+        for d in range(d0, d0 + nw):
+            m = self._word_mask(self.wm, 1, d, s)
+            k = next((k for k in range(self.nb) if m == self.wm << self._sh(k, self.nb)), None)
+            if k is None or (ks and k != ks[-1] + 1):
+                return self._err(f"the relocation to '{lname}' inside a nested bundle ({self.dname}) "
+                                 f"must take whole bytes of the bundle word, or a field type "
+                                 f"(.reloc with mask=).")
+            ks.append(k)
+            self.used |= m
+        for vw, k in enumerate(ks, wi):
+            at = self.base0 + self.wo + k
+            e.label_refs_seen.append((lname, lval, at))
+            for key in (vw, ('v', vw), ('d', vw)):
+                if key in hints:
+                    e.insn_reloc_hint[(key[0], at) if isinstance(key, tuple) else at] = hints[key]
+        first = self.base0 + self.wo + ks[0]
+        st._elf_field_breaks.add(first)
+        self.br_add.append(first)
+        return True
+
+    def _deeper(self, wi, lname, rtype, addend, fdecl, fnb, xs, nest):
+        """深い段の入れ子の語の中の欄を、この段の語の中の欄へ移す（その語はこの段の命令 j の d0 バイト目）。
+
+        深い段の追加の再配置（関数がその語の前に出したワード、つまりこの段の命令 j の中）は、
+        命令 j の中の型の欄としてこの段の語に付ける。
+        """
+        j, d0 = (wi - self.sw0) >> 12, (wi - self.sw0) & 0xfff
+        s = self.slot_of[j]
+        slot = (self.sms[s], self.swidth[s], self.nb)
+        m = self._word_mask(fdecl[0], fnb, d0, s)
+        if m is None:
+            return self._beyond(lname)
+        self._add_field(m, lname, rtype, addend, fdecl[2:], (), nest.outer(*slot, d0))
+        for prt, xb in xs:
+            if prt in self.mach['anchor']:
+                return self._err(f"an extra relocation of .reloc with an anchor type cannot be "
+                                 f"used inside a nested bundle of the second or deeper level ({self.dname}).")
+            pfd = insn_reloc_field_decl(self.st, prt)
+            p0 = d0 + xb // self.bpw
+            piw = self._words_of(prt)
+            pm = self._word_mask(pfd[0], piw, p0, s)
+            if pm is None:
+                return self._beyond(lname)
+            self._add_field(pm, lname, prt, addend, pfd[2:], (), _Nest((slot + (0,),), p0, piw, pfd[0]))
+        return True
+
+    def _probe(self):
+        """関数が欄のビットを動かしたとき、欄と参照を出力の本当の位置へ移す（caxx.c の sub_probe()）。
+
+        出力の最後の nb ワードの欄のビットが語と同じ値でも、関数が差し込んだほかのビットが偶然同じ値なだけの
+        ことがある（2026-12-10 まで値だけで比べていて、RELA で消す欄のビットを取り違えた）ので、いつも行き先を
+        確かめる。値が同じで、どのビットも語のそのビットに出るなら、語はそのまま出力の最後にあり何も動かさない。
+        """
+        dest = self._bit_dests()
+        if dest is None:
+            return False
+        nb, u, wo = self.nb, self.u, self.wo
+        same = (len(self.out) >= nb
+                and not ((_w2i(self.out[wo:], nb, u, self.little) ^ self.w) & self.used))
+        if same and all(d == (wo + (b // u if self.little else nb - 1 - b // u), b % u) for b, d in dest.items()):
+            return True
+        return self._move_fields(dest) and self._move_refs(dest)
+
+    def _bit_dests(self):
+        """欄のビット → 出力の (ワード, ビット)。決まらなければ診断を出して None。
+
+        語の used のビットを 1 つずつ変えて関数を呼び（ミニ言語のグローバルは呼ぶ前の gpre から）、出力で変わる
+        ビットがちょうど 1 つならそれが行き先。
+        """
+        st = self.st
+        gpost = st.mini_globals
+        base = [int(v) & self.wm for v in self.out]
+        dest = {}
+        try:
+            for b in range(self.bits):
+                if not (self.used >> b) & 1:
+                    continue
+                st.mini_globals = _mini_gcopy(gpost if self.gpre is None else self.gpre)
+                try:
+                    now = [v & self.wm for v in self.asm._sub_call(self.fn, self.w ^ (1 << b))]
+                except (MiniLangError, RecursionError):
+                    now = []
+                moved = [(k, i) for k, (p, q) in enumerate(zip(now, base)) for i in range(self.u)
+                         if ((p ^ q) >> i) & 1]
+                if len(now) != len(base) or len(moved) != 1:
+                    self._err(f"the function '{self.fn}' of {self.dname} must move each bit of a relocated "
+                              f"field to one bit of its output (bit {b} of the bundle word does not).")
+                    return None
+                dest[b] = moved[0]
+        finally:
+            st.mini_globals = gpost
+        return dest
+
+    def _move_fields(self, dest):
+        """型の欄を、欄のビットの行き先を含むワードの並び [o0, o0 + n) の頭へ移し、語から欄のビットを拾う
+        位置の並び（_Nest の段のマスクの代わり）を外の段に足す。"""
+        e = self.e
+        for q in range(self.sf0, len(e.sub_fields)):
+            _pos, lname, rtype, addend, fdecl, _enb, xs, nest = e.sub_fields[q]
+            bs = [b for b in range(self.bits) if (fdecl[0] >> b) & 1]
+            if not bs:
+                continue
+            ks = [dest[b][0] for b in bs]
+            o0 = min(ks)
+            n = max(ks) - o0 + 1
+            if n * self.u > 256:
+                return self._err(f"the function '{self.fn}' of {self.dname} spreads a relocated field over more than "
+                                 f"256 bits of its output.")
+            at = {b: self._sh(dest[b][0] - o0, n) + dest[b][1] for b in bs}
+            mout = 0
+            for v in at.values():
+                mout |= 1 << v
+            ptab = tuple(at.get(b, -1) for b in range(self.bits))
+            xs = tuple((prt, xb + (self.wo - o0) * self.bpw) for prt, xb in xs)
+            e.sub_fields[q] = (self.base0 + o0, lname, rtype, addend, (mout,) + tuple(fdecl[1:]), n, xs,
+                               _Nest(((ptab, self.bits, n, 0),) + nest.levels, nest.d0, nest.iw, nest.mask))
+        return True
+
+    def _move_refs(self, dest):
+        """型の無い参照を、語のワードのビットがそのまま出力の 1 ワードへ移るときだけ、そのワードへ付け替える。"""
+        st = self.st
+        e = self.e
+        moved = {}
+        for q in range(self.rf0, len(e.label_refs_seen)):
+            lname, lval, pos = e.label_refs_seen[q]
+            sh = self._sh(pos - self.base0 - self.wo, self.nb)
+            o = dest.get(sh, (None,))[0]
+            if o is None or any(dest.get(sh + i) != (o, i) for i in range(self.u)):
+                return self._err(f"the function '{self.fn}' of {self.dname} must move a relocated byte of the bundle "
+                                 f"word to one word of its output, or use a field type (.reloc with mask=).")
+            moved[pos] = self.base0 + o
+            e.label_refs_seen[q] = (lname, lval, self.base0 + o)
+        if moved:
+            mv = lambda p: moved.get(p, p)
+            e.insn_reloc_hint = {(((k[0], mv(k[1])) if isinstance(k, tuple) else mv(k))
+                                  if k not in self.hk0 else k): v for k, v in e.insn_reloc_hint.items()}
+            # 前からある境目は残し、この段が足した境目を動かす（外の束のスロットの頭と同じ番地の境目も。
+            # 以前は集合の上で 1 つに潰れて動かず、隣り合う型の無い参照が 1 つの欄に束ねられて落ちた）。
+            st._elf_field_breaks = self.br0 | {mv(b) for b in self.br_add}
+        return True
+
+
+class _DwarfSections:
+    """`-g` の `.debug_info` / `.debug_abbrev` / `.debug_line`（DWARF 4。行表は line_map から）。
+
+    addr_size は番地の大きさ、rtype はその幅の絶対型。番地の欄は REL なら値、RELA なら 0 を置く。
+    """
+
+    # DW_TAG_compile_unit と DW_TAG_label の略号の属性: (DW_AT_*, DW_FORM_*)。
+    _CU_ATTRS = ((0x25, 0x08), (0x13, 0x05), (0x03, 0x08), (0x1b, 0x08),    # producer language name comp_dir
+                 (0x11, 0x01), (0x12, 0x07), (0x10, 0x17))                  # low_pc high_pc stmt_list
+    _LABEL_ATTRS = ((0x03, 0x08), (0x11, 0x01))                             # name low_pc
+
+    def __init__(self, asm, w, addr_size, rtype):
+        self.asm, self.w, self.addr_size, self.rtype = asm, w, addr_size, rtype
+        self.line_map = asm.state.elf.line_map
+
+    def build(self):
+        """([(名前, 中身)], [(リロケーションのセクション名, 相手の名前, 中身)])。"""
+        labels = self._labels()
+        info, info_relas = self._info(labels)
+        line, line_relas = self._line()
+        relas = [(self.w.rela_prefix + name, name, self._pack_relocs(entries))
+                 for name, entries in (('.debug_info', info_relas), ('.debug_line', line_relas)) if entries]
+        return [('.debug_abbrev', self._abbrev(bool(labels))), ('.debug_info', info), ('.debug_line', line)], relas
+
+    def _pack(self, fmt, *vals):
+        return struct.pack(self.w.pk + fmt, *vals)
+
+    def _addr(self, out, relas, base, sidx, off):
+        """out の後ろにセクション sidx の番地 off の欄を置き、リロケーションを足す（base は out の頭の位置）。"""
+        relas.append((base + len(out), sidx, off))
+        v = 0 if self.w.is_rela else off & ((1 << (self.addr_size * 8)) - 1)
+        out += self._pack('I' if self.addr_size == 4 else 'Q', v)
+
+    def _pack_relocs(self, entries):
+        w = self.w
+        if w.is_rela:
+            return b''.join(self.asm._elf_pack_rela(w, off, sidx, self.rtype, add) for off, sidx, add in entries)
+        return b''.join(self.asm._elf_pack_rel(w, off, sidx, self.rtype) for off, sidx, _add in entries)
+
+    def _labels(self):
+        """局所のラベルの (名前, セクションの番号, バイト位置)。"""
+        out = []
+        for name, le in sorted(self.asm.state.labels.items()):
+            if le[2] or le[3]:
+                continue
+            try:
+                byte_addr = int(le[0]) * self.w.bpw
+            except (TypeError, ValueError, OverflowError):
+                continue
+            sidx, off = self.asm._locate(self.w, byte_addr, le[1])
+            if sidx is not None:
+                out.append((name, sidx, off))
+        return out
+
+    def _abbrev(self, children):
+        out = b''
+        for code, tag, kids, attrs in ((1, 0x11, children, self._CU_ATTRS), (2, 0x0a, False, self._LABEL_ATTRS)):
+            out += _cfi_uleb(code) + _cfi_uleb(tag) + bytes([kids])
+            out += b''.join(_cfi_uleb(at) + _cfi_uleb(form) for at, form in attrs + ((0, 0),))
+        return out + _cfi_uleb(0)
+
+    def _info(self, labels):
+        w = self.w
+        sec, _pc, src, _ln = self.line_map[0]
+        sidx = w.sec_name_to_idx.get(sec, 1 if w.csecs else None)
+        size = w.csecs[sidx - 1].byte_size if sidx else 0
+        base = 11                   # 長さ・版・略号の位置・番地の大きさ
+        relas = []
+        die = bytearray(_cfi_uleb(1))
+        die += b"axx general assembler (DWARF4)\0" + self._pack('H', 0x8001)
+        die += (src or "(source)").encode() + b'\0' + os.getcwd().encode() + b'\0'
+        if sidx:
+            self._addr(die, relas, base, sidx, 0)
+        else:
+            die += bytes(self.addr_size)
+        die += self._pack('Q', size & 0xFFFFFFFFFFFFFFFF) + self._pack('I', 0)
+        for name, lsec, off in labels:
+            die += _cfi_uleb(2) + name.encode() + b'\0'
+            self._addr(die, relas, base, lsec, off)
+        if labels:
+            die += _cfi_uleb(0)
+        body = self._pack('H', 4) + self._pack('I', 0) + bytes([self.addr_size]) + die
+        return self._pack('I', len(body)) + body, relas
+
+    def _line(self):
+        w = self.w
+        files = {}
+        rows = defaultdict(list)
+        for sec, wpc, src, ln in self.line_map:
+            fidx = files.setdefault(src or "(source)", len(files) + 1)
+            sidx = w.sec_name_to_idx.get(sec)
+            if sidx is not None:
+                rows[sidx].append((wpc, fidx, ln))
+        # min_inst_length, max_ops, default_is_stmt, line_base, line_range, opcode_base,
+        # standard_opcode_lengths, include_directories（空）。
+        head = bytearray([1, 1, 1, 0xfb, 14, 13, 0, 1, 1, 1, 1, 0, 0, 0, 1, 0, 0, 1, 0])
+        for src in files:
+            head += src.encode() + bytes(4)
+        head += b'\0'
+        relas = []
+        prog = bytearray()
+        for sidx in sorted(rows):
+            self._line_program(prog, relas, 10 + len(head), sidx, sorted(rows[sidx], key=lambda r: r[0]))
+        body = self._pack('H', 4) + self._pack('I', len(head)) + head + prog
+        return self._pack('I', len(body)) + body, relas
+
+    def _line_program(self, prog, relas, base, sidx, rows):
+        """セクション sidx の行 (ワード番地, ファイル, 行番号) の並びの行番号プログラムを prog に足す。"""
+        w = self.w
+        csec = w.csecs[sidx - 1]
+
+        def byte_off(wpc):
+            return (self.asm._addr_to_word_offset(csec.name, wpc) or 0) * w.bpw
+
+        cur_off, cur_file, cur_line = byte_off(rows[0][0]), 1, 1
+        prog += b'\0' + _cfi_uleb(1 + self.addr_size) + b'\x02'         # DW_LNE_set_address
+        self._addr(prog, relas, base, sidx, cur_off)
+        for wpc, fidx, ln in rows:
+            off = byte_off(wpc)
+            if fidx != cur_file:
+                prog += b'\x04' + _cfi_uleb(fidx)                       # DW_LNS_set_file
+                cur_file = fidx
+            if ln != cur_line:
+                prog += b'\x03' + _cfi_sleb(ln - cur_line)              # DW_LNS_advance_line
+                cur_line = ln
+            if off > cur_off:
+                prog += b'\x02' + _cfi_uleb(off - cur_off)              # DW_LNS_advance_pc
+                cur_off = off
+            prog += b'\x01'                                             # DW_LNS_copy
+        if csec.byte_size > cur_off:
+            prog += b'\x02' + _cfi_uleb(csec.byte_size - cur_off)
+        prog += b'\0\x01\x01'                                           # DW_LNE_end_sequence
+
+
+class _EhFrame:
+    """ソースの `.cfi_*` から組む `.eh_frame`。caxx.c の build_eh_frame() と同じ。
+
+    CIE の欄は `.elfcfi`、初期命令は `.elfcfi::init`、FDE の開始番地は 4 バイトの PC 相対型。`diff4=` が
+    あれば（relax）長さと位置の進みを足す型・引く型の対で書き、`.Lcfi` の局所シンボルを使う。
+    """
+
+    # `.elfcfi::init` に書けない指令。
+    _NOT_INIT = frozenset(('startproc', 'endproc', 'sections', 'return_column', 'signal_frame', 'personality',
+                           'lsda', 'adjust_cfa_offset', 'rel_offset', 'remember_state', 'restore_state'))
+
+    def __init__(self, asm, w):
+        self.asm, self.w = asm, w
+        self.e = asm.state.elf
+        self.psize = 8 if w.is_elf64 else 4
+        self.relax = asm._cfi_relax(w.mach)
+        self.pcrel4 = _reloc_data_pcrel(w.mach, 4)
+        self.data = bytearray()
+        self.relocs = []            # (位置, シンボル番号, 型, 加数)
+        self.cies = {}              # CIE の中身を決める値 → 位置
+
+    def _err(self, msg):
+        self.asm.state.diag(" error - " + msg, set_error=True)
+
+    def _u32(self, v):
+        return struct.pack(self.w.pk + 'I', v & 0xFFFFFFFF)
+
+    def build(self):
+        """(バイト列, リロケーションの並び)。"""
+        e = self.e
+        if e.decl_cfi is None:
+            self._err("CFI: the pattern file has no .elfcfi declaration.")
+            return b'', []
+        self.ra0, self.code, self.da, pad = e.decl_cfi
+        self.pad = pad or self.psize
+        if self.pcrel4 is None:
+            self._err("CFI: no 4-byte PC-relative relocation type for the "
+                      "FDE address; declare one with .elftype.")
+            return b'', []
+        if self.relax and self.code != 1:
+            self._err("CFI: relocated advances need a code alignment factor of 1.")
+            return b'', []
+        self.init_ops = []
+        for t in e.decl_cfiinit:
+            op = self._init_op(t)
+            if op is None:
+                self._err(f".elfcfi::init: cannot use '{t}'.")
+                return b'', []
+            self.init_ops.append(op)
+        for fde in e.cfi_fdes:
+            if fde['sec'] in self.w.sec_name_to_idx:
+                self._fde(fde)
+            else:
+                self._err(f"CFI: section '{fde['sec']}' of a function is not in the output.")
+        return bytes(self.data), self.relocs
+
+    def _init_op(self, text):
+        """`.elfcfi::init` の 1 命令を (指令, 値の組) に読む（使えなければ None）。"""
+        name, _sp, rest = text.partition(' ')
+        op = name.translate(_ALOWER)
+        spec = _CFI_OPS.get(op)
+        args = [a.strip() for a in rest.split(',')] if rest.strip() else []
+        if spec is None or op in self._NOT_INIT or (spec != '*' and len(args) != len(spec)):
+            return None
+        vals = []
+        for a in args:
+            v = self.e.decl_cfireg.get(a.translate(_ALOWER))
+            if v is None:
+                m = re.match(r'^([+-]?)(0[xX][0-9a-fA-F]+|[0-9]+)$', a)
+                if m is None:
+                    return None
+                v = int(m[2], 16 if m[2][:2] in ('0x', '0X') else 10)
+                if m[1] == '-':
+                    v = -v
+            if spec == '*' and not 0 <= v <= 255:
+                return None
+            vals.append(v)
+        return op, tuple(vals)
+
+    def _run_ops(self, ops, stt, body):
+        """CFI の命令を body に足す。"""
+        for op, vals in ops:
+            b = _cfi_op_bytes(op, vals, stt, self.da)
+            if isinstance(b, str):
+                self._err(f"CFI: .cfi_{op}: {b}.")
+            else:
+                body += b
+
+    def _pointer(self, enc, symname, at):
+        """位置 at に置く、符号化 enc のポインタ（中身は 0）のリロケーションを足し、その大きさを返す。"""
+        n = _cfi_ptr_size(enc, self.psize)
+        kind = enc & 0x70
+        if n == 0 or kind not in (0x00, 0x10):
+            self._err(f"CFI: pointer encoding 0x{enc:02x} is not supported.")
+            return n
+        rtype = (_reloc_data_pcrel if kind == 0x10 else _reloc_data_abs)(self.w.mach, n)
+        sym = self.w.sym_name_to_idx.get(symname)
+        if not rtype:
+            self._err(f"CFI: no relocation type for a {n}-byte pointer (encoding 0x{enc:02x}).")
+        elif sym is None:
+            self._err(f"CFI: unknown symbol '{symname}'.")
+        else:
+            self.relocs.append((at, sym, rtype, 0))
+        return n
+
+    def _emit(self, body):
+        """長さの欄を付け、詰めて足す。"""
+        body += bytes(-(4 + len(body)) % self.pad)
+        self.data += self._u32(len(body)) + body
+
+    def _cie(self, fde, ra):
+        """その FDE が使う CIE の位置（無ければ足す）。"""
+        pers, lsda = fde['pers'], fde['lsda']
+        key = (ra, fde['signal'], fde['simple'], pers, lsda[0] if lsda else None)
+        if key in self.cies:
+            return self.cies[key]
+        start = self.cies[key] = len(self.data)
+        ver = 1 if ra <= 255 else 3
+        aug = 'z' + ('P' if pers else '') + ('L' if lsda else '') + 'R' + ('S' if fde['signal'] else '')
+        body = bytearray(self._u32(0) + bytes([ver]) + aug.encode() + b'\0')
+        body += _cfi_uleb(self.code) + _cfi_sleb(self.da)
+        body += bytes([ra]) if ver == 1 else _cfi_uleb(ra)
+        n = _cfi_ptr_size(pers[0], self.psize) if pers else 0
+        body += _cfi_uleb((1 + n if pers else 0) + bool(lsda) + 1)
+        if pers:
+            body.append(pers[0])
+            body += bytes(self._pointer(pers[0], pers[1], start + 4 + len(body)))
+        if lsda:
+            body.append(lsda[0])
+        body.append(0x1b)
+        if not fde['simple']:
+            self._run_ops(self.init_ops, [0, 0, []], body)
+        self._emit(body)
+        return start
+
+    def _fde(self, fde):
+        w = self.w
+        sec, lsda = fde['sec'], fde['lsda']
+        cie = self._cie(fde, self.ra0 if fde['ra'] is None else fde['ra'])
+        start = len(self.data) + 4
+        stt = [0, 0, []]
+        if not fde['simple']:
+            self._run_ops(self.init_ops, stt, bytearray())
+            stt[2] = []
+        lo, hi = fde['start'] * w.bpw, fde['end'] * w.bpw
+        body = bytearray(self._u32(start - cie))
+        if self.relax:
+            self.relocs.append((start + 4, w.cfi_synth_idx[(sec, lo)], self.pcrel4, 0))
+            body += bytes(4)
+            self._distance(body, start, sec, lo, hi)
+        else:
+            self.relocs.append((start + 4, w.sec_name_to_idx[sec], self.pcrel4, lo))
+            body += self._u32(0 if w.is_rela else lo) + self._u32(hi - lo)
+        if lsda:
+            body += _cfi_uleb(_cfi_ptr_size(lsda[0], self.psize))
+            body += bytes(self._pointer(lsda[0], lsda[1], start + len(body)))
+        else:
+            body += _cfi_uleb(0)
+        cur = lo
+        for off, op, vals in fde['ops']:
+            at = off * w.bpw
+            if at < cur:
+                self._err(f"CFI: a .cfi_{op} is placed before the previous one.")
+                continue
+            if at > cur:
+                if self.relax:
+                    body.append(0x04)
+                    self._distance(body, start, sec, cur, at)
+                else:
+                    self._advance(body, at - cur)
+                cur = at
+            self._run_ops([(op, vals)], stt, body)
+        self._emit(body)
+
+    def _distance(self, body, start, sec, lo, hi):
+        """局所シンボルの差 hi − lo を、足す型・引く型の対で書く 4 バイトの欄を足す。"""
+        at = start + len(body)
+        for b, rtype in zip((hi, lo), self.relax):
+            self.relocs.append((at, self.w.cfi_synth_idx[(sec, b)], rtype, 0))
+        body += bytes(4)
+
+    def _advance(self, body, d):
+        """位置を d バイト進める DW_CFA_advance_loc* を足す。"""
+        if d % self.code != 0:
+            self._err(f"CFI: an advance of {d} bytes is not a multiple of the code alignment factor {self.code}.")
+        f = d // self.code
+        if f < 64:
+            body.append(0x40 | f)
+        elif f <= 0xff:
+            body += bytes([0x02, f])
+        elif f <= 0xffff:
+            body += b'\x03' + struct.pack(self.w.pk + 'H', f)
+        else:
+            body += b'\x04' + self._u32(f)
+
+
 class Assembler:
     """アセンブラ全体の組み立てと駆動（入口は run()）。部品をつなぎ、パス1とパス2を回して出力を書く。"""
 
@@ -13331,6 +13756,7 @@ class Assembler:
         self.obj_gen = ObjectGenerator(st, self.expr_eval)
         self.vliw_proc = VLIWProcessor(st, self.expr_eval, self.binary_writer)
         self.vliw_proc.relocs_func = self._line_relocations
+        self.vliw_proc.slot_func = self.lineassemble_slot
         self.asm_directive_proc = AssemblyDirectiveProcessor(st, self.expr_eval, self.binary_writer,
                                                              self.label_manager, self.parser)
         self.macro_proc = MacroPreprocessor(st)
@@ -13514,7 +13940,7 @@ class Assembler:
         st = self.state
         vl = st.vliw
         e = st.elf
-        trk = bool(e.objfile and st.relax.pas == 2)
+        trk = self.vliw_proc.linking()
         base0 = e.widx_base
         objs, idxlst, opv = [], [], []
         vl.opv_cur = opv
@@ -13584,449 +14010,151 @@ class Assembler:
         """段 level の区切りで結んだ命令を、その段の `nest=` の入れ子のバンドルとして 1 語に組む
         （caxx.c の subbundle()）。
 
-        命令は索引（第 4 欄）を持つパターン行だけで組み（深い段の入れ子は索引 0 の 1 つの命令）、
-        索引の並びで `.epic` を引いてテンプレートと並べ方を決め、スロットのマスクとテンプレートの
-        マスクへ詰める。命令が `!!@` を読み、並べ方で順が変われば、並べた後の位置で組み直す。
-        関数があれば (値, !!#, !!!) で呼び、出したワードを返す。返り値は lineassemble2() と同じ形
-        （インデックスは 0）。
+        命令は _sub_order() が組んで並べ、スロットのマスクとテンプレートのマスクへ詰める。関数があれば
+        (値, !!#, !!!) で呼び、出したワードを返す。返り値は lineassemble2() と同じ形（インデックスは 0）。
         """
         st = self.state
-        vl = st.vliw
-        decl = vl.sub_decl(level)
+        decl = st.vliw.sub_decl(level)
         if decl is None:
             st.diag(f" error - '{_sub_sep_text(level)}' joins the instructions of a nested bundle of "
                     f"level {level}, but the pattern file has no .vliw::nest={level}.", set_error=True)
             return 0, [], False, idx
-        dname = f'.vliw::nest={level}'
-        bits, n, tm, sms, fn = decl
-        e = st.elf
-        trk = bool(e.objfile and st.relax.pas == 2)
-        base0 = e.widx_base
+        base0 = st.elf.widx_base
+        r, idx = self._sub_order(line, idx, level, decl)
+        if r is None:
+            return 0, [], False, idx
+        objs, opv, k, perm, shape = r
+        bits, _n, tm, sms, fn = shape
+        x = self.vliw_proc.epic_template(k, opv, level)
+        u = st.bts
+        little = st.endian == 'little'
+        w = _vliw_deposit(tm, int(x) & ((1 << bin(tm).count('1')) - 1))
+        for s, j in enumerate(perm):
+            w |= _vliw_deposit(sms[s], _w2i(objs[j], _vw(bin(sms[s]).count('1'), u), u, little))
+        trk = self.vliw_proc.linking()
+        gpre = None
+        if fn:
+            dname = f'.vliw::nest={level}'
+            if fn not in st.func_defs:
+                st.diag(f" error - {dname}: no function named '{fn}'.", set_error=True)
+                return 0, [], False, idx
+            gpre = _mini_gcopy(st.mini_globals) if trk else None
+            try:
+                out = self._sub_call(fn, w)
+            except MiniLangError as e:
+                st.diag(f" error - {e}", set_error=True)
+                return 0, [], False, idx
+            except RecursionError:
+                st.diag(f" error - {dname}: '{fn}': expression nesting too deep.", set_error=True)
+                return 0, [], False, idx
+        else:
+            out = _i2w(w, _vw(bits, u), u, little)
+        if trk and not _SubRelocs(self, level, perm, w, out, base0, shape, gpre).run():
+            return 0, [], False, idx
+        return 0, out, True, idx
+
+    def _sub_call(self, fn, w):
+        """入れ子の束の値 w で `func=` の関数 fn を (値, !!#, !!!) で呼び、出したワード（返り値も）を返す。"""
+        st = self.state
+        f = st.func_defs[fn]
+        with _mini_stack():
+            words, ret = MiniInterp(st, self.expr_eval).run(f, [w, st.vliw.slot, st.vliw.cnt], (f.file, f.line))
+        return [_mini_wrap(v) for v in _mini_words(words, ret)]
+
+    def _sub_order(self, line, start, level, decl):
+        """段 level の入れ子の命令を組み、索引の並びで `.epic` を引いて並べ方を決める。
+
+        命令は索引（第 4 欄）を持つパターン行だけで組む（深い段の入れ子は索引 0 の 1 つの命令）。命令が
+        まだ組んでいない命令の `変数[k]` を読めば 1 回目の写しを読んで、`!!@` を読み並べ方で順が変われば
+        並べた後の位置で、組み直す（ミニ言語のグローバルと -o の参照はこの入れ子の前へ戻す）。
+        返り値は ((命令のワード列の並び, 変数の写しの並び, `.epic` の行, 並べ方, 形) か None, 次の位置)。
+        """
+        st = self.state
+        vl = st.vliw
         g0 = _mini_gcopy(st.mini_globals)
         pos0, used0 = vl.pos, vl.pos_used
         # 入れ子の中の命令の式の `変数[k]` はこの入れ子の命令を読む（外の束の文脈は後で戻す）。
         opv0 = (vl.opv_cur, vl.opv_full, vl.opv_fwd, vl.opv_n)
-        vl.opv_full, vl.opv_fwd, vl.opv_n = None, False, self._sub_count(line, idx, level)
+        vl.opv_full, vl.opv_fwd, vl.opv_n = None, False, self._sub_count(line, start, level)
         posmap = None
-        start = idx
+
+        def rewind():
+            if self.vliw_proc.linking():
+                self._sub_discard(level << 20)
+            st.mini_globals = _mini_gcopy(g0)
+
         try:
             while True:
                 vl.pos_used = False
                 vl.used_at.discard(level)
                 ok, objs, idxlst, opv, idx = self._sub_collect(line, start, level, posmap)
                 if not ok:
-                    return 0, [], False, idx
+                    return None, idx
                 if vl.opv_fwd and vl.opv_full is None:
-                    # まだ組んでいない命令の `変数[k]` を読んだ: 1 回目の写しを読んで組み直す。
                     vl.opv_full = opv
-                    if trk:
-                        self._sub_discard(level << 20)
-                    st.mini_globals = _mini_gcopy(g0)
+                    rewind()
                     continue
-                k = next((k for k in vl.slotset if _epic_match(k, idxlst, 0)), None)
-                if k is None:
-                    st.diag(" error - No vliw instruction-set defined.", set_error=True)
-                    return 0, [], False, idx
+                k = self.vliw_proc.epic_row(idxlst, 0)
                 # 副命令の error_patterns が成り立った（診断を出して語が空）なら、重ねて出さない。
-                if st.had_error and any(not o for o in objs):
-                    return 0, [], False, idx
-                # 当たった `.epic` の番号の `.vliw::format=` のマスクを、この段の `nest=` のマスクの代わりに使う
-                # （束のビット数を書いていればそのビット数）。
-                if k[4]:
-                    lay = vl.formats.get(k[4])
-                    if lay is None:
-                        st.diag(f" error - VLIW: no .vliw::format={k[4]}.", set_error=True)
-                        return 0, [], False, idx
-                    lb = lay[2] or decl[0]
-                    if lb > 256 or max((lay[0],) + lay[1]).bit_length() > lb:
-                        st.diag(f" error - VLIW: .vliw::format={k[4]} does not fit a nested bundle "
-                                f"of {dname} (at most 256 bits and the masks within the bits).", set_error=True)
-                        return 0, [], False, idx
-                    if any(bin(m).count('1') > n for m in lay[1]):
-                        st.diag(f" error - VLIW: a slot mask of .vliw::format={k[4]} must have "
-                                f"1 to {n} bits set (the instruction bits of {dname}).", set_error=True)
-                        return 0, [], False, idx
-                    bits, tm, sms = lb, lay[0], lay[1]
-                else:
-                    bits, tm, sms = decl[0], decl[2], decl[3]
-                # スロット s の命令はそのマスクの幅を入れる u ビット（.bits）のワードの数。
-                sizes = [_vw(bin(m).count('1'), st.bts) for m in sms]
+                if k is None or (st.had_error and any(not o for o in objs)):
+                    return None, idx
+                shape = self._sub_shape(k[4], level, decl)
+                if shape is None:
+                    return None, idx
                 perm = _epic_order(k, idxlst)
-                if len(objs) > len(sms) or any(len(objs[j]) != sizes[q] for q, j in enumerate(perm)):
-                    if len(set(sizes)) <= 1:
-                        st.diag(f" error - VLIW: a nested bundle holds at most {len(sms)} instruction(s) "
-                                f"of {n} bits each.", set_error=True)
-                    else:
-                        st.diag(f" error - VLIW: a nested bundle holds at most {len(sms)} instruction(s), "
-                                f"each of the bytes of its slot ({', '.join(map(str, sizes))}).",
-                                set_error=True)
-                    return 0, [], False, idx
+                if not self._sub_fits(objs, perm, shape):
+                    return None, idx
                 if ((vl.pos_used or level in vl.used_at) and posmap is None
                         and perm != list(range(len(perm)))):
-                    # `!!@` を読む命令があり順が変わった: 並べた後の位置で組み直す（ミニ言語の
-                    # グローバルと -o の参照もこの入れ子の前へ戻す）。
                     posmap = [perm.index(q) for q in range(len(perm))]
-                    if trk:
-                        self._sub_discard(level << 20)
-                    st.mini_globals = _mini_gcopy(g0)
+                    rewind()
                     continue
-                break
+                return (objs, opv, k, perm, shape), idx
         finally:
             vl.pos, vl.pos_used = pos0, used0
             vl.opv_cur, vl.opv_full, vl.opv_fwd, vl.opv_n = opv0
-        prior = st.error_undefined_label
-        st.error_undefined_label = False
-        st.tpl_opvars = opv
-        vl.pos = 0
-        vl.nest[level][1:] = [0, 0]
-        st.expr_missing = False
-        try:
-            x, tix = self.expr_eval.expression_pat(k[1], 0)
-        finally:
-            st.tpl_opvars = None
-            vl.pos, vl.pos_used = pos0, used0
-        if k[1].strip(' \t'):
-            _ = _pat_missing(st, '.epic', k[1]) or _pat_trailing(st, '.epic', 'the template', k[1], tix)
-        if st.error_undefined_label and st.should_report_errors():
-            st.had_error = True
-        st.error_undefined_label = prior or st.error_undefined_label
-        u = st.bts
-        little = st.endian == 'little'
-        w = _vliw_deposit(tm, int(x) & ((1 << bin(tm).count('1')) - 1))
-        for s, j in enumerate(perm):
-            sw = bin(sms[s]).count('1')
-            vv = _w2i(objs[j], _vw(sw, u), u, little) & ((1 << sw) - 1)
-            w |= _vliw_deposit(sms[s], vv)
-        if not fn:
-            out = _i2w(w, _vw(bits, u), u, little)
-            if trk and not self._sub_relocs(level, perm, w, out, base0, (bits, n, tm, sms, fn)):
-                return 0, [], False, idx
-            return 0, out, True, idx
-        f = st.func_defs.get(fn)
-        if f is None:
-            st.diag(f" error - {dname}: no function named '{fn}'.", set_error=True)
-            return 0, [], False, idx
-        saved_reclimit = sys.getrecursionlimit()
-        if saved_reclimit < _MINI_RECLIMIT:
-            sys.setrecursionlimit(_MINI_RECLIMIT)
-        gpre = _mini_gcopy(st.mini_globals) if trk else None
-        try:
-            words, ret = MiniInterp(st, self.expr_eval).run(f, [w, st.vliw.slot, st.vliw.cnt],
-                                                            (f.file, f.line))
-        except MiniLangError as e:
-            st.diag(f" error - {e}", set_error=True)
-            return 0, [], False, idx
-        except RecursionError:
-            st.diag(f" error - {dname}: '{fn}': expression nesting too deep.", set_error=True)
-            return 0, [], False, idx
-        finally:
-            sys.setrecursionlimit(saved_reclimit)
-        if ret is not None:
-            if isinstance(ret, list):
-                ret = [v for e in ret for v in (e if isinstance(e, bytes) else (e,))]
-            words = words + (list(ret) if isinstance(ret, (list, bytes)) else [ret])
-        out = [_mini_wrap(v) for v in words]
-        if trk and not self._sub_relocs(level, perm, w, out, base0, (bits, n, tm, sms, fn), gpre):
-            return 0, [], False, idx
-        return 0, out, True, idx
 
-    def _sub_relocs(self, level, perm, w, out, base0, decl, gpre=None):
-        """段 level の入れ子のバンドルの命令の -o の参照を、組んだ語の中へ移す（caxx.c の sub_relocs()）。
+    def _sub_shape(self, num, level, decl):
+        """`.epic` の番号 num の入れ子の束の形（使えなければ診断を出して None）。
 
-        仮のワード位置 (level << 20) + (j << 12) + d に積んだ参照を、ふつうの行と同じく（ラベル, 続く
-        ワード）で束ねる。型の欄（`.reloc` の型に `mask=` があるもの）は、命令のワード列の中で
-        数えた欄のマスクを命令の値のビットに直し、その段の `nest=` のスロットのマスクへ詰めて
-        語の中のマスクにして、state.elf.sub_fields に積む。欄は参照のあるワードから数え（`mask=` の
-        オフセットは命令の頭から欄までの距離とみなす）、`.reloc` の追加の再配置 `型@k` は語の頭から
-        k − オフセット のバイトに置く（関数が語の前に出したワード。関数の出力の中に限る）。
-        ほかの参照は、命令の 1 ワードが語の
-        1 バイトにそのまま移るときだけ、そのワード位置へ付け替える。深い段の入れ子が積んだ語の中の
-        欄（仮のワード位置にあるもの）も、同じくこの段の語の中のマスクへ移す。語は出力 out の最後の
-        (ビット数 + 7) ÷ 8 ワードで、関数が出したときは欄のビットが w と同じかを確かめる。同じでなければ
-        （関数が欄のビットを動かした）、_sub_probe() が w のビットを 1 つずつ変えて関数を呼び、欄と参照を
-        出力の本当の位置へ移す（gpre は関数を呼ぶ前のミニ言語のグローバル）。
-        out は出力のワード列、base0 はこのスロットの（外の）ワード位置。移せなければ偽。
+        番号があれば、その `.vliw::format=` のマスクをこの段の `nest=`（decl）のマスクの代わりに使う
+        （束のビット数を書いていればそのビット数）。
         """
+        if not num:
+            return decl
         st = self.state
-        e = st.elf
-        bits, n, tm, sms, fn = decl
         dname = f'.vliw::nest={level}'
-        sw0 = level << 20
+        bits, n, _tm, _sms, fn = decl
+        lay = st.vliw.formats.get(num)
+        if lay is None:
+            st.diag(f" error - VLIW: no .vliw::format={num}.", set_error=True)
+            return None
+        bits = lay[2] or bits
+        if bits > 256 or max((lay[0],) + lay[1]).bit_length() > bits:
+            st.diag(f" error - VLIW: .vliw::format={num} does not fit a nested bundle "
+                    f"of {dname} (at most 256 bits and the masks within the bits).", set_error=True)
+            return None
+        if any(bin(m).count('1') > n for m in lay[1]):
+            st.diag(f" error - VLIW: a slot mask of .vliw::format={num} must have "
+                    f"1 to {n} bits set (the instruction bits of {dname}).", set_error=True)
+            return None
+        return bits, n, lay[0], lay[1], fn
 
-        def _virt(k):
-            return (k[1] if isinstance(k, tuple) else k) >= sw0
-
-        refs = sorted((r for r in e.label_refs_seen if r[2] >= sw0), key=lambda r: r[2])
-        hints = {k: v for k, v in e.insn_reloc_hint.items() if _virt(k)}
-        subf = [f for f in e.sub_fields if f[0] >= sw0]
-        e.label_refs_seen = [r for r in e.label_refs_seen if r[2] < sw0]
-        e.insn_reloc_hint = {k: v for k, v in e.insn_reloc_hint.items() if not _virt(k)}
-        e.sub_fields = [f for f in e.sub_fields if f[0] < sw0]
-        st._elf_field_breaks = {b for b in st._elf_field_breaks if b < sw0}
-        st._elf_data_fields = {b for b in st._elf_data_fields if b < sw0}
-        if not refs and not subf:
-            return True
-        # この段で積むものの頭（関数が欄を動かしたとき _sub_probe() が付け替える）。
-        sf0, rf0 = len(e.sub_fields), len(e.label_refs_seen)
-        hk0, br0 = set(e.insn_reloc_hint), set(st._elf_field_breaks)
-        # この段が足す欄の境目（前からある境目と同じ番地でも別に数える。caxx.c の elf_breaks の br0 から後ろ）。
-        br_add = []
-
-        def _err(msg):
-            st.diag(f" error - VLIW: {msg}", set_error=True)
-            return False
-
-        # 同じ（ラベル, ワード）は最初の 1 つ、違うラベルが同じワードにあれば捨てる（_LineRelocs.run() と同じ）。
-        seen = set()
-        refs = [r for r in refs if (r[0], r[2]) not in seen and not seen.add((r[0], r[2]))]
-        names = {}
-        for r in refs:
-            names.setdefault(r[2], set()).add(r[0])
-        refs = [r for r in refs if len(names[r[2]]) == 1]
-        groups = []
-        gi = 0
-        while gi < len(refs):
-            gj = gi + 1
-            while (gj < len(refs) and refs[gj][0] == refs[gi][0]
-                   and refs[gj][2] == refs[gi][2] + (gj - gi)):
-                gj += 1
-            groups.append((refs[gi][0], refs[gi][1], refs[gi][2], gj - gi))
-            gi = gj
-
-        # 大きさは u ビット（.bits）のワードで数える。
-        u = st.bts
-        wm = (1 << u) - 1
-        nb = _vw(bits, u)
-        # 語は出力の最後の nb ワードとして積み（関数が欄を動かしたら後で付け替える）。
-        wo = max(len(out) - nb, 0)
-        little = st.endian == 'little'
-        # スロット s の命令の幅はマスクの立っているビットの数（バイト数は (幅 + 7) ÷ 8）。
-        swidth = [bin(m).count('1') for m in sms]
-        mach = elf_machine_table(st)
-        bpw = max(1, (st.bts + 7) // 8)
-        slot_of = {j: s for s, j in enumerate(perm)}
-
-        def _vsh(d, ib):
-            # ib ワードの命令のワード d の、命令の値の中のシフト量。
-            return u * d if little else u * (ib - 1 - d)
-
-        def _wsh(k, nw):
-            # nw ワードの欄の k 番目のワードの、欄の値の中のシフト量。
-            return u * k if little else u * (nw - 1 - k)
-
-        def _field_vm(fmask, iw, d0, s):
-            # スロット s の命令のワード d0 から iw ワードの欄のマスクを、命令の値のビットに直す（はみ出せば None）。
-            ib = _vw(swidth[s], u)
-            vm = 0
-            for k in range(iw):
-                b = (fmask >> _wsh(k, iw)) & wm
-                if b:
-                    sd = d0 + k
-                    if not 0 <= sd < ib:
-                        return None
-                    vm |= b << _vsh(sd, ib)
-            return None if vm >> swidth[s] else vm
-
-        def _beyond(lname):
-            return _err(f"the field of the relocation to '{lname}' goes beyond the "
-                        f"instruction in a nested bundle ({dname}).")
-
-        used = 0
-        for lname, lval, wi, nw in groups:
-            j, d0 = (wi - sw0) >> 12, (wi - sw0) & 0xfff
-            sm = sms[slot_of[j]]
-            sw = swidth[slot_of[j]]
-            ibyte = _vw(sw, u)
-            hint = hints.get(wi)
-            fdecl = None
-            if hint is not None and ('d', wi) not in hints:
-                rtype = hint[0]
-                le = st.labels.get(lname)
-                src = _ref_rtype(st, lname, le)
-                if src is not None and not _ref_untyped(st, lname):
-                    rtype = src
-                fdecl = insn_reloc_field_decl(st, rtype)
-                if fdecl is not None and hint[2]:
-                    fdecl = (hint[2],) + tuple(fdecl[1:])
-            if fdecl is not None:
-                fmask, foff, fsh, fbias = fdecl
-                iw = max(1, mach['reloc_bytes'].get(rtype, 4) // bpw)
-                vm = _field_vm(fmask, iw, d0, slot_of[j])
-                if vm is None:
-                    return _beyond(lname)
-                m = _vliw_deposit(sm, vm)
-                xs = []
-                for prt, k in hint[3]:
-                    xo = (k - foff) // bpw
-                    xw = max(1, (mach['reloc_bytes'].get(prt, 0) or 4) // bpw)
-                    if wo + xo < 0 or wo + xo + xw > len(out):
-                        return _err(f"the extra relocation of .reloc to '{lname}' inside a nested "
-                                    f"bundle ({dname}) must fall on the words that the function "
-                                    f"'{fn}' puts before the bundle word.")
-                    xs.append((prt, xo * bpw))
-                e.sub_fields.append((base0 + wo, lname, rtype, hint[1], (m, 0, fsh, fbias), nb,
-                                     tuple(xs), _Nest(((sm, sw, nb, 0),), d0, iw, fmask)))
-                used |= m
-                continue
-            ks = []
-            for d in range(d0, d0 + nw):
-                bm = wm << _vsh(d, ibyte) if d < ibyte else 0
-                m = -1 if (d >= ibyte or bm >> sw) else _vliw_deposit(sm, bm)
-                k = next((k for k in range(nb) if m == wm << _wsh(k, nb)), None)
-                if k is None or (ks and k != ks[-1] + 1):
-                    return _err(f"the relocation to '{lname}' inside a nested bundle ({dname}) "
-                                f"must take whole bytes of the bundle word, or a field type "
-                                f"(.reloc with mask=).")
-                ks.append(k)
-                used |= m
-            for q, k in enumerate(ks):
-                vw, nw2 = wi + q, base0 + wo + k
-                e.label_refs_seen.append((lname, lval, nw2))
-                for key in (vw, ('v', vw), ('d', vw)):
-                    if key in hints:
-                        e.insn_reloc_hint[(key[0], nw2) if isinstance(key, tuple) else nw2] = hints[key]
-            st._elf_field_breaks.add(base0 + wo + ks[0])
-            br_add.append(base0 + wo + ks[0])
-        # 深い段の入れ子の語の中の欄を、この段の語の中の欄へ移す（その語はこの段の命令 j の d0 バイト目）。
-        # 深い段の追加の再配置（関数がその語の前に出したワード、つまりこの段の命令 j の中）は、
-        # 命令 j の中の型の欄としてこの段の語に付ける。
-        for wi, lname, rtype, addend, fdecl, fnb, xs, nest in subf:
-            j, d0 = (wi - sw0) >> 12, (wi - sw0) & 0xfff
-            s = slot_of[j]
-            vm = _field_vm(fdecl[0], fnb, d0, s)
-            if vm is None:
-                return _beyond(lname)
-            m = _vliw_deposit(sms[s], vm)
-            e.sub_fields.append((base0 + wo, lname, rtype, addend, (m,) + tuple(fdecl[1:]), nb, (),
-                                 nest.outer(sms[s], swidth[s], nb, d0)))
-            used |= m
-            for prt, xb in xs:
-                if prt in mach.get('anchor', ()):
-                    return _err(f"an extra relocation of .reloc with an anchor type cannot be "
-                                f"used inside a nested bundle of the second or deeper level ({dname}).")
-                pfd = insn_reloc_field_decl(st, prt)
-                p0 = d0 + xb // bpw
-                piw = max(1, (mach['reloc_bytes'].get(prt, 0) or 4) // bpw)
-                pvm = _field_vm(pfd[0], piw, p0, s)
-                if pvm is None:
-                    return _beyond(lname)
-                pm = _vliw_deposit(sms[s], pvm)
-                e.sub_fields.append((base0 + wo, lname, prt, addend, (pm, 0) + tuple(pfd[2:]), nb, (),
-                                     _Nest(((sms[s], swidth[s], nb, 0),), p0, piw, pfd[0])))
-                used |= pm
-        if fn and used:
-            # 関数が語を出すときは、欄のビットを 1 つずつ変えて行き先を確かめる。出力の最後の nb ワードの欄の
-            # ビットが語と同じ値でも、関数が差し込んだほかのビットが偶然同じ値なだけのことがある（2026-12-10 まで
-            # 値だけで比べていて、RELA で消す欄のビットを取り違えた）。caxx.c の sub_relocs() と同じ。
-            same = len(out) >= nb and not ((_w2i(out[wo:], nb, u, little) ^ w) & used)
-            return self._sub_probe(level, fn, w, out, base0, wo, bits, used, gpre, sf0, rf0, hk0, br0, br_add,
-                                   same)
-        return True
-
-    def _sub_probe(self, level, fn, w, out, base0, wo, bits, used, gpre, sf0, rf0, hk0, br0, br_add, same=False):
-        """段 level の入れ子のバンドルの関数が欄のビットを動かしたとき、欄と参照を出力の本当の位置へ移す
-        （caxx.c の sub_probe()）。
-
-        w の used のビットを 1 つずつ変えて関数を呼び（ミニ言語のグローバルは呼ぶ前の gpre から）、出力で変わる
-        ビットがちょうど 1 つならそれをそのビットの行き先とする。_sub_relocs() が語を出力の wo ワード目に
-        置いて積んだ欄（e.sub_fields の sf0 から）は、欄のビットの行き先を含むワードの並びの頭へ移し、語から
-        欄のビットを拾う並び（_Nest の段のマスクの代わりの位置の並び）を外に足す。型の無い参照（label_refs_seen の
-        rf0 から）は、語のワードのビットがそのまま出力の 1 ワードへ移るときだけ、そのワードへ付け替える。
-        欄の境目は br0（前からある境目）を残し、br_add（この段が足した境目）を参照と一緒に動かす。
-        same（最後の nb ワードの欄のビットが語と同じ値）なら、どのビットも語のそのビットに出るときは何も動かさない
-        （語はそのまま出力の最後にある）。
-        """
+    def _sub_fits(self, objs, perm, shape):
+        """並べた命令の数と長さが、入れ子の束のスロットに合うか（合わなければ診断を出す）。"""
         st = self.state
-        e = st.elf
-        u = st.bts
-        wm = (1 << u) - 1
-        little = st.endian == 'little'
-        bpw = max(1, (u + 7) // 8)
-        nb = _vw(bits, u)
-        dname = f'.vliw::nest={level}'
-        f = st.func_defs.get(fn)
-        gpost = st.mini_globals
-        base = [int(v) & wm for v in out]
-        dest = {}
-        saved_reclimit = sys.getrecursionlimit()
-        if saved_reclimit < _MINI_RECLIMIT:
-            sys.setrecursionlimit(_MINI_RECLIMIT)
-        try:
-            for b in range(bits):
-                if not (used >> b) & 1:
-                    continue
-                st.mini_globals = _mini_gcopy(gpre) if gpre is not None else _mini_gcopy(gpost)
-                try:
-                    words, ret = MiniInterp(st, self.expr_eval).run(f, [w ^ (1 << b), st.vliw.slot, st.vliw.cnt],
-                                                                    (f.file, f.line))
-                except (MiniLangError, RecursionError):
-                    words, ret = None, None
-                if words is not None and ret is not None:
-                    if isinstance(ret, list):
-                        ret = [v for x in ret for v in (x if isinstance(x, bytes) else (x,))]
-                    words = words + (list(ret) if isinstance(ret, (list, bytes)) else [ret])
-                pv = None if words is None else [_mini_wrap(v) & wm for v in words]
-                diff = ([(k, i) for k in range(len(base)) for i in range(u) if ((pv[k] ^ base[k]) >> i) & 1]
-                        if pv is not None and len(pv) == len(base) else None)
-                if not diff or len(diff) != 1:
-                    st.diag(f" error - VLIW: the function '{fn}' of {dname} must move each bit of a relocated "
-                            f"field to one bit of its output (bit {b} of the bundle word does not).", set_error=True)
-                    return False
-                dest[b] = diff[0]
-        finally:
-            st.mini_globals = gpost
-            sys.setrecursionlimit(saved_reclimit)
-        if same and all(d == (wo + (b // u if little else nb - 1 - b // u), b % u) for b, d in dest.items()):
+        _bits, n, _tm, sms, _fn = shape
+        # スロット s の命令はそのマスクの幅を入れる u ビット（.bits）のワードの数。
+        sizes = [_vw(bin(m).count('1'), st.bts) for m in sms]
+        if len(objs) <= len(sms) and all(len(objs[j]) == sizes[q] for q, j in enumerate(perm)):
             return True
-
-        def _wbit(k, nw):
-            # nw ワードの並びのワード k の、値の中のシフト量。
-            return u * k if little else u * (nw - 1 - k)
-
-        # 型の欄: 欄のビットの行き先を含むワードの並び [o0, o0 + N) の頭へ移し、拾う位置の並びを外の段にする。
-        for q in range(sf0, len(e.sub_fields)):
-            pos, lname, rtype, addend, fdecl, _enb, xs, nest = e.sub_fields[q]
-            m = fdecl[0]
-            ks = [dest[b][0] for b in range(bits) if (m >> b) & 1]
-            if not ks:
-                continue
-            o0 = min(ks)
-            nn = max(ks) - o0 + 1
-            if nn * u > 256:
-                st.diag(f" error - VLIW: the function '{fn}' of {dname} spreads a relocated field over more than "
-                        f"256 bits of its output.", set_error=True)
-                return False
-            idx = {b: _wbit(dest[b][0] - o0, nn) + dest[b][1] for b in range(bits) if (m >> b) & 1}
-            mout = 0
-            for v in idx.values():
-                mout |= 1 << v
-            ptab = tuple(idx.get(b, -1) for b in range(bits))
-            nxs = tuple((prt, xb + (wo - o0) * bpw) for prt, xb in xs)
-            e.sub_fields[q] = (base0 + o0, lname, rtype, addend, (mout,) + tuple(fdecl[1:]), nn, nxs,
-                               _Nest(((ptab, bits, nn, 0),) + nest.levels, nest.d0, nest.iw, nest.mask))
-        # 型の無い参照: 語のワード k のビットが出力のワード o へそのまま移るときだけ o へ付け替える。
-        moved = {}
-        for q in range(rf0, len(e.label_refs_seen)):
-            lname, lval, pos = e.label_refs_seen[q]
-            k = pos - base0 - wo
-            sh = _wbit(k, nb)
-            tgt = {dest[sh + i][0] if sh + i in dest else None for i in range(u)}
-            o = next(iter(tgt)) if len(tgt) == 1 else None
-            if o is None or any(dest[sh + i] != (o, i) for i in range(u)):
-                st.diag(f" error - VLIW: the function '{fn}' of {dname} must move a relocated byte of the bundle "
-                        f"word to one word of its output, or use a field type (.reloc with mask=).",
-                        set_error=True)
-                return False
-            moved[pos] = base0 + o
-            e.label_refs_seen[q] = (lname, lval, base0 + o)
-        if moved:
-            mv = lambda p: moved.get(p, p)
-            e.insn_reloc_hint = {(((k[0], mv(k[1])) if isinstance(k, tuple) else mv(k)) if k not in hk0 else k): v
-                                 for k, v in e.insn_reloc_hint.items()}
-            # 前からある境目は残し、この段が足した境目を動かす（外の束のスロットの頭と同じ番地の境目も。
-            # 以前は集合の上で 1 つに潰れて動かず、隣り合う型の無い参照が 1 つの欄に束ねられて落ちた）。
-            st._elf_field_breaks = set(br0) | {mv(b) for b in br_add}
-        return True
+        if len(set(sizes)) <= 1:
+            st.diag(f" error - VLIW: a nested bundle holds at most {len(sms)} instruction(s) "
+                    f"of {n} bits each.", set_error=True)
+        else:
+            st.diag(f" error - VLIW: a nested bundle holds at most {len(sms)} instruction(s), "
+                    f"each of the bytes of its slot ({', '.join(map(str, sizes))}).", set_error=True)
+        return False
 
     def lineassemble2(self, line, idx):
         """1 命令（VLIW なら 1 スロット）をアセンブルする。返り値は (インデックス, ワード列, 成否, 次の位置)。
@@ -14490,7 +14618,7 @@ class Assembler:
         else:
             vflag = False
             try:
-                vflag = self.vliw_proc.vliwprocess(line, idxs, objl, flag, idx, self.lineassemble_slot)
+                vflag = self.vliw_proc.vliwprocess(line, idxs, objl, idx)
             except Exception as _vliw_exc:
                 if st.should_report_errors():
                     st.diag(" error - Some error(s) in vliw definition.", set_error=True)
@@ -14592,8 +14720,8 @@ class Assembler:
     def register_elfdecls(self, pat):
         """パターンファイル中の ELF 記述ディレクティブを先に読んでおく。"""
         for i in pat:
-            if i and i[0] in _ELF_DECLS:
-                getattr(self.directive_proc, _PAT_DIRECTIVE_HANDLERS[i[0]])(i)
+            if i and i[0] in _ELF_DECL_HANDLERS:
+                getattr(self.directive_proc, _ELF_DECL_HANDLERS[i[0]])(i)
         self.check_elfdecls()
 
     def elf_desc_text(self):
@@ -14943,244 +15071,48 @@ class Assembler:
             cum += rl
         return None
 
-    def _build_dwarf_sections(self, csecs, sec_name_to_idx, bpw, machine):
-        """`-g` の `.debug_info` / `.debug_abbrev` / `.debug_line` を組む（行表は line_map から）。"""
-        line_map = self.state.elf.line_map
-        if not self.state.elf.gen_debug or not line_map:
+    def _locate(self, w, byte_addr, sec_name=None):
+        """バイト番地を (セクションの番号（1 から）, 中のバイト位置) に直す（どのセクションにも無ければ (None, 0)）。
+
+        番地が境目にあるときのため、sec_name のセクションを先に見る。
+        """
+        word_pc = byte_addr // w.bpw
+        first = w.sec_name_to_idx.get(sec_name)
+        order = ([(sec_name, first)] if first is not None else []) + [(s.name, i) for i, s in enumerate(w.csecs, 1)]
+        for name, i in order:
+            off = self._addr_to_word_offset(name, word_pc)
+            if off is not None:
+                return i, off * w.bpw
+        return None, 0
+
+    def _build_dwarf_sections(self, w, machine):
+        """`-g` の `.debug_*` を組む（_DwarfSections）。返り値は (セクション, そのリロケーション) の並び。"""
+        st = self.state
+        if not st.elf.gen_debug or not st.elf.line_map:
             return [], []
-
-        _mach_tbl_dw = elf_machine_table(self.state)
-        _native_dw   = _mach_tbl_dw['elfclass']
-        _eff_class_dw = self.state.elf.elf_class or _native_dw
-        if not _mach_tbl_dw['dwarf_abs']:
-            self.state.diag(f" warning - DWARF debug info (-g) needs an absolute "
-                 f"relocation type for machine {machine}; declare it with .elf::dwarf. "
-                 f"Skipping debug sections.", set_error=False)
+        if not w.mach['dwarf_abs']:
+            st.diag(f" warning - DWARF debug info (-g) needs an absolute "
+                    f"relocation type for machine {machine}; declare it with .elf::dwarf. "
+                    f"Skipping debug sections.", set_error=False)
             return [], []
-
-        _pk = '<' if self.state.endian != 'big' else '>'
-
-        is_elf64_dw = (_eff_class_dw == 2)
-        addr_sz = 8 if is_elf64_dw else 4
-        is_rela_dw = _mach_tbl_dw.get('is_rela', True)
-
-        def _pack_addr(v):
-            return struct.pack(_pk + ('I' if addr_sz == 4 else 'Q'), v & ((1 << (addr_sz * 8)) - 1))
-
-        abs64 = _mach_tbl_dw['dwarf_abs']
-        if _mach_tbl_dw['reloc_bytes'].get(abs64) != addr_sz:
-            _want = 'abs64' if addr_sz == 8 else 'abs32'
-            _alt = _mach_tbl_dw['named'].get(_want)
-            if _alt is not None and _mach_tbl_dw['reloc_bytes'].get(_alt) == addr_sz:
-                abs64 = _alt
-            else:
-                self.state.diag(
-                    f" warning - DWARF debug info (-g) needs a {addr_sz}-byte absolute "
-                    f"relocation, which {_mach_tbl_dw['name']} does not have; "
+        size = 8 if w.is_elf64 else 4
+        types = (w.mach['dwarf_abs'], w.mach['named'].get('abs%d' % (size * 8)))
+        rtype = next((t for t in types if t is not None and w.mach['reloc_bytes'].get(t) == size), None)
+        if rtype is None:
+            st.diag(f" warning - DWARF debug info (-g) needs a {size}-byte absolute "
+                    f"relocation, which {w.mach['name']} does not have; "
                     f"skipping debug sections.", set_error=False)
-                return [], []
-
-        _uleb, _sleb = _cfi_uleb, _cfi_sleb
-
-        _csec_idx_by_name = {s.name: i + 1 for i, s in enumerate(csecs)}
-
-        def _addr_to_sec(byte_addr, sec_name=None):
-            word_pc = byte_addr // bpw if bpw else 0
-            if sec_name is not None:
-                _idx = _csec_idx_by_name.get(sec_name)
-                if _idx is not None:
-                    _woff = self._addr_to_word_offset(sec_name, word_pc)
-                    if _woff is not None:
-                        return _idx, _woff * bpw
-            for i, s in enumerate(csecs):
-                _woff = self._addr_to_word_offset(s.name, word_pc)
-                if _woff is not None:
-                    return i + 1, _woff * bpw
-            return None, 0
-
-        DW_TAG_compile_unit = 0x11
-        DW_TAG_label        = 0x0a
-        DW_CHILDREN_yes, DW_CHILDREN_no = 1, 0
-        DW_AT_name, DW_AT_low_pc, DW_AT_high_pc = 0x03, 0x11, 0x12
-        DW_AT_language, DW_AT_comp_dir = 0x13, 0x1b
-        DW_AT_producer, DW_AT_stmt_list = 0x25, 0x10
-        DW_FORM_addr, DW_FORM_data2, DW_FORM_data8 = 0x01, 0x05, 0x07
-        DW_FORM_string, DW_FORM_sec_offset = 0x08, 0x17
-
-        _dbg_labels = []
-        for _name, *_rest in sorted(self.state.labels.items()):
-            _entry = _rest[0]
-            if _entry[2] or _entry[3]:
-                continue
-            try:
-                _byte_addr = int(_entry[0]) * bpw
-            except (TypeError, ValueError, OverflowError):
-                continue
-            _sidx, _off = _addr_to_sec(_byte_addr, _entry[1])
-            if _sidx is None:
-                continue
-            _dbg_labels.append((_name, _sidx, _off))
-
-        abbrev = bytearray()
-        abbrev += _uleb(1) + _uleb(DW_TAG_compile_unit) \
-            + bytes([DW_CHILDREN_yes if _dbg_labels else DW_CHILDREN_no])
-        for at, fm in ((DW_AT_producer, DW_FORM_string),
-                       (DW_AT_language, DW_FORM_data2),
-                       (DW_AT_name, DW_FORM_string),
-                       (DW_AT_comp_dir, DW_FORM_string),
-                       (DW_AT_low_pc, DW_FORM_addr),
-                       (DW_AT_high_pc, DW_FORM_data8),
-                       (DW_AT_stmt_list, DW_FORM_sec_offset)):
-            abbrev += _uleb(at) + _uleb(fm)
-        abbrev += _uleb(0) + _uleb(0)
-        abbrev += _uleb(2) + _uleb(DW_TAG_label) + bytes([DW_CHILDREN_no])
-        for at, fm in ((DW_AT_name, DW_FORM_string),
-                       (DW_AT_low_pc, DW_FORM_addr)):
-            abbrev += _uleb(at) + _uleb(fm)
-        abbrev += _uleb(0) + _uleb(0)
-        abbrev += _uleb(0)
-        abbrev = bytes(abbrev)
-
-        primary_sec = line_map[0][0]
-        primary_idx = sec_name_to_idx.get(primary_sec)
-        if primary_idx is None:
-            primary_idx = 1 if csecs else None
-        primary_csec = csecs[primary_idx - 1] if primary_idx else None
-        primary_size = primary_csec.byte_size if primary_csec else 0
-
-        producer = "axx general assembler (DWARF4)"
-        comp_dir = os.getcwd()
-        cu_name = line_map[0][2] or "(source)"
-
-        info_relas = []
-        die = bytearray()
-        die += _uleb(1)
-        die += producer.encode() + b'\x00'
-        die += struct.pack(f'{_pk}H', 0x8001)
-        die += cu_name.encode() + b'\x00'
-        die += comp_dir.encode() + b'\x00'
-        if primary_idx:
-            info_relas.append((len(die), primary_idx, abs64, 0))
-        die += _pack_addr(0)
-        die += struct.pack(f'{_pk}Q', primary_size & 0xFFFFFFFFFFFFFFFF)
-        die += struct.pack(f'{_pk}I', 0)
-        for name, sidx, off in _dbg_labels:
-            die += _uleb(2)
-            die += name.encode() + b'\x00'
-            info_relas.append((len(die), sidx, abs64, off))
-            die += _pack_addr(0 if is_rela_dw else off)
-        if _dbg_labels:
-            die += _uleb(0)
-
-        info_body = (struct.pack(f'{_pk}H', 4)
-                     + struct.pack(f'{_pk}I', 0)
-                     + bytes([addr_sz])
-                     + bytes(die))
-        debug_info = struct.pack(f'{_pk}I', len(info_body)) + info_body
-        _info_prefix = 4 + 2 + 4 + 1
-        info_relas = [(_info_prefix + o, s, t, a) for (o, s, t, a) in info_relas]
-
-        files = []
-        file_idx = {}
-        for (_sec, _wpc, fn, _ln) in line_map:
-            fn = fn or "(source)"
-            if fn not in file_idx:
-                files.append(fn)
-                file_idx[fn] = len(files)
-
-        # min_inst_length, max_ops, default_is_stmt, line_base, line_range, opcode_base,
-        # standard_opcode_lengths, include_directories（空）。
-        hbody = bytearray([1, 1, 1, 0xfb, 14, 13, 0, 1, 1, 1, 1, 0, 0, 0, 1, 0, 0, 1, 0])
-        for fn in files:
-            hbody += fn.encode() + b'\x00' + _uleb(0) + _uleb(0) + _uleb(0)
-        hbody += b'\x00'
-
-        rows_by_sec = defaultdict(list)
-        for (sec, wpc, fn, ln) in line_map:
-            sidx = sec_name_to_idx.get(sec)
-            if sidx is None:
-                continue
-            rows_by_sec[sidx].append((wpc, file_idx.get(fn or "(source)", 1), ln))
-
-        line_relas = []
-        prog = bytearray()
-        prog_base = 4 + 2 + 4 + len(hbody)
-
-        for sidx in sorted(rows_by_sec.keys()):
-            rows = sorted(rows_by_sec[sidx], key=lambda r: r[0])
-            csec = csecs[sidx - 1]
-
-            def _woff(wpc, _name=csec.name):
-                _o = self._addr_to_word_offset(_name, wpc)
-                return _o if _o is not None else 0
-            first_off = _woff(rows[0][0]) * bpw
-            prog += b'\x00' + _uleb(1 + addr_sz) + b'\x02'
-            line_relas.append((prog_base + len(prog), sidx, abs64, first_off))
-            prog += _pack_addr(0 if is_rela_dw else first_off)
-            cur_off = first_off
-            cur_line = 1
-            cur_file = 1
-            for (wpc, fidx, ln) in rows:
-                byte_off = _woff(wpc) * bpw
-                if fidx != cur_file:
-                    prog += bytes([4]) + _uleb(fidx)
-                    cur_file = fidx
-                if ln != cur_line:
-                    prog += bytes([3]) + _sleb(ln - cur_line)
-                    cur_line = ln
-                if byte_off > cur_off:
-                    prog += bytes([2]) + _uleb(byte_off - cur_off)
-                    cur_off = byte_off
-                prog += bytes([1])
-            end_off = csec.byte_size
-            if end_off > cur_off:
-                prog += bytes([2]) + _uleb(end_off - cur_off)
-            prog += b'\x00' + _uleb(1) + b'\x01'
-
-        line_body = (struct.pack(f'{_pk}H', 4)
-                     + struct.pack(f'{_pk}I', len(hbody))
-                     + bytes(hbody)
-                     + bytes(prog))
-        debug_line = struct.pack(f'{_pk}I', len(line_body)) + line_body
-
-        def _pack_dbg_relocs(entries):
-            out = bytearray()
-            bits = 63 if is_elf64_dw else 31
-            fmt = _pk + ('QQ' if is_elf64_dw else 'II')
-            for (off, sym, rtype, addend) in entries:
-                r_info = self._elf_r_info(sym, rtype, is_elf64_dw)
-                if is_rela_dw:
-                    a = min((1 << bits) - 1, max(-(1 << bits), addend))
-                    out += struct.pack(fmt + ('q' if is_elf64_dw else 'i'), off, r_info, a)
-                else:
-                    out += struct.pack(fmt, off, r_info)
-            return bytes(out)
-
-        prog_sections = [
-            ('.debug_abbrev', abbrev),
-            ('.debug_info',   debug_info),
-            ('.debug_line',   debug_line),
-        ]
-        _dbg_prefix = '.rela' if is_rela_dw else '.rel'
-        rela_list = []
-        if info_relas:
-            rela_list.append((f'{_dbg_prefix}.debug_info', '.debug_info', _pack_dbg_relocs(info_relas)))
-        if line_relas:
-            rela_list.append((f'{_dbg_prefix}.debug_line', '.debug_line', _pack_dbg_relocs(line_relas)))
-
-        return prog_sections, rela_list
+            return [], []
+        return _DwarfSections(self, w, size, rtype).build()
 
     def _elf_call_func(self, dname, fname, args):
         """`encode=` / `rinfo=` のミニ言語の関数を呼び、返した数を返す（失敗は None）。caxx.c の elf_call_func()。"""
         fn = self.state.func_defs.get(fname)
         if fn is None:
             return None
-        saved_reclimit = sys.getrecursionlimit()
-        if saved_reclimit < _MINI_RECLIMIT:
-            sys.setrecursionlimit(_MINI_RECLIMIT)
         try:
-            _words, ret = MiniInterp(self.state, self.expr_eval).run(
-                fn, list(args), (fn.file, fn.line))
+            with _mini_stack():
+                _words, ret = MiniInterp(self.state, self.expr_eval).run(fn, list(args), (fn.file, fn.line))
         except MiniLangError as e:
             self.state.diag(f" error - {dname}: {e}", set_error=True)
             return None
@@ -15188,8 +15120,6 @@ class Assembler:
             self.state.diag(f" error - {dname}: '{fname}': expression nesting too deep.",
                             set_error=True)
             return None
-        finally:
-            sys.setrecursionlimit(saved_reclimit)
         if ret is None or isinstance(ret, (list, bytes)):
             self.state.diag(f" error - {dname}: function '{fname}' must return a number.",
                             set_error=True)
@@ -15224,207 +15154,6 @@ class Assembler:
                     seen.add((sec, b))
                     out.append((sec, b))
         return out
-
-    def _build_eh_frame(self, mach, is_elf64, is_rela, pk, bpw, sec_sym, synth, sym_name_to_idx):
-        """ソースの `.cfi_*` から `.eh_frame` を組む。caxx.c の build_eh_frame() と同じ。
-
-        返り値は (バイト列, [(位置, シンボル番号, 型, 加数)])。CIE の欄は `.elfcfi`、初期命令は
-        `.elfcfi::init`、FDE の開始番地は 4 バイトの PC 相対型。`diff4=` があれば長さと位置の
-        進みを足す型・引く型の対で書き、synth の局所シンボルを使う。
-        """
-        e = self.state.elf
-        if not e.cfi_fdes:
-            return b'', []
-        if e.decl_cfi is None:
-            self.state.diag(" error - CFI: the pattern file has no .elfcfi declaration.",
-                            set_error=True)
-            return b'', []
-        ra0, code, da, pad = e.decl_cfi
-        psize = 8 if is_elf64 else 4
-        if not pad:
-            pad = psize
-        pcrel4 = _reloc_data_pcrel(mach, 4)
-        if pcrel4 is None:
-            self.state.diag(" error - CFI: no 4-byte PC-relative relocation type for the "
-                            "FDE address; declare one with .elftype.", set_error=True)
-            return b'', []
-        relax = self._cfi_relax(mach)
-        if relax and code != 1:
-            self.state.diag(" error - CFI: relocated advances need a code alignment "
-                            "factor of 1.", set_error=True)
-            return b'', []
-        init_ops = []
-        for t in e.decl_cfiinit:
-            w = t.split(' ', 1)
-            op = w[0].translate(_ALOWER)
-            spec = _CFI_OPS.get(op)
-            args = [a.strip() for a in w[1].split(',')] if len(w) > 1 and w[1].strip() else []
-            ok = spec is not None and op not in ('startproc', 'endproc', 'sections',
-                                                 'return_column', 'signal_frame',
-                                                 'personality', 'lsda', 'adjust_cfa_offset',
-                                                 'rel_offset', 'remember_state',
-                                                 'restore_state')
-            if ok and spec != '*' and len(args) != len(spec):
-                ok = False
-            vals = []
-            for a in args if ok else []:
-                r = e.decl_cfireg.get(a.translate(_ALOWER))
-                if r is None:
-                    m = re.match(r'^([+-]?)(0[xX][0-9a-fA-F]+|[0-9]+)$', a)
-                    if m is None:
-                        ok = False
-                        break
-                    r = int(m.group(2), 0 if m.group(2)[:2].translate(_ALOWER) == '0x' else 10)
-                    if m.group(1) == '-':
-                        r = -r
-                if spec == '*' and not 0 <= r <= 255:
-                    ok = False
-                    break
-                vals.append(r)
-            if not ok:
-                self.state.diag(f" error - .elfcfi::init: cannot use '{t}'.", set_error=True)
-                return b'', []
-            init_ops.append((op, tuple(vals)))
-
-        data = bytearray()
-        relocs = []
-
-        def ptr(enc, symname, at):
-            # 符号化 enc のポインタを 0 で置き、リロケーションを足す。
-            n = _cfi_ptr_size(enc, psize)
-            app = enc & 0x70
-            if n == 0 or app not in (0x00, 0x10):
-                self.state.diag(f" error - CFI: pointer encoding 0x{enc:02x} is not supported.",
-                                set_error=True)
-                return bytes(n)
-            rt = (_reloc_data_pcrel(mach, n) if app == 0x10
-                  else _reloc_data_abs(mach, n))
-            if not rt:
-                self.state.diag(f" error - CFI: no relocation type for a {n}-byte pointer "
-                                f"(encoding 0x{enc:02x}).", set_error=True)
-                return bytes(n)
-            si = sym_name_to_idx.get(symname)
-            if si is None:
-                self.state.diag(f" error - CFI: unknown symbol '{symname}'.", set_error=True)
-                return bytes(n)
-            relocs.append((at, si, rt, 0))
-            return bytes(n)
-
-        def emit(body):
-            # 長さの欄を付け、詰めて足す。
-            tot = 4 + len(body)
-            body += bytes((-tot) % pad)
-            data.extend(_struct_pack(f'{pk}I', len(body)) + body)
-
-        def run_ops(ops, stt, body_len_base, body):
-            for (op, vals) in ops:
-                b = _cfi_op_bytes(op, vals, stt, da)
-                if isinstance(b, str):
-                    self.state.diag(f" error - CFI: .cfi_{op}: {b}.", set_error=True)
-                    continue
-                body += b
-
-        cies = {}
-        for fde in e.cfi_fdes:
-            sec = fde['sec']
-            if sec not in sec_sym:
-                self.state.diag(f" error - CFI: section '{sec}' of a function is not in "
-                                f"the output.", set_error=True)
-                continue
-            ra = fde['ra'] if fde['ra'] is not None else ra0
-            lenc = fde['lsda'][0] if fde['lsda'] else None
-            key = (ra, fde['signal'], fde['simple'], fde['pers'], lenc)
-            if key not in cies:
-                c_off = len(data)
-                cies[key] = c_off
-                ver = 1 if ra <= 255 else 3
-                body = bytearray(_struct_pack(f'{pk}I', 0))
-                body.append(ver)
-                aug = 'z' + ('P' if fde['pers'] else '') + ('L' if fde['lsda'] else '') \
-                    + 'R' + ('S' if fde['signal'] else '')
-                body += aug.encode() + b'\x00' + _cfi_uleb(code) + _cfi_sleb(da)
-                body += bytes([ra]) if ver == 1 else _cfi_uleb(ra)
-                augd = bytearray()
-                p_pos = None
-                if fde['pers']:
-                    augd.append(fde['pers'][0])
-                    p_pos = len(augd)
-                    augd += bytes(_cfi_ptr_size(fde['pers'][0], psize))
-                if fde['lsda']:
-                    augd.append(lenc)
-                augd.append(0x1b)
-                lb = _cfi_uleb(len(augd))
-                if p_pos is not None:
-                    at = c_off + 4 + len(body) + len(lb) + p_pos
-                    pb = ptr(fde['pers'][0], fde['pers'][1], at)
-                    augd[p_pos:p_pos + len(pb)] = pb
-                body += lb + augd
-                if not fde['simple']:
-                    run_ops(init_ops, [0, 0, []], 0, body)
-                emit(body)
-            c_off = cies[key]
-            f_off = len(data)
-            stt = [0, 0, []]
-            if not fde['simple']:
-                scratch = bytearray()
-                run_ops(init_ops, stt, 0, scratch)
-                stt[2] = []
-            sb = fde['start'] * bpw
-            eb = fde['end'] * bpw
-            body = bytearray(_struct_pack(f'{pk}I', (f_off + 4) - c_off))
-            at = f_off + 4 + len(body)
-            if relax:
-                relocs.append((at, synth[(sec, sb)], pcrel4, 0))
-                body += bytes(4)
-            else:
-                relocs.append((at, sec_sym[sec], pcrel4, sb))
-                body += _struct_pack(f'{pk}I', 0 if is_rela else sb & 0xFFFFFFFF)
-            at = f_off + 4 + len(body)
-            if relax:
-                relocs.append((at, synth[(sec, eb)], relax[0], 0))
-                relocs.append((at, synth[(sec, sb)], relax[1], 0))
-                body += bytes(4)
-            else:
-                body += _struct_pack(f'{pk}I', (eb - sb) & 0xFFFFFFFF)
-            if fde['lsda']:
-                n = _cfi_ptr_size(lenc, psize)
-                body += _cfi_uleb(n)
-                at = f_off + 4 + len(body)
-                body += ptr(lenc, fde['lsda'][1], at)
-            else:
-                body += _cfi_uleb(0)
-            cur = sb
-            for (off, op, vals) in fde['ops']:
-                ob = off * bpw
-                if ob < cur:
-                    self.state.diag(f" error - CFI: a .cfi_{op} is placed before the "
-                                    f"previous one.", set_error=True)
-                    continue
-                if ob > cur:
-                    if relax:
-                        at = f_off + 4 + len(body) + 1
-                        relocs.append((at, synth[(sec, ob)], relax[0], 0))
-                        relocs.append((at, synth[(sec, cur)], relax[1], 0))
-                        body += bytes([0x04]) + bytes(4)
-                    else:
-                        d = ob - cur
-                        if d % code != 0:
-                            self.state.diag(f" error - CFI: an advance of {d} bytes is not a "
-                                            f"multiple of the code alignment factor {code}.",
-                                            set_error=True)
-                        f = d // code
-                        if f < 64:
-                            body.append(0x40 | f)
-                        elif f <= 0xff:
-                            body += bytes([0x02, f])
-                        elif f <= 0xffff:
-                            body += bytes([0x03]) + _struct_pack(f'{pk}H', f)
-                        else:
-                            body += bytes([0x04]) + _struct_pack(f'{pk}I', f & 0xFFFFFFFF)
-                    cur = ob
-                run_ops([(op, vals)], stt, 0, body)
-            emit(body)
-        return bytes(data), relocs
 
     def _elf_r_info(self, sym, rtype, is_elf64):
         """r_info を組む。`rinfo=` があればその関数、無ければ ELF の決まりの形。"""
@@ -15466,7 +15195,7 @@ class Assembler:
             return
         self._elf_relocs(w)
         self._elf_groups(w)
-        w.dbg_prog, w.dbg_rela = self._build_dwarf_sections(w.csecs, w.sec_name_to_idx, w.bpw, machine)
+        w.dbg_prog, w.dbg_rela = self._build_dwarf_sections(w, machine)
         self._elf_names(w)
         self._elf_symbols(w)
         self._elf_reloc_data(w)
@@ -15743,17 +15472,9 @@ class Assembler:
         sym_name_to_idx = {}
 
         def _find_shndx(byte_addr, sec_name=None):
-            word_pc = byte_addr // bpw if bpw else 0
-            if sec_name is not None:
-                _idx = w.sec_name_to_idx.get(sec_name)
-                if _idx is not None:
-                    _woff = self._addr_to_word_offset(sec_name, word_pc)
-                    if _woff is not None:
-                        return _idx + G, _woff * bpw
-            for i, s in enumerate(csecs):
-                _woff = self._addr_to_word_offset(s.name, word_pc)
-                if _woff is not None:
-                    return i + 1 + G, _woff * bpw
+            i, off = self._locate(w, byte_addr, sec_name)
+            if i is not None:
+                return i + G, off
             if csecs:
                 best_i = 0
                 best_start = csecs[0].byte_start
@@ -15905,10 +15626,7 @@ class Assembler:
 
         w.eh_data, w.eh_rdata = b'', b''
         if w.has_eh:
-            w.eh_data, _eh_r = self._build_eh_frame(
-                w.mach, w.is_elf64, w.is_rela, w.pk, w.bpw,
-                {s.name: i + 1 for i, s in enumerate(w.csecs)}, w.cfi_synth_idx,
-                w.sym_name_to_idx)
+            w.eh_data, _eh_r = _EhFrame(self, w).build()
             if w.is_rela:
                 w.eh_rdata = b''.join(self._elf_pack_rela(w, o, si, rt, a) for (o, si, rt, a) in _eh_r)
             else:
@@ -16648,10 +16366,7 @@ class Assembler:
         """
         st = self.state
         st.mini_globals = {}
-        saved_reclimit = sys.getrecursionlimit()
-        if saved_reclimit < _MINI_RECLIMIT:
-            sys.setrecursionlimit(_MINI_RECLIMIT)
-        try:
+        with _mini_stack():
             for text, fn, ln in lets:
                 pos = (fn, ln)
                 try:
@@ -16667,8 +16382,6 @@ class Assembler:
                     st.diag(f" error - {e}", set_error=True)
                 except RecursionError:
                     st.diag(f" error - {fn}:{ln}: '.let': expression nesting too deep.", set_error=True)
-        finally:
-            sys.setrecursionlimit(saved_reclimit)
         st.mini_let_init = _mini_gcopy(st.mini_globals)
 
     def _close_last_section(self):
