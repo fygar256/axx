@@ -173,7 +173,8 @@ INC r         ::                          :: 0x04|r<<3
 JP !a         :: a>0xffff;2               :: 0xc3,a,a>>8
 JR !a         :: a-$$-2<-128||a-$$-2>127;2 :: 0x18,a-$$-2
 OUT (!p),A    :: p>255;6                  :: 0xd3,p
-RET[[ !c]]    ::                          :: 0xc9,;c
+RET           ::                          :: 0xc9
+RET !c        :: c>255;3                  :: 0xc2,c
 ```
 
 What is new:
@@ -182,12 +183,26 @@ What is new:
   distance from the next instruction to the target; when it does not reach,
   the condition is true and gives code 2 (address out of range).
 - **`a,a>>8`** emits a 16-bit address as two bytes, low byte first.
-- **`[[ !c]]`** is an **optional part**. When it is left out, the variable `c`
-  is 0.
-- A leading **`;`** on an element of the bytes means "do not emit it when its
-  value is 0". `RET` gives `0xc9`, and `RET 3` gives `0xc9 0x03`.
+- **`RET`** and **`RET !c`** have different opcodes with and without the operand,
+  so they are written as two lines. `RET` gives `0xc9`, `RET 3` gives
+  `0xc2 0x03`, and `RET 0` gives `0xc2 0x00`.
 - The order of the pattern lines does not matter; axx picks the most specific
   line that matches.
+
+TOY does not need it, but variants can also share one line. **`[[ ]]`** is an
+**optional part**; when it is left out, the variables in it are 0. A leading
+**`;`** on an element of the bytes means "do not emit it when its value is 0".
+This suits a prefix that may or may not be written, such as `rep` on x86.
+
+```
+.setsym::REP::0xf3
+.check::rep::REP
+[[rep]]MOVSB :: :: ;rep,0xa4
+```
+
+`movsb` gives `0xa4`, and `rep movsb` gives `0xf3 0xa4`. If 0 is a meaningful
+operand value, `;` would drop its byte when 0 is written, so use separate lines
+as in `RET !c`.
 
 The source `toy.s`:
 
@@ -222,7 +237,7 @@ $ caxx toy.axx toy.s -v
 0000000000000108 toy.s 8         mov c,a // 0x4f
 0000000000000109 toy.s 9         out (0x10),a // 0xd3 0x10
 000000000000010b toy.s 10         ret // 0xc9
-000000000000010c toy.s 11         ret 3 // 0xc9 0x03
+000000000000010c toy.s 11         ret 3 // 0xc2 0x03
 000000000000010e toy.s 12         jp start // 0xc3 0x00 0x01
 0000000000000111 toy.s 13 COUNT:  .equ 3 //
 0000000000000111 toy.s 14         ld d,COUNT*2 // 0x16 0x06
