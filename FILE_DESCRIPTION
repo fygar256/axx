@@ -25,7 +25,7 @@ caxx.c                              axx in C, 'Caxx': the same output byte for
 faxx.fs                             axx in Forth, 'Faxx': the entry for gforth
                                     (gforth faxx.fs <pattern> <source> ...);
                                     loads faxxsrc/load.fs and runs main
-faxxsrc/                            the sources of Faxx (70 files, listed at
+faxxsrc/                            the sources of Faxx (71 files, listed at
                                     the end of this file)
 build_ccforth.sh                    compiles Faxx with ccforth (Forth -> C)
                                     and a C compiler into the executable faxx,
@@ -43,6 +43,10 @@ test1                               the assemble test: every pattern file /
 test2                               test1 with faxx in place of paxx: the
                                     same pairs through caxx and faxx (make
                                     faxx first), compared the same way
+axxconv.py                          rewrites pattern files from the notation used
+                                    until 2026-12-27 (.setsym::A::1 ...) into
+                                    the current one: axxconv.py old.axx >
+                                    new.axx, or axxconv.py -i file...
 secsort.py                          rewrites a source so that its lines are
                                     grouped by section (.section ...
                                     .endsection), following .include
@@ -63,6 +67,11 @@ tutorial.md                         tutorial: building the pattern file of a sma
 tutorial_en.md                      the same (English)
 MACRO.md                            macro layer reference (Japanese)
 macro_en.md                         macro layer reference (English)
+GRAMMAR.md                          the grammar of pattern files in one place:
+                                    lines, captures, expressions, every
+                                    directive, and the old notation with its
+                                    new spelling (Japanese)
+GRAMMAR_en.md                       the same (English)
 MINI.md                             mini language reference (Japanese)
 mini_en.md                          mini language reference (English)
 elf_generalization.md               the generalization of the ELF output, for
@@ -82,7 +91,7 @@ vliw_epic_generalization.md         the generalization of VLIW and EPIC
                                     bundles: the steps that build a bundle,
                                     the two declarations .vliw and .epic,
                                     scattered fields, formats per bundle,
-                                    nested bundles (!!&, nest=, !!!(n)),
+                                    nested bundles (!!&, nest=, $count(n)),
                                     relocations (functions that move fields),
                                     look-ahead #>name, and the Itanium and
                                     Hexagon duplex examples (Japanese)
@@ -336,7 +345,7 @@ epicsketch.axx                      test pattern file for Itanium-style EPIC
 vliwlow.axx                         test pattern file for first=low in .vliw
                                     (slot 0 at the bottom, as in IA-64), stops inside a
                                     bundle (!!!! followed by an instruction
-                                    or !!) and !!!! after a .epic index
+                                    or !!) and $stop after a .epic index
 vliwgen.axx                         test pattern file for .epic index sets
                                     and orders (sort and slot numbers), stops
                                     inside a bundle and slots= scattered
@@ -348,12 +357,12 @@ vliwsub.axx                         test pattern file for nested bundles
                                     emits the word
 vliwsubn.axx                        the same without the function (the word
                                     emitted as bytes)
-vliwslot.axx                        test pattern file for !!# (the number of
+vliwslot.axx                        test pattern file for $slot (the number of
                                     the instruction in its bundle) in a
                                     non-EPIC VLIW: Hexagon-style parse bits
                                     and a TI C6000-style p bit
-vliwslote.axx                       test pattern file for !!# in an EPIC
-                                    bundle with a template (!!# is 0 in the
+vliwslote.axx                       test pattern file for $slot in an EPIC
+                                    bundle with a template ($slot is 0 in the
                                     template expression)
 vliwvar.axx                         test pattern file for the var mode of
                                     .vliw: Hexagon-style packets of 1 to 4
@@ -383,10 +392,10 @@ letdecl_err.axx                     test pattern file for the errors of
                                     when the pattern file is read
 letread.axx                         #name reads a mini-language global in
                                     binary_list, error_patterns and directive
-                                    expressions (.setsym first; an array
+                                    expressions (.set first; an array
                                     global as #name[i]) (manual 3.15)
 letreadu.axx                        the same contents under .unordered, with
-                                    .setsym and .let written last
+                                    .set and .let written last
 arrcat.axx                          `+` of two arrays in the mini language:
                                     a new array holding both, the operands
                                     unchanged (also on a .let global)
@@ -408,7 +417,7 @@ vliwrelocf.axx                      the same in a fixed bundle whose slots are
 vliwrelocx.axx                      the same in a little-endian fixed bundle:
                                     the position is the bundle's address plus
                                     the slot number (the IA-64 psABI form)
-vliwrelocw.axx                      .vliw::reloc=word: relocations at the
+vliwrelocw.axx                      .vliw reloc=word: relocations at the
                                     fields' real byte positions in a fixed
                                     bundle with a template and a slot order
                                     opposite to the byte order
@@ -419,9 +428,9 @@ vliwrelocl.axx                      REL in the default IA-64 form: addends
                                     written back into the fields inside the
                                     slots of the bundle
 vliwrelocv.axx                      REL in a var bundle with an expression
-                                    position (.vliw::reloc=!!@*4 pc=offset) and a
+                                    position (.vliw reloc=$order*4 pc=offset) and a
                                     type function
-vliwrelocerr.axx                    .vliw::reloc=word with slots not on whole
+vliwrelocerr.axx                    .vliw reloc=word with slots not on whole
                                     words (a 3-bit template)
 vliwrelocerr2.axx                   reloc= declaration errors: a wrong PC
                                     base, a function that is not a name, an
@@ -433,11 +442,11 @@ vliwrelocerr4.axx                   REL with an expression position in a var
                                     written back)
 vliwslotdir.axx                     later slots and nested instructions are
                                     matched from the directive state at the
-                                    start of a line (.reloc and .setsym before
+                                    start of a line (.reloc and .set before
                                     a row do not carry over)
-vliwlevel.axx                       !!!(n), !!#(n) and !!@(n): the count,
+vliwlevel.axx                       $count(n), $slot(n) and $order(n): the count,
                                     number and position of each nesting level
-vliwlevelerr.axx                    errors of !!!(n) and the like (a level out
+vliwlevelerr.axx                    errors of $count(n) and the like (a level out
                                     of 0 to 255, a missing ')')
 vliwlongn.axx                       a 128-bit NOP written as a long number
 vliwlonge.axx                       a 128-bit NOP written as an expression
@@ -453,7 +462,7 @@ vliwfmterr.axx                      declaration errors of formats and long
 vliwfmterr2.axx                     an undeclared format number and formats
                                     that do not fit a nested bundle
 vliwfmterr3.axx                     a numbered .epic line matching a var bundle
-vliwrelbig.axx                      REL in a 512-bit bundle (.vliw::reloc=!!@)
+vliwrelbig.axx                      REL in a 512-bit bundle (.vliw reloc=$order)
 vliwrelbigl.axx                     the same with scattered masks over 256 bits
 vliwprobe.axx                       a nest= function that swaps the halves
                                     of the word: relocations follow the moved
@@ -486,29 +495,29 @@ vliwprobebr.axx                     adjacent untyped references in a nested
                                     bundle whose function swaps the bytes
 vliwprobeins.axx                    a field type in a nested bundle whose
                                     function inserts a byte into the word
-vliwsubtpl.axx                      !!# and !!! (the outer bundle's values) in
+vliwsubtpl.axx                      $slot and $count (the outer bundle's values) in
                                     the template of a nested bundle, and
-                                    !!#(1), !!@(1), !!!(1) in a level-2 one
-vliwpos.axx                         !!@, the position after a .epic order
+                                    $slot(1), $order(1), $count(1) in a level-2 one
+vliwpos.axx                         $order, the position after a .epic order
                                     reorders the bundle: a bundle assembled
                                     again when its sequence changes, a list
                                     of numbers and a line with no order
 vliwsub2.axx                        two-level nested bundles (!!&(2) and
-                                    nest=2), !!@ inside a nested bundle,
+                                    nest=2), $order inside a nested bundle,
                                     and a field-type -o relocation through
                                     two levels
 vliwbig.axx                         a fixed bundle of 520 bits (wider than an
                                     expression's 256 bits)
 vliwdeep.axx                        nested bundles of twelve levels
                                     (nest=2 to nest=12)
-vliwlated.axx                       non-constant VLIW declarations (.setsym
+vliwlated.axx                       non-constant VLIW declarations (.set
                                     names) after the ordinary instruction lines
 vliwopr.axx                         variable[k] in the expressions of
                                     instructions inside a bundle
 vliwstop.axx                        a stop in the middle of an 80-instruction
                                     bundle
 vliwword.axx                        a fixed bundle and nested bundles of 16-bit
-                                    words (.bits::16), with an -o field
+                                    words (.bits 16), with an -o field
 vliwwordl.axx                       a slots= of 12-bit words
 vliwwordp.axx                       a pack bundle of 16-bit words with a NOP
                                     instruction
@@ -525,7 +534,7 @@ vliwsubw.axx                        -o fields inside nested bundles: a 128-bit
                                     bundle
 vliwsubwr.axx                       the REL version of vliwsubw.axx
 vliwsubwq.axx                       vliwsubwr.axx with
-                                    .vliw::reloc=!!@*16 pc=offset:
+                                    .vliw reloc=$order*16 pc=offset:
                                     REL fields of nested words written back
                                     through the outer bundle's slot
 vliwwidth.axx                       slots= slots of different widths
@@ -766,7 +775,7 @@ regress.axx                         disagreements between the implementations
                                                 / {{ }}
 vliwsub2fn_err.axx                  nest=2 naming a function that does not
                                     exist: the diagnostic names
-                                    .vliw::nest=2; with vliwsub2.s
+                                    .vliw nest=2; with vliwsub2.s
 elfattr.axx                         ELF declarations with several attributes
                                     on a line (manual 3.7.7); the
                                     description of elfpair.axx, giving the
@@ -789,6 +798,11 @@ vliwval_err.axx                     values out of range or missing in .vliw
                                     vliwattr_err.s
 manyvars.axx                        2048 lowercase variables, the limit (manual
                                     3.3); with manyvars.s
+gram.axx                            the spellings the pattern-file grammar allows
+                                    (comments, blanks, each directive,
+                                    captures); with gram.s
+gramerr.axx                         diagnostics of grammar errors and of the
+                                    old notation; with gram.s
 elftnum_err.axx                     spellings of a relocation type number:
                                     out of range or not a number (manual
                                     3.7.7); with elfattr_err.s
@@ -822,7 +836,7 @@ textesc.axx                         the escapes of a text template (\n \t \r
 regress2.axx                        found by fuzzing the pattern files:
                                     .call.call, a pattern ending in \, a
                                     negative mini-language global read in an
-                                    expression, a .setsym union with an
+                                    expression, a .set union with an
                                     undefined set on many lines; with
                                     regress2_err.s
 vliwnop_err.axx                     an error in the .vliw NOP expression
@@ -1221,7 +1235,7 @@ vliw_err.s                          for vliw.axx: empty slots and a packet
                                     last line ending with !!; the .equ error
                                     for text after the argument shows !! as
                                     written; a directive in the first slot
-vliwslot.s                          for vliwslot.axx and vliwslote.axx: !!#
+vliwslot.s                          for vliwslot.axx and vliwslote.axx: $slot
                                     in bundles written on one line, with a
                                     trailing !! and with a leading !!, and
                                     in a line that is not a bundle
@@ -1239,6 +1253,8 @@ vliwgen.s                           for vliwgen.axx: sorted and reordered
                                     bundles, index sets, stops inside a bundle
 vliwattr_err.s                      for vliwattr_err.axx and vliwval_err.axx
 manyvars.s                          for manyvars.axx: every one of its 128 lines
+gram.s                              for gram.axx (one line per pattern row) and
+                                    gramerr.axx
 vliwgen_err.s                       for vliwgen.axx and vliwdir_err.axx: a
                                     bundle with no .epic line, !!& without
                                     nest=1, and the declaration errors
@@ -1262,7 +1278,7 @@ vliwrelpos_err.s                    for vliwrelocerr.axx to vliwrelocerr4.axx:
                                     field crosses slots, and a 9-instruction
                                     bundle
 vliwslotdir.s                       for vliwslotdir.axx: bundles whose earlier
-                                    slot hits a row after .setsym and .reloc,
+                                    slot hits a row after .set and .reloc,
                                     and a nested bundle
 vliwlevel.s                         for vliwlevel.axx: two nesting levels,
                                     and a level-2 bundle without level 1
@@ -1673,7 +1689,7 @@ u256.fs                             256-bit integers, two's complement (the
 diag.fs                             the diagnostics (AssemblerState.diag)
 vars.fs                             pattern variable bindings (PatVar /
                                     var_slot)
-symtab.fs                           .setsym symbols (numbers, strings, arrays
+symtab.fs                           .set symbols (numbers, strings, arrays
                                     / sets) and string-list tools
 labels.fs                           the label table (LabelManager) and the
                                     relaxation state
@@ -1701,6 +1717,8 @@ plan.fs                             the processing order of .unordered
                                     file's symbols read ahead (setpatsymbols)
 dirs.fs - dirs3.fs                  pattern-side directives other than ELF
                                     (DirectiveProcessor)
+gram.fs                             the pattern-file grammar (PatGrammar): one
+                                    line into the fields the rest reads
 echo1.fs                            .echo on a body line (echo_processing)
 obj.fs - obj4.fs                    evaluating binary_list (ObjectGenerator):
                                     output words, text templates and {{ }},
@@ -1733,7 +1751,7 @@ elf1.fs - elf9.fs                   the ELF state, the pattern file's .elf*
                                     .global .type .size .weak .comm .cfi_*
                                     ...), --elfdesc, mini-language calls,
                                     label reference tracking, .reloc /
-                                    .clrreloc and recording the relocations
+                                    .clear reloc and recording the relocations
 elf10.fs - elf17.fs                 writing the ELF object: line table,
                                     sections, relocation entries, groups,
                                     symbol table, CFI (.eh_frame), r_info,
