@@ -2289,7 +2289,7 @@ class AssemblerState:
         self.vars_undef = {}
         self.vars_float = {}
         self.vars_text = {}
-        # `.sub` の並び（値が 2 つ以上か、文字列か `.call`）を受けた変数: (並びの綴り, 数だけか)。
+        # `.sub` の値を受けた変数: (並びの綴り, 数 1 つか)。数 1 つなら、添字なしでも式で読める。
         self.vars_sub = {}
 
         self._mini_suspects = set()         # ミニ言語の綴り間違いの疑い（MiniInterp._tick）
@@ -4296,7 +4296,7 @@ class ExpressionEvaluator:
             pre = t[:len(t) - len(t.lstrip(';'))]
             t = t[len(pre):].strip()
             n = PatternMatcher._var_name_at(t, 0)
-            if n and t[:n] in st.vars_sub:
+            if n and t[:n] in st.vars_sub and (n < len(t) or not st.vars_sub[t][1]):
                 if n == len(t):
                     r = self.sub_expand(st.vars_sub[t][0], depth + 1)
                 elif t[n] == '[' and _sub_index_end(t, n) == len(t) and st.tpl_opvars is None and st.vliw.opv_cur is None:
@@ -7238,8 +7238,8 @@ class PatternMatcher:
     def _sub_bind(self, var, text):
         """サブ表エントリの値を変数に束縛する。
 
-        値が並び（2 つ以上か、文字列・`.call`・`@@[]`・`;`）なら、その綴りも覚える（_sub_expand() が使う）。
-        数だけの並びは、式の中では 1 つの値に詰めた数として読める。caxx.c の pat_sub_bind() と同じ。
+        値の綴りも覚える（sub_expand() が使う）。並び（2 つ以上か、文字列・`.call`・`@@[]`・`;`）は、式の中では
+        `変数[添字]` で読む。caxx.c の pat_sub_bind() と同じ。
         """
         st = self.state
         items = [x.strip() for x in _split_top(text) if x.strip()]
@@ -7251,15 +7251,16 @@ class PatternMatcher:
             return
         if inner is not None:
             st.vars_sub[var] = inner
-        elif len(items) > 1 or not num:
-            if _names_word(text, var):
+        elif items:
+            one = num and len(items) == 1
+            if not one and _names_word(text, var):
                 st.diag(f" error - .sub: the value list {text.strip()!r} reads {var!r}, the variable that receives it; "
                         f"use another name.", set_error=True)
                 return
-            st.vars_sub[var] = (text.strip(), num)
+            st.vars_sub[var] = (text.strip(), one)
 
     def _sub_value(self, expr_text):
-        """サブ表エントリの値リストを 1 つの値に（2 つ以上なら先頭を上位に `.bits` 幅ずつ詰める）。
+        """サブ表エントリの値リストを調べて、数 1 つならその値（並びは 0。`変数[添字]` で読む）。
 
         要素の後ろに残った文字（`0x02,\\0x02` の `\\0x02`）や欠けた因子（`1+`）は binary_list と同じく
         誤りにする（黙って捨てない）。返り値は (値, 誤りがあったか)。caxx.c の pat_sub_value() と同じ。
@@ -7283,13 +7284,7 @@ class PatternMatcher:
                 continue
             bad |= _pat_trailing(st, '.sub', 'an element', s, idx)
             break
-        if len(vals) <= 1:
-            return (vals[0] if vals else 0), bad
-        bts = self.state.bts if self.state.bts > 0 else 8
-        acc = 0
-        for v in vals:
-            acc = (acc << bts) | (int(v) & ((1 << bts) - 1))
-        return acc, bad
+        return (vals[0] if len(vals) == 1 else 0), bad
 
     def _try_save(self):
         """照合の試行の前の、変数の束縛と -o のラベル参照を写し取る。"""
@@ -9791,7 +9786,10 @@ class ObjectGenerator:
         return k, depth
 
     def _mini_args(self, tz, name, in_array):
-        """NUL で終わる tz をカンマ区切りの引数の並びとして読む（失敗は None）。"""
+        """NUL で終わる tz をカンマ区切りの配列の要素として読む（失敗は None）。
+
+        前の `;` は値が 0 か空のとき、`;;` はいつも、その要素を除く（binary_list と同じ）。
+        """
         out = []
         a = 0
         while True:
@@ -9801,10 +9799,15 @@ class ObjectGenerator:
             if tz[a] == ',':
                 a += 1
                 continue
-            v, a = self._mini_arg_one(tz, a, name, in_array)
+            b = a
+            while tz[a] == ';':
+                a += 1
+            v, z = self._mini_arg_one(tz, StringUtils.skipspc(tz, a), name, in_array)
             if v is None:
                 return None
-            out.append(v)
+            if a == b or (a == b + 1 and v and v != [0]):
+                out.append(v)
+            a = z
             a = StringUtils.skipspc(tz, a)
             if a < len(tz) and tz[a] == ',':
                 a += 1
@@ -9819,6 +9822,18 @@ class ObjectGenerator:
         （`.textmode` で -V に出すため。caxx.c の mini_call_binary() の rettxt と同じ）。
         """
         self.call_text = None
+        words, ret, idx = self._mini_run(s, idx)
+        if words is None:
+            return [], idx
+        if isinstance(ret, bytes):
+            self.call_text = ret.split(b'\0', 1)[0].decode('utf-8', 'surrogateescape')
+        return _mini_words(words, ret), idx
+
+    def _mini_run(self, s, idx):
+        """s[idx] からの `.call` を実行する。返り値は (.emit のワード列, 返り値, 次の位置)。誤りならワード列が None。
+
+        caxx.c の mini_run_call() と同じ。
+        """
         idx = StringUtils.skipspc(s, idx + 5)
         j = idx
         while j < len(s) and s[j] in _WORD_CHARS:
@@ -9827,33 +9842,53 @@ class ObjectGenerator:
         idx = StringUtils.skipspc(s, j)
         if not name or idx >= len(s) or s[idx] != '(':
             self._mini_diag(" error - '.call' needs 'name(argument, ...)'.")
-            return [], len(s)
+            return None, None, len(s)
         k, depth = self._mini_close(s, idx)
         if depth != 0 or k >= len(s):
             self._mini_diag(f" error - '.call {name}': unbalanced parentheses.")
-            return [], len(s)
+            return None, None, len(s)
         arg_text = s[idx + 1:k]
         idx = k + 1
         fn = self.state.func_defs.get(name)
         if fn is None:
             self._mini_diag(f" error - '.call': no function named {name!r} "
                             f"(define it with '.func {name}(...) ... .endfunc').")
-            return [], idx
+            return None, None, idx
         args, names = self._mini_call_args(fn, arg_text + chr(0), name)
         if args is None:
-            return [], idx
+            return None, None, idx
         try:
             with _mini_stack():
                 words, ret = MiniInterp(self.state, self.expr_eval).run(fn, args, (fn.file, fn.line), names)
         except MiniLangError as e:
             self._mini_diag(f" error - {e}")
-            return [], idx
+            return None, None, idx
         except RecursionError:
             self._mini_diag(f" error - '.call {name}': expression nesting too deep.")
-            return [], idx
-        if isinstance(ret, bytes):
-            self.call_text = ret.split(b'\0', 1)[0].decode('utf-8', 'surrogateescape')
-        return _mini_words(words, ret), idx
+            return None, None, idx
+        return words, ret, idx
+
+    def _mini_arg_call(self, t, a, name):
+        """引数か配列の要素の `.call g(...)`: g の返り値。`.emit` のワードがあれば、返り値も続けた配列。
+
+        caxx.c の mini_arg_call() と同じ。
+        """
+        words, ret, a = self._mini_run(t, a)
+        if words is None:
+            return None, len(t)
+        a = StringUtils.skipspc(t, a)
+        if t[a] not in (',', chr(0)):
+            self._mini_diag(f" error - '.call {name}': unexpected text after a '.call' in the argument list.")
+            return None, len(t)
+        if words or ret is None:
+            ret = words + (ret if isinstance(ret, list) else [] if ret is None else [ret])
+        return ret, a
+
+    def _mini_list_text(self, s):
+        """`.sub` の並びの綴り s の `@@[]` と `%%` を開く（binary_list と同じ順）。"""
+        if '@@[' in s:
+            s = self.expr_eval.sub_expand(self.e_p(s)[0])
+        return self.replace_percent_with_index(s)
 
     @staticmethod
     def _mini_skip_str(s, k):
@@ -9983,6 +10018,8 @@ class ObjectGenerator:
             return self._mini_arg_array(t, a, name, in_array + 1)
         if t[a] == '"':
             return self._mini_arg_str(t, a, name)
+        if t[a] == '.' and _SUB_NONNUM.match(t, a):
+            return self._mini_arg_call(t, a, name)
         hit = self._mini_strsym_at(t, a)
         if hit is not None:
             key, a = hit
@@ -10000,13 +10037,14 @@ class ObjectGenerator:
         if n and t[a:a + n] in self.state.vars_sub:
             # `.sub` の並び: 丸ごとは配列（文字列 1 つなら文字列）、`r[0]` はその要素。
             sub, idx = None, _sub_index_end(t, a + n) if t[a + n] == '[' else -1
-            if t[e] in (',', chr(0)):
+            if t[e] in (',', chr(0)) and not self.state.vars_sub[t[a:a + n]][1]:
                 sub = self.expr_eval.sub_expand(t[a:a + n])
             elif idx > 0 and t[StringUtils.skipspc(t, idx)] in (',', chr(0)):
                 sub, e = self.expr_eval.sub_item(t[a:a + n], t, a + n)
             if sub is not None:
                 if idx < 0 and not valued:
                     return _captured(0, self.state.vars_text.get(t[a:a + n], '')), e
+                sub = self._mini_list_text(sub)
                 v = self._mini_args(sub + chr(0), name, in_array + 1)
                 if v is None:
                     return None, len(t)

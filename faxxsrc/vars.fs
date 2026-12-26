@@ -75,7 +75,7 @@ variable nstouch
   sl vtouched
   q sl QB * vq + QB move
   un sl cells vund + !  fl sl cells vflt + !  0 sl cells vsuba + ! ;
-: vsub! ( a u num? slot -- ) { a u nm sl }       \ 並びの綴りを覚える (値を書いたあとに)
+: vsub! ( a u one? slot -- ) { a u nm sl }       \ .sub の値の綴りを覚える (値を書いたあとに)。one は数 1 つか
   a sl cells vsuba + !  u sl cells vsubu + !  nm sl cells vsubn + !  true sub-any ! ;
 : vsub? ( slot -- f ) dup 0< if drop false exit then cells vsuba + @ 0<> ;
 : vsub@ ( slot -- a u ) dup cells vsuba + @ swap cells vsubu + @ ;

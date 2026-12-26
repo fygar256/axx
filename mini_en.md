@@ -37,7 +37,17 @@ MIX !e :: 0x90,.call rep(e),0xff
 
 An argument written `[expr, expr, ...]` is an array. An element is written the
 same way as an argument: a number expression, `"..."`, the name of a string
-symbol, or another array (`[1,[2,3]]`). `[]` is the empty array.
+symbol, another array (`[1,[2,3]]`), or `.call g(argument, ...)`. `[]` is the
+empty array. A leading `;` leaves the element out when it is 0 or empty, and
+`;;` always does.
+
+A `.call g(...)` as an argument or an element is the return value of `g`. When
+`g` emitted words with `.emit`, it is an array of those words followed by the
+return value.
+
+```
+NEST !x :: .call f(.call g(x),[1,.call g(2)])
+```
 
 ```
 LOG !v :: .call table([0x11,0x22,v],3)
@@ -115,8 +125,9 @@ When the value of the `.sub` entry that the `r` of `!S[table]r` received is a li
 (two or more values, or a string, a `.call` and so on), `r` stands for that
 list. `.call f(r)` passes an array (a string when the list is one string), and
 `.call f(r[0])` passes one element. An element `r` of a `binary_list` emits what
-writing the list there would (Technical_Manual section 3.7.2). A `.call` inside
-the list cannot be passed as an argument of `.call`.
+writing the list there would (Technical_Manual section 3.7.2). A `.call g(x)`
+inside the list is passed as the return value of `g`, as when written as an
+argument.
 
 ```
 .sub sub2

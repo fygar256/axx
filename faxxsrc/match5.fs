@@ -2,34 +2,27 @@
 
 decimal
 
-\ .sub の値の並びを 1 つの値に (2 つ以上なら先頭を上位に .bits 幅ずつ詰める)。要素の後ろに残った
+\ .sub の値の並びを調べて、数 1 つならその値 (並びは 0。変数[添字] で読む)。要素の後ろに残った
 \ 文字や欠けた因子は binary_list と同じく誤りにする (axx.py の _sub_value()、caxx.c の pat_sub_value())。誤りがあれば sub-bad を立てる
 variable sub-bad
 : sub-value ( a u -- q ) { a u } 0 0 { idx el }
-  16 QB * ar-alloc { vals }  0 { cnt }
+  q0 0 { fst cnt }
   begin idx u < while
     a idx + c@ 44 = if idx 1+ to idx else
       idx to el  false expr-missing !
       a u idx expr-pat to idx { v }
       s" .sub" a el + idx el - pat-missing if true sub-bad ! then
-      cnt 16 < if v vals cnt QB * + q! then
+      cnt 0= if v to fst then
       cnt 1+ to cnt
       idx u < if a idx + c@ 44 = else false then if idx 1+ to idx else
         s" .sub" s" an element" a u idx s" " pat-trailing if true sub-bad ! then  u to idx
       then
     then
   repeat
-  cnt 0= if q0 exit then
-  cnt 1 = if vals qcopy exit then
-  bts @ 0> if bts @ else 8 then { bw }
-  q1 bw qshl q1 q- { mask }
-  q0 { acc }
-  cnt 16 min 0 ?do acc bw qshl vals i QB * + mask qand qor to acc loop
-  acc ;
+  cnt 1 = if fst else q0 then ;
 
-\ サブ表エントリの値を変数に束縛する。値が並び (2 つ以上か、文字列・.call など) なら、その綴りも覚える
-\ (sub-expand が使う)。数だけの並びは、式の中では詰めた 1 つの数として読める (axx.py の _sub_bind()、
-\ caxx.c の pat_sub_bind())
+\ サブ表エントリの値を変数に束縛する。値の綴りも覚える (sub-expand が使う)。並び (2 つ以上か、文字列・
+\ .call など) は、式の中では 変数[添字] で読む (axx.py の _sub_bind()、caxx.c の pat_sub_bind())
 : names-word? ( a u wa wu -- f ) { a u wa wu } 0 0 { i j }   \ 文字列の外に語 w があるか
   begin i u < while
     a i + c@ 34 = if a u i quoted-span else 0 then { q }
@@ -60,12 +53,13 @@ variable sub-bad
   num if a u sub-value else q0 then { val }
   sl val false exp-float @ vput
   sub-bad @ sl 0< or if exit then
-  inner 0>= if ia iu num sl vsub! exit then
-  n 1 <= num and if exit then
-  a u sl vslot-name names-word? if
+  n 0= if exit then
+  num n 1 = and { one }
+  inner 0>= if ia iu one sl vsub! exit then
+  one 0= if a u sl vslot-name names-word? else false then if
     mb-reset s"  error - .sub: the value list " mb+ a u ws-strip repr1 mb+ s"  reads " mb+ sl vslot-name repr1 mb+
     s" , the variable that receives it; use another name." mb+ mb-get diag-e
-  else a u num sl vsub! then ;
+  else a u one sl vsub! then ;
 
 : apply-binds ( -- )
   nbinds @ 0 ?do

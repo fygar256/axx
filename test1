@@ -407,6 +407,8 @@ caxx $TP/minisym.axx $TS/minisym.s -v > b406 2> b406e
 caxx $TP/sublist.axx $TS/sublist.s -v > b407 2> b407e
 caxx $TP/minisymerr.axx $TS/minisymerr.s -b b408 2> b408e
 caxx $TP/sublistr.axx $TS/sublistr.s -o b409
+caxx $TP/subcall.axx $TS/subcall.s -v > b410 2> b410e
+caxx $TP/subcall_err.axx $TS/subcall_err.s -b b411 2> b411e
 
 # 中核 16 組を他のオプションでも突き合わせる。-b だけでは ELF 出力・DWARF・
 # リスティング・テキスト出力の経路が一度も比較されない。
@@ -835,6 +837,8 @@ paxx $TP/minisym.axx $TS/minisym.s -v > a406 2> a406e
 paxx $TP/sublist.axx $TS/sublist.s -v > a407 2> a407e
 paxx $TP/minisymerr.axx $TS/minisymerr.s -b a408 2> a408e
 paxx $TP/sublistr.axx $TS/sublistr.s -o a409
+paxx $TP/subcall.axx $TS/subcall.s -v > a410 2> a410e
+paxx $TP/subcall_err.axx $TS/subcall_err.s -b a411 2> a411e
 
 paxx $P/4004.axx $S/4004.s -o a31
 paxx $P/z80.axx $S/z80.s -o a32
@@ -1221,6 +1225,9 @@ check a407 b407
 check a407e b407e
 check a408e b408e
 check a409 b409
+check a410 b410
+check a410e b410e
+check a411e b411e
 
 if [ $FAIL -eq 0 ]; then
     echo "test all passed"

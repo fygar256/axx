@@ -1,0 +1,22 @@
+// subcall_err.axx -- `.sub` の並びと引数の中の `.call` の誤りの診断。subcall_err.s で組む。
+.bits 8
+.sub t
+R1,R2     :: 1,2
+R3,R4     :: 0x100,2
+L!x       :: .call bad(x),1
+S         :: "ab"
+.endsub
+.func g(x)
+.return [x]
+.endfunc
+.func bad(x)
+.return x/0
+.endfunc
+PLUS !S[t]r  :: r+1
+PACK !S[t]r  :: r>>8;5 :: r
+CALL !S[t]r  :: .call g(r)
+TAIL         :: .call g(.call g(3)+1)
+TAIL2        :: .call g([.call g(3) 4])
+NOFN         :: .call g(.call nofn(3))
+ARGS         :: .call g(.call g(3,4))
+STR !S[t]r   :: r[0]+1

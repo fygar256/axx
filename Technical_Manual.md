@@ -1485,10 +1485,10 @@ that number. When there are two or more values, or an element is a string, a
 | Written | Meaning |
 |---|---|
 | `r` alone as a `binary_list` element | Emits what writing the list there would. `;r` and `;;r` apply to every element of the list, and the list opens inside `@@[2,r]` too |
-| `r[i]` | The i-th value (from 0), 0 when out of range. Using a string element in an expression is an error |
+| `r[i]` | The i-th value (from 0), 0 when out of range. Using a string element in an expression is an error. For an entry whose value is a single number, `r[0]` is that number |
 | `.call f(r)` | Passed as an array (as a string when the list is one string). The captured text (`.exp(r)`) goes with it (section 3.15) |
 | `.call f(r[0])` | Only that element is passed (a string element as a string) |
-| `r` inside an expression | A list of numbers is packed into one value, the first element highest, `.bits` bits each (`0x01,0x02` is `0x0102` at the default width). A list holding a string or the like is an error; write `r[i]` |
+| `r` inside an expression | The number, when the value is a single number. A list is an error; write `r[i]` (or `r[0]<<8\|r[1]` when a joined number is wanted) |
 
 ```
 .sub regs
@@ -1511,8 +1511,22 @@ len a2,a3,0x99       -> 02
 The elements are written as in a `binary_list` (section 3.5), and under `-o` they
 get the same relocations as when the list is written in place. When the value of
 an entry that refers to another table is just `i` (the inner variable), the inner
-list becomes the list of the outer variable. A `.call` inside the list works in a
-`binary_list`, but such a list cannot be passed as an argument of `.call`.
+list becomes the list of the outer variable.
+
+A list with a `.call g(x)` in it can be passed to `.call f(r)` too. That element is
+the return value of `g`; when `g` emitted words with `.emit`, it is an array of those
+words followed by the return value. An `@@[]` is opened first, and an element with a
+leading `;` is left out when it is 0 or empty (as in an array argument, section 3.15).
+
+```
+.sub mem
+R!x      :: 1,.call g(x),3
+.endsub
+.func g(x)
+.return [x,x+1]
+.endfunc
+LOG !S[mem]r :: .call f(r)          /* r4 -> f([1, [4, 5], 3]) */
+```
 
 As in `binary_list`, only `,` or the end of the field may follow an element: text left
 over after an expression (`0x02,\0x02`) or a missing operand (`1+`) is an error
@@ -3153,8 +3167,17 @@ MIX !e :: 0x90,.call rep(e),0xff
 ```
 
 An argument written `[e1, e2, ...]` is an **array**. An element is written the same
-way as an argument: a number expression, `"..."`, the name of a string symbol, or
-another array. `[]` is the empty array.
+way as an argument: a number expression, `"..."`, the name of a string symbol,
+another array, or `.call g(argument, ...)`. `[]` is the empty array. A leading `;`
+leaves the element out when it is 0 or empty, and `;;` always does.
+
+A `.call g(...)` as an argument or an element is the return value of `g`; when `g`
+emitted words with `.emit`, it is an array of those words followed by the return
+value. Only `,` or the end may follow it.
+
+```
+NEST !x :: .call f(.call g(x),[1,.call g(2)])
+```
 
 ```
 LOG !v :: .call table([0x11,0x22,v],3)
@@ -7408,7 +7431,9 @@ The x86_64 pattern file is also maintained separately at
 | **clrmap_err.axx** | 235 B | 1 | **clrmap.s** | Errors of `.clear map` (the kind misspelt, not a variable name, inside `.unordered`); test only |
 | **minisym.axx** | 3.8 KB | 18 | **minisym.s** | Data in the mini language (section 3.15): the text a value carries, named arguments and defaults, `.global(name)`, `$slot` in a function, nested arrays, operators common to numbers, strings and arrays; test only |
 | **sublist.axx** | 1.8 KB | 13 | **sublist.s** | The value list of a `.sub` entry as an array (section 3.7.2); test only |
-| **sublistr.axx** | 392 B | 1 | **sublistr.s** | Relocations of references inside the value list of a `.sub` entry (section 3.7.2), compared in the `-o` ELF; test only |
+| **sublistr.axx** | 590 B | 3 | **sublistr.s** | Relocations of references inside the value list of a `.sub` entry (section 3.7.2), compared in the `-o` ELF; test only |
+| **subcall.axx** | 1.1 KB | 5 | **subcall.s** | A `.call` inside a `.sub` list or an argument (sections 3.7.2 and 3.15); test only |
+| **subcall_err.axx** | 539 B | 8 | **subcall_err.s** | Its errors, and a list used in an expression; test only |
 | **minisymerr.axx** | 1.7 KB | 18 | **minisymerr.s** | Errors of arguments, arrays and `.sub` lists (sections 3.7.2 and 3.15); test only |
 | **vliwsub.axx** | 863 B | 3 | **vliwsub.s**, **vliwsub_err.s** | Nested bundles `!!&` with `nest=` and a function that emits the word (section 4.4); test only |
 | **vliwsubn.axx** | 716 B | 3 | **vliwsub.s** | `vliwsub.axx` without the function (the word emitted as bytes); test only |

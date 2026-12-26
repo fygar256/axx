@@ -10,3 +10,14 @@ A,!e :: :: "B2",@@[4,*(e,%%)],7
 B,!e :: :: 1,e,2
 .endsub
 MOV !S[s]r :: 0x90,r
+.func show(v)
+.return v
+.endfunc
+.func one(v)
+.return v
+.endfunc
+.sub c
+C,!e :: 1,.call one(e),2
+.endsub
+FN !S[c]r  :: 0x91,.call show(r)
+FN2 !S[c]r :: 0x91,.call show(r[1]),.call one(.call one(3))

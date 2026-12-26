@@ -12,6 +12,7 @@
 	rep r4,r5
 	drop r1,r2
 	idx r1,r2
+	one n
 	str a3,a4,0x7e
 lab:	nest xr1,r2
 	nest yr1,r2,r4,r5

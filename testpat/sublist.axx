@@ -38,8 +38,9 @@ OUT !S[mix]r        :: r,0xff,.global(cnt)
 REP !S[sub1]r       :: @@[2,r]
 DROP !S[sub1]r      :: ;;r,;r,0xff
 
-// 添字と、数だけの並びの式（先頭を上位に詰めた数）
-IDX !S[sub1]r       :: r[1]>4;5 :: r[0],r[1]*2,r[2],r>>8,(r&0xff)+1,r[r[0]-1]
+// 添字。数 1 つの項目も r[0] で読める
+IDX !S[sub1]r       :: r[1]>4;5 :: r[0],r[1]*2,r[2],r[0]<<4|r[1],r[r[0]-1]
+ONE !S[mix]r        :: r[0],r[1]+1
 STR !S[sub2]r       :: r[0],r[1],r[1]>>4
 
 // 入れ子の表

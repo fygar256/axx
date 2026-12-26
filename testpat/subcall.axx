@@ -1,0 +1,45 @@
+// subcall.axx -- `.sub` の並びの中の `.call` を、`.call` の引数へ渡す（3.7.2 節）。subcall.s で組む。
+// 引数か配列の要素の `.call g(x)` は g の返り値になる。`.emit` のワードがあれば、返り値も続けた配列になる。
+.bits 8
+.let cnt = 0
+.sub t
+N         :: 5
+R!x       :: 1,.call g(x),3
+E!x       :: .call e(x)
+F!x       :: 9,.call e(x),.call er(x)
+G!x       :: ;x,;;x,8
+H!x       :: @@[3,x+%%],"z",%%
+I!x       :: .call g(.call e(x)),.call n()
+J!S[u]i   :: i
+K!S[u]i   :: 1,.call show(i)
+.endsub
+.sub u
+P!x :: .call g(x)
+Q!x :: x
+.endsub
+.func g(x)
+.return [x,"k"]
+.endfunc
+.func e(x)
+.global cnt
+cnt += 1
+.emit(x,x+1)
+.endfunc
+.func er(x)
+.emit(x)
+.return "r"
+.endfunc
+.func n()
+.endfunc
+.func show(v)
+.echo(v)
+.return v
+.endfunc
+.func len(v)
+.return .len(v)
+.endfunc
+OUT !S[t]r   :: r,0xff
+FN !S[t]r    :: .call show(r),0xff,.global(cnt)
+FI !S[t]r    :: .call show(r[1]),.call show([r,7])
+LEN !S[t]r   :: .call len(v=[r])
+NEST         :: .call show(v=.call g(3)),.call g([1,;0,;5,;;2,;"",;.call n()])

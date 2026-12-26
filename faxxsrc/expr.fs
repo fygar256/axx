@@ -418,7 +418,7 @@ defer sub-expand ( a u depth -- a' u' )
   n 0= if false exit then
   a n false vslot { sl }
   sl vsub? 0= if false exit then
-  n u = if sl vsub@ dp 1+ sub-expand true exit then
+  n u = if sl vsub-num? if false exit then  sl vsub@ dp 1+ sub-expand true exit then
   a n + c@ 91 = tpl-n @ 0< and opv-on @ 0= and 0= if false exit then
   a u n bracket-end u <> if false exit then
   a u n sub-ctx { oa ou op }

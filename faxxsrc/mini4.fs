@@ -352,6 +352,101 @@ defer mini-arg-one ( a u k name-a name-u depth valued -- v k' )   \ depth は配
     else it item-q qundef-derived? if q0 else it item-q then mi-int r ma-push then
   loop r ;
 
+\ `名前=` で始まる引数なら、その名前と値の位置
+: arg-name ( a u k -- pa pu k' true | false ) { a u k }
+  a u k word-at { w }
+  a u w sp-at { q }
+  w k > a u q g-at 61 = and a u q 61 61 at2? 0= and 0= if false exit then
+  a k + w k -  a u q 1+ sp-at  true ;
+: param-reads? ( fn i -- f ) { fn i } i fn mf-np < i 0>= and if fn i mf-pvalued else true then ;
+: param-index ( fn pa pu -- i ) { fn pa pu }
+  fn mf-np 0 ?do fn i mf-pname pa pu str=cs if i unloop exit then loop -1 ;
+: mi-call-args ( ta tu na nu fn -- args n ok ) { ta tu na nu fn }
+  tu 2 + mi-args { args }  0 0 { n ai }
+  begin
+    ta tu ai sp-at to ai
+    ai tu <
+  while
+    ta ai + c@ 44 = if ai 1+ to ai else
+      n { pix }
+      ta tu ai arg-name if { pa pu k2 }
+        pa pu args n arg-slot cell+ s!
+        k2 to ai  fn pa pu param-index to pix
+      else
+        n if args n 1- arg-slot cell+ @ 0<> else false then if
+          mb-reset s"  error - '.call " mb+ na nu mb+ s" ': a positional argument cannot follow a named one." mb+ mini-diag
+          args n false exit
+        then
+      then
+      ta tu ai na nu 0 fn pix param-reads? mini-arg-one { v i2 }
+      v 0= if args n false exit then
+      v args n arg-slot !  n 1+ to n
+      i2 to ai
+      ta tu ai sp-at to ai
+      ai tu < if ta ai + c@ 44 = if ai 1+ to ai else tu to ai then then
+    then
+  repeat
+  args n true ;
+\ k からの .call を実行する。出したワードは mout に、返り値は ret (無ければ 0)。nk は次の位置。誤りなら ok が偽
+\ (axx.py の _mini_run()、caxx.c の mini_run_call())。
+\ catch が誤りを返すと、渡した引数の数だけセルが下に残るので一緒に捨てる
+: mi-invoke ( a u k -- ret nk ok ) { a u k }
+  k 5 + to k
+  a u k skip-sp-from to k
+  k { j }
+  begin j u < if a j + c@ corec? else false then while j 1+ to j repeat
+  a k + j k - { na nu }
+  a u j skip-sp-from to k
+  \ 名前が空か行末なら誤り (以前は偽を積んで報告せずに進み、空の名前の関数を探していた)
+  na nu nip 0= k u >= or if true else a k + c@ 40 <> then if
+    mb-reset s"  error - '.call' needs 'name(argument, ...)'." mb+ mini-diag 0 u false exit
+  then
+  a u k match-close { e }
+  e 0< if
+    mb-reset s"  error - '.call " mb+ na nu mb+ s" ': unbalanced parentheses." mb+ mini-diag 0 u false exit
+  then
+  a k 1+ + e k 1+ - { ta tu }
+  e 1+ { nk }
+  na nu mfuncs om-find ?dup 0= if
+    mb-reset s"  error - '.call': no function named " mb+ na nu repr1 mb+ s"  (define it with '.func " mb+ na nu mb+ s" (...) ... .endfunc')." mb+ mini-diag 0 nk false exit
+  then
+  @ { fn }
+  ta tu na nu fn mi-call-args { args n ok }
+  ok 0= if 0 nk false exit then
+  fn args n ['] mini-run catch dup X-MINI = if
+    2drop 2drop mb-reset s"  error - " mb+ merr-buf merr-u @ mb+ mini-diag 0 nk false exit
+  then
+  throw
+  nk true ;
+\ 引数か配列の要素の .call g(...): g の返り値。.emit のワードがあれば、返り値も続けた配列
+\ (axx.py の _mini_arg_call()、caxx.c の mini_arg_call())
+: arg-call ( a u k na nu -- v k' ) { a u k na nu }
+  a u k mi-invoke { ret nk ok }
+  ok 0= if 0 -1 exit then
+  a u nk sp-at to nk
+  nk u < if a nk + c@ 44 <> else false then if
+    mb-reset s"  error - '.call " mb+ na nu mb+ s" ': unexpected text after a '.call' in the argument list." mb+ mini-diag 0 -1 exit
+  then
+  nout @ 0= ret 0<> and if ret nk exit then
+  nout @ 1+ mi-arr { r }
+  nout @ 0 ?do mout i QB * + mi-int r ma-push loop
+  ret if
+    ret v-arr? if ret ma-len 0 ?do ret i ma-ref r ma-push loop else ret r ma-push then
+  then
+  r nk ;
+\ 前に ; を付けた要素を除く値か (数の 0・空の文字列・空か [0] の配列)
+: ma-blank? ( v -- f ) { v }
+  v v-str? if v v-str nip 0= exit then
+  v v-arr? 0= if v v-q q-zero? exit then
+  v ma-len 0= if true exit then
+  v ma-len 1 <> if false exit then
+  v 0 ma-ref { e }
+  e v-kind if false else e v-q q-zero? then ;
+\ .sub の並びの綴りの @@[] と %% を開く (binary_list と同じ順)
+: list-text ( a u -- a' u' ) { a u }
+  a u s" @@[" search nip nip if a u expand-binlist drop 0 sub-expand to u to a then
+  a u pct-replace ;
+
 : arg-array ( a u k na nu depth -- v k' ) { a u k na nu dp }
   a u k match-close { j }
   j 0< if
@@ -367,9 +462,13 @@ defer mini-arg-one ( a u k name-a name-u depth valued -- v k' )   \ depth は配
     i iu <
   while
     ia i + c@ 44 = if i 1+ to i else
+      0 { semi }                 \ ; は値が 0 か空のとき、;; はいつも、その要素を除く (binary_list と同じ)
+      begin i iu < if ia i + c@ 59 = else false then while i 1+ to i  semi 1+ to semi repeat
+      ia iu i sp-at to i
       ia iu i na nu dp true mini-arg-one { v i2 }
       v 0= if 0 -1 exit then
-      v r ma-push  i2 to i
+      semi 1 = if v ma-blank? else semi then 0= if v r ma-push then
+      i2 to i
       ia iu i skip-sp-from to i
       i iu < if ia i + c@ 44 = if i 1+ to i else iu to i then then
     then
@@ -378,6 +477,7 @@ defer mini-arg-one ( a u k name-a name-u depth valued -- v k' )   \ depth は配
 
 \ .sub の並び la lu を引数にする: 配列 (1 つなら、その値)。one が偽なら、拾った綴り ca cu を付ける
 : arg-list ( la lu one ca cu na nu depth -- v | 0 ) { la lu one ca cu na nu dp }
+  la lu list-text to lu to la
   s" [" la lu sconcat s" ]" sconcat { wa wu }
   wa wu 0 na nu dp 1+ arg-array drop { v }
   v 0= if 0 exit then
@@ -408,7 +508,7 @@ defer mini-arg-one ( a u k name-a name-u depth valued -- v k' )   \ depth は配
   a u k n + sp-at { ve }
   a u ve sep-at? { alone }
   alone vd 0= and if sl vtext q0 mi-int mi-cap ve true exit then
-  sl vsub? alone and if
+  sl vsub? if sl vsub-num? 0= alone and else false then if
     sl na nu dp arg-subwhole { v }
     v if v ve else 0 -1 then true exit
   then
@@ -437,6 +537,7 @@ defer mini-arg-one ( a u k name-a name-u depth valued -- v k' )   \ depth は配
     a u k na nu dp 1+ arg-array exit
   then
   a k + c@ 34 = if a u k na nu arg-str exit then
+  a k + c@ 46 = if a k + u k - sub-nonnum? else false then if a u k na nu arg-call exit then
   a u k na nu arg-sym if exit then
   a u k gl-whole if { gv ge } gv av-dup ge exit then
   a u k na nu dp vd arg-var if exit then
@@ -444,42 +545,6 @@ defer mini-arg-one ( a u k name-a name-u depth valued -- v k' )   \ depth は配
 bind arg-one-impl mini-arg-one
 
 \ ---- .call の実行 ----
-\ `名前=` で始まる引数なら、その名前と値の位置
-: arg-name ( a u k -- pa pu k' true | false ) { a u k }
-  a u k word-at { w }
-  a u w sp-at { q }
-  w k > a u q g-at 61 = and a u q 61 61 at2? 0= and 0= if false exit then
-  a k + w k -  a u q 1+ sp-at  true ;
-: param-reads? ( fn i -- f ) { fn i } i fn mf-np < i 0>= and if fn i mf-pvalued else true then ;
-: param-index ( fn pa pu -- i ) { fn pa pu }
-  fn mf-np 0 ?do fn i mf-pname pa pu str=cs if i unloop exit then loop -1 ;
-: mi-call-args ( ta tu na nu fn -- args n ok ) { ta tu na nu fn }
-  0 mia-top !
-  tu 2 + mi-args { args }  0 0 { n ai }
-  begin
-    ta tu ai sp-at to ai
-    ai tu <
-  while
-    ta ai + c@ 44 = if ai 1+ to ai else
-      n { pix }
-      ta tu ai arg-name if { pa pu k2 }
-        pa pu args n arg-slot cell+ s!
-        k2 to ai  fn pa pu param-index to pix
-      else
-        n if args n 1- arg-slot cell+ @ 0<> else false then if
-          mb-reset s"  error - '.call " mb+ na nu mb+ s" ': a positional argument cannot follow a named one." mb+ mini-diag
-          args n false exit
-        then
-      then
-      ta tu ai na nu 0 fn pix param-reads? mini-arg-one { v i2 }
-      v 0= if args n false exit then
-      v args n arg-slot !  n 1+ to n
-      i2 to ai
-      ta tu ai sp-at to ai
-      ai tu < if ta ai + c@ 44 = if ai 1+ to ai else tu to ai then then
-    then
-  repeat
-  args n true ;
 : mi-call-finish ( ret n0 semi drp nk -- k' ) { ret n0 semi drp nk }
   nout @ 0 ?do mout i QB * + obj+ loop
   ret if ret obj-value then
@@ -501,35 +566,10 @@ bind arg-one-impl mini-arg-one
   v obj-value
   nobj @ n0 - 1 = semi and if n0 obj-q q-zero? else false then drp or if n0 nobj ! then
   e ;
-\ catch が誤りを返すと、渡した引数の数だけセルが下に残るので一緒に捨てる
 : mini-call-impl ( a u k semi drp -- k' ) { a u k semi drp }
   a k + c@ 35 = if a u k semi drp gl-whole-out exit then
-  k 5 + to k
-  a u k skip-sp-from to k
-  k { j }
-  begin j u < if a j + c@ corec? else false then while j 1+ to j repeat
-  a k + j k - { na nu }
-  a u j skip-sp-from to k
-  \ 名前が空か行末なら誤り (以前は偽を積んで報告せずに進み、空の名前の関数を探していた)
-  na nu nip 0= k u >= or if true else a k + c@ 40 <> then if
-    mb-reset s"  error - '.call' needs 'name(argument, ...)'." mb+ mini-diag u exit
-  then
-  a u k match-close { e }
-  e 0< if
-    mb-reset s"  error - '.call " mb+ na nu mb+ s" ': unbalanced parentheses." mb+ mini-diag u exit
-  then
-  a k 1+ + e k 1+ - { ta tu }
-  e 1+ { nk }
-  na nu mfuncs om-find ?dup 0= if
-    mb-reset s"  error - '.call': no function named " mb+ na nu repr1 mb+ s"  (define it with '.func " mb+ na nu mb+ s" (...) ... .endfunc')." mb+ mini-diag nk exit
-  then
-  @ { fn }
-  ta tu na nu fn mi-call-args { args n ok }
+  0 mia-top !
+  a u k mi-invoke { ret nk ok }
   ok 0= if nk exit then
-  nobj @ { n0 }
-  fn args n ['] mini-run catch dup X-MINI = if
-    2drop 2drop mb-reset s"  error - " mb+ merr-buf merr-u @ mb+ mini-diag nk exit
-  then
-  throw
-  n0 semi drp nk mi-call-finish ;
+  ret nobj @ semi drp nk mi-call-finish ;
 bind mini-call-impl mini-call

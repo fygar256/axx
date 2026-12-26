@@ -80,8 +80,8 @@ static void m_echo_write(char *const *items, int n);
 
 /* パターン変数 1 個ぶんの束縛。is_undef は未定義ラベル由来、is_float は
    浮動小数点として捕らえた値、text_off は `!L` が覚えたソースの綴りの位置。 */
-/* sub は、`.sub` の並び（値が 2 つ以上か、文字列・`.call` など）を受けた変数の、並びの綴り（無ければ NULL。
-   表の綴りを指し、解放しない）。sub_num は並びが数だけか。 */
+/* sub は、`.sub` の値を受けた変数の、値の並びの綴り（無ければ NULL。表の綴りを指し、解放しない）。
+   sub_num は数 1 つか（添字なしでも式で読める）。 */
 typedef struct { uint256_t val; int is_undef; int is_float; int text_off; const char *sub; int sub_num; } PatVar;
 /* 束縛の写し 1 つ。写すのは、写した時点で名前のある n 個だけ（vars_load() で戻す）。 */
 typedef struct { PatVar *v; int n, cap; } VarSnap;
@@ -8315,7 +8315,7 @@ static uint256_t expr_factor1(Assembler *asmb, const char *s, int idx, int *idx_
         }
         int vslot = var_slot(s+idx, _vnl, _is_assign);
         if(!_is_assign && vslot >= 0 && st->vars[vslot].sub && (s[idx+_vnl]=='[' || !st->vars[vslot].sub_num)){
-            /* `.sub` の並びを受けた変数: `r[i]` は i 番目の数。文字列の混じる並びは添字なしでは読めない。 */
+            /* `.sub` の並びを受けた変数: `r[i]` は i 番目の数。添字なしで読めるのは、数 1 つのときだけ。 */
             const char *_vn = var_slot_name(vslot);
             idx += _vnl;
             x = u256_zero();
@@ -12739,7 +12739,7 @@ static char *sub_expand(Assembler *asmb, const char *s, int depth){
         int np = (int)(v - t);
         while(*v == ' ' || *v == '\t') v++;
         int n = var_name_len(v), slot = n > 0 ? var_slot(v, n, 0) : -1;
-        if(slot >= 0 && st->vars[slot].sub){
+        if(slot >= 0 && st->vars[slot].sub && (v[n] || !st->vars[slot].sub_num)){
             if(!v[n]) r = sub_expand(asmb, st->vars[slot].sub, depth + 1);
             else if(v[n] == '[' && st->tpl_n < 0 && !st->opv_on){
                 int q = n, d = 0;
@@ -12769,15 +12769,12 @@ static char *sub_expand(Assembler *asmb, const char *s, int depth){
     return b.s;
 }
 
-/* サブ表エントリの値リストを 1 つの値にまとめる。2 要素以上なら最初が
-   最上位になるよう `.bits` 幅ずつ詰める。要素の後ろに残った文字（`0x02,\\0x02` の
+/* サブ表エントリの値リストを調べて、数 1 つならその値（並びは 0。`変数[添字]` で読む）。
+   要素の後ろに残った文字（`0x02,\\0x02` の
    `\\0x02`）や欠けた因子（`1+`）は binary_list と同じく誤りにする（黙って捨てない）。
    読めない要素も 0 として数える。誤りがあれば *bad に立てる。axx.py の _sub_value() と同じ。 */
 static uint256_t pat_sub_value(Assembler *asmb, const char *expr, int *bad){
     AsmState *st=&asmb->st;
-    int bts = st->bts > 0 ? st->bts : 8;
-    uint256_t mask = u256_sub(u256_shl(u256_one(), bts), u256_one());
-    uint256_t acc = u256_zero();
     uint256_t first = u256_zero();
     int count = 0;
     int idx = 0, slen = (int)strlen(expr);
@@ -12789,19 +12786,16 @@ static uint256_t pat_sub_value(Assembler *asmb, const char *expr, int *bad){
         if(io > idx) idx = io;
         *bad |= pat_missing(st, ".sub", expr + el, idx - el);
         if(count==0) first = v;
-        acc = u256_or(u256_shl(acc, bts), u256_and(v, mask));
         count++;
         if(idx < slen && expr[idx]==','){ idx++; continue; }
         *bad |= pat_trailing(st, ".sub", "an element", expr, idx, NULL);
         break;
     }
-    if(count==0) return u256_zero();
-    if(count==1) return first;
-    return acc;
+    return count == 1 ? first : u256_zero();
 }
 
-/* サブ表エントリの値を変数に束縛する。値が並びなら、その綴りも覚える（sub_expand() が使う）。数だけの並びは、
-   式の中では 1 つの値に詰めた数として読める。axx.py の _sub_bind() と同じ。 */
+/* サブ表エントリの値を変数に束縛する。値の綴りも覚える（sub_expand() が使う）。並びは、式の中では
+   `変数[添字]` で読む。axx.py の _sub_bind() と同じ。 */
 static void pat_sub_bind(Assembler *asmb, int slot, const char *text){
     AsmState *st = &asmb->st;
     int n = 0, num = 1, inner = -1, e = (int)strlen(text);
@@ -12821,8 +12815,9 @@ static void pat_sub_bind(Assembler *asmb, int slot, const char *text){
     int bad = 0;
     var_slot_put(st, slot, num ? pat_sub_value(asmb, text, &bad) : u256_zero());
     if(bad || slot < 0 || slot >= NVARS) return;
-    if(!isub && n <= 1 && num) return;
-    if(!isub && sub_names_word(text, var_slot_name(slot))){
+    if(!n) return;
+    int one = num && n == 1;
+    if(!isub && !one && sub_names_word(text, var_slot_name(slot))){
         char *x = g_strip(text, strlen(text)), *rp = malloc(strlen(x) * 4 + 8), vr[600];
         if(!rp){ perror("malloc"); exit(1); }
         m_pyrepr(x, rp, strlen(x) * 4 + 8);
@@ -12833,7 +12828,7 @@ static void pat_sub_bind(Assembler *asmb, int slot, const char *text){
         return;
     }
     st->vars[slot].sub = isub ? isub : text;
-    st->vars[slot].sub_num = num;
+    st->vars[slot].sub_num = one;
 }
 
 typedef struct { int var; const char *val; } SubBind;
@@ -16192,6 +16187,41 @@ static MiniVal mini_arrsym_value(const struct ArrSym *ar, int *ok, const char *n
     return v;
 }
 
+static int mini_run_call(Assembler *asmb, const char *s, int idx_in, IntVec *words, MiniVal *ret, int *has, int *out_i);
+static MiniVal mini_arg_call(Assembler *asmb, const char *t, int a, int *out_i, int *ok, const char *name, int quiet);
+static int replace_percent_with_index(const char *s, char *out, size_t osz);
+static void e_p(const char *pattern, char *out, size_t osz, int *is_empty, Assembler *asmb, int ep_depth);
+
+/* 前に `;` を付けた要素を除く値か（数の 0・空の文字列・空か [0] の配列）。 */
+static int mini_val_blank(const MiniVal *v){
+    if(v->is_str) return v->slen == 0;
+    if(v->is_arr) return v->n == 0 || (v->n == 1 && !v->items[0].is_arr && !v->items[0].is_str && u256_is_zero(v->items[0].num));
+    return u256_is_zero(v->num);
+}
+
+/* `.sub` の並びの綴り l（解放する）の `@@[]` と `%%` を開いて返す（free する）。axx.py の _mini_list_text() と同じ。 */
+static char *mini_list_text(Assembler *asmb, char *l){
+    for(int step = 0; step < 2; step++){
+        if(!strstr(l, step ? "%%" : "@@[")) continue;
+        size_t cap = step ? strlen(l) * 4 + 4096 : (size_t)1 << 20;
+        char *b = NULL;
+        while(1){
+            int empty;
+            b = realloc(b, cap);
+            if(!b){ perror("realloc"); exit(1); }
+            memset(b, 0, cap);
+            if(step){ if(!replace_percent_with_index(l, b, cap)) break; }
+            else { e_p(l, b, cap, &empty, asmb, 0); if(strlen(b) < cap - 16) break; }
+            if(cap > (size_t)128*1024*1024) break;
+            cap *= 2;
+        }
+        free(l);
+        l = b;
+        if(!step){ l = sub_expand(asmb, b, 0); free(b); }
+    }
+    return l;
+}
+
 /* `[e1, e2, ...]` と書かれた引数を配列として評価する。要素は整数か文字列で、
    書き方は引数 1 つと同じ（mini_arg_one）。
    axx.py の ObjectGenerator._mini_arg_array() と同じ規則である。 */
@@ -16220,7 +16250,9 @@ static MiniVal mini_arg_array(Assembler *asmb, char *t, int a, int *out_i, int *
         i = axx_skipspc(t, i);
         if(!t[i]) break;
         if(t[i] == ','){ i++; continue; }
-        int io, eok;
+        int io, eok, semi = 0;       /* `;` は値が 0 か空のとき、`;;` はいつも、その要素を除く（binary_list と同じ） */
+        while(t[i] == ';'){ i++; semi++; }
+        i = axx_skipspc(t, i);
         MiniVal e = mini_arg_one(asmb, t, i, &io, &eok, name, quiet, depth, 1);
         if(!eok){
             mini_val_free(&e);
@@ -16230,7 +16262,8 @@ static MiniVal mini_arg_array(Assembler *asmb, char *t, int a, int *out_i, int *
             return v;
         }
         i = io;
-        mini_arr_push(&v, e);
+        if(!semi || (semi == 1 && !mini_val_blank(&e))) mini_arr_push(&v, e);
+        else mini_val_free(&e);
         i = axx_skipspc(t, i);
         if(t[i] == ','){ i++; continue; }
         break;
@@ -16260,6 +16293,7 @@ static MiniVal mini_arg_one(Assembler *asmb, char *t, int a, int *out_i, int *ok
         return mini_arg_array(asmb, t, a, out_i, ok, name, quiet, in_array + 1);
     }
     if(t[a] == '"') return mini_arg_str(t, a, out_i, ok, name, quiet);
+    if(t[a] == '.' && sub_nonnum(t + a)) return mini_arg_call(asmb, t, a, out_i, ok, name, quiet);
     int e;
     const char *sv = mini_strsym_at(st, t, a, &e);
     if(sv){
@@ -16295,7 +16329,7 @@ static MiniVal mini_arg_one(Assembler *asmb, char *t, int a, int *out_i, int *ok
         int off = st->vars[vs].text_off, one = 0, q = a + vn, d = 0;
         const char *vc = (off < 0 || off >= st->captext_len) ? "" : st->captext + off;
         char *l = NULL;
-        if(t[ve] == ',' || !t[ve]){
+        if((t[ve] == ',' || !t[ve]) && !st->vars[vs].sub_num){
             if(!valued){
                 MiniVal cv = mini_num(u256_zero());
                 cv.cap = vc;
@@ -16310,6 +16344,7 @@ static MiniVal mini_arg_one(Assembler *asmb, char *t, int a, int *out_i, int *ok
             if(d == 0 && (t[q] == ',' || !t[q])){ one = 1; ve = a + vn; l = sub_item(asmb, vs, t, &ve); }
         }
         if(l){
+            l = mini_list_text(asmb, l);
             size_t ll = strlen(l);
             char *w = mini_alloc(ll + 3);
             w[0] = '['; memcpy(w + 1, l, ll); w[ll + 1] = ']'; w[ll + 2] = 0;
@@ -16354,15 +16389,46 @@ static MiniVal mini_arg_one(Assembler *asmb, char *t, int a, int *out_i, int *ok
     return rv;
 }
 
-/* `.call 名前(引数, ...)` を実行し、生まれたワード列を積む。引数は呼び出し側の
-   パターン式なので、ここでパターン変数が解決されてから関数へ渡る。
-   戻り値が文字列なら、そのテキスト（NUL の手前まで）を malloc して *rettxt に置く
-   （`.textmode` で -V に出すため。文字列でなければ NULL。axx.py の mini_call() の
-   call_text と同じ）。 */
-static int mini_call_binary(Assembler *asmb, const char *s, int idx_in, IntVec *objl,
-                            char **rettxt){
-    volatile int idx = idx_in;
-    *rettxt = NULL;
+/* 引数か配列の要素の `.call g(...)`: g の返り値。`.emit` のワードがあれば、返り値も続けた配列。
+   axx.py の _mini_arg_call() と同じ。 */
+static MiniVal mini_arg_call(Assembler *asmb, const char *t, int a, int *out_i, int *ok,
+                             const char *name, int quiet){
+    IntVec w;
+    MiniVal ret;
+    int has;
+    iv_init(&w);
+    *out_i = (int)strlen(t);
+    *ok = mini_run_call(asmb, t, a, &w, &ret, &has, &a);
+    if(*ok){
+        a = axx_skipspc(t, a);
+        if(t[a] && t[a] != ','){
+            if(!quiet)
+                axx_diagf(1, 0, " error - '.call %s': unexpected text after a '.call' in the argument list.\n", name);
+            *ok = 0;
+            if(has) mini_val_free(&ret);
+        }
+    }
+    if(!*ok){ free(w.data); return mini_num(u256_zero()); }
+    *out_i = a;
+    if(!w.len && has){ free(w.data); return ret; }
+    MiniVal v = mini_arr_new();
+    for(int i = 0; i < w.len; i++) mini_arr_push(&v, mini_num(w.data[i]));
+    if(has && ret.is_arr){
+        for(int i = 0; i < ret.n; i++) mini_arr_push(&v, ret.items[i]);
+        ret.n = 0;
+        mini_val_free(&ret);
+    } else if(has) mini_arr_push(&v, ret);
+    free(w.data);
+    return v;
+}
+
+/* s[idx_in] からの `.call 名前(引数, ...)` を実行する。`.emit` のワードを words に積み、返り値があれば *has を
+   立てて *ret に置く。*out_i は次の位置。誤りなら 0 を返す。引数は呼び出し側のパターン式なので、ここで
+   パターン変数が解決されてから関数へ渡る。axx.py の _mini_run() と同じ。 */
+static int mini_run_call(Assembler *asmb, const char *s, int idx_in, IntVec *words, MiniVal *ret, int *has, int *out_i){
+    volatile int idx = idx_in, done = 0;
+    *has = 0;
+    *out_i = expr_slen(s);
     AsmState *st = &asmb->st;
     int slen = expr_slen(s);
     int quiet = st->pass1_size_mode;
@@ -16374,7 +16440,7 @@ static int mini_call_binary(Assembler *asmb, const char *s, int idx_in, IntVec *
     int namelen = j - idx;
     if(namelen <= 0){
         if(!quiet) axx_diagf(1, 0, " error - '.call' needs 'name(argument, ...)'.\n");
-        return slen;
+        return 0;
     }
     char namestack[512];
     char *name = namestack;
@@ -16389,7 +16455,7 @@ static int mini_call_binary(Assembler *asmb, const char *s, int idx_in, IntVec *
     if(idx >= slen || s[idx] != '('){
         if(!quiet) axx_diagf(1, 0, " error - '.call' needs 'name(argument, ...)'.\n");
         free(name_heap);
-        return slen;
+        return 0;
     }
     int depth = 0, k = idx;
     while(k < slen){
@@ -16401,13 +16467,14 @@ static int mini_call_binary(Assembler *asmb, const char *s, int idx_in, IntVec *
     if(depth != 0 || k >= slen){
         if(!quiet) axx_diagf(1, 0, " error - '.call %s': unbalanced parentheses.\n", name);
         free(name_heap);
-        return slen;
+        return 0;
     }
     int arglen = k - idx - 1;
     char *argtext = mini_alloc((size_t)arglen + 2);
     memcpy(argtext, s + idx + 1, (size_t)arglen);
     argtext[arglen] = 0;
     idx = k + 1;
+    *out_i = idx;
 
     MiniFunc *f = mfv_find(&st->funcs, name);
     if(!f){
@@ -16416,7 +16483,7 @@ static int mini_call_binary(Assembler *asmb, const char *s, int idx_in, IntVec *
                        "'.func %s(...) ... .endfunc').\n", name, name);
         free(argtext);
         free(name_heap);
-        return idx;
+        return 0;
     }
 
     MiniVal *args = NULL;
@@ -16452,7 +16519,7 @@ static int mini_call_binary(Assembler *asmb, const char *s, int idx_in, IntVec *
             free(args);
             free(argtext);
             free(name_heap);
-            return idx;
+            return 0;
         }
         a = io;
         if(nargs >= cargs){
@@ -16478,19 +16545,9 @@ static int mini_call_binary(Assembler *asmb, const char *s, int idx_in, IntVec *
     r.c.jb_active = 1;
     if(setjmp(r.c.jb) == 0){
         mini_call_func(&r, f, args, nargs, (const char *const *)names);
-        for(int i = 0; i < r.out.len; i++) iv_push(objl, r.out.data[i]);
-        if(r.has_ret){
-            /* 配列は要素ごとに、文字列は 1 バイト 1 ワードで出す。 */
-            mini_flat(&r.retval, objl, -1);
-            if(r.retval.is_str){
-                int tn = 0;
-                while(tn < r.retval.slen && r.retval.str[tn]) tn++;
-                *rettxt = malloc((size_t)tn + 1);
-                if(!*rettxt){ perror("malloc"); exit(1); }
-                if(tn) memcpy(*rettxt, r.retval.str, (size_t)tn);
-                (*rettxt)[tn] = 0;
-            }
-        }
+        for(int i = 0; i < r.out.len; i++) iv_push(words, r.out.data[i]);
+        if(r.has_ret){ *ret = r.retval; *has = 1; r.has_ret = 0; }
+        done = 1;
     } else {
         if(!quiet) axx_diagf(1, 0, " error - %s\n", r.c.err ? r.c.err : "?");
     }
@@ -16503,6 +16560,30 @@ static int mini_call_binary(Assembler *asmb, const char *s, int idx_in, IntVec *
     for(int i = 0; i < nargs; i++) mini_val_free(&args[i]);
     free(args);
     free(name_heap);
+    return done;
+}
+
+
+/* 出力欄の `.call`: 生まれたワード列（.emit のワードの後ろに返り値）を objl に積み、次の位置を返す。
+   戻り値が文字列なら、そのテキスト（NUL の手前まで）を malloc して *rettxt に置く
+   （`.textmode` で -V に出すため。文字列でなければ NULL。axx.py の mini_call() の
+   call_text と同じ）。 */
+static int mini_call_binary(Assembler *asmb, const char *s, int idx, IntVec *objl, char **rettxt){
+    MiniVal ret;
+    int has;
+    *rettxt = NULL;
+    if(!mini_run_call(asmb, s, idx, objl, &ret, &has, &idx) || !has) return idx;
+    /* 配列は要素ごとに、文字列は 1 バイト 1 ワードで出す。 */
+    mini_flat(&ret, objl, -1);
+    if(ret.is_str){
+        int tn = 0;
+        while(tn < ret.slen && ret.str[tn]) tn++;
+        *rettxt = malloc((size_t)tn + 1);
+        if(!*rettxt){ perror("malloc"); exit(1); }
+        if(tn) memcpy(*rettxt, ret.str, (size_t)tn);
+        (*rettxt)[tn] = 0;
+    }
+    mini_val_free(&ret);
     return idx;
 }
 

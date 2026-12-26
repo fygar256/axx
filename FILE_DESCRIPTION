@@ -816,6 +816,11 @@ sublist.axx                         the value list of a `.sub` entry as an
                                     array (manual 3.7.2); with sublist.s
 sublistr.axx                        relocations of references inside such a
                                     list; with sublistr.s under -o
+subcall.axx                         a .call inside such a list or an argument
+                                    of .call (manual 3.7.2 and 3.15); with
+                                    subcall.s
+subcall_err.axx                     its errors, and a list used in an
+                                    expression; with subcall_err.s
 minisymerr.axx                      errors of arguments, arrays and `.sub`
                                     lists; with minisymerr.s
 clrmap_err.axx                      errors of .clear map (kind, variable name,
@@ -1278,6 +1283,8 @@ minisym.s                           for minisym.axx
 minisymerr.s                        for minisymerr.axx
 sublist.s                           for sublist.axx
 sublistr.s                          for sublistr.axx (external and local labels)
+subcall.s                           for subcall.axx
+subcall_err.s                       for subcall_err.axx
 vliwgen_err.s                       for vliwgen.axx and vliwdir_err.axx: a
                                     bundle with no .epic line, !!& without
                                     nest=1, and the declaration errors
