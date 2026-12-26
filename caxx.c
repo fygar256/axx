@@ -1269,7 +1269,7 @@ enum {
     PD_ELF_PCGUESS, PD_ELF_BUILTIN, PD_ELFTYPE_EXTRA, PD_ELF_DIFF, PD_ELFTYPE_ENCODE,
     PD_ELF_RINFO, PD_ELF_UNIT, PD_ELFSECTION_LINK, PD_ELFGROUP, PD_ELFCFI, PD_ELFCFI_INIT,
     PD_ELFCFI_REG, PD_UNORDERED, PD_ELF_RELAX, PD_ELFTYPE_ANCHOR, PD_ELFTYPE_RESOLVE,
-    PD_ELFTYPE_UNALIGNED, PD_AS, PD_VLIW_SLOTS, PD_VLIW_NEST, PD_VLIW_RELOC, PD_ELF
+    PD_ELFTYPE_UNALIGNED, PD_CLRMAP, PD_AS, PD_VLIW_SLOTS, PD_VLIW_NEST, PD_VLIW_RELOC, PD_ELF
 };
 
 /* パターン行がどのディレクティブか（種別の番号）。 */
@@ -1287,7 +1287,7 @@ static int pat_dir_kind_of(const char *n){
         { ".vliw slots", PD_VLIW_SLOTS }, { ".vliw reloc", PD_VLIW_RELOC },
         { ".check", PD_CHECK }, { ".clear check", PD_CLRCHECK },
         { ".reloc", PD_RELOC }, { ".clear reloc", PD_CLRRELOC },
-        { ".map", PD_MAP }, { ".free", PD_FREE },
+        { ".map", PD_MAP }, { ".clear map", PD_CLRMAP }, { ".free", PD_FREE },
         { ".passthru", PD_PASSTHRU }, { ".eol", PD_EOL },
         { ".textmode", PD_TEXTMODE }, { ".enum", PD_ENUM },
         { ".clear enum", PD_CLRENUM }, { ".error", PD_ERRMSG },
@@ -1321,7 +1321,7 @@ static int pat_dir_kind(const PatEntry *e){
 static int pat_is_directive(const PatEntry *e){
     static const char *tbl[] = {
         ".set", ".clear set", ".padding", ".bits", ".symbolc", ".vliw",
-        ".check", ".clear check", ".reloc", ".clear reloc", ".map", ".free",
+        ".check", ".clear check", ".reloc", ".clear reloc", ".map", ".clear map", ".free",
         ".passthru", ".eol", ".textmode", ".enum", ".clear enum", ".error",
         ".elf", ".elftype", ".elf machine", ".elf class", ".elf rela", ".elf data",
         ".elf extern", ".elf dwarf", ".elf header", ".elfsection", ".echo", ".elftype mask",
@@ -1932,7 +1932,8 @@ static int pat_dir_line_invariant(const PatEntry *e){
 
 /* 先頭から何行を事前処理に持ち上げられるかを数える。
    持ち上げた範囲が読んでいる名前を、あとの行の `.set` / `.clear set` /
-   `.free` が書き換えている場合は、順序依存が壊れるので諦める。 */
+   `.free` が書き換えている場合は、順序依存が壊れるので諦める（`.clear map` が
+   あれば名前を調べずに諦める）。 */
 static void pat_hoist_scan(PatVec *v){
     g_hoist_rows = 0;
     g_hoist_bits = g_hoist_padding = g_hoist_symbolc = g_hoist_vliw = 0;
@@ -1981,6 +1982,8 @@ static void pat_hoist_scan(PatVec *v){
             if(!e->f[1][0]){ blocked = 1; break; }
             if(const_setsym_text(e->f[2])) continue;
             wname = e->f[1];
+        } else if(e->dir_kind == PD_CLRMAP){
+            blocked = 1; break;
         } else if(e->dir_kind == PD_CLEARSYM){
             wname = e->f[2][0] ? e->f[2] : e->f[1];
             if(!wname[0]){ blocked = 1; break; }
@@ -2014,7 +2017,7 @@ static void pat_hoist_scan(PatVec *v){
      4. .as — 写し元が別の .as の写し先なら、その .as を先に
    で、各組の中は書かれた順。同じ名前・同じ変数への中身の違う定義
    （.as の写し先に .check .map .enum .reloc も書くのを含む）と、
-   位置の意味しか持たないディレクティブ（.clear set .clear check .clear enum
+   位置の意味しか持たないディレクティブ（.clear set .clear check .clear map .clear enum
    .clear reloc .free）はエラーにする。axx.py の _pat_unordered_plan() と
    同じ規則である。
    ------------------------------------------------------------------------ */
@@ -2309,6 +2312,52 @@ static void pat_vliw_pre_scan(PatVec *v){
     g_vliw_pre_any = 1;
 }
 
+static void pat_set(PatEntry*e,int idx,const char*s);
+
+/* 欄 *dst の後ろに s を足す（最初の項目でなければカンマをはさむ）。 */
+static void clrmap_add(char **dst, const char *s, int first){
+    size_t n = strlen(*dst), m = strlen(s);
+    char *r = realloc(*dst, n + m + 2);
+    if(!r){ perror("realloc"); exit(1); }
+    if(!first) r[n++] = ',';
+    memcpy(r + n, s, m + 1);
+    *dst = r;
+}
+
+/* `.clear map [変数]` の行に、それより前の `.map` が与えた名前を書き込む（読み込みの
+   直後に 1 度）。第 1 欄に消す名前の並び、引数なしなら第 3 欄に変数の並びを入れる。
+   一度消した `.map` は数えない。axx.py の _clear_map_fill() と同じ。 */
+static void pat_clear_map_fill(PatVec *v){
+    StrVec vars; sv_init(&vars);       /* v->data[rows.rows[k]] の `.map` の変数 */
+    PatRowList rows = {0};
+    for(int pi = 0; pi < v->len; pi++){
+        PatEntry *e = &v->data[pi];
+        if(strcmp(e->f[0], ".map") == 0){
+            char *t = unord_trim_dup(e->f[1]);
+            unord_lower(t);
+            sv_push(&vars, t);
+            prl_push(&rows, pi);
+            free(t);
+        } else if(strcmp(e->f[0], ".clear map") == 0){
+            char *t = unord_trim_dup(e->f[2]);
+            unord_lower(t);
+            int nn = 0, nv = 0;
+            char *names = unord_trim_dup(""), *vs = unord_trim_dup("");
+            for(int k = 0; k < rows.n; k++){
+                if(rows.rows[k] < 0 || (t[0] && strcmp(vars.data[k], t) != 0)) continue;
+                clrmap_add(&names, v->data[rows.rows[k]].f[2], nn++ == 0);
+                if(!t[0]) clrmap_add(&vs, vars.data[k], nv++ == 0);
+                rows.rows[k] = -1;
+            }
+            pat_set(e, 1, names);
+            pat_set(e, 3, vs);
+            free(names); free(vs); free(t);
+        }
+    }
+    sv_free(&vars);
+    free(rows.rows);
+}
+
 static void pat_unordered_plan(PatVec *v){
     g_unordered = 0;
     g_dirorder.n = 0;
@@ -2325,7 +2374,7 @@ static void pat_unordered_plan(PatVec *v){
         if(!e->is_dir) continue;
         int k = e->dir_kind;
         if(k == PD_CLEARSYM || k == PD_CLRCHECK || k == PD_CLRENUM
-           || k == PD_CLRRELOC || k == PD_FREE)
+           || k == PD_CLRRELOC || k == PD_CLRMAP || k == PD_FREE)
             axx_diagf(1, 0, " error - %s: cannot be used in an .unordered pattern file "
                             "(pattern line %d); there every definition holds for the "
                             "whole file.\n", e->f[0], pi + 1);
@@ -11052,6 +11101,44 @@ static int dir_clrcheck(Assembler *asmb, PatEntry *e){
     return 1;
 }
 
+static char *pat_trim(char *s);
+static void split_top_commas(const char *text, StrVec *out);
+
+/* `.clear map` の行が消す名前（大文字）を、数値の表 nums と文字列・配列の表から外す。 */
+static void clrmap_names(Assembler *asmb, PatEntry *e, SymMap *nums){
+    StrVec el; sv_init(&el);
+    elem_list_expand(&asmb->st, e->f[1], &el);
+    for(int k = 0; k < el.len; k++){
+        if(!el.data[k][0]) continue;
+        smap_delete(nums, el.data[k]);
+        strsym_delete(&asmb->st, el.data[k]);
+        arrsym_delete(&asmb->st, el.data[k]);
+    }
+    sv_free(&el);
+}
+
+/* `.clear map` — `.map` が与えた名前の値と、変数の制限を外す（引数なしですべての `.map`）。 */
+static int dir_clrmap(Assembler *asmb, PatEntry *e){
+    if(!e || strcmp(e->f[0], ".clear map") != 0) return 0;
+    if(e->f[2][0]){
+        int idx = dir_var_slot(e->f[2]);
+        if(idx < 0)
+            axx_diagf(1, 0, " error - .clear map: variable should be a lower case name ('%s').\n",
+                       e->f[2]);
+        else chk_install(&asmb->st.check_constraints[idx], NULL);
+    } else if(e->f[3][0]){
+        StrVec vs; sv_init(&vs);
+        split_top_commas(e->f[3], &vs);
+        for(int k = 0; k < vs.len; k++){
+            int idx = dir_var_slot(vs.data[k]);
+            if(idx >= 0) chk_install(&asmb->st.check_constraints[idx], NULL);
+        }
+        sv_free(&vs);
+    }
+    clrmap_names(asmb, e, &asmb->st.symbols);
+    return 1;
+}
+
 /* `.free` の 1 名前ぶん。シンボル・サブ表・`.check` の候補、そして変数名と
    して読めるならその `.check` / `.enum` / `.reloc` をすべて外す。 */
 static void free_one_name(Assembler *asmb, const char *name){
@@ -11095,7 +11182,6 @@ static void free_one_name(Assembler *asmb, const char *name){
     }
 }
 
-static char *pat_trim(char *s);
 static char *map_subst_index(const char *expr, const char *var, int i);
 
 /* トップレベルのカンマだけで割る。括弧の中では割らない。 */
@@ -16399,10 +16485,10 @@ static int g_directive(GLine *g, const char *t){
         }
     }
     else if(IS(".clear")){
-        static const char *const kinds[] = { "set", "check", "enum", "reloc" };
+        static const char *const kinds[] = { "set", "check", "map", "enum", "reloc" };
         int k = 0;
-        while(k < 4 && !(strlen(kinds[k]) == w && strncasecmp(r, kinds[k], w) == 0)) k++;
-        if(k == 4) gl_err(g, ".clear: write set, check, enum or reloc, and a name (none for all).", "", "");
+        while(k < 5 && !(strlen(kinds[k]) == w && strncasecmp(r, kinds[k], w) == 0)) k++;
+        if(k == 5) gl_err(g, ".clear: write set, check, map, enum or reloc, and a name (none for all).", "", "");
         else {
             GBuf b = { NULL, 0, 0 };
             gb_str(&b, ".clear "); gb_str(&b, kinds[k]);
@@ -16888,6 +16974,7 @@ static void readpat(Assembler *asmb, const char *fn){
             if(nonblank && strcmp(kw1,".PASSTHRU")!=0 && strcmp(kw1,".EOL")!=0
                         && strcmp(kw1,".TEXTMODE")!=0 && strcmp(kw1,".UNORDERED")!=0
                         && strcmp(kw1,".CLEAR SET")!=0 && strcmp(kw1,".CLEAR CHECK")!=0
+                        && strcmp(kw1,".CLEAR MAP")!=0
                         && strcmp(kw1,".CLEAR RELOC")!=0 && strcmp(kw1,".CLEAR ENUM")!=0){
                 { size_t _fl = strlen(fields[0]);
                   size_t _rsz = _fl * 4 + 8;
@@ -21808,7 +21895,8 @@ static void vliw_pre_dyn(Assembler *asmb){
     for(int r = 0; r < st->pat.len; r++){
         PatEntry *e = &st->pat.data[r];
         if(!e->is_dir) continue;
-        if(!(e->vliw_pre || e->dir_kind == PD_SETSYM || e->dir_kind == PD_CLEARSYM || e->dir_kind == PD_FREE)) continue;
+        if(!(e->vliw_pre || e->dir_kind == PD_SETSYM || e->dir_kind == PD_CLEARSYM
+             || e->dir_kind == PD_CLRMAP || e->dir_kind == PD_FREE)) continue;
         vars_clear_all(st);
         pat_dir_exec(asmb, e);
     }
@@ -22106,6 +22194,7 @@ static int pat_dir_exec(Assembler *asmb, PatEntry *i){
     case PD_RELOC:    _dir_done = dir_reloc(asmb,i);        break;
     case PD_CLRRELOC: _dir_done = dir_clrreloc(asmb,i);     break;
     case PD_MAP:      _dir_done = dir_map(asmb,i);          break;
+    case PD_CLRMAP:   _dir_done = dir_clrmap(asmb,i);       break;
     case PD_FREE:     _dir_done = dir_free(asmb,i);         break;
     case PD_PASSTHRU: _dir_done = dir_passthru(asmb,i);     break;
     case PD_EOL:      _dir_done = dir_eol(asmb,i);          break;
@@ -28499,6 +28588,10 @@ static void setpatsymbols(Assembler *asmb){
             }
             continue;
         }
+        if(strcmp(e->f[0],".clear map")==0){
+            clrmap_names(asmb, e, &fresh);
+            continue;
+        }
         if(strcmp(e->f[0],".map")==0){
             if(g_unordered) continue;
             smap_clear(&asmb->st.symbols);
@@ -28966,6 +29059,7 @@ int main(int argc, char *argv[]){
     }
 
     readpat(asmb,patternfile);
+    pat_clear_map_fill(&st->pat);
     epic_names_clear();
     /* `#>名前` の先読みが読む名前（axx.py の _la_scan_names()） */
     for(int pi = 0; pi < st->pat.len; pi++)

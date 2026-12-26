@@ -327,12 +327,12 @@ create vs-vstops VLIW-SET-MAX cells allot  create vs-vnum VLIW-SET-MAX cells all
   vs-vstops vliw-stops-a vn move  vs-vnum vliw-num-a vn move  vs-vlow @ vliw-lowfirst !
   vs-vgeo vgeo VGSZ move ;
 \ 定数でない VLIW の宣言 (axx.py の Assembler._vliw_pre() の pat_vliwdyn): シンボルを変える宣言
-\ (.set・.clear set・.free) と VLIW の宣言をファイルの順に処理し、VLIW の状態だけを残す
+\ (.set・.clear set・.clear map・.free) と VLIW の宣言をファイルの順に処理し、VLIW の状態だけを残す
 : vliw-pre-dyn-impl ( -- )
   snap-take
   nrows @ 0 ?do
     i risdir @ if
-      i rvpre + c@  i rkind @ dup 1 = over 2 = or swap 12 = or  or if vars-reset i 0 exec-dir then
+      i rvpre + c@  i rkind @ dup 1 = over 2 = or over 33 = or swap 12 = or  or if vars-reset i 0 exec-dir then
     then
   loop
   vstate-save  snap-restore  vstate-load
@@ -348,7 +348,7 @@ variable nsym-dirty  true nsym-dirty !
   dup rkind @ dir-modifies? if
     best-row @ 0>= snap-live @ 0= and if snap-take then
   then
-  dup rkind @ dup 1 = over 2 = or over 11 = or swap 12 = or if true nsym-dirty ! then
+  dup rkind @ dup 1 = over 2 = or over 11 = or over 33 = or swap 12 = or if true nsym-dirty ! then
   vars-reset
   0 exec-dir ;
 

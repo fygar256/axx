@@ -125,6 +125,7 @@ attribute    = name '=' value | name                 ; no blanks around `=`
 | `.check variable = name,...` | limits the symbols the variable matches | 3.7 |
 | `.clear check [variable]` | takes it back | 3.7 |
 | `.map variable = name,... [=> expr]` | symbol values and `.check` in one line (the variable is 0, 1, 2 ... in the expression) | 3.7.3 |
+| `.clear map [variable]` | removes the values of the names `.map` gave and the limit on the variable | 3.7.3 |
 | `.enum variable = name,... => expr` | the list of `!E`; the OR of the expression of each item | 3.7.1 |
 | `.clear enum [variable]` | takes it back | 3.7.1 |
 | `.as variable,... = variable` | copies the settings of the right variable to the left ones | 3.7.12 |

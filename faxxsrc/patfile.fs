@@ -174,6 +174,7 @@ variable nrows
   2dup s" .reloc" str=cs if 2drop 9 exit then
   2dup s" .clear reloc" str=cs if 2drop 10 exit then
   2dup s" .map" str=cs if 2drop 11 exit then
+  2dup s" .clear map" str=cs if 2drop 33 exit then
   2dup s" .free" str=cs if 2drop 12 exit then
   2dup s" .passthru" str=cs if 2drop 13 exit then
   2dup s" .eol" str=cs if 2drop 14 exit then

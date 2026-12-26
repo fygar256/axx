@@ -654,6 +654,7 @@ variable iv-prev-pc
 
 : prep-pattern ( -- ok )
   o-pat-a @ o-pat-u @ read-pattern
+  clrmap-fill-all
   la-scan
   build-pat-index
   unordered-plan

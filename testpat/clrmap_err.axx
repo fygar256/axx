@@ -1,0 +1,9 @@
+// clrmap_err.axx -- .clear map の誤り（種類の綴り、変数名でない対象、.unordered の中）。clrmap.s で組む。
+.unordered
+.map r = A,B
+.clear map r
+.clear map
+.clear map 1
+.clear map r,s
+.clear maps r
+MOV r :: r

@@ -205,8 +205,8 @@ variable gr-a  variable gr-u                      \ その後ろ
   va k + 2 + vu k - 2 - trim g-expr gf ;
 : g-clear ( -- )
   gr g-word1 { ha hu ra ru }
-  ha hu slower s" set check enum reloc" word-in?  hu 0> and 0= if
-    s" .clear: write set, check, enum or reloc, and a name (none for all)." g-err exit
+  ha hu slower s" set check map enum reloc" word-in?  hu 0> and 0= if
+    s" .clear: write set, check, map, enum or reloc, and a name (none for all)." g-err exit
   then
   s" .clear " ha hu slower sconcat gf
   ru if 0 0 gf ra ru gf then ;

@@ -72,15 +72,15 @@ above.
 All three are intended to produce **byte-identical output** for the same input.
 The bundled pattern files, test sources and the `test1` script exist to check
 exactly that for Paxx and Caxx: `test1` assembles all two hundred and
-seventy-two bundled pattern/source pairs with both and `cmp`s the results, four
-hundred and two runs on each side. Besides the `-b` images it compares the translated
+seventy-five bundled pattern/source pairs with both and `cmp`s the results, four
+hundred and five runs on each side. Besides the `-b` images it compares the translated
 text of `-V` (the `.textmode` pairs, `exprmiss.axx`, `regress.axx`), the `.echo`
 lines written to standard error (`echo.axx`, `ministr.axx`), the diagnostics of
 the `_err.s` files and of the regression tests, the ELF objects of the
 relocation tests and the `--elfdesc` output. The sixteen core pairs are run
 under `-o`, `-m 3 -f 32 -o`, `-g -o`, `-v` and `-V` as well, so the ELF32 and
 ELF64 objects, the DWARF, the listing and the text output are compared too, for
-four hundred and forty-three comparisons in all. Appendix B lists them.
+four hundred and forty-six comparisons in all. Appendix B lists them.
 
 Faxx is not run by `test1`. Where this manual says "both implementations" it
 means Paxx and Caxx, the pair `test1` checks; Faxx follows the same rules,
@@ -714,7 +714,8 @@ LD A,!n :: 0x3e,n
 **Variable names.** A variable is written `x` above, but a name may be longer:
 it starts with a lowercase letter and continues over lowercase letters, digits
 and `_`, so `abcdef`, `var1` and `var_2` are all variable names. The same names
-are used by `.check`, `.enum`, `.clear check`, `.clear enum`, `.map`, `.free` and `.as`.
+are used by `.check`, `.enum`, `.clear check`, `.clear enum`, `.map`, `.clear map`,
+`.free` and `.as`.
 
 ```
 .check reg = BC,DE,HL,SP
@@ -1589,6 +1590,30 @@ gives 0, 101 and 7 — the variable still stands for the position.
 Only commas outside brackets separate the items, so an expression that contains
 one of its own is a single item: `.map x = R0,R1,R2 => *(#W,x)` stays one
 expression, and the names get successive bytes of `W`.
+
+**Taking it back.** `.clear map x` removes, in one line, the values of the names
+that the `.map x` lines above it gave, and the restriction on `x`:
+
+```
+.map x = R0,R1,R2 => 1<<x
+.clear map x
+```
+
+The second line is equivalent to:
+
+```
+.clear set R0
+.clear set R1
+.clear set R2
+.clear check x
+```
+
+When `x` has more than one `.map`, the names of all of them go (those an earlier
+`.clear map` removed are not counted). A name has one value for the whole pattern
+file, so if the `.map` of another variable lists the same name, it loses its value
+there too. `.clear map` with no argument takes back every `.map`, and leaves names
+defined only with `.set` and variables that only have a `.check`. Like `.clear set`
+it is positional, and it cannot be used in an `.unordered` file (error).
 
 Register files, bit masks and other tables whose names *are* the numbering are
 the common case, and writing the `.set` lines out by hand makes it easy for
@@ -4497,7 +4522,7 @@ themselves. The declaration itself may go anywhere (an included file counts too)
   `.epic` lines are entries of a table, so any number of different ones may be
   written. Each number of a `format=` declarations (section 4.1) is a separate
   definition.
-- `.clear set`, `.clear check`, `.clear enum`, `.clear reloc` and `.free`, which only mean
+- `.clear set`, `.clear check`, `.clear map`, `.clear enum`, `.clear reloc` and `.free`, which only mean
   "from here on", cannot be used (error).
 - The ELF description (`.elf*`) can be written as many times as before.
 
@@ -4605,7 +4630,7 @@ a line and skips them while matching. When every field is a constant
 word; a quoted NOP; a function name; the template expression of `.epic` and
 the position of `reloc=` can be anything) they are processed once. When a field is not constant (a
 `.set` name, `#name`, for one), they are processed in file order together
-with `.set`, `.clear set` and `.free`, evaluated with the symbols' values at
+with `.set`, `.clear set`, `.clear map` and `.free`, evaluated with the symbols' values at
 their position (again for every line). An `.unordered` file follows section
 3.19.
 
@@ -7297,6 +7322,8 @@ The x86_64 pattern file is also maintained separately at
 | **manyvars.axx** | 27 KB | 128 | **manyvars.s** | 2048 lowercase variables, the limit (section 3.3); test only |
 | **gram.axx** | 1.2 KB | 18 | **gram.s** | The spellings the pattern-file grammar allows (comments, blanks, each directive such as `.set`, captures; [GRAMMAR_en.md](GRAMMAR_en.md)); test only |
 | **gramerr.axx** | 1.1 KB | 39 | **gram.s** | Diagnostics of grammar errors and of the old notation, with file name and line number; test only |
+| **clrmap.axx** | 1.2 KB | 15 | **clrmap.s**, **clrmap_err.s** | `.clear map` (section 3.7.3); `clrmap_err.s` has the lines that must not match once the names are gone; test only |
+| **clrmap_err.axx** | 235 B | 1 | **clrmap.s** | Errors of `.clear map` (the kind misspelt, not a variable name, inside `.unordered`); test only |
 | **vliwsub.axx** | 863 B | 3 | **vliwsub.s**, **vliwsub_err.s** | Nested bundles `!!&` with `nest=` and a function that emits the word (section 4.4); test only |
 | **vliwsubn.axx** | 716 B | 3 | **vliwsub.s** | `vliwsub.axx` without the function (the word emitted as bytes); test only |
 | **vliwrelocr.axx** | 1.3 KB | 3 | **vliwrelocr.s** | Relocations in a fixed bundle that a `.epic` order reorders, with a two-slot instruction (sections 4.2 and 4.7); test only |
@@ -7525,7 +7552,7 @@ The sixteen core pairs (`4004` `z80` `6502` `6800` `6809` `8080` `8048` `8051`
 `68000` `vliw` `epicsketch` `x86_64` `x86_64m` `bf` `8080toz80` `aarch64`) are run
 under `-o` (the ELF of the pattern's machine; x86-64 ELF64 when it has no `.elf machine=`), `-m 3 -f 32 -o` (ELF32), `-g -o` (with DWARF), `-v` (the
 listing) and `-V` (the text output) as well, to exercise the paths `-b` alone
-never compares, for four hundred and forty-three comparisons in all.
+never compares, for four hundred and forty-six comparisons in all.
 
 When comparing under `-g`, run both implementations in the same directory: DWARF
 records the working directory in `DW_AT_comp_dir`, so running them in different
@@ -7562,8 +7589,8 @@ reflects where the work has gone, not the limit of what axx can describe.
 | `format_of_exp_imp_file` | Export/import file format |
 | `axx.1.gz` | Man page |
 
-`test1` assembles all two hundred and seventy-two bundled pattern/source pairs
-with Paxx and Caxx and compares the results, four hundred and forty-three comparisons
+`test1` assembles all two hundred and seventy-five bundled pattern/source pairs
+with Paxx and Caxx and compares the results, four hundred and forty-six comparisons
 in all (Appendix B lists what each pair compares).
 
 ### C.2 External

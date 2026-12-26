@@ -92,6 +92,73 @@ lazy-sb ms-b
   then
   r 0 true map-apply ;
 
+\ ---- .clear map ----
+\ `.clear map [変数]` の行に、それより前の .map が与えた名前を書き込む (読み込みの直後に 1 度)。第 1 欄に消す
+\ 名前の並び、引数なしなら第 3 欄に変数の並び。一度消した .map は数えない (axx.py の _clear_map_fill())
+2 lazy-om clm-maps                        \ 変数 -> 名前の並び [a][u]
+variable clm-na  variable clm-nu  variable clm-va  variable clm-vu
+: rf! ( a u r k -- ) swap row swap 2* cells + s! ;
+: clm-join ( a1 u1 a2 u2 -- a u ) { xa xu ya yu }     \ カンマでつなぐ
+  xa xu s" ," sconcat ya yu sconcat ;
+: clm-note ( r -- ) { r }
+  r 1 rf trim slower { va vu }
+  va vu clm-maps om-find { sl }
+  sl 0<> if
+    sl s@ r 2 rf clm-join hdup sl s! exit
+  then
+  r 2 rf hdup va vu hdup clm-maps om-put s! ;
+: clm-one ( va vu r -- ) { va vu r }
+  va vu clm-maps om-find { sl }
+  sl 0= if exit then
+  sl s@ r 1 rf!
+  va vu clm-maps om-del ;
+: clm-all ( r -- ) { r }
+  0 clm-nu !  0 clm-vu !  0 clm-na !  0 clm-va !
+  false { any }
+  clm-maps om-used 0 ?do
+    i clm-maps om-live? if
+      any if
+        clm-na @ clm-nu @ i clm-maps om-val s@ clm-join clm-nu ! clm-na !
+        clm-va @ clm-vu @ i clm-maps om-key clm-join clm-vu ! clm-va !
+      else
+        i clm-maps om-val s@ clm-nu ! clm-na !
+        i clm-maps om-key sdup clm-vu ! clm-va !
+      then
+      true to any
+    then
+  loop
+  clm-na @ clm-nu @ hdup r 1 rf!
+  clm-va @ clm-vu @ hdup r 3 rf!
+  clm-maps om-clear ;
+: clrmap-fill-all ( -- )
+  nrows @ 0 ?do
+    i risdir @ if
+      i rkind @ 11 = if i clm-note then
+      i rkind @ 33 = if
+        i 2 rf trim nip 0> if i 2 rf trim slower i clm-one else i clm-all then
+      then
+    then
+  loop ;
+\ 名前の値を消す
+: clrmap-syms ( row -- )
+  1 rf elem-list-expand { l }
+  l lst-n 0 ?do
+    l i lst-item item-str { ka ku }
+    ku 0> if ka ku sym-target @ om-del  ka ku ssym-del  ka ku asym-del then
+  loop ;
+\ 変数の制限を外す
+: clrmap-vars ( row -- ) { r }
+  r 2 rf trim nip 0> if
+    r 2 rf trim dir-var if chk-del2 exit then
+    mb-reset s"  error - .clear map: variable should be a lower case name ('" mb+ r 2 rf trim mb+ s" ')." mb+ mb-get diag-e
+    exit
+  then
+  r 3 rf nip 0= if exit then
+  r 3 rf split-commas { l }
+  l lst-n 0 ?do
+    l i lst-item item-str dir-var if chk-del2 then
+  loop ;
+
 : exec-free ( row -- ) { r }
   r 2 rf nip if r 2 rf else r 1 rf then { la lu }
   la lu trim nip 0= if s"  error - .free: needs '.free <name,name,...>'." diag-e exit then
@@ -237,6 +304,7 @@ lazy-sb ms-b
     9 of mode 0= if r dir-reloc then endof
     10 of mode 0= if r dir-clrreloc then endof
     11 of mode 0= if r exec-map else r numsyms false map-apply then endof
+    33 of mode 0= if r clrmap-vars then r clrmap-syms endof
     12 of r exec-free endof
     13 of mode 0= if r exec-passthru then endof
     14 of mode 0= if r exec-eol then endof

@@ -803,6 +803,11 @@ gram.axx                            the spellings the pattern-file grammar allow
                                     captures); with gram.s
 gramerr.axx                         diagnostics of grammar errors and of the
                                     old notation; with gram.s
+clrmap.axx                          .clear map (manual 3.7.3): takes back the
+                                    values and the check a .map gave; with
+                                    clrmap.s and clrmap_err.s
+clrmap_err.axx                      errors of .clear map (kind, variable name,
+                                    inside .unordered); with clrmap.s
 elftnum_err.axx                     spellings of a relocation type number:
                                     out of range or not a number (manual
                                     3.7.7); with elfattr_err.s
@@ -1255,6 +1260,8 @@ vliwattr_err.s                      for vliwattr_err.axx and vliwval_err.axx
 manyvars.s                          for manyvars.axx: every one of its 128 lines
 gram.s                              for gram.axx (one line per pattern row) and
                                     gramerr.axx
+clrmap.s                            for clrmap.axx and clrmap_err.axx
+clrmap_err.s                        for clrmap.axx: lines that must not match
 vliwgen_err.s                       for vliwgen.axx and vliwdir_err.axx: a
                                     bundle with no .epic line, !!& without
                                     nest=1, and the declaration errors

@@ -1,0 +1,40 @@
+// clrmap.axx -- .clear map（マニュアル 3.7.3）。.map が与えた名前の値と変数の制限を一度に外す。clrmap.s を -b で、
+// 通ってはいけない行の clrmap_err.s も組む。
+.bits 8 little
+.set K = 0x50
+.set BANK = ["D0","D1"]
+.map r = A,B,C => 1<<r
+.map s = B,C,D => s+0x10
+.map t = BANK => t+0x20
+ONE r        :: 0x01,r
+TWO s        :: 0x02,s
+// r の .map だけ外す。r は B と C の値も消す（s の制限は残る）
+.clear map r
+.map r = X,Y,"" => r+0x30
+THREE r      :: 0x03,r
+FOUR s       :: 0x04,s
+// 同じ変数の .map を 2 つ書いたあと、両方の名前が消える。大文字の変数名も同じ
+.map r = Z => 0x40
+.CLEAR MAP R
+.set A = 0x51
+FIVE r       :: 0x05,r
+SIX          :: 0x06,#A
+SIXB         :: 0x06,#B
+// 配列で書いた名前
+SEVEN t      :: 0x07,t
+.clear map t
+EIGHT t      :: 0x08,t
+// .map の無い変数は .clear check と同じ。.set の名前は残る
+.check u = K
+.clear map u
+NINE u       :: 0x09,u
+// 引数なしは残りの .map をすべて外す。.check だけの変数と .set の名前は残る
+.map v = E,F => 9,7
+.check w = A
+TEN v        :: 0x0a,v
+.clear map
+ELEVEN v     :: 0x0b,v
+TWELVE w     :: 0x0c,w
+THIRTEEN s   :: 0x0d,s
+.clear map
+FOURTEEN w   :: 0x0e,w

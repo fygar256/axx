@@ -6,7 +6,7 @@ decimal
 : is-first-kind? ( kind -- f )          \ .unordered .symbolc .bits .padding .vliw .passthru .eol .textmode
   dup 20 = over 5 = or over 4 = or over 3 = or over 6 = or over 13 = or over 14 = or
   over 23 = or over 24 = or over 31 = or over 32 = or swap 15 = or ;
-: is-banned-kind? ( kind -- f ) dup 2 = over 8 = or over 17 = or over 10 = or swap 12 = or ;
+: is-banned-kind? ( kind -- f ) dup 2 = over 8 = or over 17 = or over 10 = or over 33 = or swap 12 = or ;
 : kind-name ( kind -- a u )
   case
     1 of s" .set" endof   2 of s" .clear set" endof  3 of s" .padding" endof  4 of s" .bits" endof
@@ -16,6 +16,7 @@ decimal
     17 of s" .clear enum" endof 18 of s" .error" endof    19 of s" .echo" endof    20 of s" .unordered" endof
     21 of s" .epic" endof     22 of s" .as" endof
     23 of s" .vliw slots" endof  24 of s" .vliw nest=1" endof
+    33 of s" .clear map" endof
     31 of s" .vliw nest=2" endof  32 of s" .vliw reloc" endof
     drop s" " 0
   endcase ;
@@ -297,7 +298,7 @@ variable u-depmiss
 
 \ ---- パターンファイルのシンボルの先読み ----
 : pat-sym-row ( r -- ) dup rkind @ { k }
-  k 1 = k 2 = or k 12 = or k 4 = or  k 11 = unordered-on @ 0= and or if ar-mark swap 1 exec-dir ar-release else drop then ;
+  k 1 = k 2 = or k 33 = or k 12 = or k 4 = or  k 11 = unordered-on @ 0= and or if ar-mark swap 1 exec-dir ar-release else drop then ;
 : set-pat-symbols ( -- )
   numsyms om-clear  strsyms om-clear  arrsyms om-clear  1 arrgen +!
   numsyms sym-target !

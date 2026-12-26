@@ -413,7 +413,7 @@ slot.
 - The VLIW declarations (`.vliw` and `.epic`) apply to the whole pattern file wherever they are written
   (axx processes them in file order before assembling a line and skips them
   while matching; when a field is not constant, a `.set` name for one, they
-  are processed in file order with `.set`, `.clear set` and `.free` and
+  are processed in file order with `.set`, `.clear set`, `.clear map` and `.free` and
   evaluated with the symbols' values at their position). A
   `.check` that narrows the sub-instruction variables goes after the ordinary
   instruction lines (`.check` applies by position).

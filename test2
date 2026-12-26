@@ -398,6 +398,10 @@ caxx $TP/manyvars.axx $TS/manyvars.s -b b400
 # パターンファイルの文法（書き方の幅、誤りと旧記法の診断）。
 caxx $TP/gram.axx $TS/gram.s -b b401
 caxx $TP/gramerr.axx $TS/gram.s -b b402 2> b402e
+# .clear map（.map の取り消し）。
+caxx $TP/clrmap.axx $TS/clrmap.s -b b403
+caxx $TP/clrmap.axx $TS/clrmap_err.s -b b404 2> b404e
+caxx $TP/clrmap_err.axx $TS/clrmap.s -b b405 2> b405e
 
 # 中核 16 組を他のオプションでも突き合わせる。-b だけでは ELF 出力・DWARF・
 # リスティング・テキスト出力の経路が一度も比較されない。
@@ -819,6 +823,9 @@ faxx $TP/vliwval_err.axx $TS/vliwattr_err.s -b a399 2> a399e
 faxx $TP/manyvars.axx $TS/manyvars.s -b a400
 faxx $TP/gram.axx $TS/gram.s -b a401
 faxx $TP/gramerr.axx $TS/gram.s -b a402 2> a402e
+faxx $TP/clrmap.axx $TS/clrmap.s -b a403
+faxx $TP/clrmap.axx $TS/clrmap_err.s -b a404 2> a404e
+faxx $TP/clrmap_err.axx $TS/clrmap.s -b a405 2> a405e
 
 faxx $P/4004.axx $S/4004.s -o a31
 faxx $P/z80.axx $S/z80.s -o a32
@@ -1196,6 +1203,9 @@ check a399e b399e
 check a400 b400
 check a401 b401
 check a402e b402e
+check a403 b403
+check a404e b404e
+check a405e b405e
 
 if [ $FAIL -eq 0 ]; then
     echo "test all passed"

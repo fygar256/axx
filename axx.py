@@ -393,7 +393,7 @@ def _pat_hoist_scan(pat, isdir):
     """先頭から何行を事前処理に持ち上げられるか。返り値は (行数, 設定される欄の名前)。
 
     持ち上げた範囲が読む名前を後の `.set` / `.clear set` / `.free` が
-    書き換えるなら、順序が壊れるので持ち上げない。
+    書き換えるなら、順序が壊れるので持ち上げない（`.clear map` があれば名前を調べずに持ち上げない）。
     """
     h = 0
     fields = set()
@@ -423,6 +423,8 @@ def _pat_hoist_scan(pat, isdir):
             if _CONST_SETSYM_RE.match(i[2]):
                 continue
             w = i[1]
+        elif nm == '.clear map':
+            return 0, fields
         elif nm in ('.clear set', '.free'):
             w = i[2] if i[2] else i[1]
             if not w:
@@ -507,8 +509,30 @@ def _vliw_pre_rows(pat, isdir):
     return rows, dyn
 
 
+def _clear_map_fill(pat):
+    """`.clear map [変数]` の行に、それより前の `.map` が与えた名前を書き込む（読み込みの直後に 1 度）。
+
+    第 1 欄に消す名前の並び、引数なしなら第 3 欄に変数の並びを入れる。一度消した `.map` は数えない。
+    caxx.c の pat_clear_map_fill() と同じ。
+    """
+    maps = {}
+    for i in pat:
+        if not i:
+            continue
+        if i[0] == '.map':
+            maps.setdefault(i[1].strip().translate(_ALOWER), []).append(i[2])
+        elif i[0] == '.clear map':
+            var = i[2].strip().translate(_ALOWER)
+            if var:
+                i[1] = ','.join(maps.pop(var, ()))
+            else:
+                i[1] = ','.join(s for v in maps.values() for s in v)
+                i[3] = ','.join(maps)
+                maps = {}
+
+
 # `.unordered` で使えないディレクティブ（位置の意味しか持たない）と、先に処理する設定もの。
-_UNORDERED_BANNED = ('.clear set', '.clear check', '.clear enum', '.clear reloc', '.free')
+_UNORDERED_BANNED = ('.clear set', '.clear check', '.clear map', '.clear enum', '.clear reloc', '.free')
 _UNORDERED_FIRST = ('.unordered', '.symbolc', '.bits', '.padding', '.vliw', '.vliw slots',
                     '.vliw reloc', '.passthru', '.eol', '.textmode') + _VLIW_NEST_NAMES
 
@@ -5970,6 +5994,21 @@ class DirectiveProcessor:
         """`.clear check` — `.check` の制限を外す（引数なしで全部）。"""
         return self._clear_var_dir(i, '.clear check', (self.state.check_constraints,), False)
 
+    def clrmap_names(self, i):
+        """`.clear map` の行が消す名前（大文字）。_clear_map_fill() が入れた並びを開く。"""
+        return [n for n in self.elem_list_expand(i[1]) if n]
+
+    def clrmap_processing(self, i):
+        """`.clear map` — `.map` が与えた名前の値と、変数の制限を外す（引数なしですべての `.map`）。"""
+        st = self.state
+        for var_field in ([i[2]] if i[2] else i[3].split(',') if i[3] else []):
+            self._clear_var_dir(['.clear map', '', var_field], '.clear map', (st.check_constraints,), False)
+        for key in self.clrmap_names(i):
+            for d in (st.symbols, st.strsymbols, st.arrsymbols):
+                d.pop(key, None)
+        st.arrgen += 1
+        return True
+
     def map_apply(self, i, into=None, set_check=True):
         """`.map` の本体。名前の並びに値を与え、同時に `.check` も設定する。
 
@@ -6189,7 +6228,7 @@ _PAT_DIRECTIVE_HANDLERS = {
     '.vliw slots': 'vliw_slots', '.vliw reloc': 'vliw_reloc',
     '.check': 'check_processing', '.clear check': 'clrcheck_processing',
     '.reloc': 'reloc_processing', '.clear reloc': 'clrreloc_processing',
-    '.map': 'map_processing', '.free': 'free_processing',
+    '.map': 'map_processing', '.clear map': 'clrmap_processing', '.free': 'free_processing',
     '.passthru': 'passthru_processing', '.eol': 'eol_processing',
     '.textmode': 'textmode_processing', '.enum': 'enum_processing',
     '.clear enum': 'clrenum_processing', '.error': 'errmsg_processing',
@@ -7195,7 +7234,7 @@ class PatGrammar:
     """
 
     # `.clear 種類 [対象]` の種類 → 内部の名前
-    CLEAR = {k: '.clear ' + k for k in ('set', 'check', 'enum', 'reloc')}
+    CLEAR = {k: '.clear ' + k for k in ('set', 'check', 'map', 'enum', 'reloc')}
     # `[on|off]` のスイッチ（省けば on）
     SWITCHES = ('.passthru', '.eol', '.textmode')
     # 式の中の、バンドルについての項 → 内部の綴り
@@ -7377,7 +7416,7 @@ class PatGrammar:
         kind, _s, what = r.partition(' ')
         d = cls.CLEAR.get(kind.translate(_ALOWER))
         if d is None:
-            raise PatSyntaxError(".clear: write set, check, enum or reloc, and a name (none for all).")
+            raise PatSyntaxError(".clear: write set, check, map, enum or reloc, and a name (none for all).")
         return [d, '', what.strip()] if what.strip() else [d]
 
     @classmethod
@@ -7658,7 +7697,7 @@ class PatternFileReader:
             # 引数なしで意味を持つもの（切り替えと「全部消す」）は警告しない（caxx.c の readpat() と同じ一覧）。
             if (len(l) == 1 and l[0].strip() != ''
                     and _kw not in ('.PASSTHRU', '.EOL', '.TEXTMODE', '.UNORDERED',
-                                    '.CLEAR SET', '.CLEAR CHECK', '.CLEAR RELOC', '.CLEAR ENUM')):
+                                    '.CLEAR SET', '.CLEAR CHECK', '.CLEAR MAP', '.CLEAR RELOC', '.CLEAR ENUM')):
                 diag(f" warning - pattern line has no '::' field separator "
                      f"and can never match (likely a stray line left over "
                      f"from a multi-line comment, or a binary_list/"
@@ -15226,6 +15265,9 @@ class Assembler:
                     st.strsymbols = {}
                     st.arrsymbols = {}
                     st.arrgen += 1
+            elif nm == '.clear map':
+                for n in self.directive_proc.clrmap_names(i):
+                    drop(n)
             elif nm == '.map':
                 if not st.unordered:
                     st.symbols = dict(fresh)
@@ -16571,6 +16613,7 @@ class Assembler:
         """パターンファイルを読み、索引・持ち上げ・`.unordered` の順・シンボル・ELF 宣言を整える。"""
         st = self.state
         st.pat = self.pattern_reader.readpat(patternfile)
+        _clear_map_fill(st.pat)
         st.lookahead.names = _la_scan_names(f for i in st.pat if i for f in i if f)
         st.pat_isdir = [_pat_is_directive(_p) for _p in st.pat]
         st.pat_index, st.pat_always, st.pat_maxkey = _build_pat_index(st.pat, st.pat_isdir)
@@ -16592,7 +16635,7 @@ class Assembler:
             _vs = set(st.pat_vliwpre)
             st.pat_vliwpre = [_r for _r, _i in enumerate(st.pat)
                               if _r in _vs or (_i is not None and st.pat_isdir[_r]
-                                               and _i[0] in ('.set', '.clear set', '.free'))]
+                                               and _i[0] in ('.set', '.clear set', '.clear map', '.free'))]
             _vrows = _vs
         else:
             _vrows = set(st.pat_vliwpre)
