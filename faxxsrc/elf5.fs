@@ -115,7 +115,24 @@ MAXH QB * lazy hintq
 \ kind: 0 なし / 1 (name, value) / 2 リスト / 3 ラベル差 / 4 曖昧 (None)
 create v2l-kind NVARS cells allot
 create v2l-ptr  NVARS cells allot
-: v2l-clear ( -- ) v2l-kind NVARS cells erase  v2l-ptr NVARS cells erase ;
+: v2l-clear ( -- ) v2l-kind nvslots @ cells erase  v2l-ptr nvslots @ cells erase ;
+\ 写し: [個数][kind * NVARS][ptr * NVARS]。写すのは名前のある変数だけで、写したあとに名前のついた
+\ 変数は、戻すときに 0 (なし) にする
+NVARS 2 * 1+ cells constant V2LSZ
+: v2l-out ( dst -- ) { d }
+  nvslots @ { cnt }
+  cnt d !
+  v2l-kind d cell+ cnt cells move
+  v2l-ptr d cell+ NVARS cells + cnt cells move ;
+: v2l-in ( src -- ) { s }
+  s @ { cnt }
+  s cell+ v2l-kind cnt cells move
+  s cell+ NVARS cells + v2l-ptr cnt cells move
+  nvslots @ cnt - { more }
+  more 0> if
+    cnt cells v2l-kind + more cells erase
+    cnt cells v2l-ptr + more cells erase
+  then ;
 
 \ 単一: [0]=a [1]=u [2..5]=q
 : sg-new ( a u q -- p ) { a u q }
@@ -427,15 +444,13 @@ bind vliw-hook-impl vliw-hook
 create fr-nrefs TFRAMES cells allot
 create fr-nhints TFRAMES cells allot
 create fr-nrrt TFRAMES cells allot
-create fr-kind TFRAMES NVARS * cells allot
-create fr-ptr  TFRAMES NVARS * cells allot
+TFRAMES V2LSZ * lazy fr-v2l
 variable nfr
 : trk-push-i ( -- )
   trk-on @ 0= if exit then
   nfr @ TFRAMES >= if exit then
   nrefs @ nfr @ cells fr-nrefs + !  nhints @ nfr @ cells fr-nhints + !  nrrt @ nfr @ cells fr-nrrt + !
-  v2l-kind nfr @ NVARS * cells fr-kind + NVARS cells move
-  v2l-ptr nfr @ NVARS * cells fr-ptr + NVARS cells move
+  nfr @ V2LSZ * fr-v2l + v2l-out
   1 nfr +! ;
 bind trk-push-i trk-push
 : trk-top-restore-i ( -- )
@@ -443,8 +458,7 @@ bind trk-push-i trk-push
   nfr @ 0= if exit then
   nfr @ 1- { f }
   f cells fr-nrefs + @ nrefs !  f cells fr-nhints + @ nhints !  f cells fr-nrrt + @ nrrt !
-  f NVARS * cells fr-kind + v2l-kind NVARS cells move
-  f NVARS * cells fr-ptr + v2l-ptr NVARS cells move ;
+  f V2LSZ * fr-v2l + v2l-in ;
 bind trk-top-restore-i trk-top-restore
 : trk-pop-i ( -- ) trk-on @ 0= if exit then nfr @ 0> if -1 nfr +! then ;
 bind trk-pop-i trk-pop
@@ -455,17 +469,15 @@ variable best-nrefs  variable best-base-r
 MAXH HSZ * lazy best-hints
 MAXH QB * lazy best-hintq
 variable best-nhints  variable best-base-h
-create best-kind NVARS cells allot
-create best-ptr  NVARS cells allot
+create best-v2l V2LSZ allot  0 best-v2l !
 variable cand-nr  variable cand-nh  variable cand-nrr
 create best-rrt-a MAXRRT cells allot  create best-rrt-u MAXRRT cells allot  create best-rrt-t MAXRRT cells allot
 variable best-nrrt  variable best-base-rr
-create cand-kind NVARS cells allot
-create cand-ptr  NVARS cells allot
+create cand-v2l V2LSZ allot  0 cand-v2l !
 : trk-cand-begin-i ( -- )
   trk-on @ 0= if exit then
   nrefs @ cand-nr !  nhints @ cand-nh !  nrrt @ cand-nrr !
-  v2l-kind cand-kind NVARS cells move  v2l-ptr cand-ptr NVARS cells move ;
+  cand-v2l v2l-out ;
 bind trk-cand-begin-i trk-cand-begin
 : trk-cand-best-i ( -- )
   trk-on @ 0= if exit then
@@ -482,12 +494,12 @@ bind trk-cand-begin-i trk-cand-begin
     cand-nh @ hint@ best-hints best-nhints @ HSZ * move
     cand-nh @ hint-q best-hintq best-nhints @ QB * move
   then
-  v2l-kind best-kind NVARS cells move  v2l-ptr best-ptr NVARS cells move ;
+  best-v2l v2l-out ;
 bind trk-cand-best-i trk-cand-best
 : trk-cand-restore-i ( -- )
   trk-on @ 0= if exit then
   cand-nr @ nrefs !  cand-nh @ nhints !  cand-nrr @ nrrt !
-  cand-kind v2l-kind NVARS cells move  cand-ptr v2l-ptr NVARS cells move ;
+  cand-v2l v2l-in ;
 bind trk-cand-restore-i trk-cand-restore
 : trk-best-install-i ( -- )
   trk-on @ 0= if exit then
@@ -506,7 +518,7 @@ bind trk-cand-restore-i trk-cand-restore
     best-hintq nhints @ hint-q best-nhints @ QB * move
     best-nhints @ nhints +!
   then
-  best-kind v2l-kind NVARS cells move  best-ptr v2l-ptr NVARS cells move ;
+  best-v2l v2l-in ;
 bind trk-best-install-i trk-best-install
 
 \ 誤り条件の事前評価 (pass1-probe) の前後

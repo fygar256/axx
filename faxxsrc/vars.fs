@@ -5,7 +5,7 @@
 
 decimal
 
-256 constant NVARS
+2048 constant NVARS
 2 lazy-om vname-map            \ 名前 -> slot (value[0])
 1 lazy-om varnames            \ 使われた変数名 (.exp の検査用)
 create vname-a NVARS cells allot       \ slot -> 名前
@@ -43,7 +43,7 @@ variable nstouch
   cr 0= if -1 exit then
   la lu varnames om-put drop
   nvslots @ NVARS >= if
-    s"  error - too many pattern variable names (maximum 256)." etype ecr -1 exit
+    s"  error - too many pattern variable names (maximum 2048)." etype ecr -1 exit
   then
   la lu vname-map om-put nvslots @ swap !
   la lu hdup nvslots @ cells vname-u + !  nvslots @ cells vname-a + !
@@ -135,7 +135,7 @@ defer elf-call-drop ( w -- )
 \ ---- VLIW のテンプレートの式の 変数[k] のための、命令ごとの変数の写し (caxx.c の vars_snap_push) ----
 \ 値・未定義印・浮動小数点印を写す。行ごとに空にし、入れ子と pack の組み直しはその上に積む。tpl-n が
 \ 0 以上の間 (テンプレートの式を評価している間) だけ、式の 変数[k] が tpl-base + k 番の写しを読む
-NVARS QB * NVARS 2 * cells + constant SNAPSZ
+NVARS QB * NVARS 2 * 1+ cells + constant SNAPSZ     \ 最後のセルは写した個数
 512 constant MAXSNAP
 MAXSNAP SNAPSZ * lazy vsnaps
 variable nsnap  0 nsnap !
@@ -145,14 +145,24 @@ variable tpl-n  -1 tpl-n !
 \ opv-base はいま組んでいる回の写しの頭、opv-full は組み直しのときの 1 回目の写しの頭 (負なら無し)、opv-fwd は
 \ まだ組んでいない命令を読んだか、opv-n は束の命令の数
 variable opv-on  variable opv-base  variable opv-full  -1 opv-full !  variable opv-fwd  variable opv-n
-create vswap SNAPSZ allot
+SNAPSZ lazy vswap
 : snap@ ( i -- addr ) SNAPSZ * vsnaps + ;
+\ 写すのは名前のある変数だけ。写したあとに名前のついた変数は、戻すときに束縛の無い状態にする
 : snap-out ( dst -- ) { d }                \ いまの束縛を d へ写す
-  vq d NVARS QB * move
-  vund d NVARS QB * + NVARS cells move
-  vflt d NVARS QB * + NVARS cells + NVARS cells move ;
+  nvslots @ { cnt }
+  cnt d SNAPSZ + 1 cells - !
+  vq d cnt QB * move
+  vund d NVARS QB * + cnt cells move
+  vflt d NVARS QB * + NVARS cells + cnt cells move ;
 : snap-in ( src -- ) { s }                 \ s の写しをいまの束縛へ戻す
-  s vq NVARS QB * move
-  s NVARS QB * + vund NVARS cells move
-  s NVARS QB * + NVARS cells + vflt NVARS cells move ;
+  s SNAPSZ + 1 cells - @ { cnt }
+  s vq cnt QB * move
+  s NVARS QB * + vund cnt cells move
+  s NVARS QB * + NVARS cells + vflt cnt cells move
+  nvslots @ cnt - { more }
+  more 0> if
+    cnt QB * vq + more QB * erase
+    cnt cells vund + more cells erase
+    cnt cells vflt + more cells erase
+  then ;
 : vsnap-push ( -- ) nsnap @ MAXSNAP >= if exit then  nsnap @ snap@ snap-out  1 nsnap +! ;

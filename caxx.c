@@ -81,19 +81,21 @@ static void m_echo_write(char *const *items, int n);
 /* パターン変数 1 個ぶんの束縛。is_undef は未定義ラベル由来、is_float は
    浮動小数点として捕らえた値、text_off は `!L` が覚えたソースの綴りの位置。 */
 typedef struct { uint256_t val; int is_undef; int is_float; int text_off; } PatVar;
+/* 束縛の写し 1 つ。写すのは、写した時点で名前のある n 個だけ（vars_load() で戻す）。 */
+typedef struct { PatVar *v; int n, cap; } VarSnap;
 
 /* パターン変数の置き場。名前は綴りだけで決まり、長さは問わない（`a` でも
    `var_2` でも同じ規則）。g_varhash が名前 → スロット番号の表で、同じ籠に
    入った名前は g_varnext でつなぐ。名前引きは照合 1 回あたり何度も呼ばれる
    ので、全走査ではなくこの表を引く。 */
-#define NVARS 256
+#define NVARS 2048
 /* ラベルに使える文字の既定（ソースの `.labelc` が増やす）。axx.py の DIGIT + ALPHABET + "_." と同じ。 */
 #define AXX_LWORDCHARS_DEFAULT "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_."
 static int    g_nvars = 0;
 static char  *g_varnames[NVARS];
 static int    g_varlen[NVARS];
 
-#define VARHASH_NB 256
+#define VARHASH_NB 2048
 static int    g_varhash[VARHASH_NB];
 static int    g_varnext[NVARS];
 static int    g_varhash_init = 0;
@@ -3677,9 +3679,9 @@ typedef struct {
     /* VLIW のバンドルの、書いた順の命令ごとの組んだ直後の変数の写し（積み重ね。入れ子と pack の
        組み直しはその上に積む）。行ごとに空にする。tpl_n が 0 以上の間（テンプレートの式を評価して
        いる間）だけ、式の `変数[k]` が tpl_snaps[k] を読む。axx.py の state.tpl_opvars と同じ。 */
-    PatVar   (*snaps)[NVARS];
+    VarSnap   *snaps;
     int        nsnaps, csnaps;
-    PatVar   (*tpl_snaps)[NVARS];
+    VarSnap   *tpl_snaps;
     int        tpl_n;
     /* 束の中の命令の式の `変数[k]`（axx.py の VLIWState.opv_*）: opv_on は束（入れ子ならその入れ子）を
        組んでいるか、opv_base はいま組んでいる回の写しの頭、opv_full は組み直しのときの 1 回目の写しの頭
@@ -6443,6 +6445,23 @@ static int g_vtouched[NVARS];
 static int g_vtouched_list[NVARS];
 static int g_vtouched_n = 0;
 
+/* 束縛の写し v[0..n) を戻す。写したあとに名前のついた変数は、束縛の無い状態にする。 */
+static void vars_load(AsmState *st, const PatVar *v, int n){
+    memcpy(st->vars, v, (size_t)n * sizeof(st->vars[0]));
+    for(int i = n; i < g_nvars; i++){
+        st->vars[i].val = u256_zero(); st->vars[i].is_undef = 0;
+        st->vars[i].is_float = 0; st->vars[i].text_off = -1;
+    }
+}
+
+/* 名前のある変数の束縛を写し取る（呼び出し元が free する）。個数は g_nvars。 */
+static PatVar *vars_dup(const AsmState *st){
+    PatVar *v = malloc(((size_t)g_nvars + 1) * sizeof(*v));
+    if(!v){ perror("malloc"); exit(1); }
+    memcpy(v, st->vars, (size_t)g_nvars * sizeof(*v));
+    return v;
+}
+
 /* 変数を書き換えたことを記録する。照合の試行が失敗したときに、
    ここまで巻き戻すために使う。 */
 static void var_note_write(AsmState *st, int slot){
@@ -7832,7 +7851,7 @@ static uint256_t expr_tpl_opvar(Assembler *asmb, const char *s, int idx, int vnl
         free(name);
         return u256_zero();
     }
-    PatVar (*src)[NVARS];
+    VarSnap *src;
     if(tpl) src = st->tpl_snaps + kv.w[0];
     else if(st->opv_full >= 0) src = st->snaps + st->opv_full + kv.w[0];
     else if((int64_t)kv.w[0] < st->nsnaps - st->opv_base) src = st->snaps + st->opv_base + kv.w[0];
@@ -7843,10 +7862,9 @@ static uint256_t expr_tpl_opvar(Assembler *asmb, const char *s, int idx, int vnl
         free(name);
         return u256_zero();
     }
-    PatVar *saved = malloc(sizeof(st->vars));
-    if(!saved){ perror("malloc"); exit(1); }
-    memcpy(saved, st->vars, sizeof(st->vars));
-    memcpy(st->vars, *src, sizeof(st->vars));
+    PatVar *saved = vars_dup(st);
+    int nsaved = g_nvars;
+    vars_load(st, src->v, src->n);
     int vslot = var_slot(s + idx, vnl, 0);
     uint256_t x = var_slot_for_mode(st, vslot, st->exp_typ_float);
     if(!st->in_match_attempt && !st->pass1_size_mode && should_report_errors(st)){
@@ -7857,7 +7875,7 @@ static uint256_t expr_tpl_opvar(Assembler *asmb, const char *s, int idx, int vnl
         }
     }
     elf_note_var_ref(st, vslot, x);
-    memcpy(st->vars, saved, sizeof(st->vars));
+    vars_load(st, saved, nsaved);
     free(saved);
     free(name);
     return x;
@@ -7866,11 +7884,20 @@ static uint256_t expr_tpl_opvar(Assembler *asmb, const char *s, int idx, int vnl
 /* いまの変数の束縛を写しの積み場に積む（テンプレートの式の `変数[k]` のため）。 */
 static void vars_snap_push(AsmState *st){
     if(st->nsnaps >= st->csnaps){
+        int old = st->csnaps;
         st->csnaps = st->csnaps ? st->csnaps * 2 : 8;
         st->snaps = realloc(st->snaps, (size_t)st->csnaps * sizeof(st->snaps[0]));
         if(!st->snaps){ perror("realloc"); exit(1); }
+        memset(st->snaps + old, 0, (size_t)(st->csnaps - old) * sizeof(st->snaps[0]));
     }
-    memcpy(st->snaps[st->nsnaps++], st->vars, sizeof(st->vars));
+    VarSnap *d = &st->snaps[st->nsnaps++];
+    if(d->cap < g_nvars){
+        d->cap = g_nvars;
+        d->v = realloc(d->v, (size_t)d->cap * sizeof(d->v[0]));
+        if(!d->v){ perror("realloc"); exit(1); }
+    }
+    d->n = g_nvars;
+    if(d->n) memcpy(d->v, st->vars, (size_t)d->n * sizeof(d->v[0]));
 }
 
 static uint256_t expr_factor1(Assembler *asmb, const char *s, int idx, int *idx_out){
@@ -17689,11 +17716,12 @@ static void makeobj(Assembler *asmb, const char *s_in, IntVec *objl){
     char *ep_buf = NULL;
     int is_empty = 0;
 
-    PatVar saved_vars[NVARS];
-    memcpy(saved_vars, st->vars, sizeof(saved_vars));
+    PatVar *saved_vars = vars_dup(st);
     int saved_elf_refs_len = st->elf_refs_len;
-    struct {int set; char *label_name; uint64_t label_val;} saved_vtl[NVARS];
     int saved_nvars = g_nvars;
+    struct {int set; char *label_name; uint64_t label_val;} *saved_vtl
+        = malloc(((size_t)saved_nvars + 1) * sizeof(*saved_vtl));
+    if(!saved_vtl){ perror("malloc"); exit(1); }
     for(int vi=0;vi<saved_nvars;vi++){
         saved_vtl[vi].set       = st->elf_var_to_label[vi].set;
         saved_vtl[vi].label_val = st->elf_var_to_label[vi].label_val;
@@ -17708,7 +17736,7 @@ static void makeobj(Assembler *asmb, const char *s_in, IntVec *objl){
         if(!ep_buf){ perror("realloc"); exit(1); }
         memset(ep_buf, 0, ep_cap);
         if(!first_try){
-            memcpy(st->vars, saved_vars, sizeof(saved_vars));
+            vars_load(st, saved_vars, saved_nvars);
             vars_touch_all();
             for(int ri2=saved_elf_refs_len; ri2<st->elf_refs_len; ri2++)
                 free(st->elf_refs[ri2].name);
@@ -17733,6 +17761,7 @@ static void makeobj(Assembler *asmb, const char *s_in, IntVec *objl){
         }
     }
     for(int vi=0;vi<saved_nvars;vi++) free(saved_vtl[vi].label_name);
+    free(saved_vtl); free(saved_vars);
     if(is_empty){ free(ep_buf); free(txtacc.b); free(dispacc.b); return; }
 
     size_t s_cap = strlen(ep_buf) + 64;
@@ -17986,7 +18015,7 @@ static void vliw_track_slot(AsmState *st, int base, int full){
     }
     st->elf_tracking=1;
     st->elf_current_word_idx = -1;
-    for(int _vi=0;_vi<NVARS;_vi++){
+    for(int _vi=0;_vi<g_nvars;_vi++){
         st->elf_var_to_label[_vi].set = 0;
         free(st->elf_var_to_label[_vi].label_name);
         st->elf_var_to_label[_vi].label_name = NULL;
@@ -21201,24 +21230,30 @@ static int adir_reloctype(Assembler *asmb, const char *l, const char *l2){
     return 1;
 }
 
+/* 候補の記録の、変数 1 個ぶん。 */
+typedef struct {
+    PatVar    var;
+    int       set; char *label_name; uint64_t label_val;    /* elf_var_to_label */
+    ChkList  *check_constraint;
+    int       reloc_constraint;
+    uint64_t  reloc_mask;
+    int       reloc_pair;
+    EnumDef   enum_def;
+} BestVar;
+
 typedef struct {
     int       valid;
     int       score_expr, score_sym, score_lit;
     int       pln;
     PatEntry *pat;
-    PatVar    vars[NVARS];
+    BestVar  *pv;                            /* 写した時点で名前のある変数だけ */
+    int       npv;
     struct { char *name; uint64_t val; int word_idx;
              int rtype; int64_t addend; uint64_t fmask; int pair; } *refs;
     int       refs_len;
     struct { char *name; int rt; } *rrt;     /* 試行で増えた `名前@型名` */
     int       rrt_len;
-    struct { int set; char *label_name; uint64_t label_val; } vtl[NVARS];
     SymMap    symbols;
-    ChkList  *check_constraints[NVARS];
-    int       reloc_constraints[NVARS];
-    uint64_t  reloc_masks[NVARS];
-    int       reloc_pairs[NVARS];
-    EnumDef   enum_defs[NVARS];
     char      swordchars[256];
     uint256_t padding;
     int       bts;
@@ -21255,10 +21290,13 @@ static void best_free(BestMatch *b){
     free(b->refs);
     for(int i=0;i<b->rrt_len;i++) free(b->rrt[i].name);
     free(b->rrt);
-    for(int i=0;i<g_nvars;i++) free(b->vtl[i].label_name);
+    for(int i=0;i<b->npv;i++){
+        free(b->pv[i].label_name);
+        chk_unref(b->pv[i].check_constraint);
+        enumdef_clear(&b->pv[i].enum_def);
+    }
+    free(b->pv);
     smap_free(&b->symbols);
-    for(int i=0;i<g_nvars;i++) chk_unref(b->check_constraints[i]);
-    for(int i=0;i<g_nvars;i++) enumdef_clear(&b->enum_defs[i]);
     iv_free(&b->vliwnop);
     vset_free(&b->vliwset);
     memset(b, 0, sizeof(*b));
@@ -21282,7 +21320,9 @@ static void best_capture(AsmState *st, BestMatch *b, PatEntry *pat, int pln,
     b->pln        = pln;
     b->pat        = pat;
     b->error_undefined_label = st->error_undefined_label;
-    memcpy(b->vars, st->vars, sizeof(b->vars));
+    b->npv = g_nvars;
+    b->pv  = malloc(((size_t)b->npv + 1) * sizeof(b->pv[0]));
+    if(!b->pv){ perror("malloc"); exit(1); }
 
     b->refs_len = st->elf_refs_len - saved_refs_len;
     b->refs = NULL;
@@ -21310,23 +21350,23 @@ static void best_capture(AsmState *st, BestMatch *b, PatEntry *pat, int pln,
             b->rrt[i].rt   = st->ref_rt[saved_rrt_len+i].rt;
         }
     }
-    for(int i=0;i<g_nvars;i++){
-        b->vtl[i].set       = st->elf_var_to_label[i].set;
-        b->vtl[i].label_val = st->elf_var_to_label[i].label_val;
-        b->vtl[i].label_name = st->elf_var_to_label[i].label_name
-                               ? strdup(st->elf_var_to_label[i].label_name) : NULL;
-    }
     smap_init(&b->symbols);
     for(int bi=0; bi<st->symbols.nb; bi++)
         for(SymEntry *e=st->symbols.buckets[bi]; e; e=e->next)
             smap_set(&b->symbols, e->key, e->val);
     for(int i=0;i<g_nvars;i++){
-        b->check_constraints[i] = chk_ref(st->check_constraints[i]);
-        b->reloc_constraints[i] = st->reloc_constraints[i];
-        b->reloc_masks[i]       = st->reloc_masks[i];
-        b->reloc_pairs[i]       = st->reloc_pairs[i];
-        enumdef_init(&b->enum_defs[i]);
-        enumdef_copy(&b->enum_defs[i], &st->enum_defs[i]);
+        BestVar *v = &b->pv[i];
+        v->var        = st->vars[i];
+        v->set        = st->elf_var_to_label[i].set;
+        v->label_val  = st->elf_var_to_label[i].label_val;
+        v->label_name = st->elf_var_to_label[i].label_name
+                        ? strdup(st->elf_var_to_label[i].label_name) : NULL;
+        v->check_constraint = chk_ref(st->check_constraints[i]);
+        v->reloc_constraint = st->reloc_constraints[i];
+        v->reloc_mask       = st->reloc_masks[i];
+        v->reloc_pair       = st->reloc_pairs[i];
+        enumdef_init(&v->enum_def);
+        enumdef_copy(&v->enum_def, &st->enum_defs[i]);
     }
     memcpy(b->swordchars, st->swordchars, sizeof(b->swordchars));
     b->padding          = st->padding;
@@ -21346,15 +21386,22 @@ static void best_capture(AsmState *st, BestMatch *b, PatEntry *pat, int pln,
     vset_copy(&b->vliwset, &st->vliwset);
 }
 
+/* 写しの i 番の変数。写したあとに名前のついた変数は、何も宣言・束縛されていない状態。 */
+static const BestVar *best_var(const BestMatch *b, int i){
+    static const BestVar none = { .var = { .text_off = -1 } };
+    return i < b->npv ? &b->pv[i] : &none;
+}
+
 /* 採択したパターンの時点のディレクティブ状態へ戻す。 */
 static void best_restore_dirstate(AsmState *st, const BestMatch *b){
     smap_assign(&st->symbols, &b->symbols);
     for(int i=0;i<g_nvars;i++){
-        chk_install(&st->check_constraints[i], chk_ref(b->check_constraints[i]));
-        st->reloc_constraints[i] = b->reloc_constraints[i];
-        st->reloc_masks[i]       = b->reloc_masks[i];
-        st->reloc_pairs[i]       = b->reloc_pairs[i];
-        enumdef_copy(&st->enum_defs[i], &b->enum_defs[i]);
+        const BestVar *v = best_var(b, i);
+        chk_install(&st->check_constraints[i], chk_ref(v->check_constraint));
+        st->reloc_constraints[i] = v->reloc_constraint;
+        st->reloc_masks[i]       = v->reloc_mask;
+        st->reloc_pairs[i]       = v->reloc_pair;
+        enumdef_copy(&st->enum_defs[i], &v->enum_def);
     }
     memcpy(st->swordchars, b->swordchars, sizeof(st->swordchars));
     st->padding          = b->padding;
@@ -21984,7 +22031,6 @@ static int lineassemble2_impl(Assembler *asmb, const char *line, int idx,
         loopflag = 0;
 
         best_restore_dirstate(st, &best);
-        memcpy(st->vars, best.vars, sizeof(st->vars));
         vars_touch_all();
         for(int ri2=0; ri2<best.refs_len; ri2++)
             elf_refs_push_copy(st, best.refs[ri2].name,
@@ -21994,12 +22040,12 @@ static int lineassemble2_impl(Assembler *asmb, const char *line, int idx,
         for(int ri2=0; ri2<best.rrt_len; ri2++)
             ref_rt_push(st, best.rrt[ri2].name, best.rrt[ri2].rt);
         for(int vi=0;vi<g_nvars;vi++){
+            const BestVar *v = best_var(&best, vi);
+            st->vars[vi] = v->var;
             free(st->elf_var_to_label[vi].label_name);
-            st->elf_var_to_label[vi].set        = best.vtl[vi].set;
-            st->elf_var_to_label[vi].label_val  = best.vtl[vi].label_val;
-            st->elf_var_to_label[vi].label_name = best.vtl[vi].label_name
-                                                  ? strdup(best.vtl[vi].label_name)
-                                                  : NULL;
+            st->elf_var_to_label[vi].set        = v->set;
+            st->elf_var_to_label[vi].label_val  = v->label_val;
+            st->elf_var_to_label[vi].label_name = v->label_name ? strdup(v->label_name) : NULL;
         }
         st->error_undefined_label = best.error_undefined_label;
         diag_replay(st, best.diags, best.diag_seterr, best.diags_len);
@@ -23036,7 +23082,7 @@ static int lineassemble_rest(Assembler *asmb, char *processed){
         st->elf_current_word_idx = -1;
         st->elf_breaks_len = 0;
         st->elf_dfields_len = 0;
-        for(int _vi=0;_vi<NVARS;_vi++){
+        for(int _vi=0;_vi<g_nvars;_vi++){
             st->elf_var_to_label[_vi].set = 0;
             free(st->elf_var_to_label[_vi].label_name);
             st->elf_var_to_label[_vi].label_name = NULL;

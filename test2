@@ -393,6 +393,8 @@ caxx $TP/elftnum_err.axx $TS/elfattr_err.s -o b396 2> b396e
 caxx $TP/vliwname.axx $TS/vliwgen.s -b b397
 caxx $TP/vliwattr_err.axx $TS/vliwattr_err.s -b b398 2> b398e
 caxx $TP/vliwval_err.axx $TS/vliwattr_err.s -b b399 2> b399e
+# 小文字の変数 2048 個（上限）。
+caxx $TP/manyvars.axx $TS/manyvars.s -b b400
 
 # 中核 16 組を他のオプションでも突き合わせる。-b だけでは ELF 出力・DWARF・
 # リスティング・テキスト出力の経路が一度も比較されない。
@@ -811,6 +813,7 @@ faxx $TP/elftnum_err.axx $TS/elfattr_err.s -o a396 2> a396e
 faxx $TP/vliwname.axx $TS/vliwgen.s -b a397
 faxx $TP/vliwattr_err.axx $TS/vliwattr_err.s -b a398 2> a398e
 faxx $TP/vliwval_err.axx $TS/vliwattr_err.s -b a399 2> a399e
+faxx $TP/manyvars.axx $TS/manyvars.s -b a400
 
 faxx $P/4004.axx $S/4004.s -o a31
 faxx $P/z80.axx $S/z80.s -o a32
@@ -1185,6 +1188,7 @@ check a396e b396e
 check a397 b397
 check a398e b398e
 check a399e b399e
+check a400 b400
 
 if [ $FAIL -eq 0 ]; then
     echo "test all passed"

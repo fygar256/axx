@@ -787,6 +787,8 @@ vliwattr_err.axx                    unknown and misplaced attributes of .vliw
 vliwval_err.axx                     values out of range or missing in .vliw
                                     and .epic attributes; both with
                                     vliwattr_err.s
+manyvars.axx                        2048 lowercase variables, the limit (manual
+                                    3.3); with manyvars.s
 elftnum_err.axx                     spellings of a relocation type number:
                                     out of range or not a number (manual
                                     3.7.7); with elfattr_err.s
@@ -1236,6 +1238,7 @@ vliwmode_err.s                      for vliwmode_err.axx: a packet larger
 vliwgen.s                           for vliwgen.axx: sorted and reordered
                                     bundles, index sets, stops inside a bundle
 vliwattr_err.s                      for vliwattr_err.axx and vliwval_err.axx
+manyvars.s                          for manyvars.axx: every one of its 128 lines
 vliwgen_err.s                       for vliwgen.axx and vliwdir_err.axx: a
                                     bundle with no .epic line, !!& without
                                     nest=1, and the declaration errors
