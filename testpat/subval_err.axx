@@ -1,9 +1,9 @@
-/* subval_err.axx -- .sub の値の並びも binary_list と同じく、要素の後ろに残った文字や欠けた因子を誤りにする
-/* （3.7.2 節）。以前は黙って捨て、caxx は R2 を 0x02、axx.py と Faxx は 0x0200 と読んで食い違った。
-/* subval_err.s で組む。
-.bits::8
-MOV!S{{sub1}}x A,!e :: 0x01,x,e
-.sub::sub1
+// subval_err.axx -- .sub の値の並びも binary_list と同じく、要素の後ろに残った文字や欠けた因子を誤りにする
+// （3.7.2 節）。以前は黙って捨て、caxx は R2 を 0x02、axx.py と Faxx は 0x0200 と読んで食い違った。
+// subval_err.s で組む。
+.bits 8
+MOV!S[sub1]x A,!e :: 0x01,x,e
+.sub sub1
 R1::0x01
 R2::0x02,\0x02
 R3::1+

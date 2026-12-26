@@ -1,4 +1,4 @@
-\ elf6.fs -- .reloc / .clrreloc、状態の写し、エラー条件の判定
+\ elf6.fs -- .reloc / .clear reloc、状態の写し、エラー条件の判定
 
 decimal
 
@@ -98,7 +98,7 @@ bind dir-reloc-impl dir-reloc
   vu 0= if r 1 rf strip-st to vu to va then
   vu if
     va vu dir-var if rcon om-del else
-      mb-reset s"  error - .clrreloc: variable should be a lower case name ('" mb+ va vu mb+ s" ')." mb+ mb-get diag-e
+      mb-reset s"  error - .clear reloc: variable should be a lower case name ('" mb+ va vu mb+ s" ')." mb+ mb-get diag-e
     then
   else rcon om-clear then ;
 bind dir-clrreloc-impl dir-clrreloc

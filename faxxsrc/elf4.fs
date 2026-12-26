@@ -41,44 +41,44 @@ decimal
   o-obj-u @ 0= if exit then
   mach-table
   d-width sort-om-num { wa wn }
-  wn 0 ?do wa i cells + @ d-width om-val dstr@ s" .elf::data" chk-type loop
+  wn 0 ?do wa i cells + @ d-width om-val dstr@ s" .elf data" chk-type loop
   wa free throw
-  d-extern-u @ if d-extern-a @ d-extern-u @ s" .elf::extern" chk-type then
-  d-dwarf-u @ if d-dwarf-a @ d-dwarf-u @ s" .elf::dwarf" chk-type then
-  d-field om-used 0 ?do i d-field om-live? if i d-field om-key s" .elftype::mask" chk-type then loop
+  d-extern-u @ if d-extern-a @ d-extern-u @ s" .elf extern" chk-type then
+  d-dwarf-u @ if d-dwarf-a @ d-dwarf-u @ s" .elf dwarf" chk-type then
+  d-field om-used 0 ?do i d-field om-live? if i d-field om-key s" .elftype mask" chk-type then loop
   d-extra om-used 0 ?do
     i d-extra om-live? if
-      i d-extra om-key s" .elftype::extra" chk-type
+      i d-extra om-key s" .elftype extra" chk-type
       i d-extra om-val @ { co }
-      co om-used 0 ?do i co om-live? if i co om-key s" .elftype::extra" chk-type then loop
+      co om-used 0 ?do i co om-live? if i co om-key s" .elftype extra" chk-type then loop
     then
   loop
   d-diff sort-om-num { da dn }
   dn 0 ?do
     da i cells + @ d-diff om-val { sl }
-    sl dstr@ s" .elf::diff" chk-type  sl 2 cells + dstr@ s" .elf::diff" chk-type
+    sl dstr@ s" .elf diff" chk-type  sl 2 cells + dstr@ s" .elf diff" chk-type
   loop
   da free throw
   d-diff-t om-used 0 ?do
     i d-diff-t om-live? if
-      i d-diff-t om-key s" .elftype::diff" chk-type
+      i d-diff-t om-key s" .elftype diff" chk-type
       i d-diff-t om-val { sl }
-      sl dstr@ s" .elftype::diff" chk-type  sl 2 cells + dstr@ s" .elftype::diff" chk-type
+      sl dstr@ s" .elftype diff" chk-type  sl 2 cells + dstr@ s" .elftype diff" chk-type
     then
   loop
   d-unaligned om-used 0 ?do
     i d-unaligned om-live? if
-      i d-unaligned om-key s" .elftype::unaligned" chk-type
-      i d-unaligned om-val dstr@ s" .elftype::unaligned" chk-type
+      i d-unaligned om-key s" .elftype unaligned" chk-type
+      i d-unaligned om-val dstr@ s" .elftype unaligned" chk-type
     then
   loop
   d-encode om-used 0 ?do
-    i d-encode om-live? if i d-encode om-key s" .elftype::encode" chk-type then
+    i d-encode om-live? if i d-encode om-key s" .elftype encode" chk-type then
   loop
   d-encode om-used 0 ?do
-    i d-encode om-live? if s" .elftype::encode" i d-encode om-val dstr@ chk-fn then
+    i d-encode om-live? if s" .elftype encode" i d-encode om-val dstr@ chk-fn then
   loop
-  d-rinfo-u @ if s" .elf::rinfo" d-rinfo-a @ d-rinfo-u @ chk-fn then ;
+  d-rinfo-u @ if s" .elf rinfo" d-rinfo-a @ d-rinfo-u @ chk-fn then ;
 
 : register-elfdecls-impl ( -- )
   nrows @ 0 ?do
@@ -127,9 +127,9 @@ variable dlead-a  variable dlead-u
   rt desc-at-pair  rt desc-at-extra  rt desc-at-encode ;
 : desc-type1 ( na nu rt -- ) { na nu rt }
   rt mt-bytes@ 0 max { w }
-  s" .elftype::" ou na nu ou s" ::" ou rt n>s ou
-  w if s" ::" ou w n>s ou then
-  s" ::" dlead!
+  s" .elftype " ou na nu ou s"  = " ou rt n>s ou
+  w if s"  width=" ou w n>s ou then
+  s"  " dlead!
   rt mt-pc? if dsp s" pc" ou then
   \ 同じ番号の別名には、幅と PC 相対だけを書く
   rt tname na nu str=cs if rt desc-attrs then
@@ -151,13 +151,13 @@ variable dlead-a  variable dlead-u
     ar i cells + @ desc-rts om-key sdup { ka ku }
     ka ku parse-int0 drop { rt }
     rt tname ka ku str=cs if
-      s" .elftype::" ka ku sconcat s" ::" sconcat dlead!
+      s" .elftype " ka ku sconcat s"  " sconcat dlead!
       rt desc-attrs
       dsep @ if dnl then
     then
   loop ar free throw ;
 : desc-main ( -- )
-  s" .elf::builtin=0 machine=" ou elf-machine @ n>s ou
+  s" .elf builtin=0 machine=" ou elf-machine @ n>s ou
   mt-name { na nu }
   na nu mb-reset s" machine " mb+ elf-machine @ mb-n mb-get str=cs 0= nu 0<> and if s"  name=" ou na nu dval then
   s"  class=" ou mt-class@ 2 = 32 and 32 + n>s ou
@@ -168,7 +168,7 @@ variable dlead-a  variable dlead-u
   wu if s" word" ou then  wu 0= if s" byte" ou then
   mt-rinfo-u @ if s"  rinfo=" ou mt-rinfo-a @ mt-rinfo-u @ ou then
   dnl
-  s" .elf::" ou
+  s" .elf " ou
   9 1 ?do
     i mt-wg@ { rt }
     rt if s" data" ou i n>s ou s" =" ou rt tname ou s"  " ou then
@@ -176,7 +176,7 @@ variable dlead-a  variable dlead-u
   s" extern=" ou mt-extern tname ou s"  dwarf=" ou mt-dwarf@ tname ou dnl ;
 : desc-diff ( -- )
   mt-diff sort-om-num { ar n }
-  s" .elf::" dlead!
+  s" .elf " dlead!
   n 0 ?do
     ar i cells + @ { ix }
     dsp s" diff" ou ix mt-diff om-key ou s" =" ou ix mt-diff om-val @ tname ou s" ," ou ix mt-diff om-val cell+ @ tname ou
@@ -186,18 +186,18 @@ variable dlead-a  variable dlead-u
   a u d-hdr om-find { sl }
   sl if dsp a u ou s" =0x" ou sl @ hexs ou then ;
 : desc-hdr ( -- )
-  s" .elf::" dlead!
+  s" .elf " dlead!
   s" type" desc-hdr1  s" flags" desc-hdr1  s" version" desc-hdr1
   s" entry" desc-hdr1  s" osabi" desc-hdr1  s" abiversion" desc-hdr1
   dsep @ if dnl then ;
 : desc-cfi ( -- )
   d-cfi? @ if
-    s" .elfcfi::" ou d-cfi-ra @ n>s ou s" ::" ou d-cfi-ca @ n>s ou s" ::" ou d-cfi-da @ n>s ou
-    d-cfi-pad @ if s" ::" ou d-cfi-pad @ n>s ou then dnl
+    s" .elfcfi ra=" ou d-cfi-ra @ n>s ou s"  code=" ou d-cfi-ca @ n>s ou s"  data=" ou d-cfi-da @ n>s ou
+    d-cfi-pad @ if s"  pad=" ou d-cfi-pad @ n>s ou then dnl
   then
-  d-cfiinit om-used 0 ?do i d-cfiinit om-live? if s" .elfcfi::init::" ou i d-cfiinit om-key ou dnl then loop
+  d-cfiinit om-used 0 ?do i d-cfiinit om-live? if s" .elfcfi init " ou i d-cfiinit om-key ou dnl then loop
   d-cfireg sort-om { ar n }
-  s" .elfcfi::reg::" dlead!
+  s" .elfcfi reg " dlead!
   n 0 ?do
     ar i cells + @ { ix }
     dsp ix d-cfireg om-key ou s" =" ou ix d-cfireg om-val @ n>s ou
@@ -209,7 +209,7 @@ variable dlead-a  variable dlead-u
   om om-used 0 ?do i om om-live? if i om om-key desc-sns om-put drop then loop ;
 : desc-opt ( n a u -- ) { n a u } n 0>= if a u ou n n>s ou then ;
 : desc-sec1 ( na nu -- ) { na nu }
-  s" .elfsection::" na nu sconcat s" ::" sconcat dlead!
+  s" .elfsection " na nu sconcat s"  " sconcat dlead!
   na nu d-sec om-find { sl }
   sl if
     dsp s" flags=0x" ou sl @ hexs ou
@@ -231,8 +231,8 @@ variable dlead-a  variable dlead-u
   d-group om-used 0 ?do
     i d-group om-live? if
       i d-group om-val { sl }
-      s" .elfgroup::" ou sl dstr@ ou s" ::" ou sl 2 cells + dstr@ ou s" ::0x" ou sl 4 cells + @ hexs ou
-      s" ::" ou sl 5 cells + dstr@ ou dnl
+      s" .elfgroup " ou sl dstr@ ou s"  sig=" ou sl 2 cells + dstr@ ou s"  flags=0x" ou sl 4 cells + @ hexs ou
+      s"  members=" ou sl 5 cells + dstr@ ou dnl
     then
   loop ;
 : elf-desc-impl ( -- )

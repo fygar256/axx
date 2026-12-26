@@ -1,15 +1,15 @@
-/* ===================================================================
-/* mipsel.axx -- MIPS, little-endian, o32 (ELF32 REL)
-/*
-/* The instruction set is in mips_isa.axx (see its header for the
-/* coverage, the syntax and the ELF output); this file fixes the byte
-/* order, the ABI and the release (up to Release 5) and includes it.
-/*
-/* Assemble with:
-/*   axx mipsel.axx prog.s -b out.bin       (a flat binary)
-/*   axx mipsel.axx prog.s -o out.o         (an ELF relocatable object)
+// ===================================================================
+// mipsel.axx -- MIPS, little-endian, o32 (ELF32 REL)
+//
+// The instruction set is in mips_isa.axx (see its header for the
+// coverage, the syntax and the ELF output); this file fixes the byte
+// order, the ABI and the release (up to Release 5) and includes it.
+//
+// Assemble with:
+//   axx mipsel.axx prog.s -b out.bin       (a flat binary)
+//   axx mipsel.axx prog.s -o out.o         (an ELF relocatable object)
 /* =================================================================== */
-.bits::8
+.bits 8
 
 !def BE() {
 !return 0

@@ -1,11 +1,11 @@
-/* vliwsub.axx -- nest=（入れ子のバンドル）の試験。var の 64 ビットのパケットの 1 スロットを、`!!&` で
-/* 結んだ 8 ビットの命令 2 つの 32 ビットの語にする。テンプレートは 27-24、スロット 0・1 は 23-16・15-8。
-/* 語は関数 sw が出す（下位のバイトに !!#、上位のバイトに !!! を混ぜる）。索引を持つ行（X・Y）は入れ子の
-/* 中だけ、持たない行（W）は外だけで使う。
-.vliw::bits=64 insn=32 mode=var
-.vliw::nest=1 bits=32 insn=8 template=0x0f000000 slots=0x00ff0000,0x0000ff00 func=sw
-.epic::{1,2},{1,2}::0xe::order=sort
-.epic::1,1,1::0x2
+// vliwsub.axx -- nest=（入れ子のバンドル）の試験。var の 64 ビットのパケットの 1 スロットを、`!!&` で
+// 結んだ 8 ビットの命令 2 つの 32 ビットの語にする。テンプレートは 27-24、スロット 0・1 は 23-16・15-8。
+// 語は関数 sw が出す（下位のバイトに $slot、上位のバイトに $count を混ぜる）。索引を持つ行（X・Y）は入れ子の
+// 中だけ、持たない行（W）は外だけで使う。
+.vliw bits=64 insn=32 mode=var
+.vliw nest=1 bits=32 insn=8 template=0x0f000000 slots=0x00ff0000,0x0000ff00 func=sw
+.epic {1,2},{1,2} order=sort => 0xe
+.epic 1,1,1 => 0x2
 .func sw(w, n, c)
 .return [(w & 0xff) | n, (w >> 8) & 0xff, (w >> 16) & 0xff, ((w >> 24) & 0xff) | (c << 4)]
 .endfunc

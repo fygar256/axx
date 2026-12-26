@@ -1,14 +1,14 @@
-/* vliwgen.axx -- VLIW/EPIC の一般化の試験: 索引の集合・並べ方（sort と番号の並び）・束の途中の停止・
-/* slots=（テンプレートとスロットを飛び飛びの欄へ）。32 ビットの束に 8 ビットの命令が 3 つ。
-/* テンプレートは上下の 4 ビットずつ、スロット 0〜2 は 27-20・19-12・11-4。
-.vliw::bits=32 insn=8 template=8 nop=0x00
-.vliw::template=0xf000000f slots=0x0ff00000,0x000ff000,0x00000ff0
-.epic::{1,2},{1,2}::0x11::order=sort
-.epic::{1,2},3::0x22
-.epic::3,{1,2}::0x33::order=1,0
-.epic::1,2,3::0x44::order=2,0,1
-.epic::1!!!!,{2,3}::0x55
-.epic::{1,2,3}::0x66
+// vliwgen.axx -- VLIW/EPIC の一般化の試験: 索引の集合・並べ方（sort と番号の並び）・束の途中の停止・
+// slots=（テンプレートとスロットを飛び飛びの欄へ）。32 ビットの束に 8 ビットの命令が 3 つ。
+// テンプレートは上下の 4 ビットずつ、スロット 0〜2 は 27-20・19-12・11-4。
+.vliw bits=32 insn=8 template=8 nop=0x00
+.vliw template=0xf000000f slots=0x0ff00000,0x000ff000,0x00000ff0
+.epic {1,2},{1,2} order=sort => 0x11
+.epic {1,2},3 => 0x22
+.epic 3,{1,2} order=1,0 => 0x33
+.epic 1,2,3 order=2,0,1 => 0x44
+.epic 1$stop,{2,3} => 0x55
+.epic {1,2,3} => 0x66
 A !a :: :: 0xa0|(a&15) :: 1
 B !a :: :: 0xb0|(a&15) :: 2
 C !a :: :: 0xc0|(a&15) :: 3

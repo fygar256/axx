@@ -72,7 +72,7 @@ variable na-a  variable na-pos  variable na-ns  variable na-j  variable na-p
   iw 0 ?do d0 i + ibn < if ins d0 i + cells + @ else 0 then na-win i cells + ! loop
   na-win iw nb>q { iv }
   na-op @ 2 = if
-    s" .elftype::encode" na-ea @ na-eu @ iv na-val elf-call-func 0= if false exit then
+    s" .elftype encode" na-ea @ na-eu @ iv na-val elf-call-func 0= if false exit then
     qn
   else
     iv na-ns @ 3 cells + @ qun qnot qand
@@ -170,7 +170,7 @@ VLIW-MAXBITS cells lazy na-buf
     h-fw @ i + obj-q e-mask qand sh qshl iv qor to iv
   loop
   h-rt @ rtk mt-encode om-find ?dup if
-    dstr@ s" .elftype::encode" 2swap iv val elf-call-func if qn to iv then
+    dstr@ s" .elftype encode" 2swap iv val elf-call-func if qn to iv then
   else
     iv h-field-mask qun qnot qand h-field-mask sv field-deposit qun qor to iv
   then

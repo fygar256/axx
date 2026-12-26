@@ -64,7 +64,7 @@ other `name=` items on an `.elf` line):
 | label sums and differences | width → (add type, subtract type), type → (add type, subtract type) | `diff=` |
 | `r_info` function | function name | `rinfo=` |
 | unit | byte / word | `unit=` |
-| CFI | the CIE fields, initial instructions, register names | `.elfcfi`, `.elfcfi::init`, `.elfcfi::reg` |
+| CFI | the CIE fields, initial instructions, register names | `.elfcfi`, `.elfcfi init`, `.elfcfi reg` |
 
 ### 1.2 Tracking references
 
@@ -82,7 +82,7 @@ label.
   a negative sign is a sum and difference of one subtracted term when `diff=`
   is declared, and ambiguous otherwise.
 - When a `binary_list` element uses the variable, the label is recorded at that
-  output word. A variable under `.reloc::<variable>::<type>` also records the type
+  output word. A variable under `.reloc <variable> = <type>` also records the type
   and "operand value - label value" (the instruction-field hint).
 - Everything a failed matching attempt recorded is rolled back.
 
@@ -96,7 +96,7 @@ Each field's type is decided in this order (strongest first).
 | Rank | Where | How |
 |---|---|---|
 | strong | source file | `::<type name>` on `.extern` / `.global` / `.EQU` / an imported TSV, `.reloctype` |
-| middle | pattern file | `.reloc::<variable>::<type name>` |
+| middle | pattern file | `.reloc <variable> = <type name>` |
 | weak | default | the guess from the field's byte width (`data=`, the effective table) |
 
 - The default type of an `.extern ext` written without a type name
@@ -172,19 +172,19 @@ on the line of that type.
 
 | Declaration | What it writes |
 |---|---|
-| `.elf::<name=value> ...` | the settings of the machine |
-| `.elftype::<name>::<number>[::<width>][::<attribute> ...]` | a relocation type and all its attributes |
-| `.elfsection::<name>::<name=value> ...` | the attributes of a section header |
-| `.elfgroup::<name>::<signature>::<flags>::<member>[,...]` | a section group |
-| `.elfcfi::<RA column>::<code align>::<data align>[::<padding>]`, `.elfcfi::init::<instruction>`, `.elfcfi::reg::<register=number> ...` | the CIE fields of the CFI, its initial instructions, register names |
+| `.elf <name=value> ...` | the settings of the machine |
+| `.elftype <name> = <number> [width=<width>] [<attribute> ...]` | a relocation type and all its attributes |
+| `.elfsection <name> <name=value> ...` | the attributes of a section header |
+| `.elfgroup <name> sig=<signature> flags=<flags> members=<member>[,...]` | a section group |
+| `.elfcfi ra=<RA column> code=<code align> data=<data align> [pad=<padding>]`, `.elfcfi init <instruction>`, `.elfcfi reg <register=number> ...` | the CIE fields of the CFI, its initial instructions, register names |
 
 ```
-.elf::machine=21 name=PowerPC64 class=64 pcguess=1 data=,addr16,addr32,addr64
-.elftype::addr16::3::2::mask=0xffff offset=2
-.elftype::addr32::1::4
-.elftype::addr64::38::8
-.elftype::rel24::10::4::pc mask=0x03fffffc shift=2 resolve
-.elfsection::.text::flags=6 type=1 align=64
+.elf machine=21 name=PowerPC64 class=64 pcguess=1 data=,addr16,addr32,addr64
+.elftype addr16 = 3 width=2 mask=0xffff offset=2
+.elftype addr32 = 1 width=4
+.elftype addr64 = 38 width=8
+.elftype rel24 = 10 width=4 pc mask=0x03fffffc shift=2 resolve
+.elfsection .text flags=6 type=1 align=64
 ```
 
 **The names of `.elf`.** Put any number on a line, over any number of lines.
@@ -208,7 +208,7 @@ of the class's width (4 bytes for 32, 8 for 64), that type is also the default o
 
 | Attribute | What it writes | Former name (an error) |
 |---|---|---|
-| `pc` | the type is PC-relative | a 1 in the fifth field of `.elftype` |
+| `pc` | the type is PC-relative | — |
 | `mask=` `offset=` `shift=` `bias=` | the field within the instruction (the last three go with `mask=`; 0 when left out) | `.elffield` |
 | `resolve` | axx resolves a reference to a local label of the same section | `.elfresolve` |
 | `anchor` | names the local symbol on the row's first relocation | `.elfanchor` |
@@ -217,9 +217,9 @@ of the class's width (4 bytes for 32, 8 for 64), that type is also the default o
 | `diff=<add>,<subtract>` | sums and differences of labels in fields of this type | `.elfdiff` |
 | `unaligned=<type>` | the type used instead at an unaligned place | `.elfunaligned` |
 
-`.elftype::<type>::<attribute> ...`, with no number, adds attributes to a type of
+`.elftype <type> <attribute> ...`, with no number, adds attributes to a type of
 the built-in table or of an earlier line
-(`.elftype::call26::mask=0x3ffffff shift=2 resolve`; `pc` needs a line with the number).
+(`.elftype call26 mask=0x3ffffff shift=2 resolve`; `pc` needs a line with the number).
 
 **The names of `.elfsection`** are `flags=` `type=` `align=` `entsize=`
 `link=` `info=` (the last two were `.elflink`).
@@ -231,12 +231,12 @@ case-insensitive. An unknown name or an attribute in the wrong place is an error
 wins.
 
 **Former names.** The names in the right-hand columns above, and `.elfcfiinit` /
-`.elfcfireg` (now `.elfcfi::init` / `.elfcfi::reg`), are errors as unknown
+`.elfcfireg` (now `.elfcfi init` / `.elfcfi reg`), are errors as unknown
 directives. Only attributes may follow the width of `.elftype` and the name of
-`.elfsection`; a bare number there (`::1`) is the same error as an unknown attribute.
+`.elfsection`; a bare number there (`1`) is the same error as an unknown attribute.
 
 ```
- error - .elfmachine: unknown directive.
+ error - my.axx:4: '.elfmachine' is the old notation.
  error - .elftype: unknown or misplaced attribute '1'.
 ```
 
@@ -256,8 +256,8 @@ Common rules:
 ### 2.1 `.elftype` — relocation types
 
 ```
-.elftype::abs16::2::2          /* type 2, a 2-byte field            */
-.elftype::pcrel16::4::2::pc  /* type 4, 2 bytes, PC-relative */
+.elftype abs16 = 2 width=2          /* type 2, a 2-byte field            */
+.elftype pcrel16 = 4 width=2 pc  /* type 4, 2 bytes, PC-relative */
 ```
 
 The item after the number is the byte width (1-8) of the field the type rewrites;
@@ -270,8 +270,8 @@ in (section 2.12).
 ### 2.2 `data=` / `extern=` / `dwarf=`
 
 ```
-.elf::data=abs8,abs16,abs32 extern=abs16 dwarf=abs32
-.elf::data3=abs24              /* a 3-byte field */
+.elf data=abs8,abs16,abs32 extern=abs16 dwarf=abs32
+.elf data3=abs24              /* a 3-byte field */
 ```
 
 `data<n>=` takes any byte width from 1 to 8: on a machine whose words are not
@@ -282,7 +282,7 @@ type", and such references get no relocation.
 ### 2.3 ELF header fields
 
 ```
-.elf::flags=0x2a abiversion=1
+.elf flags=0x2a abiversion=1
 ```
 
 | Name in `.elf` | ELF header field | Default | Range |
@@ -300,11 +300,11 @@ bits, the MIPS ISA and so on).
 ### 2.4 `.elfsection` — section header attributes
 
 ```
-.elfsection::.vectors::flags=0x6                  /* ALLOC+EXECINSTR, type left as is */
-.elfsection::.noinit::flags=0x3 type=8            /* ALLOC+WRITE, SHT_NOBITS */
-.elfsection::.note.axx::flags=0 type=7            /* no flags, SHT_NOTE, aligned 4 */
-.elfsection::.vectors2::flags=0x6 type=1 align=2  /* alignment written out: 2 */
-.elfsection::.rodata.str1.1::flags=0x32 type=1 align=1 entsize=1
+.elfsection .vectors flags=0x6                  /* ALLOC+EXECINSTR, type left as is */
+.elfsection .noinit flags=0x3 type=8            /* ALLOC+WRITE, SHT_NOBITS */
+.elfsection .note.axx flags=0 type=7            /* no flags, SHT_NOTE, aligned 4 */
+.elfsection .vectors2 flags=0x6 type=1 align=2  /* alignment written out: 2 */
+.elfsection .rodata.str1.1 flags=0x32 type=1 align=1 entsize=1
                                      /* ALLOC+MERGE+STRINGS, entsize 1   */
 ```
 
@@ -320,7 +320,7 @@ bits, the MIPS ISA and so on).
 ### 2.5 `link=` / `info=` — `sh_link` and `sh_info`
 
 ```
-.elfsection::.meta::flags=0x82 link=.text  /* ALLOC+LINK_ORDER, sh_link -> .text */
+.elfsection .meta flags=0x82 link=.text  /* ALLOC+LINK_ORDER, sh_link -> .text */
 ```
 
 A value is a section name (an output section, a `.rela.*` / `.rel.*`, `.symtab`,
@@ -331,8 +331,8 @@ axx fills in the `sh_link` / `sh_info` of `.rela.*` and `.symtab` itself.
 ### 2.6 `.elfgroup` — section groups
 
 ```
-.elfsection::.text.foo::flags=0x6
-.elfgroup::.group::foo::1::.text.foo   /* COMDAT, signature foo */
+.elfsection .text.foo flags=0x6
+.elfgroup .group sig=foo flags=1 members=.text.foo   /* COMDAT, signature foo */
 ```
 
 - `<name>` is the group section's name and `<signature>` the name of the
@@ -348,12 +348,12 @@ axx fills in the `sh_link` / `sh_info` of `.rela.*` and `.symtab` itself.
 ### 2.7 `mask=` — instruction-field types
 
 ```
-.elftype::<type>::mask=<mask> [offset=<offset>] [shift=<shift>] [bias=<bias>]
+.elftype <type> mask=<mask> [offset=<offset>] [shift=<shift>] [bias=<bias>]
 ```
 
 Declares that `<type>` packs its value into bit fields of an instruction word
 rather than into plain consecutive bytes. A row typed with
-`.reloc::<variable>::<type>` then
+`.reloc <variable> = <type>` then
 
 - carries the addend "operand value - label value + bias" (`bl ext+8` gives 8);
 - under RELA, has its instruction field written as 0, for the linker to fill in
@@ -379,11 +379,11 @@ The fields:
   bits of the value is written back under REL with `encode=` (section 2.8).
 
 ```
-.elftype::rel24::10::4::pc mask=0x03fffffc  /* PowerPC64 bl: the LI field */
+.elftype rel24 = 10 width=4 pc mask=0x03fffffc  /* PowerPC64 bl: the LI field */
 
-.reloc::t::rel24
+.reloc t = rel24
 BL !t :: .call w4(0x48000001|((t-$$)&0x3fffffc))
-.clrreloc::t
+.clear reloc t
 ```
 
 The built-in AArch64 table holds `call26`, `adrp`, the `:lo12:` types and the
@@ -392,7 +392,7 @@ like in this form.
 ### 2.8 `encode=` — write-back functions
 
 ```
-.elftype::<type>::encode=<function>
+.elftype <type> encode=<function>
 ```
 
 Under REL, the type's addend is written back into its field by a mini-language
@@ -404,7 +404,7 @@ J1/J2) can all be written this way. It does the write-back even when `mask=`
 is declared too, and is not called under RELA.
 
 ```
-.elftype::hi16::5::4::mask=0xffff encode=hi16enc
+.elftype hi16 = 5 width=4 mask=0xffff encode=hi16enc
 .func hi16enc(f, a)
 .return (f & 0xffff0000) | (((a + 0x8000) >> 16) & 0xffff)
 .endfunc
@@ -413,7 +413,7 @@ is declared too, and is not called under RELA.
 ### 2.9 `extra=` — companion relocations
 
 ```
-.elftype::<type>::extra=<companion>[,<symbol>]
+.elftype <type> extra=<companion>[,<symbol>]
 ```
 
 Every relocation of `<type>` is followed at the same offset by `<companion>`
@@ -423,8 +423,8 @@ is the same symbol. RISC-V's `R_RISCV_RELAX` is one.
 ### 2.10 `diff=` — sums and differences of labels
 
 ```
-.elf::diff<width>=<add type>,<subtract type>
-.elftype::<type>::diff=<add type>,<subtract type>
+.elf diff<width>=<add type>,<subtract type>
+.elftype <type> diff=<add type>,<subtract type>
 ```
 
 A field whose value is labels added and subtracted (`a-b`, `a-b+c-d+4`,
@@ -446,7 +446,7 @@ negated, of the first subtract type when no label is added).
 
 ### 2.11 `unit=` — the unit
 
-| `.elf::unit=` | Addends | `st_value` / `st_size` |
+| `.elf unit=` | Addends | `st_value` / `st_size` |
 |---|---|---|
 | `byte` (default) | bytes | bytes |
 | `word` | words | words |
@@ -457,7 +457,7 @@ give the same values.
 ### 2.12 `rinfo=` — the layout of `r_info`
 
 ```
-.elf::rinfo=<function>
+.elf rinfo=<function>
 ```
 
 The function gets (symbol index, type number) and returns `r_info`. It lays out
@@ -465,7 +465,7 @@ the relocations of the `-g` DWARF sections too. MIPS64 puts the type in the top
 byte:
 
 ```
-.elf::rinfo=rinfo64
+.elf rinfo=rinfo64
 .func rinfo64(sym, t)
 .return sym | (((t >> 16) & 0xff) << 40) | (((t >> 8) & 0xff) << 48) | ((t & 0xff) << 56)
 .endfunc
@@ -492,10 +492,10 @@ An `.eh_frame` is built from the source's `.cfi_*` directives (written as for GN
 as). What depends on the machine is declared in the pattern file.
 
 ```
-.elfcfi::16::1::-8                     /* RA column, code align, data align */
-.elfcfi::init::def_cfa rsp, 8  /* CIE initial instructions, in order */
-.elfcfi::init::offset rip, -8
-.elfcfi::reg::rsp=7 rip=16     /* register name -> DWARF number */
+.elfcfi ra=16 code=1 data=-8                     /* RA column, code align, data align */
+.elfcfi init def_cfa rsp, 8  /* CIE initial instructions, in order */
+.elfcfi init offset rip, -8
+.elfcfi reg rsp=7 rip=16     /* register name -> DWARF number */
 ```
 
 - The optional fourth value of `.elfcfi` is the unit CIEs and FDEs are padded to (default: the pointer
@@ -520,7 +520,7 @@ as). What depends on the machine is declared in the pattern file.
 ### 2.15 `relax=` — whether the linker shrinks code
 
 ```
-.elf::relax=<0> / <1>
+.elf relax=<0> / <1>
 ```
 
 With 1 (the default when a `diff=` is declared) the linker may relax the
@@ -533,7 +533,7 @@ form — what GNU as `-mno-relax` and llvm-mc without relaxation write. A
 difference across sections, or with an external symbol, still gets its pair.
 
 ```
-.elf::diff4=add32,sub32 relax=0
+.elf diff4=add32,sub32 relax=0
 ```
 
 ```
@@ -547,7 +547,7 @@ dword ext-dat      ->  R_RISCV_ADD32 ext   R_RISCV_SUB32 dat
 ### 2.16 `resolve` — branches resolved in place
 
 ```
-.elftype::<type>::resolve
+.elftype <type> resolve
 ```
 
 A field of `<type>` — a PC-relative instruction-field type with a `mask=`
@@ -569,7 +569,7 @@ reported as out of range). Nothing is resolved on a machine that relaxes
 (`relax=1`, 2.15).
 
 ```
-.elftype::wdisp22::8::4::pc mask=0x3fffff shift=2 resolve
+.elftype wdisp22 = 8 width=4 pc mask=0x3fffff shift=2 resolve
 ```
 
 ```
@@ -589,7 +589,7 @@ ADR_PREL_LO21 — the same ones llvm-mc 19 resolves.
 ### 2.17 `anchor` — a relocation that points at the instruction
 
 ```
-.elftype::<type>::anchor
+.elftype <type> anchor
 ```
 
 An extra relocation of `.reloc` (the `<type>@<offset>` list) whose type is
@@ -599,10 +599,10 @@ the RISC-V `auipc` pair, whose `%pcrel_lo` names the `auipc` that holds the
 `%pcrel_hi`:
 
 ```
-.elftype::pcrel_lo12_i::anchor
-.reloc::v::pcrel_hi20::::pcrel_lo12_i@4
+.elftype pcrel_lo12_i anchor
+.reloc v = pcrel_hi20 also=pcrel_lo12_i@4
 LA d,!v :: .call pair_i(v-$$,d,0x13|(d<<15)|(d<<7))
-.clrreloc::v
+.clear reloc v
 ```
 
 ```
@@ -619,7 +619,7 @@ type must have a `mask=`, and an offset is 0-255.
 ### 2.18 `unaligned=` — types for unaligned data
 
 ```
-.elftype::<type>::unaligned=<unaligned type>
+.elftype <type> unaligned=<unaligned type>
 ```
 
 In a data field (one `.reloc` does not type), when the type decided is `<type>`
@@ -630,7 +630,7 @@ unaligned places; `sparc.axx` gives `r64` / `r32` / `r16` the types
 is guessed from the width and after the `pcguess=` swap (2.13).
 
 ```
-.elftype::r64::32::8::unaligned=ua64
+.elftype r64 = 32 width=8 unaligned=ua64
         .section .data
         WORD    ext             ; .data+0 -> R_SPARC_32
         XWORD   ext+8           ; .data+4 -> R_SPARC_UA64 (4 is not a multiple of 8)
@@ -725,19 +725,19 @@ declare.
 
 `--elfdesc` prints the description in effect (the `-m` machine's table with the
 declarations laid over it) to standard output as the declarations of
-section 2, headed by `.elf::builtin=0`, and stops.
+section 2, headed by `.elf builtin=0`, and stops.
 
 ```
 $ axx test.axx -m 4 --elfdesc
-.elf::builtin=0 machine=4 name=m68k class=32 rela=1 pcguess=1 unit=byte
-.elf::data1=abs8 data2=abs16 data4=pc32 extern=pc32 dwarf=abs32
-.elftype::abs32::1::4
-.elftype::abs16::2::2
-.elftype::abs8::3::1
-.elftype::pc32::4::4::pc
-.elftype::rel32::4::4::pc
-.elftype::pc16::5::2::pc
-.elftype::pc8::6::1::pc
+.elf builtin=0 machine=4 name=m68k class=32 rela=1 pcguess=1 unit=byte
+.elf data1=abs8 data2=abs16 data4=pc32 extern=pc32 dwarf=abs32
+.elftype abs32 = 1 width=4
+.elftype abs16 = 2 width=2
+.elftype abs8 = 3 width=1
+.elftype pc32 = 4 width=4 pc
+.elftype rel32 = 4 width=4 pc
+.elftype pc16 = 5 width=2 pc
+.elftype pc8 = 6 width=1 pc
 ```
 
 Pasting this into a pattern file (or including it) gives the same ELF with no
@@ -791,18 +791,18 @@ one item to a line and give the same `.o`.
 ### 8.1 EM_MSP430 (105) — a machine with no table
 
 ```
-.bits::8
-.elf::machine=105 name=MSP430 class=32 rela=1 data=abs8,abs16,abs32 extern=abs16
-.elf::flags=0x2a abiversion=1
-.elftype::abs32::1::4
-.elftype::abs16::2::2
-.elftype::pcrel16::4::2::pc
-.elftype::abs8::3::1
+.bits 8
+.elf machine=105 name=MSP430 class=32 rela=1 data=abs8,abs16,abs32 extern=abs16
+.elf flags=0x2a abiversion=1
+.elftype abs32 = 1 width=4
+.elftype abs16 = 2 width=2
+.elftype pcrel16 = 4 width=2 pc
+.elftype abs8 = 3 width=1
 
 CALL !t :: 0xb0,0x12,t,t>>8
-.reloc::t::pcrel16
+.reloc t = pcrel16
 JMP !t :: 0x00,0x3c,t,t>>8
-.clrreloc::t
+.clear reloc t
 DB !t :: t
 DW !t :: t,t>>8
 DD !t :: t,t>>8,t>>16,t>>24
@@ -834,12 +834,12 @@ offset 2 big-endian and 0 little-endian. `.text` is 64-byte aligned through
 `.elfsection`. An extract from `ppc64.axx`:
 
 ```
-.elf::machine=21 name=PowerPC64 class=64 pcguess=1 data=,addr16,addr32,addr64
-.elftype::rel24::10::4::pc mask=0x03fffffc shift=2 resolve
-.elftype::addr16_ha::6::2::mask=0xffff offset=2
-.elftype::addr16_lo_ds::57::2::mask=0xfffc offset=2
-.elftype::pcrel34::132::8::pc mask=0x0003ffff0000ffff
-.elfsection::.text::flags=6 type=1 align=64
+.elf machine=21 name=PowerPC64 class=64 pcguess=1 data=,addr16,addr32,addr64
+.elftype rel24 = 10 width=4 pc mask=0x03fffffc shift=2 resolve
+.elftype addr16_ha = 6 width=2 mask=0xffff offset=2
+.elftype addr16_lo_ds = 57 width=2 mask=0xfffc offset=2
+.elftype pcrel34 = 132 width=8 pc mask=0x0003ffff0000ffff
+.elfsection .text flags=6 type=1 align=64
 ```
 
 ```
@@ -860,13 +860,13 @@ fields back with `shift=` and `bias=`. `extern=` and `dwarf=` default to `abs32`
 the type of the width of `class=32`.
 
 ```
-.elf::builtin=0 machine=40 name=ARM class=32 rela=0 flags=0x05000000 data=,,abs32
-.elftype::abs32::2::4
-.elftype::rel32::3::4::pc
-.elftype::call::28::4::pc mask=0x00ffffff shift=2 bias=-8     /* imm24, in words, PC+8 */
-.elftype::jump24::29::4::pc mask=0x00ffffff shift=2 bias=-8
-.elftype::movw_abs_nc::43::4::mask=0x000f0fff                 /* imm4:imm12 */
-.elftype::movt_abs::44::4::mask=0x000f0fff
+.elf builtin=0 machine=40 name=ARM class=32 rela=0 flags=0x05000000 data=,,abs32
+.elftype abs32 = 2 width=4
+.elftype rel32 = 3 width=4 pc
+.elftype call = 28 width=4 pc mask=0x00ffffff shift=2 bias=-8     /* imm24, in words, PC+8 */
+.elftype jump24 = 29 width=4 pc mask=0x00ffffff shift=2 bias=-8
+.elftype movw_abs_nc = 43 width=4 mask=0x000f0fff                 /* imm4:imm12 */
+.elftype movt_abs = 44 width=4 mask=0x000f0fff
 ```
 
 ```
@@ -889,20 +889,20 @@ with `.elftype` lines carrying `mask=`, and writes a `.o` that links with
 `elfpair.axx` includes it and adds what linker relaxation needs.
 
 ```
-.elf::relax=1 diff4=add32,sub32 diff8=add64,sub64
-.elftype::relax::51
-.elftype::call::extra=relax
-.elftype::set6::53::1::mask=0x3f diff=set6,sub6
-.elftype::sub6::52::1
-.elftype::set_uleb128::60::diff=set_uleb128,sub_uleb128
-.elftype::sub_uleb128::61
-.elftype::pcrel32::57::4::pc
-.elfcfi::1::1::-8
-.elfcfi::init::def_cfa sp, 0
-.elfcfi::reg::ra=1 sp=2
-.elfsection::.text.foo::flags=6
-.elfgroup::.group::foo::1::.text.foo
-.elfsection::.meta::flags=0x82 link=.text
+.elf relax=1 diff4=add32,sub32 diff8=add64,sub64
+.elftype relax = 51
+.elftype call extra=relax
+.elftype set6 = 53 width=1 mask=0x3f diff=set6,sub6
+.elftype sub6 = 52 width=1
+.elftype set_uleb128 = 60 diff=set_uleb128,sub_uleb128
+.elftype sub_uleb128 = 61
+.elftype pcrel32 = 57 width=4 pc
+.elfcfi ra=1 code=1 data=-8
+.elfcfi init def_cfa sp, 0
+.elfcfi reg ra=1 sp=2
+.elfsection .text.foo flags=6
+.elfgroup .group sig=foo flags=1 members=.text.foo
+.elfsection .meta flags=0x82 link=.text
 ```
 
 ```
@@ -921,7 +921,7 @@ llvm-mc's. After `ld.lld`'s relaxation shrinks each `call` into a `jal`, every
 difference still comes out right (the ULEB128 keeps its length, the 6-bit field
 its high bits).
 
-The same file declares CFI too (`.elfcfi::1::1::-8`, `R_RISCV_32_PCREL`); with
+The same file declares CFI too (`.elfcfi ra=1 code=1 data=-8`, `R_RISCV_32_PCREL`); with
 `diff4=` declared, the function length and the advances are written as
 ADD32/SUB32 on `.Lcfi<n>`. After linking, the rows sit where they do in
 llvm-mc's object linked the same way.
@@ -933,11 +933,11 @@ llvm-mc's object linked the same way.
 (`(addend + 0x8000) >> 16`).
 
 ```
-.elf::builtin=0 machine=8 name=MIPS class=32 rela=0 flags=0x50001001 data=,,r32
-.elftype::r32::2::4
-.elftype::r26::4::4::mask=0x03ffffff shift=2
-.elftype::hi16::5::4::mask=0xffff encode=hi16enc
-.elftype::lo16::6::4::mask=0xffff
+.elf builtin=0 machine=8 name=MIPS class=32 rela=0 flags=0x50001001 data=,,r32
+.elftype r32 = 2 width=4
+.elftype r26 = 4 width=4 mask=0x03ffffff shift=2
+.elftype hi16 = 5 width=4 mask=0xffff encode=hi16enc
+.elftype lo16 = 6 width=4 mask=0xffff
 ```
 
 ```
@@ -954,11 +954,11 @@ matches byte for byte.
 `R_MIPS_64/R_MIPS_NONE/R_MIPS_NONE` and so on, as it does for llvm-mc's object.
 
 ```
-.elf::builtin=0 machine=8 name=MIPS class=64 rela=1 flags=0x60000001 data=,,r32,r64 rinfo=rinfo64
-.elftype::r32::2::4
-.elftype::hi16::5::4::mask=0xffff
-.elftype::lo16::6::4::mask=0xffff
-.elftype::r64::18::8
+.elf builtin=0 machine=8 name=MIPS class=64 rela=1 flags=0x60000001 data=,,r32,r64 rinfo=rinfo64
+.elftype r32 = 2 width=4
+.elftype hi16 = 5 width=4 mask=0xffff
+.elftype lo16 = 6 width=4 mask=0xffff
+.elftype r64 = 18 width=8
 ```
 
 ### 8.6 x86-64 — CFI
@@ -966,11 +966,11 @@ matches byte for byte.
 `elfcfi.axx` holds a few x86-64 instructions and declares CFI.
 
 ```
-.elfcfi::16::1::-8
-.elfcfi::init::def_cfa rsp, 8
-.elfcfi::init::offset rip, -8
-.elfcfi::reg::rax=0 rdx=1 rcx=2 rbx=3 rsi=4 rdi=5 rbp=6 rsp=7 rip=16
-.elfsection::.eh_frame::flags=0x2 type=0x70000001
+.elfcfi ra=16 code=1 data=-8
+.elfcfi init def_cfa rsp, 8
+.elfcfi init offset rip, -8
+.elfcfi reg rax=0 rdx=1 rcx=2 rbx=3 rsi=4 rdi=5 rbp=6 rsp=7 rip=16
+.elfsection .eh_frame flags=0x2 type=0x70000001
 ```
 
 ```
@@ -992,14 +992,14 @@ matches byte for byte. AArch64 (`R_AARCH64_PREL32`) matches too.
 
 ### 8.7 A machine with 16-bit words — the unit
 
-`elfword.axx` is a toy machine with `.bits::16`; `unit=word` makes the
+`elfword.axx` is a toy machine with `.bits 16`; `unit=word` makes the
 addends and symbol values word counts.
 
 ```
-.elf::builtin=0 machine=0x5757 name=W16 class=32 rela=1 unit=word data=,abs16,abs32
-.elftype::abs32::1::4
-.elftype::abs16::2::2
-.elftype::jmp12::3::2::mask=0x0fff
+.elf builtin=0 machine=0x5757 name=W16 class=32 rela=1 unit=word data=,abs16,abs32
+.elftype abs32 = 1 width=4
+.elftype abs16 = 2 width=2
+.elftype jmp12 = 3 width=2 mask=0x0fff
 ```
 
 ```

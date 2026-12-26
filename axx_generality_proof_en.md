@@ -41,7 +41,7 @@ The type of the encoding is:
 f : \mathit{Line} \times \mathit{Env} \rightharpoonup W^{*}, \qquad W = \{0,1,\dots,2^{w}-1\},\ 1 \le w \le 64
 ```
 
-The kind of capture (`!x`, `!!x`, `!F`, a lowercase symbol, `!Y` and so on) does not matter. A variable captured by any of them keeps both its value and its spelling (manual section 3.18).
+The kind of capture (`!x`, `!Px`, `!F`, a lowercase symbol, `!Y` and so on) does not matter. A variable captured by any of them keeps both its value and its spelling (manual section 3.18).
 
 ## 2. Assumptions
 
@@ -98,7 +98,7 @@ A machine that adds 1 to a binary number was written with this mapping and run (
 
 **Construction.** Build P_f as follows.
 
-1. Put `.bits::w` (with the byte order) at the top.
+1. Put `.bits w` (with the byte order) at the top.
 2. For each i, add one pattern line with an empty error field. Here x_j are the capture variables of t_i, and G_i is the function implementing g_i by Lemma 1.
 
 ```

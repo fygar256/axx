@@ -1,11 +1,11 @@
 /* elfextra.axx -- 1 つの型に 2 つ以上添えるリロケーション（マニュアル 3.7.7）。 */
 /* 2 つ目からの「シンボルを付けるか」の印が --elfdesc に正しく出ること。 */
 /* テスト専用。ソースは要らない。 */
-.elf::machine=62 class=64
-.elftype::ta::8::4
-.elftype::td::6::4
-.elftype::ta::extra=td
-.elftype::td::extra=td,1
-.elftype::ta::extra=ta
-.elftype::tc::9::4::extra=ta,1 extra=td extra=ta extra=tc,1 extra=abs32
+.elf machine=62 class=64
+.elftype ta = 8 width=4
+.elftype td = 6 width=4
+.elftype ta extra=td
+.elftype td extra=td,1
+.elftype ta extra=ta
+.elftype tc = 9 width=4 extra=ta,1 extra=td extra=ta extra=tc,1 extra=abs32
 NOP :: 0

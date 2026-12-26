@@ -1,338 +1,338 @@
-/* ===================================================================
-/* mips_isa.axx -- the MIPS instruction set for axx (shared body)
-/*
-/* Do not pass this file to axx directly. It is included by one of the
-/* eight front files, which fix the byte order, the ABI and the
-/* release:
-/*
-/*   mips.axx        big-endian,    o32 (ELF32, REL),  up to Release 5
-/*   mipsel.axx      little-endian, o32 (ELF32, REL),  up to Release 5
-/*   mips64.axx      big-endian,    n64 (ELF64, RELA), up to Release 5
-/*   mips64el.axx    little-endian, n64 (ELF64, RELA), up to Release 5
-/*   mipsr6.axx      big-endian,    o32,               Release 6
-/*   mipsr6el.axx    little-endian, o32,               Release 6
-/*   mips64r6.axx    big-endian,    n64,               Release 6
-/*   mips64r6el.axx  little-endian, n64,               Release 6
-/*
-/* Each front file defines the macros BE(), N64() and R6() and the word
-/* emitters w4 (one word as a byte list) and ew (emit one word), then
-/* includes this file.
-/*
-/* The syntax is that of GNU as with `.set noreorder` and
-/* `.set noat`: nothing is put into a delay slot on its own, and no
-/* macro uses $at. An instruction can be written in either case with
-/* any spacing; a comment starts with ';' (as in every axx source).
-/*
-/* Coverage -- MIPS64 Release 5, and so every earlier level
-/* (MIPS I, II, III, IV, V, MIPS32 / MIPS64 Release 1, 2, 3, 5)
-/*   Integer      every instruction of the base set: arithmetic,
-/*                logical, shifts and rotates (with the 32-63 forms of
-/*                dsll / dsrl / dsra / drotr chosen as GNU as does),
-/*                multiply / divide, HI / LO, conditional moves,
-/*                set-on-less-than, traps (register and immediate),
-/*                branches with the likely forms, jumps, jalx, the
-/*                .hb hazard-barrier jumps, loads and stores (with
-/*                lwl / lwr / ldl / ldr / swl / swr / sdl / sdr, ll /
-/*                sc / lld / scd), sync with its stype names, synci,
-/*                cache, pref, syscall, break, sdbbp, the Release 2
-/*                bit field and byte swap set (ext ins dext dextm dextu
-/*                dins dinsm dinsu wsbh dsbh dshd seb seh), clz / clo /
-/*                dclz / dclo, mul, madd / msub, rdhwr, ehb, ssnop,
-/*                pause
-/*   Privileged   mfc0 / mtc0 / dmfc0 / dmtc0 (with sel), mfhc0 /
-/*                mthc0, di / ei, rdpgpr / wrpgpr, eret, eretnc, deret,
-/*                wait, tlbr / tlbwi / tlbwr / tlbp / tlbinv / tlbinvf,
-/*                c0
-/*   FPU (COP1)   S D W L PS: arithmetic, sqrt, abs, mov, neg, recip,
-/*                rsqrt, round / trunc / ceil / floor to .l and .w,
-/*                every conversion including the paired single ones,
-/*                pll / plu / pul / puu, movf / movt / movz / movn on
-/*                every format, the sixteen c.cond compares with an
-/*                optional $fcc operand, bc1f / bc1t / bc1fl / bc1tl,
-/*                mfc1 / mtc1 / dmfc1 / dmtc1 / mfhc1 / mthc1 / cfc1 /
-/*                ctc1, lwc1 / ldc1 / swc1 / sdc1 (and l.s l.d s.s
-/*                s.d), the COP1X set (lwxc1 ldxc1 luxc1 swxc1 sdxc1
-/*                suxc1 prefx alnv.ps madd msub nmadd nmsub)
-/*   COP2         mfc2 / mtc2 / dmfc2 / dmtc2 / mfhc2 / mthc2 / cfc2 /
-/*                ctc2, bc2f / bc2t / bc2fl / bc2tl, lwc2 / ldc2 /
-/*                swc2 / sdc2, c2 / cop2
-/*   Pseudo       nop, move, negu / neg / dnegu / dneg, not, b, bal,
-/*                beqz / bnez / beqzl / bnezl, j / jal on a register,
-/*                li (any 32-bit value), dli (any 64-bit value, the
-/*                sequence of GNU as under .set noat), la / dla, the
-/*                two-operand forms (addu $t0,$t1 = addu $t0,$t0,$t1)
-/*                and the immediate forms of the register operations
-/*                (addu $t0,$t1,5 -> addiu, and $t0,$t1,0xff -> andi,
-/*                subu $t0,$t1,5 -> addiu with -5, sll $t0,$t1,$t2 ->
-/*                sllv ...), the register form of j / jal
-/*   Relocation   %hi %lo %higher %highest %gp_rel %got %call16
-/*   modifiers    %got_disp %got_page %got_ofst %got_hi %got_lo
-/*                %call_hi %call_lo %tlsgd %tlsldm %dtprel_hi
-/*                %dtprel_lo %gottprel %tprel_hi %tprel_lo, on every
-/*                16-bit immediate and every load / store displacement
-/*                (Release 6 adds %pcrel_lo, and %pcrel_hi on auipc /
-/*                aluipc)
-/*   MIPS I       lwc3 / ldc3 / swc3 / sdc3, bc0f / bc0t / bc3f / bc3t
-/*                (and the likely forms), c3 / cop3, rfe
-/*
-/* The application specific extensions
-/*   DSP          Release 1 and 2: the SIMD arithmetic on .qb / .ph /
-/*                .w, the dot products and multiply-accumulates on
-/*                $ac0-$ac3, extr / extp / shilo / mthlip, rddsp /
-/*                wrdsp, the indexed loads lbux / lhx / lwx, insv,
-/*                bposge32, and the accumulator forms of mult / multu /
-/*                madd / maddu / msub / msubu / mfhi / mflo / mthi / mtlo
-/*   MSA          every instruction on $w0-$w31 with every element
-/*                format, element indices ($w1[3]), ld / st with the
-/*                scaled 10-bit offset, bz / bnz, cfcmsa / ctcmsa (by
-/*                number or $msair ... $msaunmap), lsa / dlsa
-/*   MT           dmt / emt / dvpe / evpe, fork, yield, mftr / mttr and
-/*                every named form (mftgpr mftc0 mftc1 mfthc1 mftc2
-/*                mfthc2 cftc1 cftc2 mftlo mfthi mftacx mftdsp and the
-/*                mtt* ones)
-/*   VZ           mfgc0 / mtgc0 / dmfgc0 / dmtgc0 / mfhgc0 / mthgc0,
-/*                hypcall, tlbgp / tlbgr / tlbgwi / tlbgwr / tlbginv /
-/*                tlbginvf
-/*   EVA          lbe lbue lhe lhue lwe sbe she swe lle sce lwle lwre
-/*                swle swre cachee prefe
-/*   MIPS-3D      addr.ps mulr.ps cvt.ps.pw cvt.pw.ps recip1 recip2
-/*                rsqrt1 rsqrt2, bc1any2f / bc1any2t / bc1any4f /
-/*                bc1any4t, cabs.cond.fmt
-/*   SmartMIPS    lwxs maddp pperm mflhxu mtlhx
-/*   MCU          aclr aset iret
-/*   XPA          mfhc0 / mthc0 (above, with COP0)
-/*
-/* Release 6 (R6() = 1). The instructions Release 6 removes are not
-/* accepted (branch likely, mult / div ... on HI / LO, mfhi ..., madd
-/* ..., lwl / lwr / swl / swr / ldl / ldr / sdl / sdr, movz / movn /
-/* movf / movt, addi / daddi, the trap immediates, jalx, the FP
-/* condition codes (c.cond, bc1f ...), paired single, COP1X, MIPS-3D,
-/* SmartMIPS, MCU, lwle ...). The re-encoded ones take their Release 6
-/* form: clz clo dclz dclo, ll sc lld scd cache pref (9-bit offset),
-/* lwc2 swc2 ldc2 sdc2 (11-bit offset), jr / jr.hb (jalr $0), sdbbp,
-/* rdhwr with a select. New:
-/*   mul muh mulu muhu div mod divu modu and the d* forms (also with
-/*   two registers, rd,rt = rd,rd,rt), seleqz / selnez, align / dalign,
-/*   bitswap / dbitswap, aui / daui / dahi / dati, addiupc / lapc /
-/*   lwpc / lwupc / ldpc / auipc / aluipc, the compact branches (beqc
-/*   bnec bovc bnvc bgec bltc bgeuc bltuc blec bgtc bleuc bgtuc blezc
-/*   bgezc bgtzc bltzc blezalc bgezalc bgtzalc bltzalc beqzalc bnezalc
-/*   beqzc bnezc bc balc), jic / jialc / jrc / jalrc, nal, sigrie,
-/*   bc1eqz / bc1nez / bc2eqz / bc2nez, crc32b ... crc32cd, ginvi /
-/*   ginvt, dvp / evp, llwp / lldp / scwp / scdp / llwpe / scwpe, and
-/*   on the FPU cmp.cond.fmt (every condition), class, rint, sel,
-/*   seleqz, selnez, maddf, msubf, min, mina, max, maxa.
-/* MSA, DSP (Release 3), MT, VZ and EVA stay available under Release 6.
-/*
-/* Not covered
-/*   - microMIPS and MIPS16e, the compressed encodings (other
-/*     instruction streams, not other words of this one);
-/*   - MDMX, the 64-bit DSP of GNU as, and the vendor extensions
-/*     (Octeon, Loongson, R5900, VR4100 ...);
-/*   - the GNU macros that need $at or expand into branches: the
-/*     three-operand div / rem / mul with an immediate, seq / sne / sge
-/*     ..., blt / bgt / ble / bge ..., abs, ulw / usw ..., loads and
-/*     stores of an absolute address (lw $t0,sym), beq with an
-/*     immediate operand, and li / addiu ... of values that do not fit;
-/*   - delay slot filling: write the delay slot yourself, as under
-/*     `.set noreorder`.
-/*
-/* Registers. $0-$31 and the ABI names: $zero $at $v0 $v1 $a0-$a3
-/* $t0-$t9 $s0-$s8 $k0 $k1 $gp $sp $fp $ra (o32: $t0-$t7 = $8-$15,
-/* $ta0-$ta3 = $12-$15; n64: $a4-$a7 = $ta0-$ta3 = $8-$11, $t0-$t3 =
-/* $12-$15), $f0-$f31, $fcc0-$fcc7 and, for COP2 branches, $cc0-$cc7.
-/* COP0, COP2, FPU control and hardware registers are written by number
-/* ($12, $31 ...). The extensions add $ac0-$ac3 (DSP), $w0-$w31 (MSA)
-/* and the MSA control register names $msair $msacsr $msaaccess
-/* $msasave $msamodify $msarequest $msamap $msaunmap.
-/*
-/* Data. DB / BYTE (1 byte), HALF (2), WORD (4), DWORD (8, as GNU's
-/* .dword), FLOAT and DOUBLE, in the byte order of the front file.
-/*
-/* ELF output (-o). Every operand that can hold a symbol carries its
-/* relocation type: R_MIPS_26 (j, jal, jalx), R_MIPS_PC16 (branches),
-/* and for the modifiers HI16 LO16 HIGHER HIGHEST GPREL16 GOT16 CALL16
-/* GOT_DISP GOT_PAGE GOT_OFST GOT_HI16 GOT_LO16 CALL_HI16 CALL_LO16 and
-/* the TLS types. WORD and DWORD take R_MIPS_32 and R_MIPS_64. o32 is
-/* REL, so the addend is written back into the field (HI16 rounded, as
-/* the linker adds back the signed LO16); n64 is RELA with the three
-/* types per entry of the MIPS64 r_info. Release 6 adds PC21_S2 (beqzc
-/* bnezc), PC26_S2 (bc balc), PC19_S2 (addiupc lapc lwpc lwupc),
-/* PC18_S3 (ldpc), PCHI16 and PCLO16 (%pcrel_hi %pcrel_lo); its
-/* 16-bit compact branches take PC16.
-/*
-/* la and dla carry the relocations GNU as and llvm-mc give them, all
-/* against the symbol with its addend: HI16 + LO16 on the o32 la (lui +
-/* addiu), HIGHEST + HIGHER + HI16 + LO16 on the six-word n64 la / dla
-/* (the extra relocations of .reloc). Data written as label-$$, or as a
-/* label minus a label of the section being assembled (word ext-$$,
-/* word ext-dat), is PC-relative: R_MIPS_PC32, and for 8 bytes on n64
-/* the composite R_MIPS_PC32 / R_MIPS_64 (.elf::pcguess=). li of a label
-/* and dla under o32 still compute the address themselves and carry no
-/* relocation; in an object write lui %hi / addiu %lo.
-/*
-/* Differences from GNU as, by design
-/*   - div / divu / ddiv / ddivu rs,rt is the instruction itself, as
-/*     the architecture defines it (GNU as makes it a macro with a
-/*     divide-by-zero trap); the three-register form takes only $zero.
-/*     Under Release 6 div ... rd,rs,rt is the instruction of Release 6,
-/*     and div rd,rt is div rd,rd,rt.
-/*   - .set noreorder, .set noat and .set nomacro are accepted and do
-/*     nothing: they describe what this file always does.
-/*
-/* Verification. caxx and axx.py give identical output. The base rows
-/* were assembled with GNU as 2.42 and the extensions and Release 6
-/* with llvm-mc 19, and the bytes are identical:
-/*   asmsrc/mips.s     every row, about 2200 instructions including
-/*                     200 random 64-bit dli constants; n64 with
-/*                     mips64.axx and mips64el.axx against
-/*                     mips64-linux-gnuabi64-as -mabi=64 -mips64r5 -mxpa
-/*   asmsrc/mips32.s   the 32-bit rows, o32 with mips.axx and mipsel.axx
-/*                     against -mabi=32 -mips32r5 -mfp64 -mxpa
-/*   asmsrc/mips_ase.s the extensions up to Release 5, about 1900
-/*                     rows, against llvm-mc 19 (-mcpu=mips64r5 /
-/*                     mips32r5 with +msa +mt +virt +eva +dspr2
-/*                     +mips3d) in all four front files; the rows
-/*                     llvm-mc does not have (the rest of MIPS-3D,
-/*                     SmartMIPS, MCU, MIPS I ...) follow the GNU opcode
-/*                     table
-/*   asmsrc/mipsr6.s   Release 6, against llvm-mc 19 (-mcpu=mips64r6 /
-/*                     mips32r6) in the four Release 6 front files, the
-/*                     relocations of every PC-relative form (PC21_S2
-/*                     PC26_S2 PC19_S2 PC18_S3 PCHI16 PCLO16) included.
-/*                     j through a register is jalr $0 like jr, where
-/*                     llvm-mc writes the jr of earlier releases
-/* With -o, the relocations of testsrc/mips_reloc.s (o32) and
-/* testsrc/mips64_reloc.s (n64) are those of GNU as (type, offset,
-/* addend), except that a local label is named by its own symbol where
-/* GNU as uses the section symbol plus an offset; both link the same.
-/* Linked with GNU ld next to an object of GNU as, asmsrc/mips_link.s
-/* (o32) and asmsrc/mips64_link.s (n64) give a .text identical to that
-/* of the same sources assembled by GNU as, in both byte orders.
-/* (In a flat binary j / jal hold the target, where GNU as leaves the
-/* field to the linker.)
-/* testsrc/mips_reloc2.s (o32) and testsrc/mips64_reloc2.s (n64), the la /
-/* dla forms and the PC-relative data, were checked against llvm-mc 19
-/* in all eight front files: the same words and relocation entries (a
-/* local label named by its own symbol, as above), and the same image
-/* linked with ld.lld 19.
+// ===================================================================
+// mips_isa.axx -- the MIPS instruction set for axx (shared body)
+//
+// Do not pass this file to axx directly. It is included by one of the
+// eight front files, which fix the byte order, the ABI and the
+// release:
+//
+//   mips.axx        big-endian,    o32 (ELF32, REL),  up to Release 5
+//   mipsel.axx      little-endian, o32 (ELF32, REL),  up to Release 5
+//   mips64.axx      big-endian,    n64 (ELF64, RELA), up to Release 5
+//   mips64el.axx    little-endian, n64 (ELF64, RELA), up to Release 5
+//   mipsr6.axx      big-endian,    o32,               Release 6
+//   mipsr6el.axx    little-endian, o32,               Release 6
+//   mips64r6.axx    big-endian,    n64,               Release 6
+//   mips64r6el.axx  little-endian, n64,               Release 6
+//
+// Each front file defines the macros BE(), N64() and R6() and the word
+// emitters w4 (one word as a byte list) and ew (emit one word), then
+// includes this file.
+//
+// The syntax is that of GNU as with `.set noreorder` and
+// `.set noat`: nothing is put into a delay slot on its own, and no
+// macro uses $at. An instruction can be written in either case with
+// any spacing; a comment starts with ';' (as in every axx source).
+//
+// Coverage -- MIPS64 Release 5, and so every earlier level
+// (MIPS I, II, III, IV, V, MIPS32 / MIPS64 Release 1, 2, 3, 5)
+//   Integer      every instruction of the base set: arithmetic,
+//                logical, shifts and rotates (with the 32-63 forms of
+//                dsll / dsrl / dsra / drotr chosen as GNU as does),
+//                multiply / divide, HI / LO, conditional moves,
+//                set-on-less-than, traps (register and immediate),
+//                branches with the likely forms, jumps, jalx, the
+//                .hb hazard-barrier jumps, loads and stores (with
+//                lwl / lwr / ldl / ldr / swl / swr / sdl / sdr, ll /
+//                sc / lld / scd), sync with its stype names, synci,
+//                cache, pref, syscall, break, sdbbp, the Release 2
+//                bit field and byte swap set (ext ins dext dextm dextu
+//                dins dinsm dinsu wsbh dsbh dshd seb seh), clz / clo /
+//                dclz / dclo, mul, madd / msub, rdhwr, ehb, ssnop,
+//                pause
+//   Privileged   mfc0 / mtc0 / dmfc0 / dmtc0 (with sel), mfhc0 /
+//                mthc0, di / ei, rdpgpr / wrpgpr, eret, eretnc, deret,
+//                wait, tlbr / tlbwi / tlbwr / tlbp / tlbinv / tlbinvf,
+//                c0
+//   FPU (COP1)   S D W L PS: arithmetic, sqrt, abs, mov, neg, recip,
+//                rsqrt, round / trunc / ceil / floor to .l and .w,
+//                every conversion including the paired single ones,
+//                pll / plu / pul / puu, movf / movt / movz / movn on
+//                every format, the sixteen c.cond compares with an
+//                optional $fcc operand, bc1f / bc1t / bc1fl / bc1tl,
+//                mfc1 / mtc1 / dmfc1 / dmtc1 / mfhc1 / mthc1 / cfc1 /
+//                ctc1, lwc1 / ldc1 / swc1 / sdc1 (and l.s l.d s.s
+//                s.d), the COP1X set (lwxc1 ldxc1 luxc1 swxc1 sdxc1
+//                suxc1 prefx alnv.ps madd msub nmadd nmsub)
+//   COP2         mfc2 / mtc2 / dmfc2 / dmtc2 / mfhc2 / mthc2 / cfc2 /
+//                ctc2, bc2f / bc2t / bc2fl / bc2tl, lwc2 / ldc2 /
+//                swc2 / sdc2, c2 / cop2
+//   Pseudo       nop, move, negu / neg / dnegu / dneg, not, b, bal,
+//                beqz / bnez / beqzl / bnezl, j / jal on a register,
+//                li (any 32-bit value), dli (any 64-bit value, the
+//                sequence of GNU as under .set noat), la / dla, the
+//                two-operand forms (addu $t0,$t1 = addu $t0,$t0,$t1)
+//                and the immediate forms of the register operations
+//                (addu $t0,$t1,5 -> addiu, and $t0,$t1,0xff -> andi,
+//                subu $t0,$t1,5 -> addiu with -5, sll $t0,$t1,$t2 ->
+//                sllv ...), the register form of j / jal
+//   Relocation   %hi %lo %higher %highest %gp_rel %got %call16
+//   modifiers    %got_disp %got_page %got_ofst %got_hi %got_lo
+//                %call_hi %call_lo %tlsgd %tlsldm %dtprel_hi
+//                %dtprel_lo %gottprel %tprel_hi %tprel_lo, on every
+//                16-bit immediate and every load / store displacement
+//                (Release 6 adds %pcrel_lo, and %pcrel_hi on auipc /
+//                aluipc)
+//   MIPS I       lwc3 / ldc3 / swc3 / sdc3, bc0f / bc0t / bc3f / bc3t
+//                (and the likely forms), c3 / cop3, rfe
+//
+// The application specific extensions
+//   DSP          Release 1 and 2: the SIMD arithmetic on .qb / .ph /
+//                .w, the dot products and multiply-accumulates on
+//                $ac0-$ac3, extr / extp / shilo / mthlip, rddsp /
+//                wrdsp, the indexed loads lbux / lhx / lwx, insv,
+//                bposge32, and the accumulator forms of mult / multu /
+//                madd / maddu / msub / msubu / mfhi / mflo / mthi / mtlo
+//   MSA          every instruction on $w0-$w31 with every element
+//                format, element indices ($w1[3]), ld / st with the
+//                scaled 10-bit offset, bz / bnz, cfcmsa / ctcmsa (by
+//                number or $msair ... $msaunmap), lsa / dlsa
+//   MT           dmt / emt / dvpe / evpe, fork, yield, mftr / mttr and
+//                every named form (mftgpr mftc0 mftc1 mfthc1 mftc2
+//                mfthc2 cftc1 cftc2 mftlo mfthi mftacx mftdsp and the
+//                mtt* ones)
+//   VZ           mfgc0 / mtgc0 / dmfgc0 / dmtgc0 / mfhgc0 / mthgc0,
+//                hypcall, tlbgp / tlbgr / tlbgwi / tlbgwr / tlbginv /
+//                tlbginvf
+//   EVA          lbe lbue lhe lhue lwe sbe she swe lle sce lwle lwre
+//                swle swre cachee prefe
+//   MIPS-3D      addr.ps mulr.ps cvt.ps.pw cvt.pw.ps recip1 recip2
+//                rsqrt1 rsqrt2, bc1any2f / bc1any2t / bc1any4f /
+//                bc1any4t, cabs.cond.fmt
+//   SmartMIPS    lwxs maddp pperm mflhxu mtlhx
+//   MCU          aclr aset iret
+//   XPA          mfhc0 / mthc0 (above, with COP0)
+//
+// Release 6 (R6() = 1). The instructions Release 6 removes are not
+// accepted (branch likely, mult / div ... on HI / LO, mfhi ..., madd
+// ..., lwl / lwr / swl / swr / ldl / ldr / sdl / sdr, movz / movn /
+// movf / movt, addi / daddi, the trap immediates, jalx, the FP
+// condition codes (c.cond, bc1f ...), paired single, COP1X, MIPS-3D,
+// SmartMIPS, MCU, lwle ...). The re-encoded ones take their Release 6
+// form: clz clo dclz dclo, ll sc lld scd cache pref (9-bit offset),
+// lwc2 swc2 ldc2 sdc2 (11-bit offset), jr / jr.hb (jalr $0), sdbbp,
+// rdhwr with a select. New:
+//   mul muh mulu muhu div mod divu modu and the d* forms (also with
+//   two registers, rd,rt = rd,rd,rt), seleqz / selnez, align / dalign,
+//   bitswap / dbitswap, aui / daui / dahi / dati, addiupc / lapc /
+//   lwpc / lwupc / ldpc / auipc / aluipc, the compact branches (beqc
+//   bnec bovc bnvc bgec bltc bgeuc bltuc blec bgtc bleuc bgtuc blezc
+//   bgezc bgtzc bltzc blezalc bgezalc bgtzalc bltzalc beqzalc bnezalc
+//   beqzc bnezc bc balc), jic / jialc / jrc / jalrc, nal, sigrie,
+//   bc1eqz / bc1nez / bc2eqz / bc2nez, crc32b ... crc32cd, ginvi /
+//   ginvt, dvp / evp, llwp / lldp / scwp / scdp / llwpe / scwpe, and
+//   on the FPU cmp.cond.fmt (every condition), class, rint, sel,
+//   seleqz, selnez, maddf, msubf, min, mina, max, maxa.
+// MSA, DSP (Release 3), MT, VZ and EVA stay available under Release 6.
+//
+// Not covered
+//   - microMIPS and MIPS16e, the compressed encodings (other
+//     instruction streams, not other words of this one);
+//   - MDMX, the 64-bit DSP of GNU as, and the vendor extensions
+//     (Octeon, Loongson, R5900, VR4100 ...);
+//   - the GNU macros that need $at or expand into branches: the
+//     three-operand div / rem / mul with an immediate, seq / sne / sge
+//     ..., blt / bgt / ble / bge ..., abs, ulw / usw ..., loads and
+//     stores of an absolute address (lw $t0,sym), beq with an
+//     immediate operand, and li / addiu ... of values that do not fit;
+//   - delay slot filling: write the delay slot yourself, as under
+//     `.set noreorder`.
+//
+// Registers. $0-$31 and the ABI names: $zero $at $v0 $v1 $a0-$a3
+// $t0-$t9 $s0-$s8 $k0 $k1 $gp $sp $fp $ra (o32: $t0-$t7 = $8-$15,
+// $ta0-$ta3 = $12-$15; n64: $a4-$a7 = $ta0-$ta3 = $8-$11, $t0-$t3 =
+// $12-$15), $f0-$f31, $fcc0-$fcc7 and, for COP2 branches, $cc0-$cc7.
+// COP0, COP2, FPU control and hardware registers are written by number
+// ($12, $31 ...). The extensions add $ac0-$ac3 (DSP), $w0-$w31 (MSA)
+// and the MSA control register names $msair $msacsr $msaaccess
+// $msasave $msamodify $msarequest $msamap $msaunmap.
+//
+// Data. DB / BYTE (1 byte), HALF (2), WORD (4), DWORD (8, as GNU's
+// .dword), FLOAT and DOUBLE, in the byte order of the front file.
+//
+// ELF output (-o). Every operand that can hold a symbol carries its
+// relocation type: R_MIPS_26 (j, jal, jalx), R_MIPS_PC16 (branches),
+// and for the modifiers HI16 LO16 HIGHER HIGHEST GPREL16 GOT16 CALL16
+// GOT_DISP GOT_PAGE GOT_OFST GOT_HI16 GOT_LO16 CALL_HI16 CALL_LO16 and
+// the TLS types. WORD and DWORD take R_MIPS_32 and R_MIPS_64. o32 is
+// REL, so the addend is written back into the field (HI16 rounded, as
+// the linker adds back the signed LO16); n64 is RELA with the three
+// types per entry of the MIPS64 r_info. Release 6 adds PC21_S2 (beqzc
+// bnezc), PC26_S2 (bc balc), PC19_S2 (addiupc lapc lwpc lwupc),
+// PC18_S3 (ldpc), PCHI16 and PCLO16 (%pcrel_hi %pcrel_lo); its
+// 16-bit compact branches take PC16.
+//
+// la and dla carry the relocations GNU as and llvm-mc give them, all
+// against the symbol with its addend: HI16 + LO16 on the o32 la (lui +
+// addiu), HIGHEST + HIGHER + HI16 + LO16 on the six-word n64 la / dla
+// (the extra relocations of .reloc). Data written as label-$$, or as a
+// label minus a label of the section being assembled (word ext-$$,
+// word ext-dat), is PC-relative: R_MIPS_PC32, and for 8 bytes on n64
+// the composite R_MIPS_PC32 / R_MIPS_64 (.elf pcguess=). li of a label
+// and dla under o32 still compute the address themselves and carry no
+// relocation; in an object write lui %hi / addiu %lo.
+//
+// Differences from GNU as, by design
+//   - div / divu / ddiv / ddivu rs,rt is the instruction itself, as
+//     the architecture defines it (GNU as makes it a macro with a
+//     divide-by-zero trap); the three-register form takes only $zero.
+//     Under Release 6 div ... rd,rs,rt is the instruction of Release 6,
+//     and div rd,rt is div rd,rd,rt.
+//   - .set noreorder, .set noat and .set nomacro are accepted and do
+//     nothing: they describe what this file always does.
+//
+// Verification. caxx and axx.py give identical output. The base rows
+// were assembled with GNU as 2.42 and the extensions and Release 6
+// with llvm-mc 19, and the bytes are identical:
+//   asmsrc/mips.s     every row, about 2200 instructions including
+//                     200 random 64-bit dli constants; n64 with
+//                     mips64.axx and mips64el.axx against
+//                     mips64-linux-gnuabi64-as -mabi=64 -mips64r5 -mxpa
+//   asmsrc/mips32.s   the 32-bit rows, o32 with mips.axx and mipsel.axx
+//                     against -mabi=32 -mips32r5 -mfp64 -mxpa
+//   asmsrc/mips_ase.s the extensions up to Release 5, about 1900
+//                     rows, against llvm-mc 19 (-mcpu=mips64r5 /
+//                     mips32r5 with +msa +mt +virt +eva +dspr2
+//                     +mips3d) in all four front files; the rows
+//                     llvm-mc does not have (the rest of MIPS-3D,
+//                     SmartMIPS, MCU, MIPS I ...) follow the GNU opcode
+//                     table
+//   asmsrc/mipsr6.s   Release 6, against llvm-mc 19 (-mcpu=mips64r6 /
+//                     mips32r6) in the four Release 6 front files, the
+//                     relocations of every PC-relative form (PC21_S2
+//                     PC26_S2 PC19_S2 PC18_S3 PCHI16 PCLO16) included.
+//                     j through a register is jalr $0 like jr, where
+//                     llvm-mc writes the jr of earlier releases
+// With -o, the relocations of testsrc/mips_reloc.s (o32) and
+// testsrc/mips64_reloc.s (n64) are those of GNU as (type, offset,
+// addend), except that a local label is named by its own symbol where
+// GNU as uses the section symbol plus an offset; both link the same.
+// Linked with GNU ld next to an object of GNU as, asmsrc/mips_link.s
+// (o32) and asmsrc/mips64_link.s (n64) give a .text identical to that
+// of the same sources assembled by GNU as, in both byte orders.
+// (In a flat binary j / jal hold the target, where GNU as leaves the
+// field to the linker.)
+// testsrc/mips_reloc2.s (o32) and testsrc/mips64_reloc2.s (n64), the la /
+// dla forms and the PC-relative data, were checked against llvm-mc 19
+// in all eight front files: the same words and relocation entries (a
+// local label named by its own symbol, as above), and the same image
+// linked with ld.lld 19.
 /* =================================================================== */
 
-.error::2::"branch or jump target out of range, or not a multiple of 4"
-.error::3::"immediate value out of range"
-.error::5::"register not allowed here"
-.error::8::"displacement out of range"
-.error::10::"shift amount, position, size or field value out of range"
-.error::11::"this form is a GNU as macro that needs $at; write the instruction form"
+.error 2 = "branch or jump target out of range, or not a multiple of 4"
+.error 3 = "immediate value out of range"
+.error 5 = "register not allowed here"
+.error 8 = "displacement out of range"
+.error 10 = "shift amount, position, size or field value out of range"
+.error 11 = "this form is a GNU as macro that needs $at; write the instruction form"
 
-/* ===================================================================
-/* ELF description
+// ===================================================================
+// ELF description
 /* =================================================================== */
-.elf::builtin=0 machine=8 name=MIPS pcguess=1
+.elf builtin=0 machine=8 name=MIPS pcguess=1
 
-/* e_flags: noreorder, the ABI (o32 0x1000) and the architecture (the
-/* Release 2 value up to Release 5, as GNU as writes it; Release 6
+// e_flags: noreorder, the ABI (o32 0x1000) and the architecture (the
+// Release 2 value up to Release 5, as GNU as writes it; Release 6
 /* also sets nan2008, 0x400) */
 !if N64() !then {
-.elf::class=64 rela=1 data=,r16,r32,r64
+.elf class=64 rela=1 data=,r16,r32,r64
 !if R6() !then {
-.elf::flags=0xa0000401
+.elf flags=0xa0000401
 } !else {
-.elf::flags=0x80000001
+.elf flags=0x80000001
 }
 } !else {
-.elf::class=32 rela=0 data=,r16,r32,r64
+.elf class=32 rela=0 data=,r16,r32,r64
 !if R6() !then {
-.elf::flags=0x90001401
+.elf flags=0x90001401
 } !else {
-.elf::flags=0x70001001
+.elf flags=0x70001001
 }
 }
 
-/* The fields, read as one 32-bit word in the byte order of the file:
+// The fields, read as one 32-bit word in the byte order of the file:
 /* the immediate is the low half of the word in either order. */
-/* A branch or PC-relative load to a local label of the same section is
-/* resolved here with no relocation, as GNU as and llvm-mc do (manual
-/* 3.7.7). ldpc (PC18_S3) counts from the doubleword-aligned PC, which
+// A branch or PC-relative load to a local label of the same section is
+// resolved here with no relocation, as GNU as and llvm-mc do (manual
+// 3.7.7). ldpc (PC18_S3) counts from the doubleword-aligned PC, which
 /* no field declaration states, so it keeps its relocation. */
-/*     name             number  width  pc-relative
-/* (n64 entries hold three types; the second and third are
+//     name             number  width  pc-relative
+// (n64 entries hold three types; the second and third are
 /* R_MIPS_NONE for every type used here, as GNU as writes them) */
-.elftype::r16::1::2
-.elftype::r32::2::4
-.elftype::r26::4::4::mask=0x03ffffff shift=2
-.elftype::hi16::5::4::mask=0xffff
-.elftype::lo16::6::4::mask=0xffff
-.elftype::gprel16::7::4::mask=0xffff
-.elftype::got16::9::4::mask=0xffff
-.elftype::pc16::10::4::pc mask=0xffff shift=2 bias=-4 resolve
-.elftype::call16::11::4::mask=0xffff
-.elftype::r64::18::8
-.elftype::got_disp::19::4::mask=0xffff
-.elftype::got_page::20::4::mask=0xffff
-.elftype::got_ofst::21::4::mask=0xffff
-.elftype::got_hi16::22::4::mask=0xffff
-.elftype::got_lo16::23::4::mask=0xffff
-.elftype::higher::28::4::mask=0xffff
-.elftype::highest::29::4::mask=0xffff
-.elftype::call_hi16::30::4::mask=0xffff
-.elftype::call_lo16::31::4::mask=0xffff
-.elftype::tls_gd::42::4::mask=0xffff
-.elftype::tls_ldm::43::4::mask=0xffff
-.elftype::tls_dtprel_hi16::44::4::mask=0xffff
-.elftype::tls_dtprel_lo16::45::4::mask=0xffff
-.elftype::tls_gottprel::46::4::mask=0xffff
-.elftype::tls_tprel_hi16::49::4::mask=0xffff
-.elftype::tls_tprel_lo16::50::4::mask=0xffff
-.elftype::pc21_s2::60::4::pc mask=0x1fffff shift=2 bias=-4 resolve
-.elftype::pc26_s2::61::4::pc mask=0x3ffffff shift=2 bias=-4 resolve
-.elftype::pc18_s3::62::4::pc mask=0x3ffff shift=3
-.elftype::pc19_s2::63::4::pc mask=0x7ffff shift=2 resolve
-.elftype::pchi16::64::4::pc mask=0xffff
-.elftype::pclo16::65::4::pc mask=0xffff
+.elftype r16 = 1 width=2
+.elftype r32 = 2 width=4
+.elftype r26 = 4 width=4 mask=0x03ffffff shift=2
+.elftype hi16 = 5 width=4 mask=0xffff
+.elftype lo16 = 6 width=4 mask=0xffff
+.elftype gprel16 = 7 width=4 mask=0xffff
+.elftype got16 = 9 width=4 mask=0xffff
+.elftype pc16 = 10 width=4 pc mask=0xffff shift=2 bias=-4 resolve
+.elftype call16 = 11 width=4 mask=0xffff
+.elftype r64 = 18 width=8
+.elftype got_disp = 19 width=4 mask=0xffff
+.elftype got_page = 20 width=4 mask=0xffff
+.elftype got_ofst = 21 width=4 mask=0xffff
+.elftype got_hi16 = 22 width=4 mask=0xffff
+.elftype got_lo16 = 23 width=4 mask=0xffff
+.elftype higher = 28 width=4 mask=0xffff
+.elftype highest = 29 width=4 mask=0xffff
+.elftype call_hi16 = 30 width=4 mask=0xffff
+.elftype call_lo16 = 31 width=4 mask=0xffff
+.elftype tls_gd = 42 width=4 mask=0xffff
+.elftype tls_ldm = 43 width=4 mask=0xffff
+.elftype tls_dtprel_hi16 = 44 width=4 mask=0xffff
+.elftype tls_dtprel_lo16 = 45 width=4 mask=0xffff
+.elftype tls_gottprel = 46 width=4 mask=0xffff
+.elftype tls_tprel_hi16 = 49 width=4 mask=0xffff
+.elftype tls_tprel_lo16 = 50 width=4 mask=0xffff
+.elftype pc21_s2 = 60 width=4 pc mask=0x1fffff shift=2 bias=-4 resolve
+.elftype pc26_s2 = 61 width=4 pc mask=0x3ffffff shift=2 bias=-4 resolve
+.elftype pc18_s3 = 62 width=4 pc mask=0x3ffff shift=3
+.elftype pc19_s2 = 63 width=4 pc mask=0x7ffff shift=2 resolve
+.elftype pchi16 = 64 width=4 pc mask=0xffff
+.elftype pclo16 = 65 width=4 pc mask=0xffff
 
-/* Data written as label-$$, or as a label minus a label of the section
-/* being assembled (.word ext-$$, .word ext-dat), is PC-relative
-/* (pcguess=1, manual 3.7.9): R_MIPS_PC32, and on n64 for 8 bytes the
-/* composite R_MIPS_PC32 / R_MIPS_64 / R_MIPS_NONE, as GNU as and
+// Data written as label-$$, or as a label minus a label of the section
+// being assembled (.word ext-$$, .word ext-dat), is PC-relative
+// (pcguess=1, manual 3.7.9): R_MIPS_PC32, and on n64 for 8 bytes the
+// composite R_MIPS_PC32 / R_MIPS_64 / R_MIPS_NONE, as GNU as and
 /* llvm-mc write them. */
-.elftype::pc32::248::4::pc
+.elftype pc32 = 248 width=4 pc
 !if N64() !then {
-.elftype::pc64::0x12f8::8::pc
+.elftype pc64 = 0x12f8 width=8 pc
 }
 
 
-/* REL: the linker adds the signed LO16 back, so a HI16-type field
+// REL: the linker adds the signed LO16 back, so a HI16-type field
 /* holds the rounded upper half of the addend. */
 !if N64() == 0 !then {
-.elftype::hi16::encode=hi16enc
-.elftype::got_hi16::encode=hi16enc
-.elftype::call_hi16::encode=hi16enc
-.elftype::tls_dtprel_hi16::encode=hi16enc
-.elftype::tls_tprel_hi16::encode=hi16enc
-.elftype::pchi16::encode=hi16enc
+.elftype hi16 encode=hi16enc
+.elftype got_hi16 encode=hi16enc
+.elftype call_hi16 encode=hi16enc
+.elftype tls_dtprel_hi16 encode=hi16enc
+.elftype tls_tprel_hi16 encode=hi16enc
+.elftype pchi16 encode=hi16enc
 }
 .func hi16enc(f, a)
 .return (f & 0xffff0000) | (((a + 0x8000) >> 16) & 0xffff)
 .endfunc
 
-/* MIPS64 r_info: r_sym, r_ssym, r_type3, r_type2, r_type. Read as a
-/* big-endian 64-bit number it is the ELF default (sym << 32 | type);
+// MIPS64 r_info: r_sym, r_ssym, r_type3, r_type2, r_type. Read as a
+// big-endian 64-bit number it is the ELF default (sym << 32 | type);
 /* read as a little-endian one the types come out reversed. */
 !if N64() && BE() == 0 !then {
-.elf::rinfo=rinfo64le
+.elf rinfo=rinfo64le
 }
 .func rinfo64le(sym, t)
 .return sym | (((t >> 16) & 0xff) << 40) | (((t >> 8) & 0xff) << 48) | ((t & 0xff) << 56)
 .endfunc
 
-/* ===================================================================
-/* Registers
+// ===================================================================
+// Registers
 /* =================================================================== */
 !def regs(p, n) {
 !local i = 0
 !while i <= n {
-.setsym::!{p}!{i}::!{i}
+.set !{p}!{i} = !{i}
 !set i = i + 1
 }
 }
@@ -342,7 +342,7 @@
 !regs("$CC", 7)
 
 !def nm(n, v) {
-.setsym::$!{n}::!{v}
+.set $!{n} = !{v}
 }
 !nm("ZERO", 0)
 !nm("AT", 1)
@@ -399,12 +399,12 @@
 !nm("S8", 30)
 !nm("RA", 31)
 
-/* The register classes, as sets (section 3.6.2), and the variables
-/* that carry them:
-/*   d s t        general registers rd rs rt
-/*   n            a register written by number ($0-$31): COP0, COP2,
-/*                FPU control, hardware registers
-/*   fd fs ft fr  floating point registers
+// The register classes, as sets (section 3.6.2), and the variables
+// that carry them:
+//   d s t        general registers rd rs rt
+//   n            a register written by number ($0-$31): COP0, COP2,
+//                FPU control, hardware registers
+//   fd fs ft fr  floating point registers
 /*   c            $fcc0-$fcc7         e   $cc0-$cc7 (COP2) */
 !def regset(nm, p, n) {
 !local i = 0
@@ -416,31 +416,31 @@
 !set l = l + p + str(i)
 !set i = i + 1
 }
-.setsym::!{nm}::!{l}
+.set !{nm} = !{l}
 }
 !regset("NUMR", "$", 31)
 !regset("FPR", "$F", 31)
 !regset("FCCR", "$FCC", 7)
 !regset("CC2R", "$CC", 7)
 !if N64() !then {
-.setsym::ABIR::$ZERO,$AT,$V0,$V1,$A0,$A1,$A2,$A3,$A4,$A5,$A6,$A7,$TA0,$TA1,$TA2,$TA3,$T0,$T1,$T2,$T3,$S0,$S1,$S2,$S3,$S4,$S5,$S6,$S7,$T8,$T9,$K0,$K1,$KT0,$KT1,$GP,$SP,$FP,$S8,$RA
+.set ABIR = $ZERO,$AT,$V0,$V1,$A0,$A1,$A2,$A3,$A4,$A5,$A6,$A7,$TA0,$TA1,$TA2,$TA3,$T0,$T1,$T2,$T3,$S0,$S1,$S2,$S3,$S4,$S5,$S6,$S7,$T8,$T9,$K0,$K1,$KT0,$KT1,$GP,$SP,$FP,$S8,$RA
 } !else {
-.setsym::ABIR::$ZERO,$AT,$V0,$V1,$A0,$A1,$A2,$A3,$T0,$T1,$T2,$T3,$T4,$T5,$T6,$T7,$TA0,$TA1,$TA2,$TA3,$S0,$S1,$S2,$S3,$S4,$S5,$S6,$S7,$T8,$T9,$K0,$K1,$KT0,$KT1,$GP,$SP,$FP,$S8,$RA
+.set ABIR = $ZERO,$AT,$V0,$V1,$A0,$A1,$A2,$A3,$T0,$T1,$T2,$T3,$T4,$T5,$T6,$T7,$TA0,$TA1,$TA2,$TA3,$S0,$S1,$S2,$S3,$S4,$S5,$S6,$S7,$T8,$T9,$K0,$K1,$KT0,$KT1,$GP,$SP,$FP,$S8,$RA
 }
-.setsym::GPR::NUMR,ABIR
-.check::d::GPR
-.check::s::GPR
-.check::t::GPR
-.check::n::NUMR
-.check::fd::FPR
-.check::fs::FPR
-.check::ft::FPR
-.check::fr::FPR
-.check::c::FCCR
-.check::e::CC2R
+.set GPR = NUMR,ABIR
+.check d = GPR
+.check s = GPR
+.check t = GPR
+.check n = NUMR
+.check fd = FPR
+.check fs = FPR
+.check ft = FPR
+.check fr = FPR
+.check c = FCCR
+.check e = CC2R
 
-/* ===================================================================
-/* Encoders (mini language, section 3.15)
+// ===================================================================
+// Encoders (mini language, section 3.15)
 /* =================================================================== */
 
 /* dext / dins: GNU as picks the form from the position and the size */
@@ -479,8 +479,8 @@ m = p + z - 1
 .return
 .endfunc
 
-/* load_register of GNU as (gas/config/tc-mips.c) without $at: the
-/* list of words that puts v into register rd. dbl = 0 is li (a 32-bit
+// load_register of GNU as (gas/config/tc-mips.c) without $at: the
+// list of words that puts v into register rd. dbl = 0 is li (a 32-bit
 /* value, sign extended), dbl = 1 is dli. */
 .func addiu(rt, rs, v)
 .return 0x24000000 | (rs << 21) | (rt << 16) | (v & 0xffff)
@@ -663,11 +663,11 @@ w = .call dsh(0x38, rd, rd, 16)
 .return
 .endfunc
 
-/* ===================================================================
-/* Row generators (macro layer, section 7)
-/*
-/* Z emits one row: the mnemonic, the operand text, the error list,
-/* the constant part of the word and the operand fields or'ed into it.
+// ===================================================================
+// Row generators (macro layer, section 7)
+//
+// Z emits one row: the mnemonic, the operand text, the error list,
+// the constant part of the word and the operand fields or'ed into it.
 /* =================================================================== */
 !def Z(nm, ops, er, base, fx) {
 !local head = nm
@@ -701,14 +701,14 @@ w = .call dsh(0x38, rd, rd, 16)
 !return "((v^($$+4))&0xf0000000)!=0||(v&3)!=0;2"
 }
 
-/* every relocation modifier of a 16-bit field: the operand text is
-/* pre + %name(!v) + post, the field of the word is fx + the value
-/* the modifier gives in a flat binary (the GOT and TLS ones are known
+// every relocation modifier of a 16-bit field: the operand text is
+// pre + %name(!v) + post, the field of the word is fx + the value
+// the modifier gives in a flat binary (the GOT and TLS ones are known
 /* only to the linker, and give 0 there). */
 !def M1(nm, pre, post, base, fx, md, ty, val) {
-.reloc::v::!{ty}
+.reloc v = !{ty}
 !Z(nm, pre + "%" + md + "(!v)" + post, "", base, fx + "|(" + val + ")")
-.clrreloc::v
+.clear reloc v
 }
 !def MODS(nm, pre, post, base, fx) {
 !M1(nm, pre, post, base, fx, "LO", "lo16", "v&0xffff")
@@ -745,8 +745,8 @@ w = .call dsh(0x38, rd, rd, 16)
 !return "|(s<<21)|(t<<16)"
 }
 
-/* ===================================================================
-/* Integer arithmetic and logic
+// ===================================================================
+// Integer arithmetic and logic
 /* =================================================================== */
 
 /* three-register SPECIAL: nm d,s,t and nm d,t (d = d op t) */
@@ -754,8 +754,8 @@ w = .call dsh(0x38, rd, rd, 16)
 !Z(nm, "d,s,t", "", fn, RF())
 !Z(nm, "d,t", "", fn, "|(d<<21)|(t<<16)|(d<<11)")
 }
-/* the same with the immediate forms GNU as maps to the I-type
-/* instruction iop: nm d,s,!v and nm d,!v. kind 0 signed, 1 unsigned,
+// the same with the immediate forms GNU as maps to the I-type
+// instruction iop: nm d,s,!v and nm d,!v. kind 0 signed, 1 unsigned,
 /* 2 signed with the value negated (sub -> addi). */
 !def R3I(nm, fn, iop, kind) {
 !R3(nm, fn)
@@ -817,7 +817,7 @@ w = .call dsh(0x38, rd, rd, 16)
 !Z("LUI", "t,!v", EU16(), 0x3c000000, "|(t<<16)|(v&0xffff)")
 !MODS("LUI", "t,", "", 0x3c000000, "|(t<<16)")
 
-/* shifts by an immediate (0-31), with the register forms GNU as maps
+// shifts by an immediate (0-31), with the register forms GNU as maps
 /* to the variable shift vfn */
 !def SH(nm, fn, vfn) {
 !Z(nm, "d,t,!v", "v<0||v>31;10", fn, "|(t<<16)|(d<<11)|((v&31)<<6)")
@@ -828,7 +828,7 @@ w = .call dsh(0x38, rd, rd, 16)
 !SH("SRL", 0x02, 0x06)
 !SH("SRA", 0x03, 0x07)
 !SH("ROTR", 0x00200002, 0x46)
-/* 64-bit shifts: 0-63, the 32-63 half is the *32 instruction (funct
+// 64-bit shifts: 0-63, the 32-63 half is the *32 instruction (funct
 /* + 4), as GNU as writes it */
 !def DSH(nm, fn, vfn) {
 !Z(nm, "d,t,!v", "v<0||v>63;10", fn, "|(t<<16)|(d<<11)|((v&31)<<6)|((v>>5)<<2)")
@@ -860,8 +860,8 @@ w = .call dsh(0x38, rd, rd, 16)
 !SHV("DSRAV", 0x17)
 !SHV("DROTRV", 0x56)
 
-/* multiply and divide: nm s,t. The divides also take $zero,s,t (the
-/* explicit form of GNU as); any other first register is the GNU
+// multiply and divide: nm s,t. The divides also take $zero,s,t (the
+// explicit form of GNU as); any other first register is the GNU
 /* macro, which is not provided. */
 !if R6() == 0 !then {
 !def MD(nm, fn) {
@@ -937,17 +937,17 @@ DINS t,s,!p,!z :: .call dinsf(t,s,p,z)
 !Z("RDHWR", "t,n,!q", "q<0||q>7;10", 0x7c00003b, "|(t<<16)|(n<<11)|((q&7)<<6)")
 }
 
-/* ===================================================================
-/* Assembler options of GNU as that describe what this file always
-/* does (no delay slot filling, no use of $at by a macro): accepted
-/* and ignored, so GNU-style sources assemble unchanged.
+// ===================================================================
+// Assembler options of GNU as that describe what this file always
+// does (no delay slot filling, no use of $at by a macro): accepted
+// and ignored, so GNU-style sources assemble unchanged.
 /* =================================================================== */
 .SET NOREORDER :: ;;0
 .SET NOAT :: ;;0
 .SET NOMACRO :: ;;0
 
-/* ===================================================================
-/* Pseudo instructions on registers
+// ===================================================================
+// Pseudo instructions on registers
 /* =================================================================== */
 !Z("NOP", "", "", 0x00000000, "")
 !Z("SSNOP", "", "", 0x00000040, "")
@@ -962,39 +962,39 @@ DINS t,s,!p,!z :: .call dinsf(t,s,p,z)
 
 LI t,!v :: .call li32(t,v)
 DLI t,!v :: .call ldemit(t,v,1)
-/* la / dla: under -o the words carry the relocations GNU as and llvm-mc
-/* give them, all against the symbol with its addend: HI16 + LO16 for
-/* the o32 la (lui + addiu), HIGHEST + HIGHER + HI16 + LO16 for the
+// la / dla: under -o the words carry the relocations GNU as and llvm-mc
+// give them, all against the symbol with its addend: HI16 + LO16 for
+// the o32 la (lui + addiu), HIGHEST + HIGHER + HI16 + LO16 for the
 /* six-word n64 form (the extra relocations of .reloc, manual 3.7.5) */
 !if N64() !then {
-.reloc::v::highest::::higher@4,hi16@12,lo16@20
+.reloc v = highest also=higher@4,hi16@12,lo16@20
 DLA t,!v :: .call la64(t,v)
 LA t,!v :: .call la64(t,v)
-.clrreloc::v
+.clear reloc v
 } !else {
 DLA t,!v :: .call la64(t,v)
-.reloc::v::hi16::::lo16@4
+.reloc v = hi16 also=lo16@4
 LA t,!v :: .call la32(t,v)
-.clrreloc::v
+.clear reloc v
 }
 
-/* ===================================================================
-/* Branches and jumps
+// ===================================================================
+// Branches and jumps
 /* =================================================================== */
 !def BR2(nm, base) {
-.reloc::v::pc16
+.reloc v = pc16
 !Z(nm, "s,t,!v", EBR(), base, "|(s<<21)|(t<<16)" + FBR())
-.clrreloc::v
+.clear reloc v
 }
 !def BR1(nm, base) {
-.reloc::v::pc16
+.reloc v = pc16
 !Z(nm, "s,!v", EBR(), base, "|(s<<21)" + FBR())
-.clrreloc::v
+.clear reloc v
 }
 !def BR0(nm, base) {
-.reloc::v::pc16
+.reloc v = pc16
 !Z(nm, "!v", EBR(), base, FBR())
-.clrreloc::v
+.clear reloc v
 }
 !BR2("BEQ", 0x10000000)
 !BR2("BNE", 0x14000000)
@@ -1012,9 +1012,9 @@ LA t,!v :: .call la32(t,v)
 }
 /* the linking forms write $31, so it cannot be the source */
 !def BRL(nm, base) {
-.reloc::v::pc16
+.reloc v = pc16
 !Z(nm, "s,!v", "s==31;5," + EBR(), base, "|(s<<21)" + FBR())
-.clrreloc::v
+.clear reloc v
 }
 !if R6() == 0 !then {
 !BRL("BLTZAL", 0x04100000)
@@ -1022,7 +1022,7 @@ LA t,!v :: .call la32(t,v)
 !BRL("BLTZALL", 0x04120000)
 !BRL("BGEZALL", 0x04130000)
 }
-/* pseudo branches (bal is bgezal $0, an instruction of its own in
+// pseudo branches (bal is bgezal $0, an instruction of its own in
 /* Release 6) */
 !BR0("B", 0x10000000)
 !BR0("BAL", 0x04110000)
@@ -1035,10 +1035,10 @@ LA t,!v :: .call la32(t,v)
 
 /* the FP and COP2 condition branches: nm [cc,]target */
 !def BCC(nm, base, cv) {
-.reloc::v::pc16
+.reloc v = pc16
 !Z(nm, "!v", EBR(), base, FBR())
 !Z(nm, cv + ",!v", EBR(), base, "|(" + cv + "<<18)" + FBR())
-.clrreloc::v
+.clear reloc v
 }
 !if R6() == 0 !then {
 !BCC("BC1F", 0x45000000, "c")
@@ -1052,13 +1052,13 @@ LA t,!v :: .call la32(t,v)
 }
 
 /* jumps in the current 256 MB region */
-.reloc::v::r26
+.reloc v = r26
 !Z("J", "!v", EJ(), 0x08000000, "|((v>>2)&0x3ffffff)")
 !Z("JAL", "!v", EJ(), 0x0c000000, "|((v>>2)&0x3ffffff)")
 !if R6() == 0 !then {
 !Z("JALX", "!v", EJ(), 0x74000000, "|((v>>2)&0x3ffffff)")
 }
-.clrreloc::v
+.clear reloc v
 /* jumps through a register (Release 6: jr is jalr $0) */
 !if R6() !then {
 !Z("JR", "s", "", 0x00000009, "|(s<<21)")
@@ -1076,8 +1076,8 @@ LA t,!v :: .call la32(t,v)
 !Z("JAL", "s", "s==31;5", 0x0000f809, "|(s<<21)")
 !Z("JAL", "d,s", "", 0x00000009, "|(s<<21)|(d<<11)")
 
-/* ===================================================================
-/* Traps, exceptions, synchronisation, cache
+// ===================================================================
+// Traps, exceptions, synchronisation, cache
 /* =================================================================== */
 !def TR(nm, fn) {
 !Z(nm, "s,t", "", fn, "|(s<<21)|(t<<16)")
@@ -1122,8 +1122,8 @@ LA t,!v :: .call la32(t,v)
 !Z("SYNC\\_RMB", "", "", 0x000004cf, "")
 !Z("SYNCI", "!v(s)", ED16(), 0x041f0000, "|(s<<21)|(v&0xffff)")
 !Z("SYNCI", "(s)", "", 0x041f0000, "|(s<<21)")
-/* SPECIAL3 loads and stores with a 9-bit offset in bits 15-7 (EVA, and
-/* ll / sc / cache / pref of Release 6): nm rt,offset(base) and
+// SPECIAL3 loads and stores with a 9-bit offset in bits 15-7 (EVA, and
+// ll / sc / cache / pref of Release 6): nm rt,offset(base) and
 /* nm op,offset(base) */
 !def E9(nm, fn, rt, rtf) {
 !Z(nm, rt + ",!v(s)", "v<-256||v>255;8", 0x7c000000 | fn, "|(s<<21)|" + rtf + "|((v&0x1ff)<<7)")
@@ -1151,8 +1151,8 @@ LA t,!v :: .call la32(t,v)
 !CP("PREF", 51)
 }
 
-/* ===================================================================
-/* Loads and stores
+// ===================================================================
+// Loads and stores
 /* =================================================================== */
 !def LS(nm, op, rt, rtf) {
 !local b = op << 26
@@ -1225,8 +1225,8 @@ LA t,!v :: .call la32(t,v)
 !LSC("SDC2", 62)
 }
 
-/* ===================================================================
-/* Privileged (COP0)
+// ===================================================================
+// Privileged (COP0)
 /* =================================================================== */
 !def MC(nm, base) {
 !Z(nm, "t,n", "", base, "|(t<<16)|(n<<11)")
@@ -1257,8 +1257,8 @@ LA t,!v :: .call la32(t,v)
 !Z("WAIT", "!v", "v<0||v>0x7ffff;10", 0x42000020, "|((v&0x7ffff)<<6)")
 !Z("C0", "!v", "v<0||v>0x1ffffff;3", 0x42000000, "|(v&0x1ffffff)")
 
-/* ===================================================================
-/* Floating point (COP1, COP1X)
+// ===================================================================
+// Floating point (COP1, COP1X)
 /* =================================================================== */
 !Z("MFC1", "t,fs", "", 0x44000000, "|(t<<16)|(fs<<11)")
 !Z("DMFC1", "t,fs", "", 0x44200000, "|(t<<16)|(fs<<11)")
@@ -1417,8 +1417,8 @@ LA t,!v :: .call la32(t,v)
 !FMA("NMSUB", 56)
 }
 
-/* ===================================================================
-/* COP2
+// ===================================================================
+// COP2
 /* =================================================================== */
 !MC("MFC2", 0x48000000)
 !MC("DMFC2", 0x48200000)
@@ -1431,11 +1431,11 @@ LA t,!v :: .call la32(t,v)
 !Z("C2", "!v", "v<0||v>0x1ffffff;3", 0x4a000000, "|(v&0x1ffffff)")
 !Z("COP2", "!v", "v<0||v>0x1ffffff;3", 0x4a000000, "|(v&0x1ffffff)")
 
-/* ===================================================================
-/* Registers of the extensions: the DSP accumulators $ac0-$ac3 (ac),
-/* the MSA vector registers $w0-$w31 (wd ws wt) and the MSA control
-/* registers $0-$7 or $msair $msacsr $msaaccess $msasave $msamodify
-/* $msarequest $msamap $msaunmap (mc)
+// ===================================================================
+// Registers of the extensions: the DSP accumulators $ac0-$ac3 (ac),
+// the MSA vector registers $w0-$w31 (wd ws wt) and the MSA control
+// registers $0-$7 or $msair $msacsr $msaaccess $msasave $msamodify
+// $msarequest $msamap $msaunmap (mc)
 /* =================================================================== */
 !regs("$AC", 3)
 !regs("$W", 31)
@@ -1450,17 +1450,17 @@ LA t,!v :: .call la32(t,v)
 !regset("ACR", "$AC", 3)
 !regset("WR", "$W", 31)
 !regset("MSACN", "$", 7)
-.setsym::MSACR::MSACN,$MSAIR,$MSACSR,$MSAACCESS,$MSASAVE,$MSAMODIFY,$MSAREQUEST,$MSAMAP,$MSAUNMAP
-.check::ac::ACR
-.check::wd::WR
-.check::ws::WR
-.check::wt::WR
-.check::mc::MSACR
+.set MSACR = MSACN,$MSAIR,$MSACSR,$MSAACCESS,$MSASAVE,$MSAMODIFY,$MSAREQUEST,$MSAMAP,$MSAUNMAP
+.check ac = ACR
+.check wd = WR
+.check ws = WR
+.check wt = WR
+.check mc = MSACR
 
 !if R6() == 0 !then {
-/* ===================================================================
-/* MIPS I coprocessor 3 and COP0 forms (dropped in later levels; their
-/* opcodes were reused, but the mnemonics are unambiguous)
+// ===================================================================
+// MIPS I coprocessor 3 and COP0 forms (dropped in later levels; their
+// opcodes were reused, but the mnemonics are unambiguous)
 /* =================================================================== */
 !LSC("LWC3", 51)
 !LSC("LDC3", 55)
@@ -1478,8 +1478,8 @@ LA t,!v :: .call la32(t,v)
 !Z("C3", "!v", "v<0||v>0x1ffffff;3", 0x4e000000, "|(v&0x1ffffff)")
 !Z("COP3", "!v", "v<0||v>0x1ffffff;3", 0x4e000000, "|(v&0x1ffffff)")
 
-/* ===================================================================
-/* MIPS-3D
+// ===================================================================
+// MIPS-3D
 /* =================================================================== */
 !F3("ADDR", 0x18, "PS")
 !F3("MULR", 0x1a, "PS")
@@ -1491,9 +1491,9 @@ LA t,!v :: .call la32(t,v)
 !FALL3("RSQRT2", 0x1f)
 /* the condition code of the "any" branches is a multiple of 2 or 4 */
 !def BANY(nm, base, m) {
-.reloc::v::pc16
+.reloc v = pc16
 !Z(nm, "c,!v", "(c&" + str(m) + ")!=0;10," + EBR(), base, "|(c<<18)" + FBR())
-.clrreloc::v
+.clear reloc v
 }
 !BANY("BC1ANY2F", 0x45200000, 1)
 !BANY("BC1ANY2T", 0x45210000, 1)
@@ -1530,8 +1530,8 @@ LA t,!v :: .call la32(t,v)
 !FCABS("LE", 14)
 !FCABS("NGT", 15)
 
-/* ===================================================================
-/* SmartMIPS
+// ===================================================================
+// SmartMIPS
 /* =================================================================== */
 !Z("LWXS", "d,t(s)", "", 0x70000088, RF())
 !Z("MADDP", "s,t", "", 0x70000441, "|(s<<21)|(t<<16)")
@@ -1539,8 +1539,8 @@ LA t,!v :: .call la32(t,v)
 !Z("MFLHXU", "d", "", 0x00000052, "|(d<<11)")
 !Z("MTLHX", "s", "", 0x00000053, "|(s<<21)")
 
-/* ===================================================================
-/* MCU
+// ===================================================================
+// MCU
 /* =================================================================== */
 !def ABIT(nm, base) {
 !Z(nm, "!b,!v(s)", "b<0||b>7;10,v<-2048||v>2047;8", base, "|(s<<21)|((b&7)<<12)|(v&0xfff)")
@@ -1551,8 +1551,8 @@ LA t,!v :: .call la32(t,v)
 !Z("IRET", "", "", 0x42000038, "")
 }
 
-/* ===================================================================
-/* EVA: user-space loads and stores from kernel mode, 9-bit offset
+// ===================================================================
+// EVA: user-space loads and stores from kernel mode, 9-bit offset
 /* =================================================================== */
 !E9G("LBE", 0x2c)
 !E9G("LBUE", 0x28)
@@ -1573,8 +1573,8 @@ LA t,!v :: .call la32(t,v)
 !E9H("CACHEE", 0x1b)
 !E9H("PREFE", 0x23)
 
-/* ===================================================================
-/* VZ (virtualization)
+// ===================================================================
+// VZ (virtualization)
 /* =================================================================== */
 !MC("MFGC0", 0x40600000)
 !MC("DMFGC0", 0x40600100)
@@ -1591,8 +1591,8 @@ LA t,!v :: .call la32(t,v)
 !Z("TLBGWR", "", "", 0x4200000e, "")
 !Z("TLBGP", "", "", 0x42000010, "")
 
-/* ===================================================================
-/* MT (multi-threading)
+// ===================================================================
+// MT (multi-threading)
 /* =================================================================== */
 !def MT0(nm, base) {
 !Z(nm, "", "", base, "")
@@ -1605,11 +1605,11 @@ LA t,!v :: .call la32(t,v)
 !Z("FORK", "d,s,t", "", 0x7c000008, RF())
 !Z("YIELD", "s", "", 0x7c000009, "|(s<<21)")
 !Z("YIELD", "d,s", "", 0x7c000009, "|(s<<21)|(d<<11)")
-/* mftr rd,rt,u,sel,h reads rt of the target thread into rd; mttr
+// mftr rd,rt,u,sel,h reads rt of the target thread into rd; mttr
 /* rt,rd,u,sel,h writes rt into rd of the target thread */
 !Z("MFTR", "d,t,!u,!q,!h", "u<0||u>1||q<0||q>7||h<0||h>1;10", 0x41000000, "|(t<<16)|(d<<11)|(u<<5)|(h<<4)|q")
 !Z("MTTR", "t,d,!u,!q,!h", "u<0||u>1||q<0||q>7||h<0||h>1;10", 0x41800000, "|(t<<16)|(d<<11)|(u<<5)|(h<<4)|q")
-/* the named forms: from (mft*) the target register is in rt, to
+// the named forms: from (mft*) the target register is in rt, to
 /* (mtt*) it is in rd */
 !Z("MFTGPR", "d,t", "", 0x41000020, "|(t<<16)|(d<<11)")
 !Z("MTTGPR", "t,d", "", 0x41800020, "|(t<<16)|(d<<11)")
@@ -1629,7 +1629,7 @@ LA t,!v :: .call la32(t,v)
 !Z("CTTC1", "t,n", "", 0x41800023, "|(t<<16)|(n<<11)")
 !Z("CFTC2", "d,n", "", 0x41000025, "|(n<<16)|(d<<11)")
 !Z("CTTC2", "t,n", "", 0x41800025, "|(t<<16)|(n<<11)")
-/* the DSP accumulators of the target thread: register 0 lo, 1 hi,
+// the DSP accumulators of the target thread: register 0 lo, 1 hi,
 /* 2 acx of accumulator ac (bits 3-2), 16 the DSP control register */
 !def MFTA(nm, r) {
 !Z("MFT" + nm, "d", "", 0x41000021 | (r << 16), "|(d<<11)")
@@ -1643,10 +1643,10 @@ LA t,!v :: .call la32(t,v)
 !Z("MFTDSP", "d", "", 0x41100021, "|(d<<11)")
 !Z("MTTDSP", "t", "", 0x41808021, "|(t<<16)")
 
-/* ===================================================================
-/* DSP ASE, Release 1 and 2
-/*
-/* The accumulators are $ac0-$ac3 (ac); $ac0 is HI / LO.
+// ===================================================================
+// DSP ASE, Release 1 and 2
+//
+// The accumulators are $ac0-$ac3 (ac); $ac0 is HI / LO.
 /* =================================================================== */
 /* three registers: rd,rs,rt */
 !def D3(nm, base) {
@@ -1850,12 +1850,12 @@ LA t,!v :: .call la32(t,v)
 !DSA("PRECR\\_SRA\\_R.PH.W", 0x7c0007d1, 31)
 !BR0("BPOSGE32", 0x041c0000)
 
-/* ===================================================================
-/* MSA (SIMD)
-/*
-/* $w0-$w31; df is the element format B H W D, written as the
-/* suffix. An element index is written as $w1[n]; sld and splat take
-/* a general register there, $w1[$t0].
+// ===================================================================
+// MSA (SIMD)
+//
+// $w0-$w31; df is the element format B H W D, written as the
+// suffix. An element index is written as $w1[n]; sld and splat take
+// a general register there, $w1[$t0].
 /* =================================================================== */
 !def MDF(f) {
 !if f == "B" !then {
@@ -1952,7 +1952,7 @@ LA t,!v :: .call la32(t,v)
 }
 !M3G("SLD", 0)
 !M3G("SPLAT", 1)
-/* 3RF: op in bits 25-22, the format in bit 21 (W D, or H W for the
+// 3RF: op in bits 25-22, the format in bit 21 (W D, or H W for the
 /* fixed point and the narrowing ones) */
 !def M3F(nm, minor, op, dfs) {
 !local i = 0
@@ -2085,7 +2085,7 @@ LA t,!v :: .call la32(t,v)
 !MI8("SHF.B", 0x78000002)
 !MI8("SHF.H", 0x79000002)
 !MI8("SHF.W", 0x7a000002)
-/* BIT: wd,ws,m, the bit number m of the element size; the format and
+// BIT: wd,ws,m, the bit number m of the element size; the format and
 /* m share bits 22-16 (B 1110mmm, H 110mmmm, W 10mmmmm, D 0mmmmmm) */
 !def MBIT(nm, minor, op) {
 !Z(nm + ".B", "wd,ws,!v", "v<0||v>7;10", 0x78700000 | (op << 23) | minor, "|((v&7)<<16)|(ws<<11)|(wd<<6)")
@@ -2105,7 +2105,7 @@ LA t,!v :: .call la32(t,v)
 !MBIT("SAT\\_U", 10, 1)
 !MBIT("SRARI", 10, 2)
 !MBIT("SRLRI", 10, 3)
-/* ELM: an element index n; the format and n share bits 21-16
+// ELM: an element index n; the format and n share bits 21-16
 /* (B 00nnnn, H 100nnn, W 1100nn, D 11100n) */
 !def MDN(i) {
 !if i == 0 !then {
@@ -2151,7 +2151,7 @@ LA t,!v :: .call la32(t,v)
 !MVEC("BMNZ", 4)
 !MVEC("BMZ", 5)
 !MVEC("BSEL", 6)
-/* MI10: wd,offset(rs), the offset a multiple of the element size and
+// MI10: wd,offset(rs), the offset a multiple of the element size and
 /* stored divided by it */
 !def MLS(nm, minor) {
 !local i = 0
@@ -2169,9 +2169,9 @@ LA t,!v :: .call la32(t,v)
 !MLS("ST", 0x24)
 /* branches on a vector: wt,target */
 !def MBR(nm, base) {
-.reloc::v::pc16
+.reloc v = pc16
 !Z(nm, "wt,!v", EBR(), base, "|(wt<<16)" + FBR())
-.clrreloc::v
+.clear reloc v
 }
 !MBR("BZ.V", 0x45600000)
 !MBR("BNZ.V", 0x45e00000)
@@ -2187,19 +2187,19 @@ LA t,!v :: .call la32(t,v)
 !Z("LSA", "d,s,t,!v", "v<1||v>4;10", 0x00000005, RF() + "|(((v-1)&3)<<6)")
 !Z("DLSA", "d,s,t,!v", "v<1||v>4;10", 0x00000015, RF() + "|(((v-1)&3)<<6)")
 
-/* ===================================================================
-/* Release 6 (front files with R6() = 1)
-/*
-/* Release 6 drops what the !if R6() == 0 blocks above hold (branch
-/* likely, HI / LO multiply and divide, lwl / lwr ..., movz / movn,
-/* the FP condition codes and paired single, COP1X, the trap
-/* immediates, jalx, addi / daddi, MIPS-3D, SmartMIPS, MCU), re-encodes
-/* clz / clo / dclz / dclo, ll / sc / lld / scd, cache / pref,
-/* lwc2 / swc2 / ldc2 / sdc2, jr and sdbbp (above, by R6()), and adds
-/* the instructions below.
+// ===================================================================
+// Release 6 (front files with R6() = 1)
+//
+// Release 6 drops what the !if R6() == 0 blocks above hold (branch
+// likely, HI / LO multiply and divide, lwl / lwr ..., movz / movn,
+// the FP condition codes and paired single, COP1X, the trap
+// immediates, jalx, addi / daddi, MIPS-3D, SmartMIPS, MCU), re-encodes
+// clz / clo / dclz / dclo, ll / sc / lld / scd, cache / pref,
+// lwc2 / swc2 / ldc2 / sdc2, jr and sdbbp (above, by R6()), and adds
+// the instructions below.
 /* =================================================================== */
 !if R6() !then {
-/* multiply and divide into a general register: rd,rs,rt or rd,rt
+// multiply and divide into a general register: rd,rs,rt or rd,rt
 /* (rd,rd,rt) */
 !def M6(nm, fn) {
 !Z(nm, "d,s,t", "", fn, RF())
@@ -2228,7 +2228,7 @@ LA t,!v :: .call la32(t,v)
 !Z("DALIGN", "d,s,t,!v", "v<0||v>7;10", 0x7c000224, RF() + "|((v&7)<<6)")
 !Z("BITSWAP", "d,t", "", 0x7c000020, "|(t<<16)|(d<<11)")
 !Z("DBITSWAP", "d,t", "", 0x7c000024, "|(t<<16)|(d<<11)")
-/* add an upper immediate: aui rt,rs,imm (lui is aui with rs = $0),
+// add an upper immediate: aui rt,rs,imm (lui is aui with rs = $0),
 /* daui (rs not $0), dahi / dati rs,imm (also rs,rs,imm) */
 !Z("AUI", "t,s,!v", EU16(), 0x3c000000, "|(s<<21)|(t<<16)|(v&0xffff)")
 !MODS("AUI", "t,s,", "", 0x3c000000, IFLD())
@@ -2240,10 +2240,10 @@ LA t,!v :: .call la32(t,v)
 }
 !DAH("DAHI", 0x04060000)
 !DAH("DATI", 0x041e0000)
-/* PC-relative: addiupc / lwpc / lwupc rs,target (19 bits, words),
-/* ldpc (18 bits, doublewords from the doubleword of the pc), auipc /
+// PC-relative: addiupc / lwpc / lwupc rs,target (19 bits, words),
+// ldpc (18 bits, doublewords from the doubleword of the pc), auipc /
 /* aluipc rs,imm and rs,%pcrel_hi(target) */
-.reloc::v::pc19_s2
+.reloc v = pc19_s2
 !def PC19(nm, base) {
 !Z(nm, "s,!v", "(v-$$)>1048572||(v-$$)<-1048576||((v-$$)&3)!=0;2", base, "|(s<<21)|(((v-$$)>>2)&0x7ffff)")
 }
@@ -2251,18 +2251,18 @@ LA t,!v :: .call la32(t,v)
 !PC19("LAPC", 0xec000000)
 !PC19("LWPC", 0xec080000)
 !PC19("LWUPC", 0xec100000)
-.reloc::v::pc18_s3
+.reloc v = pc18_s3
 !Z("LDPC", "s,!v", "(v-$$+($$&7))>1048568||(v-$$+($$&7))<-1048576||(v&7)!=0;2", 0xec180000, "|(s<<21)|(((v-$$+($$&7))>>3)&0x3ffff)")
-.clrreloc::v
+.clear reloc v
 !Z("AUIPC", "s,!v", EU16(), 0xec1e0000, "|(s<<21)|(v&0xffff)")
 !Z("ALUIPC", "s,!v", EU16(), 0xec1f0000, "|(s<<21)|(v&0xffff)")
-.reloc::v::pchi16
+.reloc v = pchi16
 !Z("AUIPC", "s,%PCREL\\_HI(!v)", "", 0xec1e0000, "|(s<<21)|(((v-$$+0x8000)>>16)&0xffff)")
 !Z("ALUIPC", "s,%PCREL\\_HI(!v)", "", 0xec1f0000, "|(s<<21)|(((v-$$+0x8000)>>16)&0xffff)")
-.clrreloc::v
+.clear reloc v
 
-/* compact branches (no delay slot). The two-register forms take
-/* their registers in the order the encoding needs: beqc / bnec put
+// compact branches (no delay slot). The two-register forms take
+// their registers in the order the encoding needs: beqc / bnec put
 /* the smaller number in rs, bovc / bnvc the larger. */
 !def MINR() {
 !return "((s<t)*s+(s>=t)*t)"
@@ -2270,7 +2270,7 @@ LA t,!v :: .call la32(t,v)
 !def MAXR() {
 !return "((s<t)*t+(s>=t)*s)"
 }
-.reloc::v::pc16
+.reloc v = pc16
 !def BCE(nm, base) {
 !Z(nm, "s,t,!v", "s==t||s==0||t==0;5," + EBR(), base, "|(" + MINR() + "<<21)|(" + MAXR() + "<<16)" + FBR())
 }
@@ -2281,7 +2281,7 @@ LA t,!v :: .call la32(t,v)
 }
 !BCV("BOVC", 0x20000000)
 !BCV("BNVC", 0x60000000)
-/* bgec / bltc / bgeuc / bltuc rs,rt; blec / bgtc / bleuc / bgtuc are
+// bgec / bltc / bgeuc / bltuc rs,rt; blec / bgtc / bleuc / bgtuc are
 /* the same with the registers exchanged */
 !def BCC2(nm, swnm, base) {
 !Z(nm, "s,t,!v", "s==t||s==0||t==0;5," + EBR(), base, "|(s<<21)|(t<<16)" + FBR())
@@ -2315,22 +2315,22 @@ LA t,!v :: .call la32(t,v)
 !Z("BC2EQZ", "n,!v", EBR(), 0x49200000, "|(n<<16)" + FBR())
 !Z("BC2NEZ", "n,!v", EBR(), 0x49a00000, "|(n<<16)" + FBR())
 !Z("NAL", "", "", 0x04100000, "")
-.clrreloc::v
+.clear reloc v
 /* beqzc / bnezc rs,target: 21 bits */
-.reloc::v::pc21_s2
+.reloc v = pc21_s2
 !def B21(nm, base) {
 !Z(nm, "s,!v", "s==0;5,(v-$$-4)>4194300||(v-$$-4)<-4194304||((v-$$)&3)!=0;2", base, "|(s<<21)|(((v-$$-4)>>2)&0x1fffff)")
 }
 !B21("BEQZC", 0xd8000000)
 !B21("BNEZC", 0xf8000000)
 /* bc / balc target: 26 bits */
-.reloc::v::pc26_s2
+.reloc v = pc26_s2
 !def B26(nm, base) {
 !Z(nm, "!v", "(v-$$-4)>134217724||(v-$$-4)<-134217728||((v-$$)&3)!=0;2", base, "|(((v-$$-4)>>2)&0x3ffffff)")
 }
 !B26("BC", 0xc8000000)
 !B26("BALC", 0xe8000000)
-.clrreloc::v
+.clear reloc v
 /* jumps through a register plus an offset */
 !Z("JIC", "t,!v", ES16(), 0xd8000000, "|(t<<16)|(v&0xffff)")
 !Z("JIALC", "t,!v", ES16(), 0xf8000000, "|(t<<16)|(v&0xffff)")
@@ -2410,8 +2410,8 @@ LA t,!v :: .call la32(t,v)
 !CMP6("SNE", 27)
 }
 
-/* ===================================================================
-/* Data
+// ===================================================================
+// Data
 /* =================================================================== */
 DB !v :: v>255;3,v<-128;3 :: v
 BYTE !v :: v>255;3,v<-128;3 :: v

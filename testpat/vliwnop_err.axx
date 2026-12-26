@@ -1,5 +1,5 @@
-/* vliwnop_err.axx -- .vliw の NOP の式の誤り（負のシフト量）は報告する（vliwlonge.axx の NOP を <<-4 にしたもの）。
-/* caxx.c だけが、診断を出さないパスで式の誤りを数えず、宣言を処理済みにして報告しなかった。vliwlongn.s で組む。
-.bits::big::8
-.vliw::bits=384 insn=128 nop=(0x1122334455667788<<-4)|0x99aabbccddeeff00
+// vliwnop_err.axx -- .vliw の NOP の式の誤り（負のシフト量）は報告する（vliwlonge.axx の NOP を <<-4 にしたもの）。
+// caxx.c だけが、診断を出さないパスで式の誤りを数えず、宣言を処理済みにして報告しなかった。vliwlongn.s で組む。
+.bits 8 big
+.vliw bits=384 insn=128 nop=(0x1122334455667788<<-4)|0x99aabbccddeeff00
 AD !a :: 0xad,0,0,0,0,0,0,0,0,0,0,0,0,0,0,a

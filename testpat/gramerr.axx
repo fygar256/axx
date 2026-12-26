@@ -1,0 +1,76 @@
+// gramerr.axx -- パターンファイルの文法の誤り（GRAMMAR.md）。旧記法は新しい書き方を示して誤りにする。gram.s で組む。
+.setsym::A::1
+.clearsym
+.clrcheck::r
+.check::r::A
+.map::m::A,B
+.enum::e::A,B::e
+.clrenum::e
+.sub::t
+.free::a
+.as::a::b
+.reloc::x::t
+.bits::8
+.padding::0
+.symbolc::_
+.error::7::"x"
+.vliw::bits=32
+.epic::1::0
+.elf::machine=62
+.elftype::a::1
+.elfsection::.a::1
+.elfgroup::g::s
+.elfcfi::16
+.func::f::a
+.endfunc
+.return
+.set A
+.set A => 1
+.set B = !!!
+.check r
+.map m A,B
+.map = A,B
+.map 1 = A,B
+.enum e
+.reloc x
+.reloc x = t masc=1
+.reloc x = t mask
+.clear
+.clear reg
+.clear foo x
+.eol 1
+.eol on off
+.unordered on
+.textmode::off
+.endsub x
+.endsub
+.symbolc abc
+.symbolc "abc
+.bogus 1
+.vliw reloc=!!@
+.elfgroup g sign=x
+.elfcfi init2
+.sub t1
+.set A = 1
+.sub t2
+A :: 1
+A
+.endsub
+.sub a-b
+.set :: 1
+.eol :: 1
+.elf machine :: 1
+.endsub ::
+A !!x :: x
+B !S{{t1}}x :: x
+C !YA[x] :: x
+D !Y[A x :: x
+E !Y[A] :: x
+F !x :: x+!!!
+G !x :: !!# :: x
+H !x :: "{{!!!}}"
+I !x :: "!!!",x
+J x y
+NOP :: 0x90
+/* 閉じないコメント
+NOP2 :: 0x91

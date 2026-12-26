@@ -1,267 +1,267 @@
-/* ===================================================================
-/* sparc.axx -- SPARC (V7 / V8 / V9, VIS 1-3) pattern file for axx
-/*
-/* Assemble with:
-/*   axx sparc.axx prog.s -b out.bin       (a flat binary)
-/*   axx sparc.axx prog.s -o out.o         (an ELF64 SPARCV9 object)
-/*
-/* The syntax is that of GNU as and llvm-mc (the Sun / SPARC
-/* International assembly language): registers with a %, the
-/* destination last, addresses in brackets ([%o0+8], [%o0+%o1],
-/* [%o0-8], [%o0], [100]), annulled and predicted branches written
-/* with suffixes (bne,a,pn %xcc, label). Nothing is put into a delay
-/* slot on its own: write the delay slot yourself. A comment starts
-/* with ';' (as in every axx source), not with '!'.
-/*
-/* Coverage
-/*   Integer      add sub and andn or orn xor xnor and their cc forms,
-/*                addx / addc / subx / subc and the cc forms (addxcc
-/*                addccc subxcc subccc), tagged add / sub (taddcc
-/*                tsubcc taddcctv tsubcctv), mulscc, umul smul umulcc
-/*                smulcc, udiv sdiv udivcc sdivcc, mulx sdivx udivx,
-/*                popc, the 32-bit and 64-bit shifts (sll srl sra
-/*                sllx srlx srax), sethi, save / restore (also with no
-/*                operands), the LEON umac / smac
-/*   Every 13-bit immediate and every displacement from a base
-/*   register ([%o0+%lo(sym)], jmpl %g1+%lo(sym)) takes the operand
-/*   modifiers %lo %hm %ulo %m44 %l44 %lox %pc10 %got10 %got13
-/*   %tgd_lo10 %tldm_lo10 %tldo_lox10 %tie_lo10 %tle_lox10
-/*   %gdop_lox10, and sethi takes %hi %hh %uhi %lm %h44 %hix %pc22
-/*   %got22 %tgd_hi22 %tldm_hi22 %tldo_hix22 %tie_hi22 %tle_hix22
-/*   %gdop_hix22. An address with no base register ([100]) and the
-/*   alternate space forms ([%o0+8] %asi) take a plain immediate.
-/*   Branches     Bicc (ba bn bne bnz be bz bg ble bge bl bgu bleu bcc
-/*                bgeu bcs blu bpos bneg bvc bvs, and b), the V9 BPcc
-/*                with %icc / %xcc, FBfcc and the V9 FBPfcc with
-/*                %fcc0-%fcc3, BPr (brz brlez brlz brnz brgz brgez and
-/*                bre brne), the V8 coprocessor branches (cba ... cb012),
-/*                all of them with ",a" and the V9 ones with ",pt" /
-/*                ",pn" (",pt" when neither is written); call, jmpl,
-/*                return, rett, the trap Tcc (ta ... tvs, with %icc /
-/*                %xcc), iprefetch
-/*   Conditional  movcc on %icc / %xcc / %fcc0-%fcc3 (mova ... movo,
-/*   moves        with the integer and the floating point condition
-/*                names), movr (movrz ... movrgez, movre, movrne),
-/*                fmovs / fmovd / fmovq cc and fmovr{s,d,q}
-/*   Load / store every integer load and store (ld lduw ldub lduh ldsb
-/*                ldsh ldsw ldx ldd ldtw st stw stuw stsw stb stub stsb
-/*                sth stuh stsh stx std sttw), ldstub, swap, the
-/*                alternate space forms with an ASI number or name
-/*                ([%o0+%o1] #ASI_P) or %asi ([%o0+8] %asi), casa /
-/*                casxa and cas casl casx casxl, prefetch / prefetcha
-/*                with the function names (#n_reads ... #one_write_strong)
-/*   FPU          the floating point loads and stores (ld ldd ldq st std
-/*                stq, the alternate forms lda ldda ldqa sta stda stqa),
-/*                ld / ldx / st / stx of %fsr, every FPop1 and FPop2:
-/*                fmov fneg fabs fsqrt fadd fsub fmul fdiv in s d q,
-/*                fsmuld fdmulq, every conversion (fitos ... fqtox),
-/*                fcmp / fcmpe in s d q with an optional %fcc, the
-/*                UltraSPARC Architecture 2007 fnadd fnmul fhadd fhsub
-/*                fnhadd fnsmuld, and the fused multiply-add of
-/*                SPARC64 VI / Oracle SPARC Architecture 2011 (fmadd
-/*                fmsub fnmsub fnmadd in s d)
-/*   Registers    rd / wr of %y %ccr %asi %tick %pc %fprs %asr0-%asr31
-/*   and control  and their names (%pcr %pic %dcr %gsr %set_softint
-/*                %clear_softint %softint %tick_cmpr %stick %stick_cmpr
-/*                ...), rdpr / wrpr of every privileged register, the
-/*                V8 rd / wr of %psr %wim %tbr, the UltraSPARC
-/*                Architecture 2005 rdhpr / wrhpr, membar (with the
-/*                #LoadLoad ... #Sync names), stbar, flush / iflush,
-/*                flushw, saved / restored / allclean / otherw /
-/*                normalw / invalw, done / retry, sir, illtrap / unimp,
-/*                the LEON pwr
-/*   VIS          VIS 1, 2 and 3: edge*, array*, alignaddr(l),
-/*                faligndata, the partitioned arithmetic, compares,
-/*                multiplies, pack / expand / merge, pdist(n), the 64
-/*                logical operations, fsrc / fnot / fzero / fone,
-/*                bmask / bshuffle, siam, shutdown, cmask*, fmean16,
-/*                fchksm16, fpadd64 / fpsub64, the saturating fpadds /
-/*                fpsubs, the partitioned shifts, fucmp*8, flcmps /
-/*                flcmpd, lzcnt, addxc / addxccc, umulxhi, xmulx /
-/*                xmulxhi, movdtox movstouw movstosw movxtod movwtos
-/*   V8           the coprocessor: ld / ldd / st / std of %c0-%c31, ld
-/*                / st of %csr, std of %cq, cpop1 / cpop2; std of %fq
-/*   Synthetic    nop, cmp, tst, mov (also from and to %y and the ASRs),
-/*                clr (register and memory: clr clrb clrh clrx), not,
-/*                neg, inc / inccc / dec / deccc, btst / bset / bclr /
-/*                btog, signx, clruw, jmp, call through a register,
-/*                ret, retl, set / setuw / setsw / setx (set, setuw
-/*                and setx take the sequences of llvm-mc, setsw that
-/*                of the SPARC V9 manual)
-/*
-/* Registers. %g0-%g7 %o0-%o7 %l0-%l7 %i0-%i7, %r0-%r31, %sp (= %o6)
-/* and %fp (= %i6). Floating point: %f0-%f31 for single precision,
-/* the even %f0-%f62 for double and %f0, %f4, ... %f60 for quad (V9
-/* folds the upper bit of a double / quad register number into bit
-/* 0 of the field, as the architecture defines). %fcc0-%fcc3, %icc,
-/* %xcc. The coprocessor registers are %c0-%c31.
-/*
-/* Names. The membar masks (#LoadLoad #StoreLoad #LoadStore
-/* #StoreStore #Lookaside #MemIssue #Sync), the prefetch functions
-/* (#n_reads #one_read #n_writes #one_write #page #unified
-/* #n_reads_strong #one_read_strong #n_writes_strong
-/* #one_write_strong) and the ASI names (#ASI_P #ASI_PRIMARY ...)
-/* are pattern-file symbols that an expression reads with '#', so they
-/* combine like numbers: membar #StoreLoad | #StoreStore. axx does not
-/* let an assembly-source label share a name with a symbol, so give
-/* labels names that none of these use (such as PAGE or SYNC).
-/*
-/* Data. BYTE (1 byte), HALF (2), WORD (4), XWORD and NWORD (8),
-/* SINGLE / FLOAT and DOUBLE, big-endian.
-/*
-/* ELF output (-o). An ELF64 object for SPARC V9 (EM_SPARCV9, RELA).
-/* Every operand that can hold a symbol carries its relocation type:
-/* R_SPARC_WDISP30 (call), WDISP22 (Bicc FBfcc CBccc), WDISP19 (BPcc
-/* FBPfcc), WDISP16 (BPr), 13 (a plain 13-bit immediate), 22 (a
-/* plain sethi operand), and for the modifiers LO10 HI22 HH22 HM10
-/* LM22 H44 M44 L44 HIX22 LOX10 PC10 PC22 GOT10 GOT13 GOT22, the TLS
-/* types and GOTDATA_HIX22 / LOX10. BYTE HALF WORD XWORD take 8 16 32
-/* and 64. The field is written as 0 and the addend goes in the RELA
-/* entry, as GNU as and llvm-mc do. A 32-bit object for the same
-/* relocations comes from -f 32 -m 18 (EM_SPARC32PLUS) or -m 2
-/* (EM_SPARC).
-/*
-/* set / setuw / setsw / setx of a label take the fixed form GNU as and
-/* llvm-mc write for a symbol (sethi %hi + or %lo, setsw adding sra, and
-/* the six words of setx), with R_SPARC_HI22 + LO10 (and HH22 + HM10 for
-/* setx) against the symbol and its addend; a number still takes the
-/* shortest form. Data written as label-$$ or as a label minus a label
-/* of this section takes R_SPARC_DISP8 / 16 / 32 / 64.
-/*
-/* Differences from llvm-mc, by design
-/*   - a plain sethi operand takes R_SPARC_22 (llvm-mc writes
-/*     R_SPARC_13, GNU as R_SPARC_22);
-/*   - %hix leaves the field 0 where llvm-mc fills it with ones; the
-/*     linker writes the whole field either way;
-/*   - the VIS operations whose operands are single precision
-/*     registers by the architecture (fexpand fpack16 fpackfix fpmerge
-/*     fmul8x16 fmul8x16au fmul8x16al fmuld8sux16 fmuld8ulx16 movstouw
-/*     movstosw flcmps fnadds fhadds ...) take single precision
-/*     register names, where llvm-mc 19 asks for double ones;
-/*   - xmulxhi is opf 0x116 and bshuffle 0x04c, as in the architecture
-/*     manuals and the GNU opcode table (llvm-mc 19 writes 0x117 and
-/*     0x01c);
-/*   - a local label is named by its own symbol in a relocation, where
-/*     llvm-mc uses the section symbol plus an offset; both link the
-/*     same. (A call or branch to a local label of the same section is
-/*     resolved, as by llvm-mc; see `resolve` below.)
-/*
-/* Not covered: the TLS call / add annotations (add ...,
-/* %tgd_add(sym) and the like), the SPARC T4 / M7 crypto and VIS 4
-/* instructions, and the impdep1 / impdep2 raw forms.
-/*
-/* Verification. caxx and axx.py give identical output.
-/*   asmsrc/sparc.s        every row, about 2400 lines. The rows llvm-mc
-/*                         19 has are byte-for-byte identical to
-/*                         llvm-mc -triple=sparcv9 -mattr=+vis,+vis2,
-/*                         +vis3,+hard-quad-float,+hasumacsmac (the V8
-/*                         rows to -triple=sparc), apart from the two
-/*                         opf values above; the others (about 110 rows:
-/*                         %r names, fpadds / fpsubs, fucmp*8, movxtod /
-/*                         movwtos, the 2007 FPop1, fmadd ..., rdhpr /
-/*                         wrhpr, allclean ..., cpop1 / cpop2, ldtw /
-/*                         sttw, setuw / setsw, clrx / clruw, iprefetch,
-/*                         the data rows) were checked against encodings
-/*                         written out from the manuals
-/*   testsrc/sparc_reloc.s every relocating operand against an external
-/*                         symbol: the relocation entries (offset, type,
-/*                         symbol, addend) and the bytes are those of
-/*                         llvm-mc 19
-/*   testsrc/sparc_reloc2.s set / setx of a label, PC-relative data and
-/*                         branches to local labels: the bytes and the
-/*                         relocation entries are those of llvm-mc 19
-/*                         (a local label named by its own symbol), and
-/*                         the object links with ld.lld 19
-/*   asmsrc/bf_sparc.s     the Brainfuck interpreter, linked with ld.lld
-/*                         and run under qemu-sparc64 (bsd-user) with
-/*                         mandelbrot.bf: the output is that of bfi.s
-/*                         on x86_64
-/* The out-of-range errors (immediates, displacements, shift counts,
-/* ASIs, trap numbers, branch distances, odd registers for ldd / std)
-/* were checked in both implementations.
+// ===================================================================
+// sparc.axx -- SPARC (V7 / V8 / V9, VIS 1-3) pattern file for axx
+//
+// Assemble with:
+//   axx sparc.axx prog.s -b out.bin       (a flat binary)
+//   axx sparc.axx prog.s -o out.o         (an ELF64 SPARCV9 object)
+//
+// The syntax is that of GNU as and llvm-mc (the Sun / SPARC
+// International assembly language): registers with a %, the
+// destination last, addresses in brackets ([%o0+8], [%o0+%o1],
+// [%o0-8], [%o0], [100]), annulled and predicted branches written
+// with suffixes (bne,a,pn %xcc, label). Nothing is put into a delay
+// slot on its own: write the delay slot yourself. A comment starts
+// with ';' (as in every axx source), not with '!'.
+//
+// Coverage
+//   Integer      add sub and andn or orn xor xnor and their cc forms,
+//                addx / addc / subx / subc and the cc forms (addxcc
+//                addccc subxcc subccc), tagged add / sub (taddcc
+//                tsubcc taddcctv tsubcctv), mulscc, umul smul umulcc
+//                smulcc, udiv sdiv udivcc sdivcc, mulx sdivx udivx,
+//                popc, the 32-bit and 64-bit shifts (sll srl sra
+//                sllx srlx srax), sethi, save / restore (also with no
+//                operands), the LEON umac / smac
+//   Every 13-bit immediate and every displacement from a base
+//   register ([%o0+%lo(sym)], jmpl %g1+%lo(sym)) takes the operand
+//   modifiers %lo %hm %ulo %m44 %l44 %lox %pc10 %got10 %got13
+//   %tgd_lo10 %tldm_lo10 %tldo_lox10 %tie_lo10 %tle_lox10
+//   %gdop_lox10, and sethi takes %hi %hh %uhi %lm %h44 %hix %pc22
+//   %got22 %tgd_hi22 %tldm_hi22 %tldo_hix22 %tie_hi22 %tle_hix22
+//   %gdop_hix22. An address with no base register ([100]) and the
+//   alternate space forms ([%o0+8] %asi) take a plain immediate.
+//   Branches     Bicc (ba bn bne bnz be bz bg ble bge bl bgu bleu bcc
+//                bgeu bcs blu bpos bneg bvc bvs, and b), the V9 BPcc
+//                with %icc / %xcc, FBfcc and the V9 FBPfcc with
+//                %fcc0-%fcc3, BPr (brz brlez brlz brnz brgz brgez and
+//                bre brne), the V8 coprocessor branches (cba ... cb012),
+//                all of them with ",a" and the V9 ones with ",pt" /
+//                ",pn" (",pt" when neither is written); call, jmpl,
+//                return, rett, the trap Tcc (ta ... tvs, with %icc /
+//                %xcc), iprefetch
+//   Conditional  movcc on %icc / %xcc / %fcc0-%fcc3 (mova ... movo,
+//   moves        with the integer and the floating point condition
+//                names), movr (movrz ... movrgez, movre, movrne),
+//                fmovs / fmovd / fmovq cc and fmovr{s,d,q}
+//   Load / store every integer load and store (ld lduw ldub lduh ldsb
+//                ldsh ldsw ldx ldd ldtw st stw stuw stsw stb stub stsb
+//                sth stuh stsh stx std sttw), ldstub, swap, the
+//                alternate space forms with an ASI number or name
+//                ([%o0+%o1] #ASI_P) or %asi ([%o0+8] %asi), casa /
+//                casxa and cas casl casx casxl, prefetch / prefetcha
+//                with the function names (#n_reads ... #one_write_strong)
+//   FPU          the floating point loads and stores (ld ldd ldq st std
+//                stq, the alternate forms lda ldda ldqa sta stda stqa),
+//                ld / ldx / st / stx of %fsr, every FPop1 and FPop2:
+//                fmov fneg fabs fsqrt fadd fsub fmul fdiv in s d q,
+//                fsmuld fdmulq, every conversion (fitos ... fqtox),
+//                fcmp / fcmpe in s d q with an optional %fcc, the
+//                UltraSPARC Architecture 2007 fnadd fnmul fhadd fhsub
+//                fnhadd fnsmuld, and the fused multiply-add of
+//                SPARC64 VI / Oracle SPARC Architecture 2011 (fmadd
+//                fmsub fnmsub fnmadd in s d)
+//   Registers    rd / wr of %y %ccr %asi %tick %pc %fprs %asr0-%asr31
+//   and control  and their names (%pcr %pic %dcr %gsr %set_softint
+//                %clear_softint %softint %tick_cmpr %stick %stick_cmpr
+//                ...), rdpr / wrpr of every privileged register, the
+//                V8 rd / wr of %psr %wim %tbr, the UltraSPARC
+//                Architecture 2005 rdhpr / wrhpr, membar (with the
+//                #LoadLoad ... #Sync names), stbar, flush / iflush,
+//                flushw, saved / restored / allclean / otherw /
+//                normalw / invalw, done / retry, sir, illtrap / unimp,
+//                the LEON pwr
+//   VIS          VIS 1, 2 and 3: edge*, array*, alignaddr(l),
+//                faligndata, the partitioned arithmetic, compares,
+//                multiplies, pack / expand / merge, pdist(n), the 64
+//                logical operations, fsrc / fnot / fzero / fone,
+//                bmask / bshuffle, siam, shutdown, cmask*, fmean16,
+//                fchksm16, fpadd64 / fpsub64, the saturating fpadds /
+//                fpsubs, the partitioned shifts, fucmp*8, flcmps /
+//                flcmpd, lzcnt, addxc / addxccc, umulxhi, xmulx /
+//                xmulxhi, movdtox movstouw movstosw movxtod movwtos
+//   V8           the coprocessor: ld / ldd / st / std of %c0-%c31, ld
+//                / st of %csr, std of %cq, cpop1 / cpop2; std of %fq
+//   Synthetic    nop, cmp, tst, mov (also from and to %y and the ASRs),
+//                clr (register and memory: clr clrb clrh clrx), not,
+//                neg, inc / inccc / dec / deccc, btst / bset / bclr /
+//                btog, signx, clruw, jmp, call through a register,
+//                ret, retl, set / setuw / setsw / setx (set, setuw
+//                and setx take the sequences of llvm-mc, setsw that
+//                of the SPARC V9 manual)
+//
+// Registers. %g0-%g7 %o0-%o7 %l0-%l7 %i0-%i7, %r0-%r31, %sp (= %o6)
+// and %fp (= %i6). Floating point: %f0-%f31 for single precision,
+// the even %f0-%f62 for double and %f0, %f4, ... %f60 for quad (V9
+// folds the upper bit of a double / quad register number into bit
+// 0 of the field, as the architecture defines). %fcc0-%fcc3, %icc,
+// %xcc. The coprocessor registers are %c0-%c31.
+//
+// Names. The membar masks (#LoadLoad #StoreLoad #LoadStore
+// #StoreStore #Lookaside #MemIssue #Sync), the prefetch functions
+// (#n_reads #one_read #n_writes #one_write #page #unified
+// #n_reads_strong #one_read_strong #n_writes_strong
+// #one_write_strong) and the ASI names (#ASI_P #ASI_PRIMARY ...)
+// are pattern-file symbols that an expression reads with '#', so they
+// combine like numbers: membar #StoreLoad | #StoreStore. axx does not
+// let an assembly-source label share a name with a symbol, so give
+// labels names that none of these use (such as PAGE or SYNC).
+//
+// Data. BYTE (1 byte), HALF (2), WORD (4), XWORD and NWORD (8),
+// SINGLE / FLOAT and DOUBLE, big-endian.
+//
+// ELF output (-o). An ELF64 object for SPARC V9 (EM_SPARCV9, RELA).
+// Every operand that can hold a symbol carries its relocation type:
+// R_SPARC_WDISP30 (call), WDISP22 (Bicc FBfcc CBccc), WDISP19 (BPcc
+// FBPfcc), WDISP16 (BPr), 13 (a plain 13-bit immediate), 22 (a
+// plain sethi operand), and for the modifiers LO10 HI22 HH22 HM10
+// LM22 H44 M44 L44 HIX22 LOX10 PC10 PC22 GOT10 GOT13 GOT22, the TLS
+// types and GOTDATA_HIX22 / LOX10. BYTE HALF WORD XWORD take 8 16 32
+// and 64. The field is written as 0 and the addend goes in the RELA
+// entry, as GNU as and llvm-mc do. A 32-bit object for the same
+// relocations comes from -f 32 -m 18 (EM_SPARC32PLUS) or -m 2
+// (EM_SPARC).
+//
+// set / setuw / setsw / setx of a label take the fixed form GNU as and
+// llvm-mc write for a symbol (sethi %hi + or %lo, setsw adding sra, and
+// the six words of setx), with R_SPARC_HI22 + LO10 (and HH22 + HM10 for
+// setx) against the symbol and its addend; a number still takes the
+// shortest form. Data written as label-$$ or as a label minus a label
+// of this section takes R_SPARC_DISP8 / 16 / 32 / 64.
+//
+// Differences from llvm-mc, by design
+//   - a plain sethi operand takes R_SPARC_22 (llvm-mc writes
+//     R_SPARC_13, GNU as R_SPARC_22);
+//   - %hix leaves the field 0 where llvm-mc fills it with ones; the
+//     linker writes the whole field either way;
+//   - the VIS operations whose operands are single precision
+//     registers by the architecture (fexpand fpack16 fpackfix fpmerge
+//     fmul8x16 fmul8x16au fmul8x16al fmuld8sux16 fmuld8ulx16 movstouw
+//     movstosw flcmps fnadds fhadds ...) take single precision
+//     register names, where llvm-mc 19 asks for double ones;
+//   - xmulxhi is opf 0x116 and bshuffle 0x04c, as in the architecture
+//     manuals and the GNU opcode table (llvm-mc 19 writes 0x117 and
+//     0x01c);
+//   - a local label is named by its own symbol in a relocation, where
+//     llvm-mc uses the section symbol plus an offset; both link the
+//     same. (A call or branch to a local label of the same section is
+//     resolved, as by llvm-mc; see `resolve` below.)
+//
+// Not covered: the TLS call / add annotations (add ...,
+// %tgd_add(sym) and the like), the SPARC T4 / M7 crypto and VIS 4
+// instructions, and the impdep1 / impdep2 raw forms.
+//
+// Verification. caxx and axx.py give identical output.
+//   asmsrc/sparc.s        every row, about 2400 lines. The rows llvm-mc
+//                         19 has are byte-for-byte identical to
+//                         llvm-mc -triple=sparcv9 -mattr=+vis,+vis2,
+//                         +vis3,+hard-quad-float,+hasumacsmac (the V8
+//                         rows to -triple=sparc), apart from the two
+//                         opf values above; the others (about 110 rows:
+//                         %r names, fpadds / fpsubs, fucmp*8, movxtod /
+//                         movwtos, the 2007 FPop1, fmadd ..., rdhpr /
+//                         wrhpr, allclean ..., cpop1 / cpop2, ldtw /
+//                         sttw, setuw / setsw, clrx / clruw, iprefetch,
+//                         the data rows) were checked against encodings
+//                         written out from the manuals
+//   testsrc/sparc_reloc.s every relocating operand against an external
+//                         symbol: the relocation entries (offset, type,
+//                         symbol, addend) and the bytes are those of
+//                         llvm-mc 19
+//   testsrc/sparc_reloc2.s set / setx of a label, PC-relative data and
+//                         branches to local labels: the bytes and the
+//                         relocation entries are those of llvm-mc 19
+//                         (a local label named by its own symbol), and
+//                         the object links with ld.lld 19
+//   asmsrc/bf_sparc.s     the Brainfuck interpreter, linked with ld.lld
+//                         and run under qemu-sparc64 (bsd-user) with
+//                         mandelbrot.bf: the output is that of bfi.s
+//                         on x86_64
+// The out-of-range errors (immediates, displacements, shift counts,
+// ASIs, trap numbers, branch distances, odd registers for ldd / std)
+// were checked in both implementations.
 /* =================================================================== */
-.bits::big::8
+.bits 8 big
 
-.error::2::"branch target out of range or not a multiple of 4"
-.error::3::"immediate value out of range"
-.error::5::"register not allowed here (an even register is required)"
-.error::8::"displacement out of range"
-.error::10::"shift count out of range"
-.error::11::"ASI out of range (0-255)"
+.error 2 = "branch target out of range or not a multiple of 4"
+.error 3 = "immediate value out of range"
+.error 5 = "register not allowed here (an even register is required)"
+.error 8 = "displacement out of range"
+.error 10 = "shift count out of range"
+.error 11 = "ASI out of range (0-255)"
 
-/* ===================================================================
-/* ELF description
+// ===================================================================
+// ELF description
 /* =================================================================== */
-.elf::builtin=0 machine=43 name=SPARCV9 class=64 rela=1 pcguess=1 data=r8,r16,r32,r64
+.elf builtin=0 machine=43 name=SPARCV9 class=64 rela=1 pcguess=1 data=r8,r16,r32,r64
 
-/* The fields, in the big-endian instruction word. The branch fields
-/* count words (shift 2), which RELA itself does not use but the
+// The fields, in the big-endian instruction word. The branch fields
+// count words (shift 2), which RELA itself does not use but the
 /* resolution below does. */
-/* A call or branch to a local label of the same section is resolved
-/* here, with no relocation, as GNU as and llvm-mc do (manual 3.7.7):
-/* the object then links with ld.lld, which cannot apply WDISP22 /
+// A call or branch to a local label of the same section is resolved
+// here, with no relocation, as GNU as and llvm-mc do (manual 3.7.7):
+// the object then links with ld.lld, which cannot apply WDISP22 /
 /* WDISP19 / WDISP16. A global or weak target keeps its relocation. */
-/* A data field whose offset in its section is not a multiple of its
-/* width (an XWORD at .data+12, say) takes the unaligned type, as
-/* llvm-mc does: R_SPARC_UA64 / UA32 / UA16 in place of R_SPARC_64 /
+// A data field whose offset in its section is not a multiple of its
+// width (an XWORD at .data+12, say) takes the unaligned type, as
+// llvm-mc does: R_SPARC_UA64 / UA32 / UA16 in place of R_SPARC_64 /
 /* 32 / 16 (manual 3.7.9). */
 /*     name             number  width  pc-relative */
-.elftype::r8::1::1
-.elftype::r16::2::2::unaligned=ua16
-.elftype::r32::3::4::unaligned=ua32
-.elftype::disp8::4::1::pc
-.elftype::disp16::5::2::pc
-.elftype::disp32::6::4::pc
-.elftype::wdisp30::7::4::pc mask=0x3fffffff shift=2 resolve
-.elftype::wdisp22::8::4::pc mask=0x3fffff shift=2 resolve
-.elftype::hi22::9::4::mask=0x3fffff
-.elftype::r22::10::4::mask=0x3fffff
-.elftype::r13::11::4::mask=0x1fff
-.elftype::lo10::12::4::mask=0x3ff
-.elftype::got10::13::4::mask=0x3ff
-.elftype::got13::14::4::mask=0x1fff
-.elftype::got22::15::4::mask=0x3fffff
-.elftype::pc10::16::4::pc mask=0x3ff
-.elftype::pc22::17::4::pc mask=0x3fffff
-.elftype::r64::32::8::unaligned=ua64
-.elftype::hh22::34::4::mask=0x3fffff
-.elftype::hm10::35::4::mask=0x3ff
-.elftype::lm22::36::4::mask=0x3fffff
-.elftype::wdisp16::40::4::pc mask=0x303fff shift=2 resolve
-.elftype::wdisp19::41::4::pc mask=0x7ffff shift=2 resolve
-.elftype::disp64::46::8::pc
-.elftype::hix22::48::4::mask=0x3fffff
-.elftype::lox10::49::4::mask=0x3ff
-.elftype::h44::50::4::mask=0x3fffff
-.elftype::m44::51::4::mask=0x3ff
-.elftype::l44::52::4::mask=0xfff
-.elftype::tls_gd_hi22::56::4::mask=0x3fffff
-.elftype::tls_gd_lo10::57::4::mask=0x3ff
-.elftype::tls_ldm_hi22::60::4::mask=0x3fffff
-.elftype::tls_ldm_lo10::61::4::mask=0x3ff
-.elftype::tls_ldo_hix22::64::4::mask=0x3fffff
-.elftype::tls_ldo_lox10::65::4::mask=0x3ff
-.elftype::tls_ie_hi22::67::4::mask=0x3fffff
-.elftype::tls_ie_lo10::68::4::mask=0x3ff
-.elftype::tls_le_hix22::72::4::mask=0x3fffff
-.elftype::tls_le_lox10::73::4::mask=0x3ff
-.elftype::gotdata_hix22::80::4::mask=0x3fffff
-.elftype::gotdata_lox10::81::4::mask=0x3ff
-.elftype::ua32::23::4
-.elftype::ua64::54::8
-.elftype::ua16::55::2
+.elftype r8 = 1 width=1
+.elftype r16 = 2 width=2 unaligned=ua16
+.elftype r32 = 3 width=4 unaligned=ua32
+.elftype disp8 = 4 width=1 pc
+.elftype disp16 = 5 width=2 pc
+.elftype disp32 = 6 width=4 pc
+.elftype wdisp30 = 7 width=4 pc mask=0x3fffffff shift=2 resolve
+.elftype wdisp22 = 8 width=4 pc mask=0x3fffff shift=2 resolve
+.elftype hi22 = 9 width=4 mask=0x3fffff
+.elftype r22 = 10 width=4 mask=0x3fffff
+.elftype r13 = 11 width=4 mask=0x1fff
+.elftype lo10 = 12 width=4 mask=0x3ff
+.elftype got10 = 13 width=4 mask=0x3ff
+.elftype got13 = 14 width=4 mask=0x1fff
+.elftype got22 = 15 width=4 mask=0x3fffff
+.elftype pc10 = 16 width=4 pc mask=0x3ff
+.elftype pc22 = 17 width=4 pc mask=0x3fffff
+.elftype r64 = 32 width=8 unaligned=ua64
+.elftype hh22 = 34 width=4 mask=0x3fffff
+.elftype hm10 = 35 width=4 mask=0x3ff
+.elftype lm22 = 36 width=4 mask=0x3fffff
+.elftype wdisp16 = 40 width=4 pc mask=0x303fff shift=2 resolve
+.elftype wdisp19 = 41 width=4 pc mask=0x7ffff shift=2 resolve
+.elftype disp64 = 46 width=8 pc
+.elftype hix22 = 48 width=4 mask=0x3fffff
+.elftype lox10 = 49 width=4 mask=0x3ff
+.elftype h44 = 50 width=4 mask=0x3fffff
+.elftype m44 = 51 width=4 mask=0x3ff
+.elftype l44 = 52 width=4 mask=0xfff
+.elftype tls_gd_hi22 = 56 width=4 mask=0x3fffff
+.elftype tls_gd_lo10 = 57 width=4 mask=0x3ff
+.elftype tls_ldm_hi22 = 60 width=4 mask=0x3fffff
+.elftype tls_ldm_lo10 = 61 width=4 mask=0x3ff
+.elftype tls_ldo_hix22 = 64 width=4 mask=0x3fffff
+.elftype tls_ldo_lox10 = 65 width=4 mask=0x3ff
+.elftype tls_ie_hi22 = 67 width=4 mask=0x3fffff
+.elftype tls_ie_lo10 = 68 width=4 mask=0x3ff
+.elftype tls_le_hix22 = 72 width=4 mask=0x3fffff
+.elftype tls_le_lox10 = 73 width=4 mask=0x3ff
+.elftype gotdata_hix22 = 80 width=4 mask=0x3fffff
+.elftype gotdata_lox10 = 81 width=4 mask=0x3ff
+.elftype ua32 = 23 width=4
+.elftype ua64 = 54 width=8
+.elftype ua16 = 55 width=2
 
-/* Data written as label-$$, or as a label minus a label of the section
-/* being assembled (word ext-$$, xword ext-dat), is PC-relative (pcguess=1):
+// Data written as label-$$, or as a label minus a label of the section
+// being assembled (word ext-$$, xword ext-dat), is PC-relative (pcguess=1):
 /* R_SPARC_DISP8 / DISP16 / DISP32 / DISP64 (manual 3.7.9). */
 
-/* ===================================================================
-/* Registers and names
+// ===================================================================
+// Registers and names
 /* =================================================================== */
 !def setr(p, n, b) {
 !local i = 0
 !while i < n {
-.setsym::!{p}!{i}::!{b + i}
+.set !{p}!{i} = !{b + i}
 !set i = i + 1
 }
 }
@@ -270,18 +270,18 @@
 !setr("%L", 8, 16)
 !setr("%I", 8, 24)
 !setr("%R", 32, 0)
-.setsym::%SP::14
-.setsym::%FP::30
+.set %SP = 14
+.set %FP = 30
 
-/* %f0-%f31 hold their number; the even %f32-%f62 fold bit 5 into
+// %f0-%f31 hold their number; the even %f32-%f62 fold bit 5 into
 /* bit 0 (the V9 encoding of a double / quad register) */
 !def fregs() {
 !local i = 0
 !while i < 64 {
 !if i < 32 !then {
-.setsym::%F!{i}::!{i}
+.set %F!{i} = !{i}
 } !elif (i & 1) == 0 !then {
-.setsym::%F!{i}::!{(i & 30) | 1}
+.set %F!{i} = !{(i & 30) | 1}
 }
 !set i = i + 1
 }
@@ -302,128 +302,128 @@
 }
 !return r
 }
-.setsym::R_GPR::!{lst("%G", 0, 8, 1)},!{lst("%O", 0, 8, 1)},!{lst("%L", 0, 8, 1)},!{lst("%I", 0, 8, 1)},!{lst("%R", 0, 32, 1)},%SP,%FP
-.setsym::R_FPS::!{lst("%F", 0, 32, 1)}
-.setsym::R_FPD::!{lst("%F", 0, 32, 2)}
-.setsym::R_FPQ::!{lst("%F", 0, 16, 4)}
-.setsym::R_CPR::!{lst("%C", 0, 32, 1)}
+.set R_GPR = !{lst("%G", 0, 8, 1)},!{lst("%O", 0, 8, 1)},!{lst("%L", 0, 8, 1)},!{lst("%I", 0, 8, 1)},!{lst("%R", 0, 32, 1)},%SP,%FP
+.set R_FPS = !{lst("%F", 0, 32, 1)}
+.set R_FPD = !{lst("%F", 0, 32, 2)}
+.set R_FPQ = !{lst("%F", 0, 16, 4)}
+.set R_CPR = !{lst("%C", 0, 32, 1)}
 
-/* condition codes: the value is the cc2:cc1:cc0 of movcc and the
-/* opf_cc of fmovcc; the low two bits are the cc1:cc0 of BPcc, FBPfcc,
+// condition codes: the value is the cc2:cc1:cc0 of movcc and the
+// opf_cc of fmovcc; the low two bits are the cc1:cc0 of BPcc, FBPfcc,
 /* Tcc and fcmp */
-.setsym::%ICC::4
-.setsym::%XCC::6
+.set %ICC = 4
+.set %XCC = 6
 !setr("%FCC", 4, 0)
-.setsym::R_ICC::%ICC,%XCC
-.setsym::R_FCC::!{lst("%FCC", 0, 4, 1)}
-.setsym::R_ANYCC::R_ICC,R_FCC
+.set R_ICC = %ICC,%XCC
+.set R_FCC = !{lst("%FCC", 0, 4, 1)}
+.set R_ANYCC = R_ICC,R_FCC
 
 /* ancillary state registers (rd / wr) */
 !setr("%ASR", 32, 0)
-.setsym::%Y::0
-.setsym::%CCR::2
-.setsym::%ASI::3
-.setsym::%TICK::4
-.setsym::%PC::5
-.setsym::%FPRS::6
-.setsym::%PCR::16
-.setsym::%PIC::17
-.setsym::%DCR::18
-.setsym::%GSR::19
-.setsym::%SET_SOFTINT::20
-.setsym::%SOFTINT_SET::20
-.setsym::%CLEAR_SOFTINT::21
-.setsym::%SOFTINT_CLR::21
-.setsym::%SOFTINT::22
-.setsym::%TICK_CMPR::23
-.setsym::%STICK::24
-.setsym::%SYS_TICK::24
-.setsym::%STICK_CMPR::25
-.setsym::%SYS_TICK_CMPR::25
-.setsym::R_ASR::!{lst("%ASR", 0, 32, 1)},%Y,%CCR,%ASI,%TICK,%PC,%FPRS,%PCR,%PIC,%DCR,%GSR,%SET_SOFTINT,%SOFTINT_SET,%CLEAR_SOFTINT,%SOFTINT_CLR,%SOFTINT,%TICK_CMPR,%STICK,%SYS_TICK,%STICK_CMPR,%SYS_TICK_CMPR
+.set %Y = 0
+.set %CCR = 2
+.set %ASI = 3
+.set %TICK = 4
+.set %PC = 5
+.set %FPRS = 6
+.set %PCR = 16
+.set %PIC = 17
+.set %DCR = 18
+.set %GSR = 19
+.set %SET_SOFTINT = 20
+.set %SOFTINT_SET = 20
+.set %CLEAR_SOFTINT = 21
+.set %SOFTINT_CLR = 21
+.set %SOFTINT = 22
+.set %TICK_CMPR = 23
+.set %STICK = 24
+.set %SYS_TICK = 24
+.set %STICK_CMPR = 25
+.set %SYS_TICK_CMPR = 25
+.set R_ASR = !{lst("%ASR", 0, 32, 1)},%Y,%CCR,%ASI,%TICK,%PC,%FPRS,%PCR,%PIC,%DCR,%GSR,%SET_SOFTINT,%SOFTINT_SET,%CLEAR_SOFTINT,%SOFTINT_CLR,%SOFTINT,%TICK_CMPR,%STICK,%SYS_TICK,%STICK_CMPR,%SYS_TICK_CMPR
 
 /* privileged registers (rdpr / wrpr) */
-.setsym::%TPC::0
-.setsym::%TNPC::1
-.setsym::%TSTATE::2
-.setsym::%TT::3
-.setsym::%TBA::5
-.setsym::%PSTATE::6
-.setsym::%TL::7
-.setsym::%PIL::8
-.setsym::%CWP::9
-.setsym::%CANSAVE::10
-.setsym::%CANRESTORE::11
-.setsym::%CLEANWIN::12
-.setsym::%OTHERWIN::13
-.setsym::%WSTATE::14
-.setsym::%FQ::15
-.setsym::%GL::16
-.setsym::%VER::31
-.setsym::R_PR::%TPC,%TNPC,%TSTATE,%TT,%TICK,%TBA,%PSTATE,%TL,%PIL,%CWP,%CANSAVE,%CANRESTORE,%CLEANWIN,%OTHERWIN,%WSTATE,%FQ,%GL,%VER
+.set %TPC = 0
+.set %TNPC = 1
+.set %TSTATE = 2
+.set %TT = 3
+.set %TBA = 5
+.set %PSTATE = 6
+.set %TL = 7
+.set %PIL = 8
+.set %CWP = 9
+.set %CANSAVE = 10
+.set %CANRESTORE = 11
+.set %CLEANWIN = 12
+.set %OTHERWIN = 13
+.set %WSTATE = 14
+.set %FQ = 15
+.set %GL = 16
+.set %VER = 31
+.set R_PR = %TPC,%TNPC,%TSTATE,%TT,%TICK,%TBA,%PSTATE,%TL,%PIL,%CWP,%CANSAVE,%CANRESTORE,%CLEANWIN,%OTHERWIN,%WSTATE,%FQ,%GL,%VER
 
 /* hyperprivileged registers (rdhpr / wrhpr) */
-.setsym::%HPSTATE::0
-.setsym::%HTSTATE::1
-.setsym::%HINTP::3
-.setsym::%HTBA::5
-.setsym::%HVER::6
-.setsym::%HSTICK_CMPR::31
-.setsym::%HSYS_TICK_CMPR::31
-.setsym::R_HPR::%HPSTATE,%HTSTATE,%HINTP,%HTBA,%HVER,%HSTICK_CMPR,%HSYS_TICK_CMPR
+.set %HPSTATE = 0
+.set %HTSTATE = 1
+.set %HINTP = 3
+.set %HTBA = 5
+.set %HVER = 6
+.set %HSTICK_CMPR = 31
+.set %HSYS_TICK_CMPR = 31
+.set R_HPR = %HPSTATE,%HTSTATE,%HINTP,%HTBA,%HVER,%HSTICK_CMPR,%HSYS_TICK_CMPR
 
-/* the variables of the register classes
-/*   ra rb rd rt   integer rs1 rs2 rd, and the setx temporary
-/*   sa sb sc sd   single precision rs1 rs2 rs3 rd
-/*   da db dc dd   double precision
-/*   qa qb qd      quad precision
-/*   ic            %icc / %xcc        fc  %fcc0-%fcc3
-/*   mc            any of them (movcc, fmovcc)
-/*   ar pr hr      ASR, privileged and hyperprivileged registers
+// the variables of the register classes
+//   ra rb rd rt   integer rs1 rs2 rd, and the setx temporary
+//   sa sb sc sd   single precision rs1 rs2 rs3 rd
+//   da db dc dd   double precision
+//   qa qb qd      quad precision
+//   ic            %icc / %xcc        fc  %fcc0-%fcc3
+//   mc            any of them (movcc, fmovcc)
+//   ar pr hr      ASR, privileged and hyperprivileged registers
 /*   cd            coprocessor register */
-.check::ra::R_GPR
-.check::rb::R_GPR
-.check::rd::R_GPR
-.check::rt::R_GPR
-.check::sa::R_FPS
-.check::sb::R_FPS
-.check::sc::R_FPS
-.check::sd::R_FPS
-.check::da::R_FPD
-.check::db::R_FPD
-.check::dc::R_FPD
-.check::dd::R_FPD
-.check::qa::R_FPQ
-.check::qb::R_FPQ
-.check::qd::R_FPQ
-.check::ic::R_ICC
-.check::fc::R_FCC
-.check::mc::R_ANYCC
-.check::ar::R_ASR
-.check::pr::R_PR
-.check::hr::R_HPR
-.check::cd::R_CPR
+.check ra = R_GPR
+.check rb = R_GPR
+.check rd = R_GPR
+.check rt = R_GPR
+.check sa = R_FPS
+.check sb = R_FPS
+.check sc = R_FPS
+.check sd = R_FPS
+.check da = R_FPD
+.check db = R_FPD
+.check dc = R_FPD
+.check dd = R_FPD
+.check qa = R_FPQ
+.check qb = R_FPQ
+.check qd = R_FPQ
+.check ic = R_ICC
+.check fc = R_FCC
+.check mc = R_ANYCC
+.check ar = R_ASR
+.check pr = R_PR
+.check hr = R_HPR
+.check cd = R_CPR
 
 /* membar masks, prefetch functions and ASI names (read with #) */
-.setsym::LOADLOAD::0x01
-.setsym::STORELOAD::0x02
-.setsym::LOADSTORE::0x04
-.setsym::STORESTORE::0x08
-.setsym::LOOKASIDE::0x10
-.setsym::MEMISSUE::0x20
-.setsym::SYNC::0x40
-.setsym::N_READS::0
-.setsym::ONE_READ::1
-.setsym::N_WRITES::2
-.setsym::ONE_WRITE::3
-.setsym::PAGE::4
-.setsym::UNIFIED::17
-.setsym::N_READS_STRONG::20
-.setsym::ONE_READ_STRONG::21
-.setsym::N_WRITES_STRONG::22
-.setsym::ONE_WRITE_STRONG::23
+.set LOADLOAD = 0x01
+.set STORELOAD = 0x02
+.set LOADSTORE = 0x04
+.set STORESTORE = 0x08
+.set LOOKASIDE = 0x10
+.set MEMISSUE = 0x20
+.set SYNC = 0x40
+.set N_READS = 0
+.set ONE_READ = 1
+.set N_WRITES = 2
+.set ONE_WRITE = 3
+.set PAGE = 4
+.set UNIFIED = 17
+.set N_READS_STRONG = 20
+.set ONE_READ_STRONG = 21
+.set N_WRITES_STRONG = 22
+.set ONE_WRITE_STRONG = 23
 !def asi(n, v) {
-.setsym::ASI_!{n}::!{v}
+.set ASI_!{n} = !{v}
 }
 !asi("N", 0x04)
 !asi("NUCLEUS", 0x04)
@@ -469,8 +469,8 @@
 !asi("BLK_PL", 0xf8)
 !asi("BLK_SL", 0xf9)
 
-/* ===================================================================
-/* Word emitters (mini language, section 3.15)
+// ===================================================================
+// Word emitters (mini language, section 3.15)
 /* =================================================================== */
 .func w4(z)
 .return [(z >> 24) & 0xff, (z >> 16) & 0xff, (z >> 8) & 0xff, z & 0xff]
@@ -491,10 +491,10 @@
 .return 0x80102000 | (rd << 25) | (rs << 14) | (v & 0x1fff)
 .endfunc
 
-/* set / setuw: the 32-bit value zero extended (SPARC V9 manual G.3,
-/* and llvm-mc) -- or alone when it fits 0..4095, sethi alone when the
-/* low 10 bits are zero, sethi + or otherwise. sym = 1 (the operand
-/* names a label, .islabel) always gives sethi %hi + or %lo, the two
+// set / setuw: the 32-bit value zero extended (SPARC V9 manual G.3,
+// and llvm-mc) -- or alone when it fits 0..4095, sethi alone when the
+// low 10 bits are zero, sethi + or otherwise. sym = 1 (the operand
+// names a label, .islabel) always gives sethi %hi + or %lo, the two
 /* words GNU as and llvm-mc write for a symbol, whatever its value. */
 .func setuw(rd, v, sym)
 .if v < -2147483648 || v > 4294967295 .then
@@ -523,8 +523,8 @@ w = .call orlo(rd, rd, v)
 .return
 .endfunc
 
-/* setsw: the 32-bit value sign extended (SPARC V9 manual G.3). For a
-/* label (sym = 1): sethi %hi + or %lo + sra rd,%g0,rd, as its sign is
+// setsw: the 32-bit value sign extended (SPARC V9 manual G.3). For a
+// label (sym = 1): sethi %hi + or %lo + sra rd,%g0,rd, as its sign is
 /* not known until the link */
 .func setsw(rd, v, sym)
 .if v < -2147483648 || v > 4294967295 .then
@@ -557,10 +557,10 @@ w = .call orlo(rd, rd, v)
 .return
 .endfunc
 
-/* setx value, rtmp, rd: the expansion of llvm-mc -- or alone for a
-/* 13-bit signed value, sethi + or for a 32-bit unsigned one, and
-/* otherwise sethi %hi / or %lo into rd, sethi %hh / or %hm into rtmp,
-/* sllx rtmp,32 and or rtmp,rd,rd. For a label (sym = 1) always the
+// setx value, rtmp, rd: the expansion of llvm-mc -- or alone for a
+// 13-bit signed value, sethi + or for a 32-bit unsigned one, and
+// otherwise sethi %hi / or %lo into rd, sethi %hh / or %hm into rtmp,
+// sllx rtmp,32 and or rtmp,rd,rd. For a label (sym = 1) always the
 /* last, six-word form, as llvm-mc writes it for a symbol */
 .func setx(rd, rt, v, sym)
 .if v < -9223372036854775808 || v > 18446744073709551615 .then
@@ -600,11 +600,11 @@ w = .call orlo(rt, rt, v >> 32)
 .return
 .endfunc
 
-/* ===================================================================
-/* Row generators (macro layer, section 7)
-/*
-/* Z emits one row: the mnemonic, the operand text, the error list,
-/* the constant part of the word and the operand fields or'ed into it.
+// ===================================================================
+// Row generators (macro layer, section 7)
+//
+// Z emits one row: the mnemonic, the operand text, the error list,
+// the constant part of the word and the operand fields or'ed into it.
 /* =================================================================== */
 !def Z(nm, ops, er, base, fx) {
 !local head = nm
@@ -639,23 +639,23 @@ w = .call orlo(rt, rt, v >> 32)
 !return a + "," + b
 }
 
-/* the operand modifiers of a 13-bit field. M13 emits one row with
-/* the operand text pre + %md(!v) + post; val is the value the field
-/* takes in a flat binary (the GOT and TLS ones are known only to the
-/* linker and give 0 there). xer is an error list for the other
+// the operand modifiers of a 13-bit field. M13 emits one row with
+// the operand text pre + %md(!v) + post; val is the value the field
+// takes in a flat binary (the GOT and TLS ones are known only to the
+// linker and give 0 there). xer is an error list for the other
 /* operands. */
 !def M13(nm, pre, post, base, fx, xer, md, ty, val) {
-.reloc::v::!{ty}
+.reloc v = !{ty}
 !Z(nm, pre + "%" + md + "(!v)" + post, xer, base, fx + "|0x2000|((" + val + ")&0x1fff)")
-.clrreloc::v
+.clear reloc v
 }
-/* I13: every form of a 13-bit signed immediate at one place: !v
-/* (R_SPARC_13 against a symbol, range error er) and the modifiers;
+// I13: every form of a 13-bit signed immediate at one place: !v
+// (R_SPARC_13 against a symbol, range error er) and the modifiers;
 /* I13N: !v alone */
 !def I13N(nm, pre, post, base, fx, er, xer) {
-.reloc::v::r13
+.reloc v = r13
 !Z(nm, pre + "!v" + post, J(xer, er), base, fx + "|0x2000|(v&0x1fff)")
-.clrreloc::v
+.clear reloc v
 }
 !def I13(nm, pre, post, base, fx, er, xer) {
 !I13N(nm, pre, post, base, fx, er, xer)
@@ -682,8 +682,8 @@ w = .call orlo(rt, rt, v >> 32)
 !I13(nm, pre, post, base, fx, ES13(), "")
 }
 
-/* an address without brackets (jmpl, return, rett, flush): ra+rb,
-/* ra, ra+imm (and so ra-imm) and, when im is 1, a bare imm (the
+// an address without brackets (jmpl, return, rett, flush): ra+rb,
+// ra, ra+imm (and so ra-imm) and, when im is 1, a bare imm (the
 /* modifiers go with a base register: [%o0+%lo(sym)]) */
 !def AD(nm, pre, post, base, fx, xer, im) {
 !Z(nm, pre + "ra+rb" + post, xer, base, fx + "|(ra<<14)|rb")
@@ -699,9 +699,9 @@ w = .call orlo(rt, rt, v >> 32)
 !AD(nm, pre + "[", "]" + post, base, fx, xer, 1)
 }
 
-/* the alternate space address: [ra+rb] asi and [ra] asi with an ASI
-/* number or name in the instruction, and [ra+imm] %asi, [ra] %asi and
-/* [imm] %asi with the ASI from the %asi register (a plain immediate:
+// the alternate space address: [ra+rb] asi and [ra] asi with an ASI
+// number or name in the instruction, and [ra+imm] %asi, [ra] %asi and
+// [imm] %asi with the ASI from the %asi register (a plain immediate:
 /* the operand modifiers are not taken here) */
 !def MAA(nm, pre, post, base, fx, xer) {
 !Z(nm, pre + "[ra+rb]!w" + post, J(xer, EASI()), base, fx + "|(ra<<14)|((w&0xff)<<5)|rb")
@@ -711,8 +711,8 @@ w = .call orlo(rt, rt, v >> 32)
 !I13N(nm, pre + "[", "]%ASI" + post, base, fx, ED13(), xer)
 }
 
-/* ===================================================================
-/* Integer arithmetic and logic: nm rs1, reg_or_imm, rd
+// ===================================================================
+// Integer arithmetic and logic: nm rs1, reg_or_imm, rd
 /* =================================================================== */
 !def ALU(nm, op3) {
 !RI(nm, "ra,", ",rd", 0x80000000 | (op3 << 19), "|(rd<<25)|(ra<<14)")
@@ -785,15 +785,15 @@ RESTORE :: .call w4(0x81e80000)
 !SH("SRLX", 0x26, 1)
 !SH("SRAX", 0x27, 1)
 
-/* sethi: a plain 22-bit value (R_SPARC_22 against a symbol) and the
+// sethi: a plain 22-bit value (R_SPARC_22 against a symbol) and the
 /* modifiers of a 22-bit field */
-.reloc::v::r22
+.reloc v = r22
 SETHI !v,rd :: v<0||v>0x3fffff;3 :: .call w4(0x01000000|(rd<<25)|(v&0x3fffff))
-.clrreloc::v
+.clear reloc v
 !def M22(md, ty, val) {
-.reloc::v::!{ty}
+.reloc v = !{ty}
 SETHI %!{md}(!v),rd :: .call w4(0x01000000|(rd<<25)|((!{val})&0x3fffff))
-.clrreloc::v
+.clear reloc v
 }
 !M22("HI", "hi22", "v>>10")
 !M22("HH", "hh22", "v>>42")
@@ -811,8 +811,8 @@ SETHI %!{md}(!v),rd :: .call w4(0x01000000|(rd<<25)|((!{val})&0x3fffff))
 !M22("GDOP\\_HIX22", "gotdata_hix22", "v&0")
 NOP :: .call w4(0x01000000)
 
-/* ===================================================================
-/* Branches
+// ===================================================================
+// Branches
 /* =================================================================== */
 !def EB(bits) {
 !local m = 1 << (bits + 1)
@@ -825,20 +825,20 @@ NOP :: .call w4(0x01000000)
 /* Bicc (op2 2, disp22) and BPcc (op2 1, %icc / %xcc, disp19) */
 !def BI(nm, c) {
 !local b = (c << 25) | (2 << 22)
-.reloc::v::wdisp22
+.reloc v = wdisp22
 !Z(nm, "!v", EB(22), b, D(22))
 !Z(nm + ",A", "!v", EB(22), b | 0x20000000, D(22))
-.clrreloc::v
+.clear reloc v
 !local p = (c << 25) | (1 << 22)
 !local f = "|((ic&3)<<20)" + D(19)
-.reloc::v::wdisp19
+.reloc v = wdisp19
 !Z(nm, "ic,!v", EB(19), p | 0x80000, f)
 !Z(nm + ",PT", "ic,!v", EB(19), p | 0x80000, f)
 !Z(nm + ",PN", "ic,!v", EB(19), p, f)
 !Z(nm + ",A", "ic,!v", EB(19), p | 0x20080000, f)
 !Z(nm + ",A,PT", "ic,!v", EB(19), p | 0x20080000, f)
 !Z(nm + ",A,PN", "ic,!v", EB(19), p | 0x20000000, f)
-.clrreloc::v
+.clear reloc v
 }
 !BI("BA", 8)
 !BI("B", 8)
@@ -865,20 +865,20 @@ NOP :: .call w4(0x01000000)
 /* FBfcc (op2 6, disp22) and FBPfcc (op2 5, %fcc0-%fcc3, disp19) */
 !def FB(nm, c) {
 !local b = (c << 25) | (6 << 22)
-.reloc::v::wdisp22
+.reloc v = wdisp22
 !Z(nm, "!v", EB(22), b, D(22))
 !Z(nm + ",A", "!v", EB(22), b | 0x20000000, D(22))
-.clrreloc::v
+.clear reloc v
 !local p = (c << 25) | (5 << 22)
 !local f = "|((fc&3)<<20)" + D(19)
-.reloc::v::wdisp19
+.reloc v = wdisp19
 !Z(nm, "fc,!v", EB(19), p | 0x80000, f)
 !Z(nm + ",PT", "fc,!v", EB(19), p | 0x80000, f)
 !Z(nm + ",PN", "fc,!v", EB(19), p, f)
 !Z(nm + ",A", "fc,!v", EB(19), p | 0x20080000, f)
 !Z(nm + ",A,PT", "fc,!v", EB(19), p | 0x20080000, f)
 !Z(nm + ",A,PN", "fc,!v", EB(19), p | 0x20000000, f)
-.clrreloc::v
+.clear reloc v
 }
 !FB("FBA", 8)
 !FB("FBN", 0)
@@ -903,14 +903,14 @@ NOP :: .call w4(0x01000000)
 !def BR(nm, c) {
 !local p = (c << 25) | (3 << 22)
 !local f = "|(ra<<14)|(((((v-$$)>>2)>>14)&3)<<20)|(((v-$$)>>2)&0x3fff)"
-.reloc::v::wdisp16
+.reloc v = wdisp16
 !Z(nm, "ra,!v", EB(16), p | 0x80000, f)
 !Z(nm + ",PT", "ra,!v", EB(16), p | 0x80000, f)
 !Z(nm + ",PN", "ra,!v", EB(16), p, f)
 !Z(nm + ",A", "ra,!v", EB(16), p | 0x20080000, f)
 !Z(nm + ",A,PT", "ra,!v", EB(16), p | 0x20080000, f)
 !Z(nm + ",A,PN", "ra,!v", EB(16), p | 0x20000000, f)
-.clrreloc::v
+.clear reloc v
 }
 !BR("BRZ", 1)
 !BR("BRE", 1)
@@ -924,10 +924,10 @@ NOP :: .call w4(0x01000000)
 /* the V8 coprocessor branches CBccc (op2 7, disp22) */
 !def CB(nm, c) {
 !local b = (c << 25) | (7 << 22)
-.reloc::v::wdisp22
+.reloc v = wdisp22
 !Z(nm, "!v", EB(22), b, D(22))
 !Z(nm + ",A", "!v", EB(22), b | 0x20000000, D(22))
-.clrreloc::v
+.clear reloc v
 }
 !CB("CBA", 8)
 !CB("CBN", 0)
@@ -947,14 +947,14 @@ NOP :: .call w4(0x01000000)
 !CB("CB012", 15)
 
 /* iprefetch label: bn,a,pt %xcc,label (SPARC V9 manual G.3) */
-.reloc::v::wdisp19
+.reloc v = wdisp19
 !Z("IPREFETCH", "!v", EB(19), 0x20680000, D(19))
-.clrreloc::v
+.clear reloc v
 
 /* call: disp30 (R_SPARC_WDISP30), or through a register (jmpl ...,%o7) */
-.reloc::v::wdisp30
+.reloc v = wdisp30
 !Z("CALL", "!v", EB(30), 0x40000000, D(30))
-.clrreloc::v
+.clear reloc v
 !AD("CALL", "", "", 0x9fc00000, "", "", 0)
 
 /* jmpl address, rd; jmp address; return; rett */
@@ -965,8 +965,8 @@ NOP :: .call w4(0x01000000)
 RET :: .call w4(0x81c7e008)
 RETL :: .call w4(0x81c3e008)
 
-/* Tcc: t<cond> [%icc|%xcc,] trap number, with the number given as
-/* imm, rs2, rs1+rs2 or rs1+imm (0-255, the UltraSPARC Architecture
+// Tcc: t<cond> [%icc|%xcc,] trap number, with the number given as
+// imm, rs2, rs1+rs2 or rs1+imm (0-255, the UltraSPARC Architecture
 /* range; V8 and V9 use 0-127) */
 !def TC(nm, c) {
 !local b = 0x81d00000 | (c << 25)
@@ -1000,8 +1000,8 @@ RETL :: .call w4(0x81c3e008)
 !TC("TVC", 15)
 !TC("TVS", 7)
 
-/* ===================================================================
-/* Conditional moves
+// ===================================================================
+// Conditional moves
 /* =================================================================== */
 /* movcc: the cc variable (ic or fc) gives cc2 (bit 18) and cc1:cc0 */
 !def MV(nm, c, cv) {
@@ -1055,7 +1055,7 @@ RETL :: .call w4(0x81c3e008)
 !MVF("MOVULE", 14)
 !MVF("MOVO", 15)
 
-/* fmovcc: opf_cc = the cc value (fcc0-3, icc 4, xcc 6), opf_low
+// fmovcc: opf_cc = the cc value (fcc0-3, icc 4, xcc 6), opf_low
 /* 1 / 2 / 3 for s / d / q */
 !def FMV(nm, c, cv) {
 !local b = 0x81a80000 | (c << 14)
@@ -1128,11 +1128,11 @@ RETL :: .call w4(0x81c3e008)
 !MR("GZ", 6)
 !MR("GEZ", 7)
 
-/* ===================================================================
-/* Loads and stores
+// ===================================================================
+// Loads and stores
 /* =================================================================== */
-/* integer: nm [address],rd (loads) and nm rd,[address] (stores); ev
-/* asks for an even register (ldd / std); a = 1 is the alternate
+// integer: nm [address],rd (loads) and nm rd,[address] (stores); ev
+// asks for an even register (ldd / std); a = 1 is the alternate
 /* space form */
 !def LG(nm, op3, ev) {
 !local x = ""
@@ -1251,8 +1251,8 @@ RETL :: .call w4(0x81c3e008)
 !MA("PREFETCH", "", ",!fn", 0xc1680000, "|((fn&31)<<25)", "fn<0||fn>31;3")
 !MAA("PREFETCHA", "", ",!fn", 0xc1e80000, "|((fn&31)<<25)", "fn<0||fn>31;3")
 
-/* compare and swap: casa [rs1] asi, rs2, rd and casxa, with the ASI
-/* in the instruction or (i = 1) from %asi; cas / casl / casx / casxl
+// compare and swap: casa [rs1] asi, rs2, rd and casxa, with the ASI
+// in the instruction or (i = 1) from %asi; cas / casl / casx / casxl
 /* use ASI_P / ASI_PL */
 !def CAS(nm, op3) {
 !local b = 0xc0000000 | (op3 << 19)
@@ -1266,13 +1266,13 @@ RETL :: .call w4(0x81c3e008)
 !Z("CASX", "[ra],rb,rd", "", 0xc1f01000, "|(rd<<25)|(ra<<14)|rb")
 !Z("CASXL", "[ra],rb,rd", "", 0xc1f01100, "|(rd<<25)|(ra<<14)|rb")
 
-/* ===================================================================
-/* Floating point operate (FPop1, FPop2)
+// ===================================================================
+// Floating point operate (FPop1, FPop2)
 /* =================================================================== */
-/* OPF(nm, base, opf, a, b, d): the operand classes of rs1, rs2 and rd:
-/*   "s" "d" "q"  single / double / quad register
-/*   "r"          integer register
-/*   "c"          %fcc0-%fcc3 in rd (written first, as fcmp does)
+// OPF(nm, base, opf, a, b, d): the operand classes of rs1, rs2 and rd:
+//   "s" "d" "q"  single / double / quad register
+//   "r"          integer register
+//   "c"          %fcc0-%fcc3 in rd (written first, as fcmp does)
 /*   ""           the field is 0 and there is no operand */
 !def OPF(nm, base, opf, a, b, d) {
 !local ops = ""
@@ -1378,7 +1378,7 @@ RETL :: .call w4(0x81c3e008)
 !FCMP("FCMPED", 0x056, "d")
 !FCMP("FCMPEQ", 0x057, "q")
 
-/* fused multiply-add (IMPDEP2, SPARC64 VI / OSA 2011):
+// fused multiply-add (IMPDEP2, SPARC64 VI / OSA 2011):
 /* nm rs1, rs2, rs3, rd -- rd = rs1 * rs2 +- rs3 */
 !def FMA(nm, op5, t) {
 !Z(nm, t + "a," + t + "b," + t + "c," + t + "d", "", 0x81b80000 | (op5 << 5), "|(" + t + "d<<25)|(" + t + "a<<14)|(" + t + "c<<9)|" + t + "b")
@@ -1392,8 +1392,8 @@ RETL :: .call w4(0x81c3e008)
 !FMA("FNMADDS", 13, "s")
 !FMA("FNMADDD", 14, "d")
 
-/* ===================================================================
-/* VIS 1, 2, 3 (IMPDEP1)
+// ===================================================================
+// VIS 1, 2, 3 (IMPDEP1)
 /* =================================================================== */
 !def V(nm, opf, a, b, d) {
 !OPF(nm, 0x81b00000, opf, a, b, d)
@@ -1529,13 +1529,13 @@ RETL :: .call w4(0x81c3e008)
 !def CPOP(nm, op3) {
 !Z(nm, "!v,ca,cb,cd", "v<0||v>511;3", 0x80000000 | (op3 << 19), "|(cd<<25)|(ca<<14)|((v&0x1ff)<<5)|cb")
 }
-.check::ca::R_CPR
-.check::cb::R_CPR
+.check ca = R_CPR
+.check cb = R_CPR
 !CPOP("CPOP1", 0x36)
 !CPOP("CPOP2", 0x37)
 
-/* ===================================================================
-/* State registers and control
+// ===================================================================
+// State registers and control
 /* =================================================================== */
 /* rd %asr, rd and wr rs1, reg_or_imm, %asr (also wr rs2, %asr) */
 !Z("RD", "ar,rd", "", 0x81400000, "|(rd<<25)|(ar<<14)")
@@ -1585,10 +1585,10 @@ RETRY :: .call w4(0x83f00000)
 ILLTRAP !v :: v<0||v>0x3fffff;3 :: .call w4(v&0x3fffff)
 UNIMP !v :: v<0||v>0x3fffff;3 :: .call w4(v&0x3fffff)
 
-/* ===================================================================
-/* Synthetic instructions (SPARC V9 manual appendix G, GNU as, llvm-mc)
+// ===================================================================
+// Synthetic instructions (SPARC V9 manual appendix G, GNU as, llvm-mc)
 /* =================================================================== */
-/* cmp rs1, reg_or_imm = subcc rs1, x, %g0; tst rs1 = orcc rs1, %g0, %g0
+// cmp rs1, reg_or_imm = subcc rs1, x, %g0; tst rs1 = orcc rs1, %g0, %g0
 /* (the form of GNU as and llvm-mc) */
 !RI("CMP", "ra,", "", 0x80a00000, "|(ra<<14)")
 !Z("TST", "ra", "", 0x80900000, "|(ra<<14)")
@@ -1616,26 +1616,26 @@ UNIMP !v :: v<0||v>0x3fffff;3 :: .call w4(v&0x3fffff)
 !INC("INCCC", 0x10)
 !INC("DEC", 0x04)
 !INC("DECCC", 0x14)
-/* btst reg_or_imm, rs1 = andcc rs1, x, %g0; bset / bclr / btog
+// btst reg_or_imm, rs1 = andcc rs1, x, %g0; bset / bclr / btog
 /* reg_or_imm, rd = or / andn / xor rd, x, rd */
 !RI("BTST", "", ",ra", 0x80880000, "|(ra<<14)")
 !RI("BSET", "", ",rd", 0x80100000, "|(rd<<25)|(rd<<14)")
 !RI("BCLR", "", ",rd", 0x80280000, "|(rd<<25)|(rd<<14)")
 !RI("BTOG", "", ",rd", 0x80180000, "|(rd<<25)|(rd<<14)")
-/* set / setuw / setsw / setx. With a label the words are the fixed
-/* form, and under -o they carry R_SPARC_HI22 + LO10 (set, setuw, setsw)
-/* or HI22 + LO10 + HH22 + HM10 (setx) against the symbol with its
+// set / setuw / setsw / setx. With a label the words are the fixed
+// form, and under -o they carry R_SPARC_HI22 + LO10 (set, setuw, setsw)
+// or HI22 + LO10 + HH22 + HM10 (setx) against the symbol with its
 /* addend (the extra relocations of .reloc), as GNU as and llvm-mc do */
-.reloc::v::hi22::::lo10@4
+.reloc v = hi22 also=lo10@4
 SET !v,rd :: .call setuw(rd,v,.islabel(v))
 SETUW !v,rd :: .call setuw(rd,v,.islabel(v))
 SETSW !v,rd :: .call setsw(rd,v,.islabel(v))
-.reloc::v::hi22::::lo10@4,hh22@8,hm10@12
+.reloc v = hi22 also=lo10@4,hh22@8,hm10@12
 SETX !v,rt,rd :: .call setx(rd,rt,v,.islabel(v))
-.clrreloc::v
+.clear reloc v
 
-/* ===================================================================
-/* Data (big-endian)
+// ===================================================================
+// Data (big-endian)
 /* =================================================================== */
 BYTE !v :: v>255;3,v<-128;3 :: v
 HALF !v :: v>65535;3,v<-32768;3 :: v>>8,v

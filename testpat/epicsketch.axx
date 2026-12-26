@@ -1,14 +1,14 @@
-/* epicsketch.axx -- EPIC（Itanium 風）の試験用の小さなパターンファイル。本物の IA-64 は itanium.axx。
-/* vliw.s・vliwcont.s・vliwint.s で組み、vliw.axx（非 EPIC）と同じ書き方で EPIC の組み立てを確かめる。
-/* VLIW
-.setsym::R1::1
-.setsym::R2::2
-.setsym::R3::3
-.setsym::R4::4
-.vliw::bits=128 insn=41 template=5 nop=00
-.epic::1,0::0x4|!!!!
-.epic::1::0x4|!!!!
-.epic::1,2,3::0x8|!!!!
+// epicsketch.axx -- EPIC（Itanium 風）の試験用の小さなパターンファイル。本物の IA-64 は itanium.axx。
+// vliw.s・vliwcont.s・vliwint.s で組み、vliw.axx（非 EPIC）と同じ書き方で EPIC の組み立てを確かめる。
+// VLIW
+.set R1 = 1
+.set R2 = 2
+.set R3 = 3
+.set R4 = 4
+.vliw bits=128 insn=41 template=5 nop=00
+.epic 1,0 => 0x4|$stop
+.epic 1 => 0x4|$stop
+.epic 1,2,3 => 0x8|$stop
 AD a,b,c:: ::0x01,0,0,a,b,c::1
 LOD d,[!e]:: :: 0x01,0x81,0,d,e,e>>8::2
 JMP !d:: ::01,0x82,d,d>>8,0,0::3

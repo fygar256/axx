@@ -1,4 +1,4 @@
-/* P_M for M = binary increment (symbol 1 = '0', 2 = '1'): one input per line
+// P_M for M = binary increment (symbol 1 = '0', 2 = '1'): one input per line
 IN !x :: .call utm("1+1+1+1+1+1+2+2+1+1+1+0+0+0+2+2+2+1+0+2+2+1+2+0+0+2+0+2+0+0",.exp(x))
 
 .func nums(s)

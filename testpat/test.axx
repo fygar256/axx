@@ -1,43 +1,43 @@
-/* test
-.setsym ::a:: 7
-.setsym ::b:: 1
-.setsym ::%% ::7
-.setsym ::||:: 8
+// test
+.set a = 7
+.set b = 1
+.set %% = 7
+.set || = 8
 LDF A,!Fx :: 0x1,x,*(x,1),*(x,2),*(x,3)
 LDD A,!Dx :: 0x1,@@[8,*(x,%%)]
 LDQ A,!Qx :: 0x1,@@[16,*(x,%%)]
 LDR A,[ [ !x ] ]:: ~~0x3?3:0,x,x>>8
 LD\! A,B::0xcd
 
-/* ARM64
-.setsym ::r1 :: 2
-.setsym ::r2 :: 3
-.setsym ::r3 :: 4
-.setsym ::lsl:: 6
+// ARM64
+.set r1 = 2
+.set r2 = 3
+.set r3 = 4
+.set lsl = 6
 VMOV.F32 S!n,#!Fd::0x80|n,d>>24,d>>16,d>>8,d
 ADD w, x, y z #!d :: 0x88,d
-.check ::q::r1,r2
+.check q = r1,r2
 ADD q, y, !e :: 0x91,q,y,e
-.clrcheck::q
+.clear check q
 
-/* A64FX
-.setsym ::v0 :: 0
-.setsym ::x0 :: 1
+// A64FX
+.set v0 = 0
+.set x0 = 1
 ST1 {x.4S},\[y\] :: 0x01,x,y,0
 
-/* MIPS
-.setsym ::$s5 ::21
-.setsym ::$v0 ::2
-.setsym ::$a0 ::4
+// MIPS
+.set $s5 = 21
+.set $v0 = 2
+.set $a0 = 4
 ADDI x,y,!d :: @@[4,*(e:=(0x20000000|(y<<21)|(x<<16)|d&0xffff),(3-%%))]
 
-/* x86_64
-.setsym ::rax:: 0
-.setsym ::rbx:: 3
-.setsym ::rcx ::1
-.setsym ::rep ::1
-.setsym ::per::2
-.clearsym::per
+// x86_64
+.set rax = 0
+.set rbx = 3
+.set rcx = 1
+.set rep = 1
+.set per = 2
+.clear set per
 
 MMX A,B ::  ,0x12,0x13
 LEAQ r,\[s,t,!d,!e\] :: 0x48,0x8d,0x04,((@d)-1)<<6|t<<3|s,e
@@ -45,7 +45,7 @@ LEAQ r, ( s+t*!h\+!i) :: 0x48,0x8d,0x04,((@h)-1)<<6|t<<3|s,i
 [[z]]MOVSB :: ;z?0xf3:0,0xa4
 TEST !a:: a==3?0xc0:4,0x12,0x13
 
-/* ookakko test
+// ookakko test
 LD (IX[[+!d]]),(IX[[+!e]]):: 0xfd,0x04,d,e 
 NOP :: 0x01
 LOAD A,[B] :: 0x43

@@ -395,6 +395,9 @@ caxx $TP/vliwattr_err.axx $TS/vliwattr_err.s -b b398 2> b398e
 caxx $TP/vliwval_err.axx $TS/vliwattr_err.s -b b399 2> b399e
 # 小文字の変数 2048 個（上限）。
 caxx $TP/manyvars.axx $TS/manyvars.s -b b400
+# パターンファイルの文法（書き方の幅、誤りと旧記法の診断）。
+caxx $TP/gram.axx $TS/gram.s -b b401
+caxx $TP/gramerr.axx $TS/gram.s -b b402 2> b402e
 
 # 中核 16 組を他のオプションでも突き合わせる。-b だけでは ELF 出力・DWARF・
 # リスティング・テキスト出力の経路が一度も比較されない。
@@ -814,6 +817,8 @@ paxx $TP/vliwname.axx $TS/vliwgen.s -b a397
 paxx $TP/vliwattr_err.axx $TS/vliwattr_err.s -b a398 2> a398e
 paxx $TP/vliwval_err.axx $TS/vliwattr_err.s -b a399 2> a399e
 paxx $TP/manyvars.axx $TS/manyvars.s -b a400
+paxx $TP/gram.axx $TS/gram.s -b a401
+paxx $TP/gramerr.axx $TS/gram.s -b a402 2> a402e
 
 paxx $P/4004.axx $S/4004.s -o a31
 paxx $P/z80.axx $S/z80.s -o a32
@@ -1189,6 +1194,8 @@ check a397 b397
 check a398e b398e
 check a399e b399e
 check a400 b400
+check a401 b401
+check a402e b402e
 
 if [ $FAIL -eq 0 ]; then
     echo "test all passed"

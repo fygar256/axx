@@ -177,7 +177,7 @@ variable L-eh-fl variable L-eh-ty variable L-eh-al variable L-eh-es
   tl tlu s" .strtab" str=cs if L-strtab-shidx @ exit then
   tl tlu s" .shstrtab" str=cs if L-shstrndx @ exit then
   ndbgp @ 0 ?do i dbg-prog-name tl tlu str=ci if L-base-idx @ 1+ i + unloop exit then loop
-  mb-reset s"  warning - .elfsection::link: " mb+ wa wu mb+ s"  of '" mb+ sa su mb+ s" ': no section named '" mb+ ta tu mb+ s" '; written as 0." mb+ mb-get diag-w
+  mb-reset s"  warning - .elfsection link: " mb+ wa wu mb+ s"  of '" mb+ sa su mb+ s" ': no section named '" mb+ ta tu mb+ s" '; written as 0." mb+ mb-get diag-w
   0 ;
 
 \ ---- ファイルへ ----

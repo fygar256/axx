@@ -25,9 +25,6 @@ never matched as pattern lines. The parameter field may be empty
 (`.func name()`, or just `.func name`). Names and parameter names are letters,
 digits and `_`. It is the same shape as the call site's `.call name(a,b)`.
 
-The older `.func::name::params` header is still read. A `::` directly after
-`.func` selects it, so existing pattern files keep working unchanged.
-
 ```
 MOV a,!b,!c :: .call name(a,b,c)
 ```
@@ -90,7 +87,7 @@ when axx decides it (Technical_Manual section 3.15).
 B !t :: .call br(t,.islinked(t))
 ```
 
-An argument that is just the name of a string symbol (`.setsym::name::"..."`)
+An argument that is just the name of a string symbol (`.set name = "..."`)
 passes that string. It is read as if `.call func1(10,"...")` had been written,
 so the same four escapes are opened. The name is case-insensitive. When the name
 is part of an expression, as in `msg+1`, it is read as an expression as before.
@@ -98,18 +95,18 @@ A pattern variable of the same name does not hide it: as with `{{name}}`, the
 string symbol is found first.
 
 ```
-.setsym::msg::"text"
+.set msg = "text"
 MSG :: .call func1(10,msg)          /* func1(10, "text") */
 ```
 
-An argument that is just the name of an array symbol (`.setsym::name::[...]`)
+An argument that is just the name of an array symbol (`.set name = [...]`)
 passes that array. Numeric items become integers; `"..."` items and bare-name
 items (`AX` and so on) become strings — the same text `{{name[i]}}` emits —
 with the escapes opened as if `"..."` had been written. A string symbol of the
 same name is found first. It cannot be written inside an array (`[regs]`).
 
 ```
-.setsym::regs::[AX,BX,0x10]
+.set regs = [AX,BX,0x10]
 REGS :: .call func1(regs)           /* func1(["AX", "BX", 16]) */
 ```
 
@@ -206,11 +203,11 @@ string prints as its bytes, except that a NUL (`.chr(0)`) prints as `\0`.
 
 `.raise expr` reports an error whose error code is the value of `expr`. The
 format is exactly the one an `error_patterns` field produces for
-`condition;code`, and a message registered with `.error::code::"text"` is used
+`condition;code`, and a message registered with `.error code = "text"` is used
 the same way.
 
 ```
-.error::3::"immediate out of range"
+.error 3 = "immediate out of range"
 
 MOV !n :: .call mov(n)
 
@@ -248,7 +245,7 @@ comes back usable as it is.
 |---|---|
 | `$$` | Location counter (the address this instruction starts at) |
 | `$.` | Address the next instruction starts at |
-| `#name` | A symbol defined with `.setsym` |
+| `#name` | A symbol defined with `.set` |
 | `name` | An assembler label or `.equ`, when no local variable has that name |
 
 ```
@@ -273,11 +270,11 @@ capability descriptor). Called from the mini language it looks like this:
 | `$$` / `$.` | yes | yes |
 | `#symbol` | yes | yes |
 | Pattern variables | yes | **no** |
-| `!!!` / `!!!!` / `!!#` | yes | **no** |
+| `$count` / `$stop` / `$slot` | yes | **no** |
 
 Pattern variables are dropped because nothing has bound them at the time a
 `.func` body runs; pass them in at the call site instead, as `.call f(a,b)`.
-`!!!` and `!!#` are dropped for the same kind of reason — they only mean anything on a VLIW
+`$count` and `$slot` are dropped for the same kind of reason — they only mean anything on a VLIW
 pattern line.
 
 A value derived from an undefined label comes through as 0, the same treatment
@@ -495,8 +492,8 @@ cnt -> 02
   re-layout) starts again from the value before the line, so the result does
   not depend on how many times it is evaluated.
 - Pattern-file expressions (`binary_list`, `error_patterns` and directives
-  such as `.setsym`) read a global as `#name` (an array as `#name[index]`). A
-  `.setsym` of the same name wins. In `binary_list` an element after a `.call`
+  such as `.set`) read a global as `#name` (an array as `#name[index]`). A
+  `.set` of the same name wins. In `binary_list` an element after a `.call`
   reads what the call wrote; a directive's expression reads the value before
   the line changes it. `.let` is not a directive, so `.unordered` does not
   change this.
@@ -613,13 +610,13 @@ i=i+1
   string symbol passes that string, and the bare name of an array symbol
   passes that array.
 - **Variable namespaces are separate.** Mini-language variables have nothing to do
-  with pattern variables or with `.setsym` symbols; pass what you need as
+  with pattern variables or with `.set` symbols; pass what you need as
   an argument.
 - **An argument derived from an undefined label arrives as 0,** so a sentinel
   value cannot blow up a loop count while instruction sizes are being measured in
   the first pass.
 - **`.emit` outputs one word of `.bits` width** — one byte at the default 8, or
-  one 12-bit word under `.bits::12`.
+  one 12-bit word under `.bits 12`.
 - **The number of words emitted is the instruction's length.** Emit the same count
   in both passes; a count that varies by pass will not let addresses settle.
 - **`;` may be applied to `.call`.** `;.call f(a)` emits nothing when the call's
@@ -637,8 +634,8 @@ while it writes the `-o` ELF (Technical Manual section 3.7.10).
 
 | Declaration | Arguments | Return value |
 |---|---|---|
-| `.elftype::<type>::encode=<function>` | (the field's value, the addend) | the new field written back under REL |
-| `.elf::rinfo=<function>` | (symbol index, type number) | the `r_info` of a relocation entry |
+| `.elftype <type> encode=<function>` | (the field's value, the addend) | the new field written back under REL |
+| `.elf rinfo=<function>` | (symbol index, type number) | the `r_info` of a relocation entry |
 
 - Two arguments, and a number (not an array or a string) returned; anything else is an
   error.
@@ -647,7 +644,7 @@ while it writes the `-o` ELF (Technical Manual section 3.7.10).
 - `.emit` produces no output words here; only the return value is used.
 
 ```
-.elftype::hi16::encode=hi16enc
+.elftype hi16 encode=hi16enc
 .func hi16enc(f, a)
 .return (f & 0xffff0000) | (((a + 0x8000) >> 16) & 0xffff)
 .endfunc

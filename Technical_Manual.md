@@ -80,7 +80,7 @@ the `_err.s` files and of the regression tests, the ELF objects of the
 relocation tests and the `--elfdesc` output. The sixteen core pairs are run
 under `-o`, `-m 3 -f 32 -o`, `-g -o`, `-v` and `-V` as well, so the ELF32 and
 ELF64 objects, the DWARF, the listing and the text output are compared too, for
-four hundred and forty-one comparisons in all. Appendix B lists them.
+four hundred and forty-three comparisons in all. Appendix B lists them.
 
 Faxx is not run by `test1`. Where this manual says "both implementations" it
 means Paxx and Caxx, the pair `test1` checks; Faxx follows the same rules,
@@ -417,8 +417,8 @@ axx [-h] [--osabi ELF_OSABI] [-b OUTFILE] [-e EXPORT_TSV]
 |---|---|
 | `-b OUTFILE` | Write raw binary |
 | `-o OBJ_FILE` | Write ELF relocatable object; class selected by `-f` |
-| `-f {32,64}` | ELF class for `-o`. Default: the pattern file's `.elf::class=`, else the machine's conventional class (section 3.7.7) |
-| `-m MACHINE` | ELF `e_machine` value. Default: the pattern file's `.elf::machine=`, else 62 (`EM_X86_64`). A number outside the built-in table is accepted too (section 3.7.7) |
+| `-f {32,64}` | ELF class for `-o`. Default: the pattern file's `.elf class=`, else the machine's conventional class (section 3.7.7) |
+| `-m MACHINE` | ELF `e_machine` value. Default: the pattern file's `.elf machine=`, else 62 (`EM_X86_64`). A number outside the built-in table is accepted too (section 3.7.7) |
 | `--osabi ELF_OSABI` | ELF OSABI. Default Linux; FreeBSD/Linux, case-insensitive |
 | `-e EXPORT_TSV` | Export labels to TSV (plain format) |
 | `-E EXPORT_ELF_TSV` | Export labels to TSV (with ELF section flags) |
@@ -457,7 +457,7 @@ An `e_machine` number outside this table may be given to `-m` as well. The
 relocation types, the ELF class, RELA/REL and the header fields then come from
 the pattern file's ELF description (section 3.7.7); with no declarations, a
 reference whose type cannot be determined gets no relocation entry, rather than
-a guessed type number. With no `-m` at all, the pattern file's `.elf::machine=` is
+a guessed type number. With no `-m` at all, the pattern file's `.elf machine=` is
 the target, and failing that 62 (x86-64).
 
 There is no limit on the number of sections. When a section's index is
@@ -468,10 +468,10 @@ as ELF specifies, and the symbols' section indices go in a `.symtab_shndx`
 The table above is itself made only of things a pattern file can declare: the
 code that writes the ELF has no branch on the machine number. The whole
 description can also be written in the pattern file, with no table at all
-(`.elf::builtin=0`, section 3.7.9).
+(`.elf builtin=0`, section 3.7.9).
 
 `-f` selects ELF32 or ELF64 independently of `-m`. Without it the class comes
-from the pattern file's `.elf::class=`, and failing that from the conventional
+from the pattern file's `.elf class=`, and failing that from the conventional
 class of the machine (ELF32 for the 32-bit machines, ELF64 for the 64-bit ones
 and for a machine outside the table). A combination that is not conventional for
 the chosen machine (for example `-m 62 -f 32`, the real x32 ABI layout) is
@@ -563,36 +563,46 @@ instruction :: error_patterns :: binary_list
 The three fields are separated by `::`. `error_patterns` may be empty, but if
 you omit it entirely the line has only one `::`, which is the two-field form.
 
-**Comments.** `/*` starts a comment. If `*/` appears later on the *same* line,
-only the text between `/*` and `*/` is removed and the rest of the line is
-read normally — `/* note */ MORE` keeps `MORE`. Otherwise the comment behaves
-like a real block comment and continues onto the following lines until a line
-containing `*/` is found; text after that `*/` on the closing line is read
-normally again.
+**Two kinds of line.** A line with `::` outside a string is a **pattern line**; a line
+without one that starts with `.name` is a **directive**. `::` has no other meaning. An
+instruction that starts with `.`, such as `.SET NOREORDER :: 0`, therefore is a pattern line,
+because it has `::`.
 
-For backward compatibility with older pattern files that write `/*` at the
-start of every commented line instead of opening one real block, a comment
-does **not** extend past its own line when either of these holds:
+```
+instruction :: [error_patterns ::] binary_list [:: index]     /* pattern line */
+.name [target] [= value] [attribute=value ...] [=> expression]     /* directive */
+```
 
-- the very next line itself begins with `/*`, or
-- no `*/` occurs anywhere later in the file at all.
+Every directive has this one shape. `=` gives the target a value, `attribute=value` is a named
+value whose order does not matter, and `=>` maps what is on its left to the expression on its
+right. Names are case-insensitive. An unknown name, a `.set` without `=`, an operand after
+`.eol` and the like are errors with the file name and the line number. The whole grammar is in
+[GRAMMAR_en.md](GRAMMAR_en.md).
 
-In both cases the line is truncated at its own `/*` and nothing carries over,
-matching the original single-line behavior — and a whole run of such lines is
-treated the same way, including the run's last line even though the line
-right after it is ordinary (non-comment) content.
+**Comments.** There are two forms.
 
-In short: closing every block comment with its own `*/`, and opening every
-commented line with its own `/*`, are both fully supported conventions and
-may be mixed freely within one file.
+- `/* ... */` runs to `*/`. It may stand in the middle of a line and may span lines. It does
+  not nest. A file that ends before the `*/` gives a warning.
+- `//` at the start of a line (blanks may precede it) runs to the end of the line. A `//` in
+  the middle of a line is the division operator, not a comment. The macro layer does not read
+  such a line either.
 
 **Inside strings.** Inside `"..."`, `/*` does not open a comment and `::` does
-not separate fields. `.setsym::msg::"a::b"`, `.error::3::"x /* y"`,
+not separate fields. `.set msg = "a::b"`, `.error 3 = "x /* y"`,
 `.call f("p::q")` and the mini language's `u = "/* r */"` all give the string
 as written. A `"` opens a string only when a closing `"` follows on the same
 line; an unclosed `"`, `\"` and the character constant `'"'` are read as plain
 characters, so a `"` written in the `instruction` field never turns the rest of
 the line into a string.
+
+**The old notation.** The notation used until 2026-12-27 (`.setsym::name::value`, `!!x`,
+`!S{{table}}x`, `!!!` and so on) is not read; it is an error that shows the new spelling. The
+bundled `axxconv.py` rewrites an old pattern file (`axxconv.py old.axx > new.axx`, or
+`axxconv.py -i file...` in place).
+
+```
+ error - my.axx:3: '.setsym::' is the old notation; write '.set NAME = VALUE'.
+```
 
 **Line continuation.** A line whose last character before the line end is `\`
 is joined to the next line, without the `\` (the same rule as for sources,
@@ -604,7 +614,7 @@ ends in an even number of `\` (`\\`) is not a continuation.
 
 ### 3.2 Pattern order does not matter
 
-Directive definitions **are** order-dependent — a later `.setsym` overrides an
+Directive definitions **are** order-dependent — a later `.set` overrides an
 earlier one, and `.check` applies from where it appears. **Patterns are not.**
 To make the directives order-independent as well, write `.unordered` in the
 pattern file ([3.19](#319-unordered--order-independent-directives)).
@@ -659,14 +669,14 @@ In the `instruction` field:
 | Uppercase letters, digits, symbols, escaped characters | Character constants. Uppercase matches both cases in the source. |
 | lowercase name | Value of the **symbol** at that position |
 | `!x` | Value of the **integer expression** at that position |
-| `!!x` | Value of the **integer factor** at that position |
+| `!Px` | Value of the **integer factor** at that position |
 | `!Fx` | IEEE-754 bit pattern of a **32-bit** float expression |
 | `!Dx` | IEEE-754 bit pattern of a **64-bit** float expression |
 | `!Qx` | IEEE-754 bit pattern of a **128-bit** float expression |
 | `!Lx` | Value of an **integer expression**, exactly as `!x`; the only difference is that in text replacement mode a label defined nowhere in the source is not an error (section 3.18) |
 | `!Ex` | Value of an **enumerated operand list** declared with `.enum` (section 3.7.1) |
-| `!Yx[z]` | Reads one item name of the **set** `x` (section 3.6.2) and binds its **index** to the variable `z` (section 3.6.3) |
-| `!S{{name}}x` | Value of the matching entry of the **sub table** `name` declared with `.sub` (section 3.7.2) |
+| `!Y[x]z` | Reads one item name of the **set** `x` (section 3.6.2) and binds its **index** to the variable `z` (section 3.6.3) |
+| `!S[name]x` | Value of the matching entry of the **sub table** `name` declared with `.sub` (section 3.7.2) |
 
 Not only `!L`: **whichever form captures a variable**, the variable remembers the
 **text as written in the source** along with its value. That text can be taken
@@ -681,7 +691,7 @@ bare name — the `!` prefix is not repeated there. Every variable is reset to 0
 for each pattern line, so an unmatched optional operand reads as 0.
 
 **No expression or factor, no match.** The expression captures `!x`, `!Lx`,
-`!Fx`, `!Dx` and `!Qx` and the factor capture `!!x` do not match when there is
+`!Fx`, `!Dx` and `!Qx` and the factor capture `!Px` do not match when there is
 no expression or factor at that position. That covers the empty case (`ld a,`
 against `LD A,!n`) and also an expression with a factor missing inside it —
 `1+`, `-`, `~`, `()`, `( )`. The value is never read as 0 to make the pattern
@@ -704,10 +714,10 @@ LD A,!n :: 0x3e,n
 **Variable names.** A variable is written `x` above, but a name may be longer:
 it starts with a lowercase letter and continues over lowercase letters, digits
 and `_`, so `abcdef`, `var1` and `var_2` are all variable names. The same names
-are used by `.check`, `.enum`, `.clrcheck`, `.clrenum`, `.map`, `.free` and `.as`.
+are used by `.check`, `.enum`, `.clear check`, `.clear enum`, `.map`, `.free` and `.as`.
 
 ```
-.check::reg::BC,DE,HL,SP
+.check reg = BC,DE,HL,SP
 INC reg,!imm_1 :: :: 0x03|reg,imm_1
 ```
 
@@ -733,7 +743,7 @@ variable name, an underscore written in `instruction` directly after a capture
 is swallowed by that name rather than matched as text. In
 
 ```
-MRS xt,S!S{{tbl}}a_Z
+MRS xt,S!S[tbl]a_Z
 ```
 
 the name reads as `a_`, the separator disappears, and `mrs x0,s3_z` no longer
@@ -751,7 +761,7 @@ DP r _!c :: :: 0x50,r,c        /* dp A_3 -> 0x50 0x01 0x03 (r from .check) */
 Escaping it ends the name and matches the underscore literally as well:
 
 ```
-MRS xt,S!S{{tbl}}a\_Z          /* matches mrs x0,s3_z */
+MRS xt,S!S[tbl]a\_Z          /* matches mrs x0,s3_z */
 ```
 
 The same escape is what separates two expression captures. In `!v_!w` the
@@ -762,10 +772,10 @@ literally and reads 3 and 5. Note that a numeric literal in the main
 expressions does not accept `_` as a digit separator (`3_5` is never one
 number); `_` is accepted only inside `flt{}` and friends (section 5.4), by the
 mini-language `.int()`, and in macro-layer integer literals. This applies to every
-kind of capture: a symbol placeholder, `!x`, `!!x` and `!S{{name}}x` alike.
+kind of capture: a symbol placeholder, `!x`, `!Px` and `!S[name]x` alike.
 An underscore that follows neither a capture nor a variable name (`_!b`,
 `X_!c`) needs no space or escape, and a
-`.setsym` name containing one — `TPIDR_EL0` — is unaffected, because `_` is in
+`.set` name containing one — `TPIDR_EL0` — is unaffected, because `_` is in
 the default symbol character set and the whole word is one symbol.
 
 Assembly lines are case-insensitive except for labels and section names.
@@ -918,7 +928,7 @@ Both implementations produce byte-identical text.
 **Names in `{{ }}`.** A name written alone inside the braces resolves in this
 order:
 
-1. a **string symbol** — `.setsym::<name>::"<text>"` — inserts its text;
+1. a **string symbol** — `.set <name> = "<text>"` — inserts its text;
 2. an **array symbol** — with `[<expr>]`, the item at that index;
 3. anything else — the **expression**, so a pattern variable gives its value in
    decimal.
@@ -926,27 +936,27 @@ order:
 That is why `R{{r}}` becomes `R1`: `R` is outside the braces and therefore
 literal, and `r` is bound by `!r`.
 
-Numeric `.setsym` symbols are deliberately *not* looked up by rule 1, so a
+Numeric `.set` symbols are deliberately *not* looked up by rule 1, so a
 plain word is never silently replaced by a number. Write `{{#NAME}}` when you
 want the value of a numeric symbol.
 
-**String symbols.** `.setsym` stores text instead of a number when its value
+**String symbols.** `.set` stores text instead of a number when its value
 field starts with a double quote:
 
 ```
-.setsym::x::"LD"
+.set x = "LD"
 MOV R!r,!e::"{{x}} R{{r}},{{.dec(e)}}"        ->  LD R0,12
 ```
 
 ```
-.setsym::x::"LO"
-.setsym::y::"AD"
+.set x = "LO"
+.set y = "AD"
 MOV R!r,!e::"{{x}}{{y}} R{{r}},{{.dec(e)}}"   ->  LOAD R0,12
 ```
 
 Given `mov r0,12`, those produce `LD R0,12` and `LOAD R0,12`. A string symbol
 carries no numeric value, so it cannot appear in an expression — it exists for
-text templates. `.clearsym` removes string symbols in the same way as numeric
+text templates. `.clear set` removes string symbols in the same way as numeric
 ones.
 
 Given `MOV R1,0x10`:
@@ -1002,7 +1012,7 @@ DW L1      ->  0x06 0x00        ; L1 is 6, the three bytes of each NOP counted
 ### 3.6 Symbols
 
 ```
-.setsym :: name :: value
+.set name = value
 ```
 
 One directive defines every kind of symbol; what the value field looks like
@@ -1028,15 +1038,15 @@ so the same identifier can mean different things in different regions of the
 file:
 
 ```
-.setsym::B::0
-.setsym::C::1
-ADD A,s              /* C here is 1
+.set B = 0
+.set C = 1
+ADD A,s              /* C here is 1 */
 
-.setsym::NZ::0
-.setsym::Z::1
-.setsym::NC::2
-.setsym::C ::3
-RET s                /* C here is 3
+.set NZ = 0
+.set Z = 1
+.set NC = 2
+.set C = 3
+RET s                /* C here is 3 */
 ```
 
 An `.unordered` file (3.19) cannot redefine a name; give each variable its own
@@ -1045,19 +1055,19 @@ values with `.map` instead.
 To define a symbol from another symbol, use `#`:
 
 ```
-.setsym ::symbol1 ::1
-.setsym ::symbol2 ::#symbol1
+.set symbol1 = 1
+.set symbol2 = #symbol1
 ```
 
 A value field that starts with a double quote makes a **string symbol**:
 
 ```
-.setsym::x::"LD"
+.set x = "LD"
 ```
 
 String symbols hold text rather than a number, so they cannot appear in an
 expression. They are used by text templates (section 3.5.2), where `{{x}}`
-inserts `LD`. `.clearsym` removes them like any other symbol.
+inserts `LD`. `.clear set` removes them like any other symbol.
 
 #### 3.6.1 Array symbols
 
@@ -1065,17 +1075,17 @@ A value field that starts with `[` makes an **array symbol**. Its items may be
 numeric expressions, bare names, string literals, or a mix of them:
 
 ```
-.setsym::x::[1,2,3,4,5]
-.setsym::y::["A","B","C","D","E"]
-.setsym::regs::[R0,R1,R2]          /* the same as ["R0","R1","R2"] */
+.set x = [1,2,3,4,5]
+.set y = ["A","B","C","D","E"]
+.set regs = [R0,R1,R2]          /* the same as ["R0","R1","R2"] */
 ```
 
 Items are separated by top-level commas; commas inside `"..."` or inside nested
 brackets or parentheses do not split. An item that is a **bare name** (`R0`,
 `_tmp`) is held as text, spelled exactly as written, so `[r0,r1]` keeps its
 lower case. Every other item is an ordinary pattern expression, so earlier
-symbols are available (`.setsym::m::[1,#BASE,#BASE+1]`); write `#R0` when you
-want the number a name was given by `.setsym` or `.map` rather than the name
+symbols are available (`.set m = [1,#BASE,#BASE+1]`); write `#R0` when you
+want the number a name was given by `.set` or `.map` rather than the name
 itself.
 
 An item is selected with `[<index>]`, counting from 0. The index is itself an
@@ -1101,17 +1111,17 @@ order:
 1. the name of a **string symbol** — its text is read again as the subscript;
 2. the name of a **pattern variable** — rule 4 (the variable's value is used);
 3. the name of an **item of that array** — the position of that item;
-   failing that, a `.setsym` or `.map` **numeric symbol** of the same name — its
+   failing that, a `.set` or `.map` **numeric symbol** of the same name — its
    value;
 4. anything else — an ordinary **expression**.
 
 Rule 3 is what makes a name usable as a subscript. Given
 
 ```
-.map::r::AX,BX,CX                  /* AX=0, BX=1, CX=2 and .check::r */
-.setsym::arrb::[R0,R1,R2]
-.setsym::arra::[AX,BX,CX]
-.setsym::var1::BX                  /* var1 is the name BX (3.6) */
+.map r = AX,BX,CX                  /* AX=0, BX=1, CX=2 and .check r */
+.set arrb = [R0,R1,R2]
+.set arra = [AX,BX,CX]
+.set var1 = BX                  /* var1 is the name BX (3.6) */
 ```
 
 `{{arrb[var1]}}` is `R1`: `var1` is the name `BX` (rule 1), `BX` is not an item
@@ -1125,7 +1135,7 @@ subscript by exactly those rules and writes the resulting index in decimal
 instead of the item. It is the name-to-number direction of a lookup:
 
 ```
-.setsym::var1::BX
+.set var1 = BX
 TEST v::"LD A,{{.index arra[v]}}"     /* TEST CX  ->  LD A,2 */
                                       /* {{.index arrb[var1]}}    ->  1 */
                                       /* {{.index arrb[\"CX\"]}}   ->  2 */
@@ -1141,14 +1151,14 @@ same. The array must exist and the subscript must be in range, as for any other
 reference.
 
 Out-of-range indices and `name[...]` on a name that is not an array are
-reported as errors. `.clearsym` removes array symbols like any other symbol.
+reported as errors. `.clear set` removes array symbols like any other symbol.
 
 **Copying.** A value field that is just the name of an array or string symbol
 copies it:
 
 ```
-.setsym::x::["R1","R2","R3"]
-.setsym::y::x                  /* y is now a copy of x */
+.set x = ["R1","R2","R3"]
+.set y = x                  /* y is now a copy of x */
 ```
 
 The copy is independent — redefining `x` afterwards leaves `y` as it was. A bare
@@ -1156,12 +1166,12 @@ name that is neither an array nor a string symbol becomes a **string symbol
 holding that name**:
 
 ```
-.setsym::var1::BX              /* var1 is the name BX; {{var1}} writes BX */
+.set var1 = BX              /* var1 is the name BX; {{var1}} writes BX */
 ```
 
 That is what lets a name be carried around and used as a subscript (see *How a
 subscript resolves* above). Write `#BX` for the number the name was given by
-`.setsym` or `.map`, and `BX+0` (any expression, not a lone name) when you mean
+`.set` or `.map`, and `BX+0` (any expression, not a lone name) when you mean
 the value of a *label* called `BX`.
 
 **An array can stand in for a list of elements.** Wherever a directive takes an
@@ -1169,42 +1179,42 @@ enumerated list of names — `.check`, `.enum` and `.map` — writing the name o
 array symbol expands it to its contents in place:
 
 ```
-.setsym::regs::["R0","R1","R2","R3","R4"]
-.check::x::regs           /* same as .check::x::R0,R1,R2,R3,R4 */
-.map::x::regs::1<<x       /* same as .map::x::R0,R1,R2,R3,R4::1<<x */
-.enum::f::regs::…
+.set regs = ["R0","R1","R2","R3","R4"]
+.check x = regs           /* same as .check x = R0,R1,R2,R3,R4 */
+.map x = regs => 1<<x       /* same as .map x = R0,R1,R2,R3,R4 => 1<<x */
+.enum f = regs => …
 ```
 
-Arrays and plain names may be mixed in one list (`.check::x::regs,SP`), and a
+Arrays and plain names may be mixed in one list (`.check x = regs,SP`), and a
 numeric item contributes its decimal spelling. One list of register names can
 therefore be written once and used by every directive that needs it.
 
 Z80 register example:
 
 ```
-.setsym ::B ::0
-.setsym ::C ::1
-.setsym ::D ::2
-.setsym ::E ::3
-.setsym ::H ::4
-.setsym ::L ::5
-.setsym ::A ::7
-.setsym ::BC ::0x00
-.setsym ::DE ::0x10
-.setsym ::HL ::0x20
-.setsym ::SP ::0x30
+.set B = 0
+.set C = 1
+.set D = 2
+.set E = 3
+.set H = 4
+.set L = 5
+.set A = 7
+.set BC = 0x00
+.set DE = 0x10
+.set HL = 0x20
+.set SP = 0x30
 ```
 
-Symbols may contain punctuation and digits: `.setsym ::$s5:: 21`.
+Symbols may contain punctuation and digits: `.set $s5 = 21`.
 
-**Clearing.** `.clearsym::ax` undefines `ax`; `.clearsym` with no argument
-clears everything (like the argument-less `.clrcheck`, `.clrreloc` and
-`.clrenum`, the line draws no warning for lacking `::`).
+**Clearing.** `.clear set ax` undefines `ax`; `.clear set` with no argument
+clears everything (like the argument-less `.clear check`, `.clear reloc` and
+`.clear enum`, the line draws no warning for lacking `::`).
 
-**Character set.** `.symbolc::<characters>` extends the character set used for
+**Character set.** `.symbolc "<characters>"` extends the character set used for
 symbols. The default is letters, digits, and `_%$-~&|`. `.symbolc` rewrites the
 characters added to letters and digits, so the default `_%$-~&|` is replaced;
-list any of them you want to keep (`.symbolc::_%$-~&|{}`).
+list any of them you want to keep (`.symbolc "_%$-~&|{}"`).
 
 Note that `-` is in the default set. This is what lets a symbol be followed
 directly by a negative displacement — the matcher tries the longest symbol
@@ -1225,17 +1235,17 @@ A value field that is a plain list of names, separated by commas, makes a
 **set**:
 
 ```
-.setsym::a::a1,a2,a3
-.setsym::b::b1,b2,b3,a2
+.set a = a1,a2,a3
+.set b = b1,b2,b3,a2
 ```
 
 A set is an array symbol whose items are those names, so everything in section
-3.6.1 applies to it — `.check::x::a`, `.map::x::a::…`, `.enum::f::a::…`, and
+3.6.1 applies to it — `.check x = a`, `.map x = a => …`, `.enum f = a => …`, and
 `{{a}}` or `{{a[0]}}` in a template all work. Its items are names rather than
 numbers, so `#a[0]` in an expression reports a string item as it would for any
 other array of text. Names are upper cased like any other symbol name, and a
 name repeated in the list is kept once. A name in the list that is itself a set
-is expanded in place, so `.setsym::c::a,b` is the union of the two.
+is expanded in place, so `.set c = a,b` is the union of the two.
 
 **Set algebra.** Sets combine with five operators:
 
@@ -1248,15 +1258,15 @@ is expanded in place, so `.setsym::c::a,b` is the union of the two.
 | `a-b` | difference — the names in `a` that are not in `b` |
 
 ```
-.setsym::x::a&b        /* A2                      */
-.setsym::y::a|b        /* A1,A2,A3,B1,B2,B3       */
-.setsym::z::a^b        /* A1,A3,B1,B2,B3          */
-.setsym::t::a+b        /* A1,A2,A3,B1,B2,B3       */
-.setsym::q::a-b        /* A1,A3                   */
+.set x = a&b        /* A2                      */
+.set y = a|b        /* A1,A2,A3,B1,B2,B3       */
+.set z = a^b        /* A1,A3,B1,B2,B3          */
+.set t = a+b        /* A1,A2,A3,B1,B2,B3       */
+.set q = a-b        /* A1,A3                   */
 ```
 
 Each result is an independent copy, so redefining `a` afterwards leaves `x`
-… `q` as they were, and `.setsym::a::a|b` is safe.
+… `q` as they were, and `.set a = a|b` is safe.
 
 Order follows the first appearance of each name: the left operand's names
 first, then the right operand's. Operators are applied left to right with no
@@ -1267,11 +1277,11 @@ numeric one and gives way to it whenever the field cannot be a set, so nothing
 that assembled before changes meaning:
 
 - every item of a comma list must be a name — a list whose items start with a
-  digit, such as `.setsym::X::1,2`, is left to the expression evaluator;
+  digit, such as `.set X = 1,2`, is left to the expression evaluator;
 - every operand of an operator must be a bare identifier naming an existing
-  set — `.setsym::X::#N1+#N2` adds two numeric symbols as it always did;
+  set — `.set X = #N1+#N2` adds two numeric symbols as it always did;
 - a field holding a single name is a copy (section 3.6.1), not a one-element
-  set. Write `.setsym::a::["A1"]` for that.
+  set. Write `.set a = ["A1"]` for that.
 
 Because `-`, `&` and `|` may appear inside a symbol name, an operand is only
 recognised as a set when it is spelled with letters, digits and `_` alone.
@@ -1289,9 +1299,9 @@ from 0 — is bound to `<variable>`. The index is referenced from
 like every other capture.
 
 ```
-.setsym::y::R0,R1,R2
-.setsym::x::AX,BX,CX
-MOV !Yx[z],!e::"mov {{y[z]}},0x{{.hex(e)}}"
+.set y = R0,R1,R2
+.set x = AX,BX,CX
+MOV !Y[x]z,!e::"mov {{y[z]}},0x{{.hex(e)}}"
 ```
 
 ```
@@ -1309,8 +1319,8 @@ and also hands over **which one it was**. The index is an ordinary integer, so
 it can be written in expressions as well as in template subscripts:
 
 ```
-.setsym::x::AX,BX,CX
-ENC !Yx[z] :: 0x40|z          /* enc ax -> 0x40, enc bx -> 0x41, enc cx -> 0x42 */
+.set x = AX,BX,CX
+ENC !Y[x]z :: 0x40|z          /* enc ax -> 0x40, enc bx -> 0x41, enc cx -> 0x42 */
 ```
 
 Notes.
@@ -1319,27 +1329,27 @@ Notes.
   by lowercase letters, digits and `_`. If no set or array symbol of that name
   exists at match time, the line does not match.
 - The **variable name** is written in `[` `]`. It is separate from the set
-  name, so it need not repeat it as in `!Yx[x]`.
-- The match is **longest first**. Against `.setsym::over::A,AX,AL`, `al` hits
+  name, so it need not repeat it as in `!Y[x]x`.
+- The match is **longest first**. Against `.set over = A,AX,AL`, `al` hits
   `AL`, not `A`. An item name is not a match when the source continues with a
   letter, digit or `_` right after it, since that is the middle of a word.
 - Item names are matched **case-insensitively**. Bare names of an array symbol
   keep the spelling they were written with (section 3.6.1), but both sides are
   uppercased for the comparison.
-- **Numeric items** (each item of `.setsym::m::[1,2,3]`) have no name, so they
+- **Numeric items** (each item of `.set m = [1,2,3]`) have no name, so they
   are never candidates. Only name items are.
 - Specificity counts it as a **symbol**, not as an expression. Since the
-  spellings it accepts are limited to the items of the set, `!Yx[z]` is chosen
+  spellings it accepts are limited to the items of the set, `!Y[x]z` is chosen
   over a pattern that writes `!a` at the same position.
 
 ### 3.7 Symbol check (`.check`)
 
 ```
-.check::x::r1,r2,r3
+.check x = r1,r2,r3
 ```
 
 Restricts what may appear at the position captured by `x`. Anything else is an
-error. `.clrcheck::x` removes the restriction. The list may be an array symbol
+error. `.clear check x` removes the restriction. The list may be an array symbol
 (section 3.6.1) or a set (section 3.6.2), or a mix of those and plain names.
 
 **`.check` is worth setting whenever a lowercase variable is reused for more
@@ -1347,17 +1357,17 @@ than one class of operand.** Without it the variable accepts *any* symbol
 defined anywhere in the pattern file, so a nonsensical operand combination
 assembles silently into wrong bytes instead of being rejected. `.check` is
 positional and stays in effect until changed, so place a new `.check` (or a
-`.clrcheck`) at each point where the meaning of the variable changes.
+`.clear check`) at each point where the meaning of the variable changes.
 
 Registers of different widths sharing a mnemonic:
 
 ```
-.setsym::AL::0x00
-.setsym::BL::0x01
-.setsym::AX::0x00
-.setsym::BX::0x01
-.check::s::AL,BL
-.check::t::AX,BX
+.set AL = 0x00
+.set BL = 0x01
+.set AX = 0x00
+.set BX = 0x01
+.check s = AL,BL
+.check t = AX,BX
 MOV s,!a :: 0xb0|s,a
 MOV t,!a :: 0xb8|t,a,a>>8
 ```
@@ -1371,7 +1381,7 @@ declares a position that takes a *list* of them — a register list such as the
 68000's `MOVEM`.
 
 ```
-.enum::<variable>::<element,element,...>::<expression>
+.enum <variable> = <element,element,...> => <expression>
 ```
 
 The element list may be an array symbol (section 3.6.1) instead of names
@@ -1380,7 +1390,7 @@ written out.
 The element order is the enumeration order, and it is what a `-` range in the
 source means. In `<expression>` each element name evaluates to
 
-- its `.setsym` value, if that element appears in the source list, and
+- its `.set` value, if that element appears in the source list, and
 - `0`, if it does not.
 
 The list is captured with `!E<variable>`; the value of `<expression>` is bound
@@ -1388,13 +1398,13 @@ to the variable and is then referenced from `error_patterns` and `binary_list`
 by the bare letter, exactly like every other capture.
 
 ```
-.setsym::A0::0x01
-.setsym::A1::0x02
-.setsym::A2::0x04
-.setsym::B0::0x08
-.setsym::B1::0x10
-.setsym::B2::0x20
-.enum::x::A0,A1,A2,B0,B1,B2::A0|A1|A2|B0|B1|B2
+.set A0 = 0x01
+.set A1 = 0x02
+.set A2 = 0x04
+.set B0 = 0x08
+.set B1 = 0x10
+.set B2 = 0x20
+.enum x = A0,A1,A2,B0,B1,B2 => A0|A1|A2|B0|B1|B2
 MOVEM !Ex :: :: @@[8,*(x,%%)]
 ```
 
@@ -1410,7 +1420,7 @@ combine as a bit mask. Weighting them by hand gives a positional encoding
 instead:
 
 ```
-.enum::y::A0,A1,A2,B0,B1,B2::A0*100000+A1*10000+A2*1000+B0*100+B1*10+B2
+.enum y = A0,A1,A2,B0,B1,B2 => A0*100000+A1*10000+A2*1000+B0*100+B1*10+B2
 ```
 
 Notes.
@@ -1423,15 +1433,15 @@ Notes.
   matches `subt a0-9`.
 - **A reversed range** (`a2-a0`) is not read as a range; the `-` is left to the
   pattern.
-- **An element that appears in the source but has no `.setsym` definition**
+- **An element that appears in the source but has no `.set` definition**
   makes the pattern not match, rather than contributing 0 silently.
-- `#name` inside `<expression>` is the plain `.setsym` value, unaffected by
+- `#name` inside `<expression>` is the plain `.set` value, unaffected by
   whether the element appeared.
 - `.enum` is positional like `.check`: a later `.enum` for the same variable
-  replaces the earlier one, and `.clrenum::x` (or `.clrenum` with no argument)
+  replaces the earlier one, and `.clear enum x` (or `.clear enum` with no argument)
   removes it.
 
-#### 3.7.2 Sub tables (`.sub` / `.return` / `.endsub`)
+#### 3.7.2 Sub tables (`.sub` / `.endsub`)
 
 A sub table is a named set of alternatives that can be spliced into a position
 of an `instruction` field. Where `.check` restricts a position to one *symbol*,
@@ -1439,37 +1449,27 @@ a sub table lets that position be a whole *pattern*, each alternative carrying
 its own value.
 
 ```
-.sub::<name>
-<pattern>::<value list>
-...
-.return
-```
-
-The block can be closed with either `.return` or `.endsub`. The two spellings
-mean the same thing and may be mixed in one pattern file; use `.endsub` when you
-want the spelling to match `.func … .endfunc`
-([section 3.15](#315-mini-language-func--call)).
-
-```
-.sub::<name>
-<pattern>::<value list>
+.sub <name>
+<pattern> :: <value list>
 ...
 .endsub
 ```
 
-The table is referenced with `!S{{<name>}}<variable>`. Every entry is tried in
+The block ends with `.endsub`. No other directive may be written inside it.
+
+The table is referenced with `!S[<name>]<variable>`. Every entry is tried in
 the order written; the entry's `<pattern>` is matched in place of the reference,
 and the value of its `<value list>` is bound to the variable, which is then
 referenced from `error_patterns` and `binary_list` by the bare letter, exactly
 like every other capture.
 
 ```
-MOV!S{{sub1}}x A,!e :: 0x01,x<<8,x,e<<8,e
-.sub::sub1
+MOV!S[sub1]x A,!e :: 0x01,x<<8,x,e<<8,e
+.sub sub1
 R1::0x01,0x01
 R2::0x02,0x02
 R3::0x03,0x03
-.return
+.endsub
 ```
 
 ```
@@ -1488,7 +1488,7 @@ the expression ...*), reported when the entry is used.
 Notes.
 
 - The entry pattern is an ordinary pattern, so it may itself capture: with
-  `.sub::cc` holding `NZ::0` / `Z::0x08`, `JMP!S{{cc}}c !e` matches `jmpz 0x1234`.
+  `.sub cc` holding `NZ::0` / `Z::0x08`, `JMP!S[cc]c !e` matches `jmpz 0x1234`.
 - The value list is evaluated **after** the match, so it may use variables the
   entry pattern captured: `R!n::n` binds the captured digit.
 - The entries live in the sub table only; they are never matched as ordinary
@@ -1503,15 +1503,15 @@ reference a second table, which is expanded exactly like a reference in an
 ordinary pattern:
 
 ```
-LD!S{{outer}}a :: 0x10,a
-.sub::outer
-A!S{{inner}}b::b
-B!S{{inner}}b::b+0x40
-.return
-.sub::inner
+LD!S[outer]a :: 0x10,a
+.sub outer
+A!S[inner]b::b
+B!S[inner]b::b+0x40
+.endsub
+.sub inner
 1::0x01
 2::0x02
-.return
+.endsub
 ```
 
 ```
@@ -1528,8 +1528,8 @@ expanded, and the line simply fails to match.
 #### 3.7.3 `.map` — a symbol table and its check in one line
 
 ```
-.map::<variable>::<name,name,...>::<expression in the variable>
-.map::<variable>::<name,name,...>::<value,value,...>
+.map <variable> = <name,name,...> => <expression in the variable>
+.map <variable> = <name,name,...> => <value,value,...>
 ```
 
 Gives each name in the list a value, and restricts the variable to that list.
@@ -1540,18 +1540,18 @@ Inside the expression the variable stands for the **position of the name in the
 list**, counted from 0.
 
 ```
-.map::x::R0,R1,R2,R3,R4::1<<x
+.map x = R0,R1,R2,R3,R4 => 1<<x
 ```
 
 is exactly equivalent to:
 
 ```
-.setsym::R0::1<<(0)
-.setsym::R1::1<<(1)
-.setsym::R2::1<<(2)
-.setsym::R3::1<<(3)
-.setsym::R4::1<<(4)
-.check::x::R0,R1,R2,R3,R4
+.set R0 = 1<<(0)
+.set R1 = 1<<(1)
+.set R2 = 1<<(2)
+.set R3 = 1<<(3)
+.set R4 = 1<<(4)
+.check x = R0,R1,R2,R3,R4
 ```
 
 The expression may be left out, in which case it is the variable itself, so the
@@ -1559,39 +1559,39 @@ names get 0, 1, 2, … in order:
 
 | Written | Values given to `R0`…`R4` |
 |---|---|
-| `.map::x::R0,R1,R2,R3,R4` | 0, 1, 2, 3, 4 |
-| `.map::x::R0,R1,R2,R3,R4::x` | 0, 1, 2, 3, 4 |
-| `.map::x::R0,R1,R2,R3,R4::1<<x` | 1, 2, 4, 8, 16 |
-| `.map::x::R0,R1,R2,R3,R4::10**x` | 1, 10, 100, 1000, 10000 |
+| `.map x = R0,R1,R2,R3,R4` | 0, 1, 2, 3, 4 |
+| `.map x = R0,R1,R2,R3,R4 => x` | 0, 1, 2, 3, 4 |
+| `.map x = R0,R1,R2,R3,R4 => 1<<x` | 1, 2, 4, 8, 16 |
+| `.map x = R0,R1,R2,R3,R4 => 10**x` | 1, 10, 100, 1000, 10000 |
 
 **A list of values.** When the value field holds more than one item, separated
 by commas, the items pair up with the names in order:
 
 ```
-.map::x::R0,R1,R2,R3::9,7,14,41
+.map x = R0,R1,R2,R3 => 9,7,14,41
 ```
 
 is exactly equivalent to:
 
 ```
-.setsym::R0::9
-.setsym::R1::7
-.setsym::R2::14
-.setsym::R3::41
-.check::x::R0,R1,R2,R3
+.set R0 = 9
+.set R1 = 7
+.set R2 = 14
+.set R3 = 41
+.check x = R0,R1,R2,R3
 ```
 
 That is the form for a table whose values follow no rule. The two lists must be
 the same length, or the directive reports an error and defines nothing. Each
-item is an expression like any other, so `.map::x::R0,R1,R2::x*10,100+x,7`
+item is an expression like any other, so `.map x = R0,R1,R2 => x*10,100+x,7`
 gives 0, 101 and 7 — the variable still stands for the position.
 
 Only commas outside brackets separate the items, so an expression that contains
-one of its own is a single item: `.map::x::R0,R1,R2::*(#W,x)` stays one
+one of its own is a single item: `.map x = R0,R1,R2 => *(#W,x)` stays one
 expression, and the names get successive bytes of `W`.
 
 Register files, bit masks and other tables whose names *are* the numbering are
-the common case, and writing the `.setsym` lines out by hand makes it easy for
+the common case, and writing the `.set` lines out by hand makes it easy for
 the list and the values to drift apart. `.map` is expanded into the directives
 above as the pattern file is read, so nothing downstream treats it specially.
 
@@ -1608,26 +1608,26 @@ The list may also be an array symbol (section 3.6.1), so the register names can
 be written once and shared with `.check` and `.enum`:
 
 ```
-.setsym::regs::["R0","R1","R2","R3","R4"]
-.map::x::regs::1<<x
+.set regs = ["R0","R1","R2","R3","R4"]
+.map x = regs => 1<<x
 ```
 
 **Optional positions.** `""` in a `.check` list permits the position to be
 absent:
 
 ```
-.setsym::a1::1
-.setsym::a2::2
-.setsym::a3::3
-.setsym::b1::1
-.setsym::b2::2
-.setsym::b3::3
-.setsym::c1::1
-.setsym::c2::2
-.setsym::c3::3
-.check::a::a1,a2,a3,""
-.check::b::b1,b2,b3,""
-.check::c::c1,c2,c3,""
+.set a1 = 1
+.set a2 = 2
+.set a3 = 3
+.set b1 = 1
+.set b2 = 2
+.set b3 = 3
+.set c1 = 1
+.set c2 = 2
+.set c3 = 3
+.check a = a1,a2,a3,""
+.check b = b1,b2,b3,""
+.check c = c1,c2,c3,""
 MOV a b c :: ::a*100+b*10+c
 ```
 
@@ -1650,13 +1650,13 @@ word it can and then backs off to the longest prefix that is a defined symbol, s
 AVX-512 masking notation uses the same mechanism:
 
 ```
-.symbolc::{}
-.setsym::EAX::0
-.setsym::EBX::1
-.setsym::{K1}::1
-.setsym::{K2}::2
-.check::x::EAX,EBX
-.check::k::{K1},{K2},""
+.symbolc "{}"
+.set EAX = 0
+.set EBX = 1
+.set {K1} = 1
+.set {K2} = 2
+.check x = EAX,EBX
+.check k = {K1},{K2},""
 FOO x k,y :: :: 0x90,k,x,y
 ```
 
@@ -1667,47 +1667,47 @@ FOO EAX{K2},EBX      -> 0x90 0x02 0x00 0x01
 FOO EAX {K1},EBX     -> 0x90 0x01 0x00 0x01   (a space is allowed too)
 ```
 
-`.symbolc::{}` makes `{` and `}` symbol characters, so at `x` the matcher first
+`.symbolc "{}"` makes `{` and `}` symbol characters, so at `x` the matcher first
 takes all of `EAX{K1}`, backs off to `EAX`, and then `k` reads the remaining
 `{K1}`.
 
 #### 3.7.4 `.free` — release a name from every table
 
 ```
-.free::x1,y1,z1
+.free x1,y1,z1
 ```
 
 Removes each name from every table the pattern layer keeps, so the name can be
 reused without having to remember which directive defined it. It clears:
 
-- the `.setsym` numeric, string, array and set symbol of that name;
+- the `.set` numeric, string, array and set symbol of that name;
 - the `.sub` table of that name;
 - that name wherever it appears as a candidate in a `.check` list;
 - and, when the name reads as a variable name, that variable's whole
   `.check` list and its `.enum`.
 
-Like `.clearsym` and `.clrcheck`, `.free` is positional: patterns written above
+Like `.clear set` and `.clear check`, `.free` is positional: patterns written above
 it still see the names, patterns below it do not.
 
 ```
-.setsym::N1::7
-.sub::T1
+.set N1 = 7
+.sub T1
 X::0x99
-.return
+.endsub
 BEFORE     :: :: #N1        /* 0x07 */
-.free::N1,T1
+.free N1,T1
 AFTER      :: :: #N1        /* error - undefined symbol: '#N1' */
 ```
 
 #### 3.7.5 `.reloc` — declaring a relocation type
 
 ```
-.reloc::<variable>::<type name>[::<mask>[::<type>@<offset>[,<type>@<offset>...]]]
+.reloc <variable> = <type name>[mask=<mask>] [also=<type>@<offset>[,...]]
 ```
 
 Writes the label reference that variable captured into the `-o` output as the
 named ELF relocation. Like `.check` it is positional: a later `.reloc` replaces
-an earlier one, `.clrreloc::x` takes it back (with no argument, all of them),
+an earlier one, `.clear reloc x` takes it back (with no argument, all of them),
 and `.free` clears it too.
 
 The type name comes from the name table of the machine selected with `-m` — the
@@ -1736,9 +1736,9 @@ emitted as 0 (RELA, so the linker fills it in — the same shape GNU as
 produces).
 
 ```
-.reloc::t::call26
+.reloc t = call26
 BL !t :: :: @@[4,(0x94000000|(((t-$$)>>2)&0x3ffffff))>>(%%*8)]
-.clrreloc::t
+.clear reloc t
 ```
 
 ```
@@ -1753,12 +1753,12 @@ AArch64 refers to the same symbol under two different types,
 `.extern name::type` cannot express that at all.
 
 ```
-.reloc::p::adrp
+.reloc p = adrp
 ADRP X!d,!p :: :: ...
-.clrreloc::p
-.reloc::o::add_abs_lo12_nc
+.clear reloc p
+.reloc o = add_abs_lo12_nc
 ADD X!d,X!n,#!o :: :: ...
-.clrreloc::o
+.clear reloc o
 ```
 
 ```
@@ -1771,7 +1771,7 @@ file (section 3.7.8), so on a symbol referred to this way, do not write one:
 `.extern msg::abs64` would give both instructions above that one type.
 
 Because `t` is the operand variable of nearly every row in a large pattern
-file, the `.clrreloc` matters as much as the `.reloc`: without it the
+file, the `.clear reloc` matters as much as the `.reloc`: without it the
 declaration stays in force for every row the pattern scan walks past
 afterwards. `aarch64.axx` is the worked example — its Relocation modifiers
 section declares a type for each of `:lo12:`, `:pg_hi21:`, `:abs_g*:`,
@@ -1818,7 +1818,7 @@ The two GOT types differ in kind from the rest. Their value is the address of a
 GOT entry the linker builds, so it is not knowable at assembly time: the field
 goes out as 0 and the relocation carries the whole meaning.
 
-**The mask field — one type, fields of two shapes.** The optional fourth field
+**`mask=` — one type, fields of two shapes.** The optional `mask=`
 replaces, for the rows below it, the type's `mask=`
 (section 3.7.7): the bits that RELA writes as 0 and REL fills with the addend.
 The offset, shift and bias stay as declared, and the type number is
@@ -1833,10 +1833,10 @@ the DS mask a DQ row loses its `TX` bit. So the type gets the DS mask and the DQ
 rows say theirs:
 
 ```
-.elftype::addr16_ds::56::2::mask=0xfffc offset=2  /* DS: bits 2-15 of the low halfword */
-.reloc::d::addr16_ds::0xfff0              /* DQ: bits 4-15                     */
+.elftype addr16_ds = 56 width=2 mask=0xfffc offset=2  /* DS: bits 2-15 of the low halfword */
+.reloc d = addr16_ds mask=0xfff0              /* DQ: bits 4-15                     */
 LXV xt,!d(ra) :: ...
-.clrreloc::d
+.clear reloc d
 ```
 
 ```
@@ -1846,11 +1846,11 @@ lxv 35,ext+48(1)  ->  f4 61 00 09   R_PPC64_ADDR16_DS  ext + 48   (TX and XO kep
 
 The mask is a constant expression (1 to 0xFFFFFFFFFFFFFFFF) and is written only
 for a type that has a `mask=`; for any other type it is an error. Like the
-type, it is only read under `-o`, and `.clrreloc` / `.free` take it back with the
-type. Leave the field empty (`.reloc::v::type::::lo16@4`) to keep the type's mask
-and still write the next one.
+type, it is only read under `-o`, and `.clear reloc` / `.free` take it back with the
+type. Leave `mask=` out (`.reloc v = type also=lo16@4`) to keep the type's mask
+and still write extra relocations.
 
-**Extra relocations — one row, several fields.** The fifth field lists up to
+**`also=` — one row, several fields (extra relocations).** `also=` lists up to
 eight more relocations for each row, as `<type>@<offset>` separated by commas:
 `<type>` at `<offset>` bytes from the start of the reference (counted as
 `offset=` is), against the same symbol, with the same addend (the
@@ -1862,11 +1862,11 @@ what a pseudo-instruction that expands into several instructions needs: the MIPS
 words with four relocations.
 
 ```
-.reloc::v::hi16::::lo16@4
+.reloc v = hi16 also=lo16@4
 LA t,!v :: .call la32(t,v)
-.reloc::v::highest::::higher@4,hi16@12,lo16@20
+.reloc v = highest also=higher@4,hi16@12,lo16@20
 DLA t,!v :: .call la64(t,v)
-.clrreloc::v
+.clear reloc v
 ```
 
 ```
@@ -1884,10 +1884,10 @@ and its addend is the type's bias alone. This is the RISC-V `auipc` pair. The
 own `auipc`.
 
 ```
-.elftype::pcrel_lo12_i::anchor
-.reloc::v::pcrel_hi20::::pcrel_lo12_i@4
+.elftype pcrel_lo12_i anchor
+.reloc v = pcrel_hi20 also=pcrel_lo12_i@4
 LA d,!v :: .call pair_i(v-$$,d,0x13|(d<<15)|(d<<7))
-.clrreloc::v
+.clear reloc v
 ```
 
 ```
@@ -1905,7 +1905,7 @@ Under `-b` the row computes everything itself, as before.
 #### 3.7.6 `.elftype` — naming a relocation type yourself
 
 ```
-.elftype::<name>::<value>[::<width>][::pc]
+.elftype <name> = <value> [width=<width>] [pc]
 ```
 
 Gives a name to an ELF relocation type number. The name can then be written
@@ -1913,7 +1913,7 @@ everywhere a relocation type name is written:
 
 | Where | Example |
 |---|---|
-| `.reloc` in a pattern file (section 3.7.5) | `.reloc::t::gotpcrelx` |
+| `.reloc` in a pattern file (section 3.7.5) | `.reloc t = gotpcrelx` |
 | `.extern` in the source (section 5.6) | `.extern ext1::gotpcrelx` |
 | `.global` in the source (section 5.6) | `.global here::tpoff32` |
 | `.EQU` / `.reloctype` in the source (section 5.5.1) | `.reloctype ,,gotpcrelx,` |
@@ -1943,13 +1943,13 @@ or the TLS types on x86-64, or a type of a machine whose names axx does not know
 you can name it in the pattern file yourself.
 
 ```
-.elftype::gotpcrelx::41            /* R_X86_64_GOTPCRELX */
-.elftype::rexgotpcrelx::0x2a       /* R_X86_64_REX_GOTPCRELX */
-.elftype::tpoff32::23              /* R_X86_64_TPOFF32 */
+.elftype gotpcrelx = 41            /* R_X86_64_GOTPCRELX */
+.elftype rexgotpcrelx = 0x2a       /* R_X86_64_REX_GOTPCRELX */
+.elftype tpoff32 = 23              /* R_X86_64_TPOFF32 */
 
-.reloc::t::gotpcrelx
+.reloc t = gotpcrelx
 CALLX !t :: 0xe8,t,t>>8,t>>16,t>>24
-.clrreloc::t
+.clear reloc t
 ```
 
 ```
@@ -1962,8 +1962,8 @@ bytes of the field this type rewrites (1, 2, 4 or 8 — any value from 1 to 8 is
 accepted), and `pc` marks the type as PC-relative.
 
 ```
-.elftype::abs16::2::2          /* a 2-byte absolute reference    */
-.elftype::pcrel16::4::2::pc  /* a 2-byte PC-relative reference */
+.elftype abs16 = 2 width=2          /* a 2-byte absolute reference    */
+.elftype pcrel16 = 4 width=2 pc  /* a 2-byte PC-relative reference */
 ```
 
 With both left out: when the number is one the machine's name table carries, its
@@ -1989,19 +1989,19 @@ on the line of that type.
 
 | Declaration | What it writes |
 |---|---|
-| `.elf::<name=value> ...` | the settings of the machine |
-| `.elftype::<name>::<number>[::<width>][::<attribute> ...]` | a relocation type and all its attributes |
-| `.elfsection::<name>::<name=value> ...` | the attributes of a section header |
-| `.elfgroup::<name>::<signature>::<flags>::<member>[,...]` | a section group |
-| `.elfcfi::<RA column>::<code align>::<data align>[::<padding>]`, `.elfcfi::init::<instruction>`, `.elfcfi::reg::<register=number> ...` | the CIE fields of the CFI, its initial instructions, register names |
+| `.elf <name=value> ...` | the settings of the machine |
+| `.elftype <name> = <number> [width=<width>] [<attribute> ...]` | a relocation type and all its attributes |
+| `.elfsection <name> <name=value> ...` | the attributes of a section header |
+| `.elfgroup <name> sig=<signature> flags=<flags> members=<member>[,...]` | a section group |
+| `.elfcfi ra=<RA column> code=<code align> data=<data align> [pad=<padding>]`, `.elfcfi init <instruction>`, `.elfcfi reg <register=number> ...` | the CIE fields of the CFI, its initial instructions, register names |
 
 ```
-.elf::machine=21 name=PowerPC64 class=64 pcguess=1 data=,addr16,addr32,addr64
-.elftype::addr16::3::2::mask=0xffff offset=2
-.elftype::addr32::1::4
-.elftype::addr64::38::8
-.elftype::rel24::10::4::pc mask=0x03fffffc shift=2 resolve
-.elfsection::.text::flags=6 type=1 align=64
+.elf machine=21 name=PowerPC64 class=64 pcguess=1 data=,addr16,addr32,addr64
+.elftype addr16 = 3 width=2 mask=0xffff offset=2
+.elftype addr32 = 1 width=4
+.elftype addr64 = 38 width=8
+.elftype rel24 = 10 width=4 pc mask=0x03fffffc shift=2 resolve
+.elfsection .text flags=6 type=1 align=64
 ```
 
 **The names of `.elf`.** Put any number on a line, over any number of lines.
@@ -2025,7 +2025,7 @@ of the class's width (4 bytes for 32, 8 for 64), that type is also the default o
 
 | Attribute | What it writes | Former name (an error) |
 |---|---|---|
-| `pc` | the type is PC-relative | a 1 in the fifth field of `.elftype` |
+| `pc` | the type is PC-relative | — |
 | `mask=` `offset=` `shift=` `bias=` | the field within the instruction (the last three go with `mask=`; 0 when left out) | `.elffield` |
 | `resolve` | axx resolves a reference to a local label of the same section | `.elfresolve` |
 | `anchor` | names the local symbol on the row's first relocation | `.elfanchor` |
@@ -2034,9 +2034,9 @@ of the class's width (4 bytes for 32, 8 for 64), that type is also the default o
 | `diff=<add>,<subtract>` | sums and differences of labels in fields of this type | `.elfdiff` |
 | `unaligned=<type>` | the type used instead at an unaligned place | `.elfunaligned` |
 
-`.elftype::<type>::<attribute> ...`, with no number, adds attributes to a type of
+`.elftype <type> <attribute> ...`, with no number, adds attributes to a type of
 the built-in table or of an earlier line
-(`.elftype::call26::mask=0x3ffffff shift=2 resolve`; `pc` needs a line with the number).
+(`.elftype call26 mask=0x3ffffff shift=2 resolve`; `pc` needs a line with the number).
 
 **The names of `.elfsection`** are `flags=` `type=` `align=` `entsize=`
 `link=` `info=` (the last two were `.elflink`).
@@ -2048,19 +2048,19 @@ case-insensitive. An unknown name or an attribute in the wrong place is an error
 wins.
 
 **Former names.** The names in the right-hand columns above, and `.elfcfiinit` /
-`.elfcfireg` (now `.elfcfi::init` / `.elfcfi::reg`), are errors as unknown
+`.elfcfireg` (now `.elfcfi init` / `.elfcfi reg`), are errors as unknown
 directives. Only attributes may follow the width of `.elftype` and the name of
-`.elfsection`; a bare number there (`::1`) is the same error as an unknown attribute.
+`.elfsection`; a bare number there (`1`) is the same error as an unknown attribute.
 
 ```
- error - .elfmachine: unknown directive.
+ error - my.axx:4: '.elfmachine' is the old notation.
  error - .elftype: unknown or misplaced attribute '1'.
 ```
 
 - Every declaration is a difference *laid over* the built-in table selected with
   `-m`. On a machine that is in the table, only what you write is replaced — so
   adding one type name to x86-64 with `.elftype`, or only an
-  `.elf::flags=`, works just as well.
+  `.elf flags=`, works just as well.
 - Wherever `<type>` is written, an `.elftype` name, a built-in name, or a type
   number (decimal or `0x` hex) is accepted. Names are matched without regard to
   case.
@@ -2077,7 +2077,7 @@ directives. Only attributes may follow the width of `.elftype` and the name of
   first use still resolves.
 - A number field holds one constant expression. Text left over after it
   (`machine=0x3e,1`, `machine="164 junk"`) or a missing operand (`1+`)
-  makes the field an error (*.elf::machine: value must be an integer in
+  makes the field an error (*.elf machine: value must be an integer in
   0..65535, got '164 junk'.*), as an out-of-range value does; the rest used to
   be dropped silently.
 
@@ -2094,7 +2094,7 @@ built-in table warns about exactly this. The `-g` DWARF sections are likewise
 written only when the absolute type is known, from `dwarf=` or the built-in
 table.
 
-**The ELF header fields.** Written as in `.elf::flags=0x2a abiversion=1`.
+**The ELF header fields.** Written as in `.elf flags=0x2a abiversion=1`.
 
 | Name in `.elf` | ELF header field | Default | Range |
 |---|---|---|---|
@@ -2120,11 +2120,11 @@ its attributes from its name, as before.
 | `.rodata`, anything else | `SHF_ALLOC` (2) | `SHT_PROGBITS` (1) |
 
 ```
-.elfsection::.vectors::flags=0x6                  /* ALLOC+EXECINSTR, type left alone */
-.elfsection::.noinit::flags=0x3 type=8            /* ALLOC+WRITE, SHT_NOBITS */
-.elfsection::.note.axx::flags=0 type=7            /* no flags, SHT_NOTE, align 4 */
-.elfsection::.vectors2::flags=0x6 type=1 align=2  /* alignment written out: 2 */
-.elfsection::.rodata.str1.1::flags=0x32 type=1 align=1 entsize=1
+.elfsection .vectors flags=0x6                  /* ALLOC+EXECINSTR, type left alone */
+.elfsection .noinit flags=0x3 type=8            /* ALLOC+WRITE, SHT_NOBITS */
+.elfsection .note.axx flags=0 type=7            /* no flags, SHT_NOTE, align 4 */
+.elfsection .vectors2 flags=0x6 type=1 align=2  /* alignment written out: 2 */
+.elfsection .rodata.str1.1 flags=0x32 type=1 align=1 entsize=1
                                      /* ALLOC+MERGE+STRINGS, entsize 1   */
 ```
 
@@ -2166,13 +2166,13 @@ note `readelf -n` can read, so the alignment can be checked.
 **Instruction-field types — `mask=`.**
 
 ```
-.elftype::<type>::mask=<mask> [offset=<offset>] [shift=<shift>] [bias=<bias>]
+.elftype <type> mask=<mask> [offset=<offset>] [shift=<shift>] [bias=<bias>]
 ```
 
 Declares that `<type>` packs its value into bit fields of an instruction rather
 than into plain consecutive bytes, the way `.reloc` (section 3.7.5) needs. It
 gives any machine what the built-in table gives AArch64: a row typed with
-`.reloc::t::<type>` then carries the addend "operand value - label value +
+`.reloc t = <type>` then carries the addend "operand value - label value +
 `<bias>`", and the range and alignment checks on that operand are left to the
 linker. What the field holds depends on RELA or REL:
 
@@ -2202,19 +2202,19 @@ linker. What the field holds depends on RELA or REL:
 - The type may be an `.elftype` name, a built-in name or a number. Writing the
   same type again replaces the earlier declaration.
 - A row whose field has another shape under the same type number can replace
-  the mask with the fourth field of `.reloc` (section 3.7.5).
+  the mask with `mask=` of `.reloc` (section 3.7.5).
 - Because the bits of the mask are filled from the bottom up, a type whose
   field reorders the bits of the value (RISC-V's B format, for one) cannot be
   written back under REL. Describe such a machine with RELA, as the real ABIs
   do.
 
 ```
-.elftype::rel24::10::4::pc mask=0x03fffffc       /* PowerPC64 bl: the LI field */
-.elftype::addr16_ha::6::2::mask=0xffff offset=2  /* the low halfword, big-endian */
+.elftype rel24 = 10 width=4 pc mask=0x03fffffc       /* PowerPC64 bl: the LI field */
+.elftype addr16_ha = 6 width=2 mask=0xffff offset=2  /* the low halfword, big-endian */
 
-.reloc::t::rel24
+.reloc t = rel24
 BL !t :: .call w4(0x48000001|((t-$$)&0x3fffffc))
-.clrreloc::t
+.clear reloc t
 ```
 
 ```
@@ -2224,9 +2224,9 @@ bl ext+8        ->  R_PPC64_REL24  ext + 8
 A REL example (ARM, the bundled `elfrel.axx`):
 
 ```
-.elf::rela=0
-.elftype::call::28::4::pc mask=0x00ffffff shift=2 bias=-8  /* imm24, in words, PC+8 */
-.elftype::movw_abs_nc::43::4::mask=0x000f0fff              /* imm4:imm12 */
+.elf rela=0
+.elftype call = 28 width=4 pc mask=0x00ffffff shift=2 bias=-8  /* imm24, in words, PC+8 */
+.elftype movw_abs_nc = 43 width=4 mask=0x000f0fff              /* imm4:imm12 */
 ```
 
 ```
@@ -2242,7 +2242,7 @@ counts as "the source file" in the priority of section 3.7.8.
 **Resolved in place — `resolve`.**
 
 ```
-.elftype::<type>::resolve
+.elftype <type> resolve
 ```
 
 A field of `<type>` — a PC-relative instruction-field type with a `mask=` —
@@ -2264,7 +2264,7 @@ would be reported as out of range. Nothing is resolved on a machine that relaxes
 (`relax=1`, section 3.7.10).
 
 ```
-.elftype::wdisp22::8::4::pc mask=0x3fffff shift=2 resolve
+.elftype wdisp22 = 8 width=4 pc mask=0x3fffff shift=2 resolve
 ```
 
 ```
@@ -2289,20 +2289,20 @@ PCR_S10 and PCR_S7 as tic6x-elf-as does.
 table for.
 
 ```
-.bits::8
+.bits 8
 
-.elf::machine=105 name=MSP430 class=32 rela=1 data=abs8,abs16,abs32 extern=abs16
-.elf::flags=0x2a abiversion=1
+.elf machine=105 name=MSP430 class=32 rela=1 data=abs8,abs16,abs32 extern=abs16
+.elf flags=0x2a abiversion=1
 
-.elftype::abs32::1::4
-.elftype::abs16::2::2
-.elftype::pcrel16::4::2::pc
-.elftype::abs8::3::1
+.elftype abs32 = 1 width=4
+.elftype abs16 = 2 width=2
+.elftype pcrel16 = 4 width=2 pc
+.elftype abs8 = 3 width=1
 
 CALL !t :: 0xb0,0x12,t,t>>8
-.reloc::t::pcrel16
+.reloc t = pcrel16
 JMP !t :: 0x00,0x3c,t,t>>8
-.clrreloc::t
+.clear reloc t
 ```
 
 ```
@@ -2320,7 +2320,7 @@ The type of one reference can be decided in three places. Strongest first:
 | Rank | Decided in | Written as |
 |---|---|---|
 | high | the source file | `::<type>` on `.extern` / `.global` / `.EQU` / an import TSV, and `.reloctype` (section 5.5.1) |
-| middle | the pattern file | `.reloc::<variable>::<type>` (section 3.7.5) |
+| middle | the pattern file | `.reloc <variable> = <type>` (section 3.7.5) |
 | low | the default | guessed from the width of the field (`data=`, the machine's table) |
 
 That is **default < pattern file < source file**: the source has the last word.
@@ -2337,9 +2337,9 @@ That is **default < pattern file < source file**: the source has the last word.
   field (`data=`, section 3.7.7).
 
 ```
-.reloc::t::pcrel16              /* the pattern: this field is PC relative */
+.reloc t = pcrel16              /* the pattern: this field is PC relative */
 JMP !t :: 0x00,0x3c,t,t>>8
-.clrreloc::t
+.clear reloc t
 ```
 
 ```
@@ -2368,23 +2368,23 @@ the ELF has no branch on the machine number.
 
 | Table entry | The declaration that says the same |
 |---|---|
-| the machine's name | `.elf::machine=<number> name=<name>` |
-| the conventional ELF class | `.elf::class=` |
-| RELA or REL | `.elf::rela=` |
+| the machine's name | `.elf machine=<number> name=<name>` |
+| the conventional ELF class | `.elf class=` |
+| RELA or REL | `.elf rela=` |
 | type names, numbers, widths, PC-relativity | `.elftype` |
-| the default type per width | `.elf::data=` |
-| the default type of `.extern` | `.elf::extern=` |
-| the absolute type of DWARF | `.elf::dwarf=` |
+| the default type per width | `.elf data=` |
+| the default type of `.extern` | `.elf extern=` |
+| the absolute type of DWARF | `.elf dwarf=` |
 | instruction-field types (AArch64) | `mask=` of `.elftype` |
-| the absolute-to-PC-relative guess (m68k) | `.elf::pcguess=` |
+| the absolute-to-PC-relative guess (m68k) | `.elf pcguess=` |
 
-**`.elf::builtin=<0|1>`.** Writing 0 leaves the built-in table out even when the
+**`.elf builtin=<0|1>`.** Writing 0 leaves the built-in table out even when the
 `-m` number has one, so the description is made of the pattern file's
 declarations alone. The default 1 lays the declarations over the table
 (section 3.7.7). Use it for a closed description that no type of the table can
 leak into.
 
-**`.elf::pcguess=<0|1>`.** With 1, a reference in a field that `.reloc` does not
+**`.elf pcguess=<0|1>`.** With 1, a reference in a field that `.reloc` does not
 type is recognised as PC-relative in two ways:
 
 - **By the spelling.** An operand written as a label minus `$$` plus a constant
@@ -2421,7 +2421,7 @@ Either way the PC-relative type is a data type: a type with a `mask=` (an
 instruction field, such as RISC-V's `R_RISCV_BRANCH`, which is PC-relative and
 4 bytes wide too) is never chosen.
 
-**`.elftype::<type>::unaligned=<unaligned type>`.** In a field `.reloc` does not type
+**`.elftype <type> unaligned=<unaligned type>`.** In a field `.reloc` does not type
 (data), when the type decided is this one and the field's offset in its section
 is not a multiple of the field's width, the unaligned type is used instead. It
 is for machines with relocation types for unaligned places: `sparc.axx` gives
@@ -2430,7 +2430,7 @@ does. It is looked at after the type is guessed from the width and after the
 `pcguess=` swap. `--elfdesc` writes the declarations in order of type number.
 
 ```
-.elftype::r64::32::8::unaligned=ua64
+.elftype r64 = 32 width=8 unaligned=ua64
         .section .data
         WORD    ext             ; .data+0 -> R_SPARC_32
         XWORD   ext+8           ; .data+4 -> R_SPARC_UA64 (4 is not a multiple of 8)
@@ -2448,18 +2448,18 @@ and `riscv64full.axx` for the `ADD` / `SUB` pairs, and `mips_isa.axx` for
 
 **`--elfdesc`.** Prints the description in effect — the built-in table of the
 `-m` machine with the pattern file's declarations laid over it — to standard
-output as the declarations of section 3.7.7, headed by `.elf::builtin=0`, and stops without
+output as the declarations of section 3.7.7, headed by `.elf builtin=0`, and stops without
 assembling. No source file is needed.
 
 ```
 $ axx any.axx -m 183 --elfdesc
-.elf::builtin=0 machine=183 name=AArch64 class=64 rela=1 pcguess=0 unit=byte
-.elf::data2=pc16 data4=pc32 data8=abs64 extern=pc32 dwarf=abs64
-.elftype::abs64::257::8
-.elftype::abs32::258::4
+.elf builtin=0 machine=183 name=AArch64 class=64 rela=1 pcguess=0 unit=byte
+.elf data2=pc16 data4=pc32 data8=abs64 extern=pc32 dwarf=abs64
+.elftype abs64 = 257 width=8
+.elftype abs32 = 258 width=4
 ...
-.elftype::movw_uabs_g0::263::4::mask=0x1fffe0
-.elftype::call26::283::4::mask=0x3ffffff
+.elftype movw_uabs_g0 = 263 width=4 mask=0x1fffe0
+.elftype call26 = 283 width=4 mask=0x3ffffff
 ...
 ```
 
@@ -2473,7 +2473,7 @@ Types are written by name, and by number where they have none. The ELF header
 fields, `.elfsection` (with `link=` / `info=`) and `.elfgroup` appear only when the pattern file wrote
 them (the built-in tables carry none of them). The `unit=`, `diff=`,
 `extra=`, `encode=` and `rinfo=` of section 3.7.10 and the `.elfcfi`,
-`.elfcfi::init` and `.elfcfi::reg` of section 3.7.11 are printed too. The
+`.elfcfi init` and `.elfcfi reg` of section 3.7.11 are printed too. The
 functions `encode=` and `rinfo=` name are not printed, so use the output
 together with the pattern file that defines them.
 
@@ -2494,15 +2494,15 @@ count addresses in words.
 
 | Declaration | What it sets |
 |---|---|
-| `.elftype::<type>::extra=<companion>[,<symbol>]` | every relocation of `<type>` gets another at the same offset |
-| `.elf::diff<width>=<add type>,<subtract type>` | sums and differences of labels (`a-b`, `a-b+c-d+4`, `-(a-b)`) as add/subtract relocations |
-| `.elftype::<type>::diff=<add type>,<subtract type>` | the same for a field `.reloc` gives that type (a ULEB128, a 6-bit field and the like) |
-| `.elf::relax=<0>` / `<1>` | whether the linker may shrink code; with 0 a difference inside one section is a constant |
-| `.elftype::<type>::encode=<function>[,<0\|1>]` | under REL, the function that writes the addend back into the field; with 1 it also does the range check when resolving |
-| `.elf::rinfo=<function>` | the function that lays out the `r_info` of each entry |
-| `.elf::unit=<byte>` / `<word>` | the unit of addends and symbol values (`st_value` / `st_size`) |
-| `.elfgroup::<name>::<signature>::<flags>::<member>[,<member>...]` | a section group (`SHT_GROUP`) |
-| `.elfsection::<section>::link=<sh_link> [info=<sh_info>]` | the `sh_link` and `sh_info` of a section header |
+| `.elftype <type> extra=<companion>[,<symbol>]` | every relocation of `<type>` gets another at the same offset |
+| `.elf diff<width>=<add type>,<subtract type>` | sums and differences of labels (`a-b`, `a-b+c-d+4`, `-(a-b)`) as add/subtract relocations |
+| `.elftype <type> diff=<add type>,<subtract type>` | the same for a field `.reloc` gives that type (a ULEB128, a 6-bit field and the like) |
+| `.elf relax=<0>` / `<1>` | whether the linker may shrink code; with 0 a difference inside one section is a constant |
+| `.elftype <type> encode=<function>[,<0\|1>]` | under REL, the function that writes the addend back into the field; with 1 it also does the range check when resolving |
+| `.elf rinfo=<function>` | the function that lays out the `r_info` of each entry |
+| `.elf unit=<byte>` / `<word>` | the unit of addends and symbol values (`st_value` / `st_size`) |
+| `.elfgroup <name> sig=<signature> flags=<flags> members=<member>[,<member>...]` | a section group (`SHT_GROUP`) |
+| `.elfsection <section> link=<sh_link> [info=<sh_info>]` | the `sh_link` and `sh_info` of a section header |
 
 **`extra=` — a companion relocation.** Each time a relocation of `<type>` is
 written, `<companion>` follows it at the same `r_offset` with addend 0. With
@@ -2511,8 +2511,8 @@ same symbol. RISC-V's `R_RISCV_RELAX` on a `call` is one: seeing it, the linker
 may shrink `auipc`+`jalr` into a `jal`. A type may have several.
 
 ```
-.elftype::relax::51
-.elftype::call::extra=relax  /* call ext -> R_RISCV_CALL_PLT ext, R_RISCV_RELAX */
+.elftype relax = 51
+.elftype call extra=relax  /* call ext -> R_RISCV_CALL_PLT ext, R_RISCV_RELAX */
 ```
 
 **`diff=` — sums and differences of labels.** A reference whose value is
@@ -2547,17 +2547,17 @@ link time, so the relocations are needed (RISC-V's `R_RISCV_ADD32` /
 `diff=` gives the same relocations to a field `.reloc` types with that type.
 
 ```
-.elftype::sub6::52::1
-.elftype::set6::53::1::mask=0x3f diff=set6,sub6  /* the low 6 bits of a byte */
-.reloc::v::set6
+.elftype sub6 = 52 width=1
+.elftype set6 = 53 width=1 mask=0x3f diff=set6,sub6  /* the low 6 bits of a byte */
+.reloc v = set6
 ADV6 !v :: 0x40|(v&0x3f)               /* the shape of DW_CFA_advance_loc */
-.clrreloc::v
+.clear reloc v
 
-.elftype::sub_uleb128::61
-.elftype::set_uleb128::60::diff=set_uleb128,sub_uleb128
-.reloc::v::set_uleb128
+.elftype sub_uleb128 = 61
+.elftype set_uleb128 = 60 diff=set_uleb128,sub_uleb128
+.reloc v = set_uleb128
 ULEB !v :: .call uleb(v)               /* a field of varying length */
-.clrreloc::v
+.clear reloc v
 ```
 
 - The field's position and width follow the type's `mask=` when it has one,
@@ -2580,7 +2580,7 @@ but not every field is one:
   following `LO16`, so the field must hold `(addend + 0x8000) >> 16`, rounded.
 - Thumb `BL`: some of its bits are the exclusive or of other bits (J1 / J2).
 
-`.elftype::<type>::encode=<function>` hands the write-back of the type to a
+`.elftype <type> encode=<function>` hands the write-back of the type to a
 mini-language function (section 3.15). It gets (the field's value, the addend)
 and returns the new field. The field's value is the type's width of words read
 as an integer in the target byte order (the reading `mask=` uses);
@@ -2590,7 +2590,7 @@ under RELA). Under RELA it is called only to resolve a field in place, for a typ
 named by `resolve` (section 3.7.7), given (the field, the value).
 
 ```
-.elftype::hi16::5::4::mask=0xffff encode=hi16enc
+.elftype hi16 = 5 width=4 mask=0xffff encode=hi16enc
 
 .func hi16enc(f, a)
 .return (f & 0xffff0000) | (((a + 0x8000) >> 16) & 0xffff)
@@ -2602,7 +2602,7 @@ lui 3,%hi(ext+0x18000)    ->  3c03 0002   R_MIPS_HI16 ext      ((0x18000 + 0x800
 ```
 
 **`,1` — leaving the range check to the function.** Written as
-`.elftype::<type>::encode=<function>,1`, the check made when `resolve` (section
+`.elftype <type> encode=<function>,1`, the check made when `resolve` (section
 3.7.7) resolves a field in place — that the value fits the field and is a
 multiple of `1 << shift` — is not made by axx but left to the function, which
 reports a value that does not fit with `.raise`. Left out or 0, axx checks as
@@ -2615,21 +2615,21 @@ and only checks that it did not overflow (the field word × 4 minus the value
 passed must lie in 0 to 28) and that the target is aligned.
 
 ```
-.elftype::pcr_s21::4::4::mask=0x0fffff80 shift=2 resolve encode=pce21,1
+.elftype pcr_s21 = 4 width=4 mask=0x0fffff80 shift=2 resolve encode=pce21,1
 ```
 
 **`rinfo=` — the layout of `r_info`.** By default an ELF64 `r_info` is
 `(symbol index << 32) | type` and an ELF32 one `(symbol index << 8) | type`.
 MIPS64 follows the symbol index with three one-byte types (`type3` / `type2` /
 `type`), so read little-endian the type is in the top byte. The function of
-`.elf::rinfo=<function>` gets (symbol index, type number) and returns `r_info`.
+`.elf rinfo=<function>` gets (symbol index, type number) and returns `r_info`.
 A composite type (three types in one entry) is a type number with the three
 bytes packed in, declared with `.elftype`. The same function lays out the
 relocations of the `-g` DWARF sections. The ELF32 warning about type numbers
 above 255 (section 3.7.7) is not given when a function lays out `r_info`.
 
 ```
-.elf::rinfo=rinfo64
+.elf rinfo=rinfo64
 .func rinfo64(sym, t)
 .return sym | (((t >> 16) & 0xff) << 40) | (((t >> 8) & 0xff) << 48) | ((t & 0xff) << 56)
 .endfunc
@@ -2662,7 +2662,7 @@ field with no relocation, and the CFI is the plain form — what GNU as
 or with an external symbol, still gets its pair.
 
 ```
-.elf::diff4=add32,sub32 relax=0
+.elf diff4=add32,sub32 relax=0
 ```
 
 ```
@@ -2697,9 +2697,9 @@ DWARF section, case-insensitive) or a number (decimal or `0x` hex). A name that
 is not found is written as 0, with a warning.
 
 ```
-.elfsection::.meta::flags=0x82 link=.text  /* ALLOC+LINK_ORDER, sh_link -> .text */
-.elfsection::.text.foo::flags=0x6
-.elfgroup::.group::foo::1::.text.foo   /* COMDAT [foo]      */
+.elfsection .meta flags=0x82 link=.text  /* ALLOC+LINK_ORDER, sh_link -> .text */
+.elfsection .text.foo flags=0x6
+.elfgroup .group sig=foo flags=1 members=.text.foo   /* COMDAT [foo]      */
 ```
 
 **Examples.** Four bundled pairs, each checked against llvm-mc assembling the
@@ -2734,19 +2734,19 @@ What depends on the machine is declared in the pattern file.
 
 | Declaration (pattern file) | What it sets |
 |---|---|
-| `.elfcfi::<RA column>::<code align>::<data align>[::<padding>]` | the CIE's return address register, code alignment factor, data alignment factor, and the unit CIEs and FDEs are padded to (default: the pointer size) |
-| `.elfcfi::init::<instruction>` | an initial instruction of the CIE, written as a directive without `.cfi_` (`def_cfa rsp, 8`), in the order written |
-| `.elfcfi::reg::<name>=<DWARF number> ...` | a register name for the `.cfi_*` directives and its DWARF number |
+| `.elfcfi ra=<RA column> code=<code align> data=<data align> [pad=<padding>]` | the CIE's return address register, code alignment factor, data alignment factor, and the unit CIEs and FDEs are padded to (default: the pointer size) |
+| `.elfcfi init <instruction>` | an initial instruction of the CIE, written as a directive without `.cfi_` (`def_cfa rsp, 8`), in the order written |
+| `.elfcfi reg <name>=<DWARF number> ...` | a register name for the `.cfi_*` directives and its DWARF number |
 
 ```
-.elfcfi::16::1::-8                     /* x86-64: RA = rip (16), code 1, data -8 */
-.elfcfi::init::def_cfa rsp, 8
-.elfcfi::init::offset rip, -8
-.elfcfi::reg::rbp=6 rsp=7 rip=16
-.elfsection::.eh_frame::flags=0x2 type=0x70000001  /* SHT_X86_64_UNWIND */
+.elfcfi ra=16 code=1 data=-8                     /* x86-64: RA = rip (16), code 1, data -8 */
+.elfcfi init def_cfa rsp, 8
+.elfcfi init offset rip, -8
+.elfcfi reg rbp=6 rsp=7 rip=16
+.elfsection .eh_frame flags=0x2 type=0x70000001  /* SHT_X86_64_UNWIND */
 ```
 
-**The source directives.** A register is an `.elfcfi::reg` name or a number; an
+**The source directives.** A register is an `.elfcfi reg` name or a number; an
 offset is a constant expression.
 
 | Directive | Meaning |
@@ -2787,7 +2787,7 @@ the data alignment factor does not divide, a `restore_state` with no
 
 The bundled `elfcfi.axx` / `elfcfi.s` (x86-64) and `elfpair.axx` / `elfpair.s`
 (RISC-V, relaxing) are worked examples. On x86-64 the table `llvm-dwarfdump
---eh-frame` reads matches llvm-mc's, and with padding 4 (the fourth field of
+--eh-frame` reads matches llvm-mc's, and with padding 4 (`pad=` of
 `.elfcfi`) the `.eh_frame` matches byte for byte; AArch64 has been checked to
 match too. On RISC-V, after `ld.lld`'s relaxation shrinks each `call` into a
 `jal`, the rows sit where they do in llvm-mc's object linked the same way.
@@ -2795,7 +2795,7 @@ match too. On RISC-V, after `ld.lld`'s relaxation shrinks each `call` into a
 #### 3.7.12 `.as` — copy a variable's declarations to other variables
 
 ```
-.as::<variable,variable,...>::<variable>
+.as <variable,variable,...> = <variable>
 ```
 
 Copies what the variable on the right has at that point — its `.check`, `.map`,
@@ -2805,8 +2805,8 @@ instruction has two or more operands that take the same set of registers, this
 saves writing the same `.check` once per variable.
 
 ```
-.check::r::B,C,D,E,H,L,A
-.as::s::r
+.check r = B,C,D,E,H,L,A
+.as s = r
 LD r,s :: 0x40|r<<3|s
 ```
 
@@ -2821,19 +2821,19 @@ ld a,l          -> 7d
   again later with `.check` and so on takes effect as usual.
 
   ```
-  .check::r::B,C,D,E,H,L,A
-  .as::s::r
-  .check::r::BC,DE,HL,SP          /* s keeps B..A */
+  .check r = B,C,D,E,H,L,A
+  .as s = r
+  .check r = BC,DE,HL,SP          /* s keeps B..A */
   ```
 
 - Only the per-variable declarations are copied. The captured values stay
   separate: in `LD r,s`, `r` and `s` each hold their own value. Symbols (names
-  defined by `.setsym` or `.map`) do not belong to a variable, so there is nothing
+  defined by `.set` or `.map`) do not belong to a variable, so there is nothing
   to copy there.
 - The left side can list several variables separated by commas
-  (`.as::p,q::r`). Writing the right variable itself on the left does nothing.
+  (`.as p,q = r`). Writing the right variable itself on the left does nothing.
 - Copying a variable that has nothing declared takes every declaration off the
-  left variables (`.clrcheck`, `.clrenum` and `.clrreloc` together).
+  left variables (`.clear check`, `.clear enum` and `.clear reloc` together).
 - As with the other directives, a variable name written in upper case is read in
   lower case. Something that is not a variable name, or an empty side, is an
   error.
@@ -2843,8 +2843,8 @@ ld a,l          -> 7d
 **In an `.unordered` file** (3.19) every declaration holds for the whole file, so
 `.as` copies what the right variable has in the whole file. The `.as` lines are
 processed after all the other directives, and when the right variable is on the
-left of another `.as`, that `.as` is processed first. So `.as::q::p` written above
-`.as::p::r` and `.check::r::…` still makes `q` the same as `r`. The per-variable
+left of another `.as`, that `.as` is processed first. So `.as q = p` written above
+`.as p = r` and `.check r = …` still makes `q` the same as `r`. The per-variable
 table built by `.map` is copied too. These are errors:
 
 - writing the same variable on the left of two `.as` lines with different right
@@ -2874,8 +2874,8 @@ one name (`[[rep]]p` is `rep p`, not `repp`). An optional prefix can be
 written this way:
 
 ```
-.setsym::REP::0xf3
-.check::rep::REP
+.set REP = 0xf3
+.check rep = REP
 [[rep]]MOVSB :: :: ;rep,0xa4
 [[rep]]p MOVSB :: :: ;rep,0x60|(p&7),0xa4
 ```
@@ -2896,7 +2896,7 @@ several lines when it needs more groups.
 ### 3.9 Padding
 
 ```
-.padding::0x12
+.padding 0x12
 ```
 
 Sets the padding byte used by alignment. Default `0x00`.
@@ -2904,8 +2904,8 @@ Sets the padding byte used by alignment. Default `0x00`.
 ### 3.10 Word widths other than 8 bits (`.bits`)
 
 ```
-.bits::12
-.bits::big::12
+.bits 12
+.bits 12 big
 ```
 
 For bit-slice processors and machines whose word is not a byte. Default is 8
@@ -2945,7 +2945,7 @@ LEAQ r, [ s + t * !h \+ !i ] :: 0x48,0x8d,0x04,((@h)-1)<<6|t<<3|s,i
 matches `leaq rax,[rax+rbx*(2+2)+0x40]`, and
 
 ```
-LEAQ r,(s+t*!!h+!!i) :: 0x48,0x8d,0x04,((@h)-1)<<6|t<<3|s,i
+LEAQ r,(s+t*!Ph+!Pi) :: 0x48,0x8d,0x04,((@h)-1)<<6|t<<3|s,i
 ```
 
 matches the parenthesized form `leaq rax,(rax+rbx*(2+2)+0x40)`.
@@ -2955,7 +2955,7 @@ continues over lowercase letters, digits and `_`, so an underscore meant as a
 separator has to be escaped where a capture precedes it:
 
 ```
-MRS xt,S!S{{p0}}a\_!S{{d8}}b\_C!S{{d16}}c\_C!S{{d16}}e\_!S{{d8}}f
+MRS xt,S!S[p0]a\_!S[d8]b\_C!S[d16]c\_C!S[d16]e\_!S[d8]f
 T   xt,!v\_!w
 ```
 
@@ -2985,7 +2985,7 @@ needed in the pattern file.
 ### 3.14 Custom error messages (`.error`)
 
 ```
-.error::n::"Message text"
+.error n = "Message text"
 ```
 
 Registers the text shown for error code `n` — the same `n` an
@@ -2997,16 +2997,16 @@ double-quoted string literal, with the same `\n` `\t` `\r` `\"` `\\`
 `\xHH` `\uHHHH` `\UHHHHHHHH` escapes as `.INCLUDE` filenames (section 3.11).
 
 ```
-.error::4::"Immediate value not representable in this addressing mode."
-.error::9::"Shift amount out of range."
+.error 4 = "Immediate value not representable in this addressing mode."
+.error 9 = "Shift amount out of range."
 ADD A,!v :: v<0||v>0xff;4 :: 0xc6,v
 SHL A,!v :: v>7;9 :: 0xd0,v
 ```
 
 `add a,300` now reports code 4 with the message above instead of the default
-empty text; `shl a,9` reports the newly-defined code 9. Like `.setsym`, a
+empty text; `shl a,9` reports the newly-defined code 9. Like `.set`, a
 later `.error` for the same `n` overrides an earlier one — but unlike
-`.setsym`, the table has no meaningful notion of region-dependent
+`.set`, the table has no meaningful notion of region-dependent
 redefinition, so in practice one `.error` per code near the top of the file is
 the natural style. A code that is never given a message still raises its
 error and still blocks the output file from being written; only the printed
@@ -3030,7 +3030,7 @@ empty line. The formatting comes from the routine shared with the mini language'
 agree.
 
 ```
-.setsym::N::7
+.set N = 7
 .echo("head", 1+2, "#N=", #N)      /* -> head 3 #N= 7 */
 .echo("tab:\there", "colon::ok")   /* -> tab:<TAB>here colon::ok */
 .echo()                            /* -> an empty line */
@@ -3050,7 +3050,7 @@ during pass 1 while relaxation is still converging, so exactly one line is print
 per assembled line. Running once per source line does slow matching down, so
 remove it once the debugging is done.
 
-The expressions are pattern-layer expressions, so `#name` (a `.setsym` numeric
+The expressions are pattern-layer expressions, so `#name` (a `.set` numeric
 symbol), labels and `$$` can be written (section 6.3). Pattern variables `a`-`z`
 are cleared before a directive line is evaluated, so they hold no value there.
 
@@ -3079,8 +3079,7 @@ A function is defined at the top level of a pattern file:
 Everything between the header and the matching `.endfunc` is the body; those
 lines are never matched as ordinary pattern lines. Parameters may be empty
 (`.func name()`, or just `.func name`) — the same shape as the `.call name(...)`
-that invokes it. The older `.func::name::params` header is still read; a `::`
-directly after `.func` selects it, so existing pattern files keep working.
+that invokes it.
 
 ```
 MOV a,!b,!c :: .call name(a,b,c)
@@ -3129,9 +3128,9 @@ value but must keep a fixed form for a symbol the linker fills in, as GNU as doe
 with the SPARC `set` and `setx`:
 
 ```
-.reloc::v::hi22::::lo10@4
+.reloc v = hi22 also=lo10@4
 SET !v,rd :: .call setuw(rd,v,.islabel(v))   /* set ext,%o0 -> sethi %hi + or %lo */
-.clrreloc::v
+.clear reloc v
 ```
 
 An argument written `.islinked(variable)` is, under `-o`, the **number** 1 when
@@ -3152,25 +3151,25 @@ B !t :: .call br(t,.islinked(t))    /* 1 for b ext under -o; 0 for b local and u
 ```
 
 An argument that is just the name of a string symbol (section 3.6,
-`.setsym::name::"..."`) passes that **string**. It is read as if
+`.set name = "..."`) passes that **string**. It is read as if
 `.call func1(10,"...")` had been written, so the same escapes are opened. The
 name is case-insensitive. When the name is part of an expression, as in `msg+1`,
 it is read as an expression as before; a pattern variable of the same name does
 not hide it — as with `{{name}}`, the string symbol is found first.
 
 ```
-.setsym::msg::"text"
+.set msg = "text"
 MSG :: .call func1(10,msg)          /* func1(10, "text") */
 ```
 
 An argument that is just the name of an array symbol (section 3.6.1,
-`.setsym::name::[...]`) passes that **array**. Numeric items become integers;
+`.set name = [...]`) passes that **array**. Numeric items become integers;
 `"..."` items and bare-name items (`AX` and so on) become strings — the same
 text `{{name[i]}}` emits. A string symbol of the same name is found first, and
 it cannot be written inside an array (`[regs]`).
 
 ```
-.setsym::regs::[AX,BX,0x10]
+.set regs = [AX,BX,0x10]
 REGS :: .call func1(regs)           /* func1(["AX", "BX", 16]) */
 ```
 
@@ -3244,7 +3243,7 @@ string prints as its bytes, except that a NUL (`.chr(0)`) prints as `\0`.
 `.raise <expr>` reports an error whose error code is the value of `<expr>`, in
 exactly the format an `error_patterns` field produces for `condition;code`
 ([section 3.4](#34-error_patterns)); a message registered with
-`.error::code::"text"` is used the same way, and an unregistered code prints
+`.error code = "text"` is used the same way, and an unregistered code prints
 the number alone. Reporting does not stop the function — execution continues
 with the next statement, so follow it with `.return` to stop there — and, like
 `.echo`, it stays quiet while instruction lengths are only being measured and
@@ -3253,7 +3252,7 @@ As with a triggered `error_patterns`, the assembly fails and no output file is
 written.
 
 ```
-.error::3::"immediate out of range"
+.error 3 = "immediate out of range"
 
 MOV !n :: .call mov(n)
 
@@ -3291,7 +3290,7 @@ d = target - $.
 .endfunc
 ```
 
-Pattern variables, `!!!` and `!!#` are *not* available there: nothing has
+Pattern variables, `$count` and `$slot` are *not* available there: nothing has
 bound them while a `.func` body runs, so pass them in at the call site as
 `.call f(a,b)`. [Section 6.3](#63-what-is-available-where) has the full table.
 A value derived from an undefined label comes through as 0, the same treatment
@@ -3546,7 +3545,7 @@ depend on how many times it runs:
   fails).
 
 **Reading them in pattern-file expressions (`#name`).** In the expressions of
-`binary_list`, `error_patterns` and directives (such as `.setsym::X::#n*16`),
+`binary_list`, `error_patterns` and directives (such as `.set X = #n*16`),
 `#name` reads a global. An array global is read element by element with
 `#name[index]` (0 out of range, like `a[i]` in the mini language).
 
@@ -3561,8 +3560,8 @@ CNT :: :: .call cnt(),#n          /* the value after the .call (later in the sam
 W !e :: #n>2;7 :: #w[e]
 ```
 
-- `#name` already reads a `.setsym` symbol, and a `.setsym` of the same name
-  wins. A global is read only for a name that is not a `.setsym` symbol.
+- `#name` already reads a `.set` symbol, and a `.set` of the same name
+  wins. A global is read only for a name that is not a `.set` symbol.
 - The value is the current one. `binary_list` is evaluated from left to right,
   so an element after a `.call` reads what the call wrote. A directive's
   expression is evaluated for each source line before that line's patterns
@@ -3570,9 +3569,9 @@ W !e :: #n>2;7 :: #w[e]
   under `.unordered` (section 3.19): `.let` is not a directive but, like
   `.func`, is evaluated in file order when the pattern file is read, so
   `.unordered` changes neither the initial values nor how they advance. A
-  `.setsym` written before the `.let` can read it too.
+  `.set` written before the `.let` can read it too.
 - A string global, and an array global without an index, are errors.
-- In an assembly source expression, `#name` still reads only `.setsym`
+- In an assembly source expression, `#name` still reads only `.set`
   symbols.
 
 **Reading a later line's value (look-ahead `#>name`).** `#>name` reads the
@@ -3587,8 +3586,8 @@ the current one.
 .global fmt
 fmt = n
 .endfunc
-.epic::0,0::(#>fmt<<4)|2          /* the high 4 bits: the count of the next line's bundle
-A !a :: .call setfmt(!!!),a        /* the count of its own bundle into fmt
+.epic 0,0 => (#>fmt<<4)|2          /* the high 4 bits: the count of the next line's bundle */
+A !a :: .call setfmt($count),a        /* the count of its own bundle into fmt */
 ```
 
 - Lines are the source lines that are not empty after their labels
@@ -3603,7 +3602,7 @@ A !a :: .call setfmt(!!!),a        /* the count of its own bundle into fmt
   oscillating labels.
 - An array is read as `#>name[index]`. A string, an array without an index, a
   name with no `.let` and a k under 1 are errors.
-- It is used only in pattern file expressions and does not read `.setsym`
+- It is used only in pattern file expressions and does not read `.set`
   symbols. In interactive mode (no source file) there are no passes and it
   reads 0.
 
@@ -3640,8 +3639,8 @@ j = j - 1
 .raise 9
 .return 0x80
 .endfunc
-SET r :: .call slot(!!#,r),0x40|r
-USE r :: .call use(!!#,r)
+SET r :: .call slot($slot,r),0x40|r
+USE r :: .call use($slot,r)
 ```
 
 ```
@@ -3733,8 +3732,8 @@ while it writes the `-o` ELF (section 3.7.10).
 
 | Declaration | Arguments | Return value |
 |---|---|---|
-| `.elftype::<type>::encode=<function>[,<0\|1>]` | (the field's value, the addend) | the new field written back under REL |
-| `.elf::rinfo=<function>` | (symbol index, type number) | the `r_info` of a relocation entry |
+| `.elftype <type> encode=<function>[,<0\|1>]` | (the field's value, the addend) | the new field written back under REL |
+| `.elf rinfo=<function>` | (symbol index, type number) | the `r_info` of a relocation entry |
 
 They take two arguments and return a number (not an array or a string); anything else is an
 error. The addend may be negative (it arrives as a 256-bit two's complement
@@ -3770,8 +3769,8 @@ and let the rest through.
 
 ```
 .passthru          /* the same as on */
-.passthru::on      /* let lines through */
-.passthru::off     /* stop letting lines through (the default) */
+.passthru on      /* let lines through */
+.passthru off     /* stop letting lines through (the default) */
 ```
 
 The newline at the end of a line is not this directive's business. Write `.eol`
@@ -3786,11 +3785,11 @@ The same text is produced in both passes, so labels after such a line still get
 the right address.
 
 ```
-.bits::8
+.bits 8
 .passthru
 .eol
-.map::r::AX,BX,CX
-.setsym::rn::[AX,BX,CX]
+.map r = AX,BX,CX
+.set rn = [AX,BX,CX]
 MOV r,!e::"LD {{rn[r]}},0x{{.hex(e)}}"
 ```
 
@@ -3823,15 +3822,15 @@ that produced output**. One source line becomes one output line without writing
 
 ```
 .eol          /* the same as on */
-.eol::on      /* append a newline per line */
-.eol::off     /* do not (the default) */
+.eol on      /* append a newline per line */
+.eol off     /* do not (the default) */
 ```
 
 ```
-.bits::8
+.bits 8
 .eol
-.map::r::AX,BX,CX
-.setsym::rn::[AX,BX,CX]
+.map r = AX,BX,CX
+.set rn = [AX,BX,CX]
 MOV r,!e::"LD {{rn[r]}},0x{{.hex(e)}}"
 NOP::"NOP"
 ```
@@ -3864,8 +3863,8 @@ translator). It does five things at once.
 
 ```
 .textmode          /* same as on */
-.textmode::on      /* text replacement mode */
-.textmode::off     /* off (the default) */
+.textmode on      /* text replacement mode */
+.textmode off     /* off (the default) */
 ```
 
 1. Turns `.passthru` (3.16) on — lines that match nothing are let through.
@@ -3945,20 +3944,20 @@ that it lets an undefined label through in text replacement mode.
 |---|---|
 | lowercase variable | The name of the symbol that matched (`b`, `cx` and so on) |
 | `!x` | The integer expression read |
-| `!!x` | The integer factor read |
+| `!Px` | The integer factor read |
 | `!Fx` `!Dx` `!Qx` | The floating-point expression read |
 | `!Ex` | The whole enumerated list (`a0-a2` and so on) |
-| `!S{{name}}x` | The whole extent matched by the entry's pattern |
+| `!S[name]x` | The whole extent matched by the entry's pattern |
 | `!Lx` | The expression or label read |
-| `!Yx[z]` | The item name read (`z` remembers it) |
+| `!Y[x]z` | The item name read (`z` remembers it) |
 
 ```
 .textmode
-.check::r::B,C,D
+.check r = B,C,D
 MOV r,r2       :: "mov {{.exp(r)}}<-{{.exp(r2)}} ; {{.hex(r)}},{{.hex(r2)}}"
 EXPR !a        :: "expr [{{.exp(a)}}] = {{.hex(a)}}"
-LD!S{{sz}}s !a :: "ld [{{.exp(s)}}] = {{.hex(s)}} [{{.exp(a)}}]"
-.sub::sz
+LD!S[sz]s !a :: "ld [{{.exp(s)}}] = {{.hex(s)}} [{{.exp(a)}}]"
+.sub sz
 .B::1
 .W::2
 .endsub
@@ -3971,8 +3970,8 @@ LD!S{{sz}}s !a :: "ld [{{.exp(s)}}] = {{.hex(s)}} [{{.exp(a)}}]"
 ```
 
 - Surrounding blanks and a stop character such as `\,` are not part of the text.
-- `!S{{name}}` may be nested; the outer variable's text contains the inner extent
-  (when an entry `X!S{{inner}}i` matches `x2`, the outer text is `x2` and the
+- `!S[name]` may be nested; the outer variable's text contains the inner extent
+  (when an entry `X!S[inner]i` matches `x2`, the outer text is `x2` and the
   inner one is `2`).
 - A variable inside `[[ ]]` that was not taken that time, and a lowercase variable
   left out because `.check` allows omitting it, have empty text.
@@ -4236,7 +4235,7 @@ both conventions and are translated as intended.
 ```
 
 Three things carry the weight of how it is written. Register names and mnemonics
-are declared with `.setsym` as sets of names, and `!Yset[variable]`
+are declared with `.set` as sets of names, and `!Y[set]variable`
 ([section 3.6.3](#363-symbol-capture-y)) captures the *index* of the one that
 matched. Because it is an index, looking another set up with the same index
 yields the AT&T spelling directly. Labels and expressions are captured with `!L`
@@ -4319,7 +4318,7 @@ It does four things.
   keep 16-byte alignment, so the FreeBSD runtime's `__a64_start` sets `rsp` to
   `rdi` before it jumps to `_start`.
 
-Its 152 lines expand into 1,903 patterns through the macro layer
+Its 133 lines expand into 1,884 patterns through the macro layer
 ([7](#7-macro-layer)). Register names are sets, `!Y`
 ([3.6.3](#363-symbol-capture-y)) captures which register matched by number, and
 the same number picks the x86 spelling, the same technique as `intel2att.axx`.
@@ -4433,13 +4432,13 @@ text.
   "A string returned by `.call`" above). An axx label can only stand at the
   start of a line, so output that begins with a label begins with a newline;
   that is why empty lines appear in the output.
-- **Operands keep their spelling.** The sub table `.sub::opd` (3.7.2) lists the
+- **Operands keep their spelling.** The sub table `.sub opd` (3.7.2) lists the
   operand shapes (`!La`, `[!La]` and `[!La]` with a size keyword), and
-  `!S{{opd}}a` captures the whole operand. `.exp(a)` returns the spelling as
+  `!S[opd]a` captures the whole operand. `.exp(a)` returns the spelling as
   written for any capture, and that is what the functions receive.
 - **The per-operator patterns are generated by the macro layer.** The pairs of
   10 operators and 6 conditional constructs are generated with `!def` / `!while`
-  (7). Its 29 lines expand into 83 patterns (`caxx structx64.axx -p out.axx`
+  (7). Its 23 lines expand into 77 patterns (`caxx structx64.axx -p out.axx`
   shows them).
 - **Mismatched blocks are errors.** `.error` (3.14) attaches messages to codes
   90 to 94, and the functions `.raise` them.
@@ -4472,7 +4471,7 @@ block stack and the labelling scheme stay as they are.
 ```
 
 Patterns do not depend on the order they are written in (3.2). In an ordinary
-pattern file the directives do — a later `.setsym` overrides an earlier one and
+pattern file the directives do — a later `.set` overrides an earlier one and
 `.check` applies from where it appears. In a pattern file that contains the one
 line `.unordered`, **the directives no longer depend on order either**. Every
 directive holds for the whole file, so it means the same whether it is written
@@ -4483,14 +4482,14 @@ themselves. The declaration itself may go anywhere (an included file counts too)
 
 - All directives are processed before the patterns are tried for each source
   line, in this order: (1) the settings (`.symbolc`, `.bits`, `.padding`,
-  `.vliw`, `.epic`, `.passthru`, `.eol`, `.textmode`), (2) `.setsym`, (3) the rest
+  `.vliw`, `.epic`, `.passthru`, `.eol`, `.textmode`), (2) `.set`, (3) the rest
   (`.check`, `.map`, `.enum`, `.reloc`, `.error`, `.echo`, the ELF description and
   so on), (4) `.as` (3.7.12).
-- When a `.setsym` value reads the name of another `.setsym`, the one it reads is
-  processed first, so `.setsym::HI::#BASE+1` works when written above
-  `.setsym::BASE::0x40`. Names are picked up as runs of letters, digits and `_`.
+- When a `.set` value reads the name of another `.set`, the one it reads is
+  processed first, so `.set HI = #BASE+1` works when written above
+  `.set BASE = 0x40`. Names are picked up as runs of letters, digits and `_`.
   Definitions that read each other are reported as a cycle.
-- Each thing has one definition. Writing a `.setsym` of the same name, a `.check` /
+- Each thing has one definition. Writing a `.set` of the same name, a `.check` /
   `.map` of the same variable, an `.enum` of the same variable, a `.reloc` of the
   same variable, an `.error` of the same code, or the same setting twice **with
   different contents** is an error. Repeating it word for word is fine. A
@@ -4498,7 +4497,7 @@ themselves. The declaration itself may go anywhere (an included file counts too)
   `.epic` lines are entries of a table, so any number of different ones may be
   written. Each number of a `format=` declarations (section 4.1) is a separate
   definition.
-- `.clearsym`, `.clrcheck`, `.clrenum`, `.clrreloc` and `.free`, which only mean
+- `.clear set`, `.clear check`, `.clear enum`, `.clear reloc` and `.free`, which only mean
   "from here on", cannot be used (error).
 - The ELF description (`.elf*`) can be written as many times as before.
 
@@ -4506,7 +4505,7 @@ themselves. The declaration itself may go anywhere (an included file counts too)
 defines the names as symbols (3.7.3). In an `.unordered` file the names and
 values go into **a table of that variable alone**, and take those values only when
 that variable captures them. Different variables can hold the same name with
-different values, so there is no need to redefine a name with `.setsym`. On the
+different values, so there is no need to redefine a name with `.set`. On the
 Z80, `C` is 1 as a register and 3 as a condition (carry):
 
 ```
@@ -4514,9 +4513,9 @@ Z80, `C` is 1 as a register and 3 as a condition (carry):
 LD r,r2 :: 0x40|r<<3|r2
 JP cc,!nn :: 0xc2|cc<<3,nn&0xff,nn>>8
 RET cc :: 0xc0|cc<<3
-.map::r::B,C,D,E,H,L,A::0,1,2,3,4,5,7
-.map::r2::B,C,D,E,H,L,A::0,1,2,3,4,5,7
-.map::cc::NZ,Z,NC,C,PO,PE,P,M
+.map r = B,C,D,E,H,L,A => 0,1,2,3,4,5,7
+.map r2 = B,C,D,E,H,L,A => 0,1,2,3,4,5,7
+.map cc = NZ,Z,NC,C,PO,PE,P,M
 ```
 
 ```
@@ -4526,8 +4525,8 @@ ret c           -> d8
 ```
 
 The names in such a table are not visible to `#C` in an expression; define a name
-with `.setsym` when an expression needs its value. `.check` takes its candidates
-from the `.setsym` symbols as before.
+with `.set` when an expression needs its value. `.check` takes its candidates
+from the `.set` symbols as before.
 
 **Existing pattern files.** A file without `.unordered` is read from top to bottom
 as before, and its output does not change.
@@ -4543,8 +4542,8 @@ first, the directives after them, and the directives are in no particular order.
 ### 4.1 `.vliw`
 
 ```
-.vliw::<name>=<value> <name>=<value> ...
-.vliw::bits=128 insn=41 template=5 nop=00
+.vliw <name>=<value> <name>=<value> ...
+.vliw bits=128 insn=41 template=5 nop=00
 ```
 
 `.vliw` lists its attributes as `name=value`, separated by spaces, in any
@@ -4577,9 +4576,9 @@ NOP `0x00`.
   template at the right end, slot 0 is the farthest from it). `first=low` places
   slot 0 at the bottom and the others above it (with the template at the right
   end, slot 0 sits just above it). Intel Itanium (IA-64) is
-  `.vliw::bits=128 insn=41 first=low template=5 nop=0x8000000`: the low 5 bits
+  `.vliw bits=128 insn=41 first=low template=5 nop=0x8000000`: the low 5 bits
   are the template, and slots 0, 1 and 2 follow above them (section 4.11).
-- `.bits::big` reverses the byte order of the output relative to the default
+- `.bits big` reverses the byte order of the output relative to the default
   `little`.
 - Quoting the NOP, as in `nop="nop"`, makes the NOPs that fill empty slots be
   assembled from that instruction through the patterns.
@@ -4589,9 +4588,9 @@ The number of bytes a pattern emits must match
 
 Sizes are counted in words (the bits of `.bits`, 8 by default). A one-slot
 instruction takes the instruction bits rounded up to words, and the bundle is
-emitted as its bits rounded up to words (16-bit words with `.bits::16`). The
+emitted as its bits rounded up to words (16-bit words with `.bits 16`). The
 NOP code that fills an empty slot is the slot's value, placed in words in the
-byte order of `.bits` like an instruction (with `.bits::big`, the NOP `0x1234`
+byte order of `.bits` like an instruction (with `.bits big`, the NOP `0x1234`
 of a 16-bit slot is `12 34`). The bundle is built from the instructions' words, not as an
 expression, so the bundle bits may exceed 256 (the width of an expression's
 integer), up to 8192. The NOP code of `.vliw` and the masks of `slots=`
@@ -4602,11 +4601,11 @@ integer. Template values are expressions and stay within 256 bits (section 6.4).
 **Where the declarations go.** The VLIW declarations (`.vliw` and `.epic`) apply to the whole pattern file
 wherever they are written. axx processes them in file order before assembling
 a line and skips them while matching. When every field is a constant
-(numbers, hex, operators and commas; `{}` and `!!!!` in `.epic`; the mode
+(numbers, hex, operators and commas; `{}` and `$stop` in `.epic`; the mode
 word; a quoted NOP; a function name; the template expression of `.epic` and
 the position of `reloc=` can be anything) they are processed once. When a field is not constant (a
-`.setsym` name, `#name`, for one), they are processed in file order together
-with `.setsym`, `.clearsym` and `.free`, evaluated with the symbols' values at
+`.set` name, `#name`, for one), they are processed in file order together
+with `.set`, `.clear set` and `.free`, evaluated with the symbols' values at
 their position (again for every line). An `.unordered` file follows section
 3.19.
 
@@ -4614,9 +4613,9 @@ their position (again for every line). An `.unordered` file follows section
 not contiguous fields, masks give where the fields go.
 
 ```
-.vliw::template=<template mask> slots=<slot 0 mask>,<slot 1 mask>,...
-.vliw::bits=32 insn=8 template=8 nop=0x00
-.vliw::template=0xf000000f slots=0x0ff00000,0x000ff000,0x00000ff0
+.vliw template=<template mask> slots=<slot 0 mask>,<slot 1 mask>,...
+.vliw bits=32 insn=8 template=8 nop=0x00
+.vliw template=0xf000000f slots=0x0ff00000,0x000ff000,0x00000ff0
 ```
 
 - The template value goes into the set bits of the template mask, and the
@@ -4640,8 +4639,8 @@ not contiguous fields, masks give where the fields go.
   many bytes).
 
 ```
-.vliw::bits=32 insn=12 nop=0xabc
-.vliw::template=0xf0000000 slots=0x0fff0000,0x0000ff00,0x000000ff  /* slots of 12, 8 and 8 bits
+.vliw bits=32 insn=12 nop=0xabc
+.vliw template=0xf0000000 slots=0x0fff0000,0x0000ff00,0x000000ff  /* slots of 12, 8 and 8 bits */
 ```
 
 **A format per bundle (`format=`).** For machines whose fields
@@ -4649,12 +4648,12 @@ move or whose bundles change size from bundle to bundle (the formats of Xtensa
 FLIX, TriMedia's compressed instructions), forms numbered with `format=` may be written many times.
 
 ```
-.vliw::format=<number> template=<template mask> slots=<slot masks> [bits=<bundle bits>]
-.vliw::format=1 template=0xf slots=0xfffffff0,0xffffffff00000000  /* format 1: two slots
-.vliw::format=2 template=0xf slots=0xff0,0xff000,0xff00000,0xffffffff00000000
-.vliw::format=3 bits=32 template=0xff slots=0xffffff00      /* format 3: a 32-bit bundle
-.epic::0,0::0x1::format=1                                   /* two instructions: format 1
-.epic::0::0x33::format=3
+.vliw format=<number> template=<template mask> slots=<slot masks> [bits=<bundle bits>]
+.vliw format=1 template=0xf slots=0xfffffff0,0xffffffff00000000  /* format 1: two slots */
+.vliw format=2 template=0xf slots=0xff0,0xff000,0xff00000,0xffffffff00000000
+.vliw format=3 bits=32 template=0xff slots=0xffffff00      /* format 3: a 32-bit bundle */
+.epic 0,0 format=1 => 0x1                                   /* two instructions: format 1 */
+.epic 0 format=3 => 0x33
 ```
 
 - Numbers are 1 to 255. Number 0, or `slots=` without `format=`, is the default
@@ -4663,7 +4662,7 @@ FLIX, TriMedia's compressed instructions), forms numbered with `format=` may be 
   (section 4.2): its fields are filled through the masks of that format, and a
   format with bundle bits (1 to 8192) makes a bundle of that size (otherwise
   the bits of `.vliw`). Number 0 is the default format. A number with no
-  declaration is an error (*no .vliw::format=N*). With numbered formats,
+  declaration is an error (*no .vliw format=N*). With numbered formats,
   `.epic` is looked up even when the template mask is 0.
 - In a nested bundle, the masks of the matched `.epic` line's format replace
   the masks of that level's `nest=` (section 4.4). Numbers are used only by
@@ -4680,8 +4679,8 @@ examples.
 
 **Expressions in the declarations.** As with binary_list elements
 (section 3.5), an expression in a value of `.vliw` or in `.epic` is an error when text is left after it
-(`.vliw::template=0xf slots="0xff0 x,0xff000"`, `.epic::{0},{0}::5 7`) or an operand is
-missing (`.vliw::bits=32 insn=8 template=8+`). (Before, the rest was silently dropped, and
+(`.vliw template=0xf slots="0xff0 x,0xff000"`, `.epic {0},{0} => 5 7`) or an operand is
+missing (`.vliw bits=32 insn=8 template=8+`). (Before, the rest was silently dropped, and
 the `slots=` above lost its whole second mask.) Blanks inside and around
 an expression, an empty field (0), and blanks between `}` and `,` in index
 sets (`{0,1} , {0}`) are fine. The template expression and the `reloc=`
@@ -4695,21 +4694,21 @@ bundled as examples.
 EPIC patterns take a **fourth** field: the index code.
 
 ```
-/* VLIW
-.setsym::R1::1
-.setsym::R2::2
-.setsym::R3::3
-.setsym::R4::4
-.vliw::bits=128 insn=41 template=5 nop=00
-.epic::1,2::0x8|!!!!
-.epic::1::0x01
+// VLIW
+.set R1 = 1
+.set R2 = 2
+.set R3 = 3
+.set R4 = 4
+.vliw bits=128 insn=41 template=5 nop=00
+.epic 1,2 => 0x8|$stop
+.epic 1 => 0x01
 AD a,b,c:: ::0x01,0,0,a,b,c::1
 LOD d,[!e]:: :: 0x00,0x01,0,d,e,e>>8::2
 ```
 
-- `.epic::1,2::0x8|!!!!` describes a bundle of the instructions with index codes
+- `.epic 1,2 => 0x8|$stop` describes a bundle of the instructions with index codes
   1 and 2, with template `0x8`, OR'd with the stop bit.
-- `!!!!` denotes the stop bit.
+- `$stop` denotes the stop bit (the stop at the end of the bundle). In a source it is written `!!!!`.
 - `AD a,b,c` has index code 1; `LOD d,[!e]` has index code 2.
 - An index code is compared as a 32-bit signed integer. A value outside
   -2147483648..2147483647 (`1<<32`, `1<<64`, …) matches no index code that is in
@@ -4720,7 +4719,7 @@ LOD d,[!e]:: :: 0x00,0x01,0,d,e,e>>8::2
 **In EPIC patterns the error field must be written explicitly**, even when
 empty — hence the `:: ::`.
 
-**Stops inside a bundle.** A `!!!!` written after an index in `.epic` makes
+**Stops inside a bundle.** A `$stop` written after an index in `.epic` makes
 the line match only bundles with a stop (an instruction-group boundary) after
 that instruction (section 4.4). It is for machines whose template depends on
 where the stop is, like Itanium's M;;MI (`0x0a`) and MI;;I (`0x02`). Stops are
@@ -4728,16 +4727,16 @@ kept as a list of positions, so there is no limit on the number of
 instructions.
 
 ```
-.epic::1,2,2::0x00|!!!!          /* MII (a stop only at the end: the value of !!!!)
-.epic::1,2!!!!,2::0x02|!!!!      /* MI;;I (a stop after the second instruction)
-.epic::1!!!!,1,2::0x0a|!!!!      /* M;;MI (a stop after the first instruction)
+.epic 1,2,2 => 0x00|$stop          /* MII (a stop only at the end: the value of $stop) */
+.epic 1,2$stop,2 => 0x02|$stop      /* MI;;I (a stop after the second instruction) */
+.epic 1$stop,1,2 => 0x0a|$stop      /* M;;MI (a stop after the first instruction) */
 ```
 
 - A line matches when both the index list and the positions of the stops inside
   the bundle are the same. A `.epic` line without inner stops does not match
   a bundle that has one.
-- The stop at the end of the bundle is not matched; it is the value of `!!!!`
-  in the template expression. A `!!!!` after the last index is an error.
+- The stop at the end of the bundle is not matched; it is the value of `$stop`
+  in the template expression. A `$stop` after the last index is an error.
 
 (The values above are a test fixture and do not correspond to real Itanium
 encodings.)
@@ -4748,19 +4747,19 @@ template (`itanium.axx` writes all its templates in 30 table lines,
 section 4.11).
 
 ```
-.epic::{1,5,7,8,11},{2,5,7,8},{2,5,7,8}::0x0|!!!!     /* MII (A-type and nop fit too)
+.epic {1,5,7,8,11},{2,5,7,8},{2,5,7,8} => 0x0|$stop     /* MII (A-type and nop fit too) */
 ```
 
 **Index names.** The indices in a list can be given names.
 
 ```
-.epic::M=1,5,7,8,11 I=2,5,7,8 F=3,7,8
-.epic::M,I,I::0x0|!!!!                    /* MII: the same as {1,5,7,8,11},{2,5,7,8},{2,5,7,8}
-.epic::M,F,{I,9}::0xc|!!!!                /* inside { }, a set together with other indices
+.epic M=1,5,7,8,11 I=2,5,7,8 F=3,7,8
+.epic M,I,I => 0x0|$stop                    /* MII: the same as {1,5,7,8,11},{2,5,7,8},{2,5,7,8} */
+.epic M,F,{I,9} => 0xc|$stop                /* inside { }, a set together with other indices */
 ```
 
-- A line `.epic::Name=index,... Name=index,...` (only one field after the
-  `::`) declares names. In an index list a name becomes its set in `{ }`; inside
+- A line `.epic Name=index,... Name=index,...` (one without
+  `=>`) declares names. In an index list a name becomes its set in `{ }`; inside
   `{ }` it becomes the list itself.
 - A name starts with a capital letter and goes on with letters, digits and `_`;
   case matters (a word that starts with a lowercase letter is a pattern
@@ -4772,8 +4771,8 @@ section 4.11).
 **Order.** `order=` of `.epic` says which slot each instruction goes to.
 
 ```
-.epic::{1,2},{1,2}::0x11::order=sort       /* by index, smallest first (ties keep the written order)
-.epic::3,{1,2}::0x33::order=1,0            /* the first to slot 1, the second to slot 0
+.epic {1,2},{1,2} order=sort => 0x11       /* by index, smallest first (ties keep the written order) */
+.epic 3,{1,2} order=1,0 => 0x33            /* the first to slot 1, the second to slot 0 */
 ```
 
 - Without it, the written order is kept. `sort` reorders by index value,
@@ -4789,20 +4788,20 @@ section 4.11).
 - The table is searched from the top, and the first matching line is used.
 
 **Format number.** `format=` of `.epic`
-(`.epic::<indices>::<template>::format=<number>`, separated by a space from an
+(`.epic <indices> format=<number> => <template>`, separated by a space from an
 `order=`) is the number (0 to 255) of the format of the bundles that match the
 line: they are built with the masks and bundle bits of
-`.vliw::format=<number>` (section 4.1). Omitted or 0, it is the default format.
+`.vliw format=<number>` (section 4.1). Omitted or 0, it is the default format.
 
 **Templates that read operands.** In a template expression (the second field
 of `.epic`), `variable[k]` reads the value the variable had just after the
 k-th instruction of the bundle **in the written order** was assembled (the
-same number as that instruction's `!!#`, from 0). An order that reorders the
+same number as that instruction's `$slot`, from 0). An order that reorders the
 instructions does not change k.
 
 ```
-.epic::{1,2},{1,2}::(r[0]<<4)|r[1]::order=sort
-.epic::{1,2},{1,2},{1,2}::0xb000|(w[!!!-1]<<8)
+.epic {1,2},{1,2} order=sort => (r[0]<<4)|r[1]
+.epic {1,2},{1,2},{1,2} => 0xb000|(w[$count-1]<<8)
 LD r,!v :: :: 0x10|r,v,;;w:=v>>4 :: 2
 ```
 
@@ -4812,8 +4811,8 @@ LD r,!v :: :: 0x10|r,v,;;w:=v>>4 :: 2
   instruction did not bind reads as 0.
 - It is read like an ordinary variable (a variable holding an undefined label
   reports *Label undefined*).
-- `k` is an expression, so `!!!` and the like can be used. A k outside the
-  bundle's instructions (negative, or `!!!` or more) is an error and reads as
+- `k` is an expression, so `$count` and the like can be used. A k outside the
+  bundle's instructions (negative, or `$count` or more) is an error and reads as
   0; a missing `]` is an error too.
 - For the slot of a nested bundle (section 4.4) the variables are those just
   after its last instruction. In the template of a `.epic` line used inside
@@ -4828,8 +4827,8 @@ instruction in the written order of the same bundle (of the same nested bundle
 inside one) was assembled.
 
 ```
-P !b :: :: b,a[0]          /* reads a of instruction 0
-F !c :: :: c,a[2]          /* reads a of instruction 2 (a later one: the bundle is assembled again)
+P !b :: :: b,a[0]          /* reads a of instruction 0 */
+F !c :: :: c,a[2]          /* reads a of instruction 2 (a later one: the bundle is assembled again) */
 ```
 
 - Reading an instruction not assembled yet (itself or a later one) reads 0
@@ -4845,12 +4844,12 @@ F !c :: :: c,a[2]          /* reads a of instruction 2 (a later one: the bundle 
 ### 4.3 Non-EPIC VLIW
 
 ```
-/* VLIW
-.setsym::R1::1
-.setsym::R2::2
-.setsym::R3::3
-.setsym::R4::4
-.vliw::bits=128 insn=32 nop=0x00
+// VLIW
+.set R1 = 1
+.set R2 = 2
+.set R3 = 3
+.set R4 = 4
+.vliw bits=128 insn=32 nop=0x00
 AD a,b,c::0x01,a,b,c
 LOD d,[!e]::0x02,d,e,e>>8
 JMP !a ::0x03,a,a>>8,0
@@ -4864,8 +4863,8 @@ Instructions are bundled with `!!`:
 ad r1,r2,r3 !! lod r4,[0x1234]
 ```
 
-In `binary_list`, `!!!` is the number of instructions joined by `!!`, and
-`!!!!` at the end of a bundle sets the stop bit. `!!#` reads the position of
+In `binary_list`, `$count` is the number of instructions joined by `!!`, and
+`!!!!` at the end of a bundle sets the stop bit. `$slot` reads the position of
 the instruction being assembled within its bundle (section 4.5).
 
 The instruction in every slot of a bundle (and every instruction of a nested
@@ -4878,7 +4877,7 @@ next slot (they used to).
 **Stops inside a bundle.** When an instruction follows `!!!!`, or `!!`
 follows it directly, the `!!!!` is a stop after the instruction before it, and
 the bundle goes on. Which instructions are followed by a stop takes part in
-the `.epic` match (section 4.2); the value of `!!!!` is only the stop after
+the `.epic` match (section 4.2); the value of `$stop` is only the stop after
 the last instruction of the bundle.
 
 ```
@@ -4888,7 +4887,7 @@ ld8 r3 = [r1] !!
 add r5 = r6, r7 !!!!
 ```
 
-An instruction after `!!!!` used to be dropped silently. `!!!` (the number of
+An instruction after `!!!!` used to be dropped silently. `$count` (the number of
 instructions) does not count a separator holding only blanks (between
 `!!!! !!`).
 
@@ -4951,8 +4950,8 @@ slot are assembled into one word, a nested bundle (Hexagon's duplex,
 section 4.9).
 
 ```
-.vliw::nest=<level> bits=<bits> insn=<instruction bits> template=<template mask> slots=<slot masks>,... [func=<function>]
-.vliw::nest=1 bits=32 insn=13 template=0xe0002000 slots=0x1fff0000,0x1fff func=dxw
+.vliw nest=<level> bits=<bits> insn=<instruction bits> template=<template mask> slots=<slot masks>,... [func=<function>]
+.vliw nest=1 bits=32 insn=13 template=0xe0002000 slots=0x1fff0000,0x1fff func=dxw
 r5 = add(r6,r7) !! r0 = add(r0,#1) !!& r1 = memw(r2+#4)
 ```
 
@@ -4964,7 +4963,7 @@ r5 = add(r6,r7) !! r0 = add(r0,#1) !!& r1 = memw(r2+#4)
   the order; the instructions go into the slot masks and the template into
   the template mask, filled from the lowest bit up (as with `slots=`).
 - Without a function, the value is emitted as `(bits + 7) ÷ 8` bytes in the
-  `.bits` byte order. With one, `function(value, !!#, !!!)` is called and the
+  `.bits` byte order. With one, `function(value, $slot, $count)` is called and the
   words of `.emit` and the return value become the slot's words
   (section 3.15).
 - The instruction in slot s takes `(width + 7) ÷ 8` bytes, the width being the
@@ -4990,9 +4989,9 @@ space, as in `!!& (5)`. The old `!!&&` and a wrong level such as `!!&(0)`,
 level is declared by a line with `nest=1` to `nest=255`.
 
 ```
-.vliw::nest=1 bits=32 insn=14 template=0xf0000000 slots=0x0fffc000,0x00003fff
-.vliw::nest=2 bits=14 insn=6 template=0x3000 slots=0x0fc0,0x003f
-w 1 !! p 5 !!& q 3 !!&(2) r 9      /* [w] [ level 1 {p, level 2 {q, r}} ]
+.vliw nest=1 bits=32 insn=14 template=0xf0000000 slots=0x0fffc000,0x00003fff
+.vliw nest=2 bits=14 insn=6 template=0x3000 slots=0x0fc0,0x003f
+w 1 !! p 5 !!& q 3 !!&(2) r 9      /* [w] [ level 1 {p, level 2 {q, r}} ] */
 ```
 
 - An instruction of a level-n nested bundle can itself be a deeper nested
@@ -5003,94 +5002,94 @@ w 1 !! p 5 !!& q 3 !!&(2) r 9      /* [w] [ level 1 {p, level 2 {q, r}} ]
 - A slot with no separator of a shallower level (`q 1 !!&(2) r 2`) holds the
   deeper nested bundle directly.
 - A separator of a level with no declaration is an error (*... a nested bundle
-  of level N, but the pattern file has no .vliw::nest=N*). Nesting needs the
+  of level N, but the pattern file has no .vliw nest=N*). Nesting needs the
   first-level declaration `nest=1`.
 - When the `.epic` line matched by a nested bundle has a `format=`,
-  the masks of `.vliw::format=` with that number replace the template and slot masks of the
+  the masks of `.vliw format=` with that number replace the template and slot masks of the
   level's `nest=` (and its bundle bits, if written, the bits; a nested
   bundle stays within 256 bits, the masks within the bits, and a slot mask
-  within the instruction bits, or it is an error *.vliw::format=N does not fit a nested bundle*). The function is the level's `nest=`'s.
+  within the instruction bits, or it is an error *.vliw format=N does not fit a nested bundle*). The function is the level's `nest=`'s.
 - A field-type `-o` relocation sits at the start of the outermost word, and
   its field is read and written through the slots of every level
   (section 4.7).
 
-### 4.5 The slot number `!!#`
+### 4.5 The slot number `$slot`
 
-`!!#` in `binary_list` is the position of the instruction being assembled
+`$slot` in `binary_list` is the position of the instruction being assembled
 within its bundle, counted from 0. In
 `ad r1,r2,r3 !! lod r4,[0x12] !! jmp 0x34 !!!!`, `ad` is 0, `lod` is 1 and
-`jmp` is 2. Together with `!!!` (the number of instructions) it writes bits
+`jmp` is 2. Together with `$count` (the number of instructions) it writes bits
 that depend on where the instruction sits:
 
 ```
-/* Hexagon-style parse bits (11 on the last instruction, 10 on the others)
-AD a,b,c::0x01,(!!#==!!!-1?0xC0:0x80)|!!#,a<<4|b,c<<1|(!!#+1<!!!)
+// Hexagon-style parse bits (11 on the last instruction, 10 on the others)
+AD a,b,c::0x01,($slot==$count-1?0xC0:0x80)|$slot,a<<4|b,c<<1|($slot+1<$count)
 ```
 
-- `!!#==!!!-1` is 1 on the last instruction (the shape of Hexagon's parse bits).
-- `!!#+1<!!!` is 1 when the next instruction is in the same bundle (the shape of
+- `$slot==$count-1` is 1 on the last instruction (the shape of Hexagon's parse bits).
+- `$slot+1<$count` is 1 when the next instruction is in the same bundle (the shape of
   TI C6000's p bit).
 - The number follows the order of the instructions joined by `!!`, and stays the
   same when the bundle is split over several lines with a trailing or a leading
   `!!` (section 4.4). Interactive mode counts again when a leading `!!`
   reassembles the bundle.
 - On a line with no `!!` (one that is not a bundle) it is 0.
-- The NOPs that fill the empty slots stay the `.vliw` NOP code; `!!#` does not
+- The NOPs that fill the empty slots stay the `.vliw` NOP code; `$slot` does not
   reach them. When the NOPs are assembled from a NOP instruction instead,
-  `!!#` works in them too (section 4.6).
+  `$slot` works in them too (section 4.6).
 - Inside an EPIC template expression (the value of a `.epic` line) it is 0.
-- Like `!!!` / `!!!!`, it is available only in pattern-line expressions
+- Like `$count` / `$stop`, it is available only in pattern-line expressions
   (section 6.3).
 
-**The position after reordering, `!!@`.** `!!#` is the number in the written
-order. `!!@` reads the position (from 0) **after** a `.epic` order
+**The position after reordering, `$order`.** `$slot` is the number in the written
+order. `$order` reads the position (from 0) **after** a `.epic` order
 (section 4.2) reorders the instructions.
 
 ```
-A !r :: :: (!!@<<4)|r,(!!#<<4)|0xa :: 2
-B !r :: :: (!!@<<4)|r,(!!#<<4)|0xb :: 1
-.epic::{1,2},{1,2}::0xa000|!!!::order=sort
-a 1 !! b 2          /* b moves first: a has !!# 0 and !!@ 1, b has !!# 1 and !!@ 0
+A !r :: :: ($order<<4)|r,($slot<<4)|0xa :: 2
+B !r :: :: ($order<<4)|r,($slot<<4)|0xb :: 1
+.epic {1,2},{1,2} order=sort => 0xa000|$count
+a 1 !! b 2          /* b moves first: a has $slot 0 and $order 1, b has $slot 1 and $order 0 */
 ```
 
 - The order is known only once the indices of the bundle's instructions are
-  in, so when an instruction reads `!!@` and the order changes the sequence,
+  in, so when an instruction reads `$order` and the order changes the sequence,
   the bundle is assembled again from its first slot with the positions after
   reordering (the mini-language globals and the `-o` references go back to
   the state at the start of the line). Write the indices so that they do not
-  depend on `!!@`.
+  depend on `$order`.
 - When the sequence does not change (no order, or an order that keeps it),
-  `!!@` equals `!!#`.
+  `$order` equals `$slot`.
 - Inside a nested bundle it is the position after reordering within that
   nested bundle (by the `.epic` order of its level).
 - In a bundle with an instruction of two slots or more it is the instruction's
   place in the new order (not a slot number).
-- It equals `!!#` in the NOP instructions that fill a bundle, and is 0 in a
+- It equals `$slot` in the NOP instructions that fill a bundle, and is 0 in a
   template expression.
 
 `vliwpos.axx`, assembled with `vliwpos.s`, is bundled as an example.
 
-**Count, number and position of each level: `!!!(n)`, `!!#(n)`, `!!@(n)`.**
+**Count, number and position of each level: `$count(n)`, `$slot(n)`, `$order(n)`.**
 In the expressions of an instruction inside a nested bundle and in a template
-expression, `!!!` and `!!#` are the outer bundle's. The values of level n are
+expression, `$count` and `$slot` are the outer bundle's. The values of level n are
 read with the level in parentheses.
 
 ```
-R !a :: :: (!!!(2)<<4)|!!#(2),(!!@(2)<<4)|!!@(1) :: 3     /* level 2's count and number, positions of levels 2 and 1
+R !a :: :: ($count(2)<<4)|$slot(2),($order(2)<<4)|$order(1) :: 3     /* level 2's count and number, positions of levels 2 and 1 */
 w 1 !! p 0x10 !!& r 5 !!&(2) s 6 !!& q 0x20
 ```
 
-- Level 0 is the outermost bundle (`!!!(0)` is `!!!`, `!!#(0)` is `!!#`), and
+- Level 0 is the outermost bundle (`$count(0)` is `$count`, `$slot(0)` is `$slot`), and
   level n is the `!!&(n)` nesting (level 1 is `!!&`). n is an expression from
   0 to 255 (an error otherwise).
-- `!!!(n)` is the number of instructions of the level-n nested bundle,
-  `!!#(n)` the written-order number at level n, and `!!@(n)` the position
+- `$count(n)` is the number of instructions of the level-n nested bundle,
+  `$slot(n)` the written-order number at level n, and `$order(n)` the position
   after reordering at level n. A level that is not being assembled (one that
   does not contain the current instruction) reads 0. In the template expression
-  of level n, `!!#(n)` and `!!@(n)` are 0.
-- When `!!@(n)` reads an outer level's position and that level's order moves
+  of level n, `$slot(n)` and `$order(n)` are 0.
+- When `$order(n)` reads an outer level's position and that level's order moves
   the instructions, the level is assembled again at the reordered positions
-  (as with `!!@`).
+  (as with `$order`).
 
 `vliwlevel.axx` with `vliwlevel.s` and the errors `vliwlevelerr.axx` with
 `vliwlevel_err.s` are bundled as examples.
@@ -5118,8 +5117,8 @@ w 1 !! p 0x10 !!& r 5 !!&(2) s 6 !!& q 0x20
   **`side=left`** and **after them** (at the higher address) with
   **`side=right`** (the default). The bytes of the word follow `.bits`.
   The value and the order come from the `.epic` table as in `fixed` (looked
-  up by the index list and the inner stops; in the template expression `!!#`
-  is 0, `!!!` the number of instructions and `!!!!` the final stop; no
+  up by the index list and the inner stops; in the template expression `$slot`
+  is 0, `$count` the number of instructions and `$stop` the final stop; no
   matching line is an error). The template word counts in the bundle's
   length, so whether a `pack` bundle crosses a boundary includes it, and `$$`
   is the start of the bundle (the start of the template word when it comes
@@ -5128,7 +5127,7 @@ w 1 !! p 0x10 !!& r 5 !!&(2) s 6 !!& q 0x20
 - When the template comes before the instructions, the `-o` relocations move
   past it as well.
 - In `var` and `pack` the bytes of the instructions come out in the order the
-  `binary_list` writes them, as on an ordinary line (`.bits::big` does not
+  `binary_list` writes them, as on an ordinary line (`.bits big` does not
   reverse them).
 - Instructions that take more than the bundle bits (in `pack`, the size of a
   fetch packet) are an error.
@@ -5148,17 +5147,17 @@ NOPs that fill the empty space be assembled from that instruction through the
 patterns (the NOP code bytes become 0):
 
 ```
-.vliw::bits=256 insn=32 mode=pack nop="nop"
-NOP::0x80|(!!#+1<!!!),!!#,!!!,0x00
+.vliw bits=256 insn=32 mode=pack nop="nop"
+NOP::0x80|($slot+1<$count),$slot,$count,0x00
 ```
 
-- `!!#` and `!!!` in the padding NOPs:
-  - `fixed`: `!!#` continues the numbers of the bundle's instructions, and
-    `!!!` is the number of instructions after padding.
-  - `pack`: `!!#` counts from 0 among the padding NOPs, and `!!!` is the
+- `$slot` and `$count` in the padding NOPs:
+  - `fixed`: `$slot` continues the numbers of the bundle's instructions, and
+    `$count` is the number of instructions after padding.
+  - `pack`: `$slot` counts from 0 among the padding NOPs, and `$count` is the
     number of padding NOPs. The example gathers the padding NOPs into one
     execute packet and clears the p bit of the last one.
-- For the instructions in the bundle, `!!!` stays the number of instructions
+- For the instructions in the bundle, `$count` stays the number of instructions
   joined by `!!`. Note that in `fixed` NOPs follow the last real instruction
   when the bundle is padded.
 - The NOP instruction must produce the bytes of one slot (the instruction
@@ -5183,16 +5182,16 @@ bundle, by the rule declared with `reloc=` (below).
   - `var` and `pack` bundles, and a `fixed` bundle whose slots are laid out
     byte by byte in source order — a template-bit count of 0, instruction bits
     that are a multiple of the word bits, bundle bits equal to the number of
-    slots times the instruction bits, and `.bits::big` with `first=high` or little-endian
+    slots times the instruction bits, and `.bits big` with `first=high` or little-endian
     with `first=low` — get the
     field's byte position, as on an ordinary line (the same as
-    `.vliw::reloc=word pc=offset`).
+    `.vliw reloc=word pc=offset`).
   - Any other `fixed` layout (an EPIC template, slots packed at the bit level,
     a slot order opposite to the byte order, a `slots=` bundle) follows
     the Intel Itanium psABI: **the address of the bundle plus the slot
     number** (0, 1, 2, ...), a PC-relative field counts from the start of the
     bundle, and the addend is "operand − label" (the same as
-    `.vliw::reloc=!!@ pc=bundle`; the Itanium linker takes `r_offset & ~3`, the
+    `.vliw reloc=$order pc=bundle`; the Itanium linker takes `r_offset & ~3`, the
     bundle's address, as P).
 - RELA clears the field within the bytes the pattern emitted for that slot
   (the instruction bits rounded up to bytes), so `mask=` and `offset=`
@@ -5203,7 +5202,7 @@ bundle, by the rule declared with `reloc=` (below).
   `movl`) uses the number of the slot where the reference first appears.
 - Fields that read the same label in different slots stay separate fields.
 - To make a distance from the start of the packet (`label-$$`) a PC-relative
-  type, use `.elf::pcguess=1` or a `.reloc` type, as on an ordinary line. The
+  type, use `.elf pcguess=1` or a `.reloc` type, as on an ordinary line. The
   addend is chosen so that after linking the field holds the value the
   pattern computed.
 - The same holds for PC-relative types with `mask=` (instruction fields).
@@ -5225,10 +5224,10 @@ relocations inside a bundle are declared in the pattern file to match the
 machine's psABI.
 
 ```
-.vliw::reloc=<position> [pc=<PC base>] [reltype=<function>]
-.vliw::reloc=!!@ pc=bundle         /* IA-64 (the same as the default Itanium layout)
-.vliw::reloc=0 pc=bundle reltype=slotty  /* Xtensa FLIX (the bundle's address; the slot in the type)
-.vliw::reloc=word                  /* the field's real byte position
+.vliw reloc=<position> [pc=<PC base>] [reltype=<function>]
+.vliw reloc=$order pc=bundle         /* IA-64 (the same as the default Itanium layout) */
+.vliw reloc=0 pc=bundle reltype=slotty  /* Xtensa FLIX (the bundle's address; the slot in the type) */
+.vliw reloc=word                  /* the field's real byte position */
 ```
 
 - A position of `word` is the field's real byte (word) position. The slot's
@@ -5239,7 +5238,7 @@ machine's psABI.
   not lie on whole words, so 'word' cannot place a relocation in it.*).
 - Any other position is an expression, and the relocation sits at **the
   bundle's address plus the expression's value** (in bytes). In the
-  expression `!!@` (and `!!#`) is the number of the slot that holds the field
+  expression `$order` (and `$slot`) is the number of the slot that holds the field
   (in `var` and `pack`, the instruction's number after reordering). The
   expression is evaluated per bundle, so it can read symbols and `#name`
   globals.
@@ -5268,10 +5267,10 @@ machine's psABI.
   first word, by the outer bundle's rule.
 
 ```
-.vliw::bits=128 insn=32 nop=0x7f000000
-.vliw::reloc=0 pc=bundle reltype=slotty
+.vliw bits=128 insn=32 nop=0x7f000000
+.vliw reloc=0 pc=bundle reltype=slotty
 .func slotty(t, k)
-.return t + 16 * k                 /* the type in slot k is the type + 16k
+.return t + 16 * k                 /* the type in slot k is the type + 16k */
 .endfunc
 ```
 
@@ -5286,7 +5285,7 @@ inside are moved into the word of the nested bundle.
 
 - A field type (a `.reloc` type with `mask=`) has its field counted from
   the instruction's word that holds the reference (`mask=`, or
-  the mask in the fourth field of `.reloc`). The relocation sits at the start
+  the mask in `mask=` of `.reloc`). The relocation sits at the start
   of the word (the way llvm-mc puts `R_HEX_6_X` and the like on a
   sub-instruction of a Hexagon duplex), and the field is read and written by
   taking the slot's instruction bytes out of the word level by level, working
@@ -5301,7 +5300,7 @@ inside are moved into the word of the nested bundle.
   (`<type>@<k>`) sits k − offset bytes from the start of the word. That must
   be a word the function puts before the word (outside the function's output
   it is an error), so the same `.reloc` line as for an ordinary instruction
-  works. With `.reloc::ii::6_x::0x3f0::32_6_x@0` in a Hexagon duplex, for
+  works. With `.reloc ii = 6_x mask=0x3f0 also=32_6_x@0` in a Hexagon duplex, for
   example, the offset of `6_x` is 4, so `R_HEX_32_6_X` goes on the extender
   word the function `dxw` puts just before the duplex. In a nested bundle of
   the second or deeper level, the words a function puts before its word lie
@@ -5416,7 +5415,7 @@ as llvm-mc's objects. The syntax follows llvm-mc, with these differences:
   of a packet (`r5 = add(r6,r7) !! r0 = add(r0,#1) !!& r1 = memw(r2+#4)`).
   llvm-mc with `-mattr=+duplex` picks pairs by itself; axx makes a duplex only
   of what is written. It is the nested bundle
-  `.vliw::nest=1 bits=32 insn=13 template=0xe0002000 slots=0x1fff0000,0x1fff func=dxw` (section 4.4): the
+  `.vliw nest=1 bits=32 insn=13 template=0xe0002000 slots=0x1fff0000,0x1fff func=dxw` (section 4.4): the
   ICLASS (bits 31-29 and 13) is the `.epic` template for the classes of the
   two sub-instructions (A, L1, L2, S1, S2), and the upper (slot 0, bits 28-16)
   and lower (slot 1, bits 12-0) halves are chosen by the `.epic` order `sort`
@@ -5477,7 +5476,7 @@ these differences:
 
 - Execute packets are laid out by the `var` mode of `.vliw` (section 4.6),
   with no padding. The p bit (bit 0) is 1 when the next instruction is in the
-  same packet (`!!#+1<!!!`, section 4.5). As on the C674x, a packet may cross a
+  same packet (`$slot+1<$count`, section 4.5). As on the C674x, a packet may cross a
   fetch-packet (32-byte) boundary (the C62x/C67x layout, which adds NOPs to an
   earlier packet to avoid the boundary, is not done).
 - The unit (`.L1`, `.S2X`, `.D1T2` and so on) is always written, except for
@@ -5601,7 +5600,7 @@ as linking gas's `.o`. The syntax follows gas, with these differences.
 | `@nat\|@qnan` (combined constants) | `@nat` for one; a combination as `#nat\|#qnan` or a number |
 | `hint.b` is an error by default | assembled |
 
-- **Bundles.** `.vliw::bits=128 insn=41 first=low template=5 nop=0x8000000`: the low 5 bits of the 128-bit
+- **Bundles.** `.vliw bits=128 insn=41 first=low template=5 nop=0x8000000`: the low 5 bits of the 128-bit
   bundle are the template, with slots 0, 1 and 2 above them (section 4.1).
   The template is looked up in `.epic` from the units of the instructions
   (M, I, F, B, A, L+X and so on) and the positions of the stops inside the
@@ -5880,12 +5879,12 @@ Data directives that emit the values of expressions as words:
   `.dq`, 16 for `.do`, 32 for `.dy` and 64 for `.dz` (the names are NASM's
   `DO` / `DY` / `DZ`: o for octoword, y and z for the width of the YMM / ZMM
   registers). Like `.resb` and
-  friends they count words, so with `.bits::8` they are 8 / 16 / 32 / 64 / 128 /
-  256 / 512 bits, and with `.bits::16` a `.db` is 16 bits and a `.dw` 32 bits.
+  friends they count words, so with `.bits 8` they are 8 / 16 / 32 / 64 / 128 /
+  256 / 512 bits, and with `.bits 16` a `.db` is 16 bits and a `.dw` 32 bits.
   The names are case-insensitive.
 - **Order.** They follow the byte order of `.bits` (section 3.10): the low word
   first for `little` (the default), the high word first for `big`. Pattern files
-  that say `.bits::big::8`, such as `68000.axx`, `mips.axx`, `ppc64.axx` and
+  that say `.bits 8 big`, such as `68000.axx`, `mips.axx`, `ppc64.axx` and
   `sparc.axx`, get the high byte first without adding anything.
 - **Values.** Comma-separated expressions. The value is read as a 256-bit signed
   integer (section 6.4); a value that fits the field neither as signed nor as
@@ -6097,9 +6096,9 @@ ld b,9
   type a single reference, write `name@type` in the expression (section 5.6.2).
 - `.extern` declares that a name is resolved elsewhere. A relocation type may
   be attached to an individual name with `:`. The default type used when no name
-  is written is fixed per machine, and `.elf::extern=` in the pattern file
+  is written is fixed per machine, and `.elf extern=` in the pattern file
   (section 3.7.7) changes it. On a machine with no default type (one missing
-  from the built-in tables, with no `.elf::extern=`), the type is guessed from the
+  from the built-in tables, with no `.elf extern=`), the type is guessed from the
   field's width, as for an untyped reference (until 2026-12-10 an instruction
   field used type 0 and dropped the relocation without a word; the fields of
   the data directives were already guessed by width).
@@ -6292,11 +6291,11 @@ pattern variables cannot be referenced from an assembly line.**
 
 | Term | Meaning |
 |---|---|
-| `!!!` | Number of instructions joined by `!!` |
-| `!!#` | Position of the instruction being assembled within its bundle (from 0, section 4.5) |
-| `!!@` | Position of the instruction being assembled after a `.epic` order reorders the bundle (from 0, section 4.5) |
-| `!!!(n)`, `!!#(n)`, `!!@(n)` | The count, number and position of nesting level n (0 is the outermost bundle, section 4.5) |
-| `variable[k]` | In a template expression (the second field of `.epic`) and in the expressions of an instruction inside a bundle: the variable's value just after the k-th instruction of the bundle in the written order was assembled (section 4.2) |
+| `$count` | Number of instructions joined by `!!` |
+| `$slot` | Position of the instruction being assembled within its bundle (from 0, section 4.5) |
+| `$order` | Position of the instruction being assembled after a `.epic` order reorders the bundle (from 0, section 4.5) |
+| `$count(n)`, `$slot(n)`, `$order(n)` | The count, number and position of nesting level n (0 is the outermost bundle, section 4.5) |
+| `variable[k]` | In a template expression (the right side of `=>` in `.epic`) and in the expressions of an instruction inside a bundle: the variable's value just after the k-th instruction of the bundle in the written order was assembled (section 4.2) |
 | `%%` | Number of times `%%` has appeared so far (index from 0) |
 | `$$` | Current location counter |
 | `$.` | Start address of the following instruction |
@@ -6381,12 +6380,12 @@ decides, so the feature set changes with the moment of the call:
 | `#name` (a mini-language global) | yes | no | no (read with `.global`) | — |
 | `#>name`, `#>(k)name` (look-ahead) | yes | no | no | — |
 | Pattern variables | yes | uppercase only | no | no |
-| `!!!` / `!!!!` / `!!#` | yes | no | no | no |
+| `$count` / `$stop` / `$slot` | yes | no | no | no |
 | `@`, `'`, `*(x,y)` | yes | yes | no | yes |
 
 Pattern variables are dropped for the mini language because nothing has bound
-them while a `.func` body runs — pass them in at the call site instead. `!!!`
-and `!!#` only mean anything on a VLIW pattern line. In a pattern file the macro layer
+them while a `.func` body runs — pass them in at the call site instead. `$count`
+and `$slot` only mean anything on a VLIW pattern line. In a pattern file the macro layer
 runs before any source is assembled, so it has no labels and no location
 counter to read at all.
 
@@ -6603,7 +6602,7 @@ rows of the same shape differing only in a register number or an opcode, so the
 rows can be generated:
 
 ```
-!def alu(name, base) {          /* pattern-file comment syntax, on a statement line
+!def alu(name, base) {          /* pattern-file comment syntax, on a statement line */
 !local r = 0
 !while r < 8 {
 !{name} A,R!{r} :: 0x!{base + r:02x}
@@ -6633,7 +6632,7 @@ guards are identical.
    pattern file's macros can therefore never change how a source file expands,
    and the per-pass reset the source side performs during relaxation can never
    wipe macros defined while reading the pattern file.
-2. **Comments on statement lines use `/*`,** matching pattern-file convention.
+2. **Comments on statement lines are written `/* */`,** as in the rest of a pattern file.
    `;` is not a comment marker there, because it introduces the error-code
    suffix in an error field (`v>0xff;2`).
 3. **Stricter engage condition.** In a pattern file `!` is the pattern-variable
@@ -6809,19 +6808,19 @@ Diagnostics raised by the assembler itself:
 | The NOP instruction does not assemble or is not one slot long | *the NOP instruction '...' does not assemble* / *takes N byte(s) but a slot holds M* |
 | A slot mask of `slots=` or `nest=` with more set bits than the instruction bits, or more than 256 slot masks (sections 4.1 and 4.4) | *a slot mask must have 1 to N bits set (the instruction bits).* / *at most 256 slot masks.* |
 | A `reloc=` PC base other than `bundle` or `offset`, a function that is not a name, or an undefined function (section 4.7) | *the PC base must be bundle or offset, got 'X'.* / *the function must be a name, got 'X'.* / *no function named 'X'.* |
-| Under `.vliw::reloc=word` a slot not on whole words of the bundle; in a REL bundle whose position is an expression, a field crossing slots (section 4.7) | *slot k of the bundle does not lie on whole words, so 'word' cannot place a relocation in it.* / *a relocated field crosses slot k of the bundle, so REL cannot write its addend back.* |
-| Text left after an expression, or a missing operand, in a VLIW declaration (`.vliw`, `.epic`) (section 4.1; the template expression and the `reloc=` position are read when a bundle is built) | *.vliw::slots: unexpected text after a slot mask: 'x,0xff000'.* / *.vliw: an operand is missing in the expression '8+'.* |
+| Under `.vliw reloc=word` a slot not on whole words of the bundle; in a REL bundle whose position is an expression, a field crossing slots (section 4.7) | *slot k of the bundle does not lie on whole words, so 'word' cannot place a relocation in it.* / *a relocated field crosses slot k of the bundle, so REL cannot write its addend back.* |
+| Text left after an expression, or a missing operand, in a VLIW declaration (`.vliw`, `.epic`) (section 4.1; the template expression and the `reloc=` position are read when a bundle is built) | *.vliw slots: unexpected text after a slot mask: 'x,0xff000'.* / *.vliw: an operand is missing in the expression '8+'.* |
 | A `slots=` number outside 0 to 255, bundle bits outside 1 to 8192, a mask beyond the bundle bits or beyond 8192 bits; a `.vliw` NOP over 8192 bits; an `.epic` number outside 0 to 255 (sections 4.1 and 4.2) | *the number must be 0 to 255.* / *the bundle bits must be 1 to 8192.* / *a mask has bits beyond the bundle bits.* / *a mask has bits beyond 8192.* / *the nop value has more than 8192 bits.* / *the format number must be 0 to 255.* |
-| No `slots=` for the number of the matched `.epic` line, a format that does not fit a nested bundle, a numbered line matching a `var` or `pack` bundle (sections 4.1 and 4.4) | *no .vliw::format=N.* / *.vliw::format=N does not fit a nested bundle of .vliw::nest=1 ...* / *a slot mask of .vliw::format=N must have 1 to M bits set ...* / *format= of .epic works only in the fixed mode and in nested bundles.* |
-| The level of `!!!(n)`, `!!#(n)` or `!!@(n)` outside 0 to 255, or a missing `)` (section 4.5) | *the level of '!!!(n)' must be 0 to 255.* / *'!!!(': missing ')'.* |
+| No `slots=` for the number of the matched `.epic` line, a format that does not fit a nested bundle, a numbered line matching a `var` or `pack` bundle (sections 4.1 and 4.4) | *no .vliw format=N.* / *.vliw format=N does not fit a nested bundle of .vliw nest=1 ...* / *a slot mask of .vliw format=N must have 1 to M bits set ...* / *format= of .epic works only in the fixed mode and in nested bundles.* |
+| The level of `$count(n)`, `$slot(n)` or `$order(n)` outside 0 to 255, or a missing `)` (section 4.5) | *the level of '$count(n)' must be 0 to 255.* / *'$count(': missing ')'.* |
 | A directive in a slot of a bundle (the first slot too) or in an instruction of a nested bundle (section 4.4) | *directives (e.g. .section/.endsection/.INCLUDE) are not allowed inside VLIW slots ...* |
 | `#>name` with no `.let` named so, k under 1, a missing `)`, an array without an index, a string (section 3.15) | *'#>name': no .let global named 'name'.* / *'#>(k)name': the number of lines ahead must be 1 or more.* / *'#>(': missing ')'.* / *'#>name' is an array global ...* / *'#>name' is a string ...* |
 | An instruction of a `slots=` bundle that does not end on a slot boundary, or a nested instruction whose bytes differ from its slot (sections 4.1 and 4.4) | *an instruction of N byte(s) does not end on a slot boundary of the slots= bundle.* / *a nested bundle holds at most N instruction(s), each of the bytes of its slot (...).* |
-| A nested-bundle separator of a level with no declaration (`!!&(2)` without `nest=2`, for one; section 4.4) | *'!!&(2)' joins the instructions of a nested bundle of level 2, but the pattern file has no .vliw::nest=2.* |
+| A nested-bundle separator of a level with no declaration (`!!&(2)` without `nest=2`, for one; section 4.4) | *'!!&(2)' joins the instructions of a nested bundle of level 2, but the pattern file has no .vliw nest=2.* |
 | The k of `variable[k]` in a template expression or an instruction inside a bundle is outside the bundle's instructions, or `]` is missing (section 4.2) | *'...[k]' in the template is out of range ...* / *'...[k]' is out of range ...* / *'...[': missing ']'.* |
-| A reference without a field type inside a nested bundle does not move to a whole byte of the word (section 4.7) | *the relocation to '...' inside a nested bundle (.vliw::nest=1) must take whole bytes of the bundle word, or a field type ...* |
+| A reference without a field type inside a nested bundle does not move to a whole byte of the word (section 4.7) | *the relocation to '...' inside a nested bundle (.vliw nest=1) must take whole bytes of the bundle word, or a field type ...* |
 | A field type inside a nested bundle goes beyond the instruction, an extra relocation of `.reloc` outside the function's output, or an `anchor` type for an extra relocation of a second or deeper level (section 4.7) | *the field of the relocation to '...' goes beyond the instruction ...* / *the extra relocation of .reloc to '...' ... must fall on the words that the function '...' puts before the bundle word* / *an extra relocation of .reloc with an anchor type cannot be used inside a nested bundle of the second or deeper level ...* |
-| The `nest=` function does not move each bit of a relocated field to exactly one bit of its output, moves a byte of a relocation without a type over output words, or spreads a field over more than 256 bits of its output (section 4.7) | *the function '...' of .vliw::nest=1 must move each bit of a relocated field to one bit of its output ...* / *... must move a relocated byte of the bundle word to one word of its output ...* / *... spreads a relocated field over more than 256 bits of its output.* |
+| The `nest=` function does not move each bit of a relocated field to exactly one bit of its output, moves a byte of a relocation without a type over output words, or spreads a field over more than 256 bits of its output (section 4.7) | *the function '...' of .vliw nest=1 must move each bit of a relocated field to one bit of its output ...* / *... must move a relocated byte of the bundle word to one word of its output ...* / *... spreads a relocated field over more than 256 bits of its output.* |
 | The output (`-b` raw binary, or the contents of the `-o` ELF) exceeds 1 GiB | *output size ... exceeds maximum* (usually a wrong `.org`) |
 
 When a label cannot be defined (the first two rows above), the instruction written
@@ -6856,7 +6855,7 @@ Errors raised by `error_patterns`, selected by the code after `;`:
 A code with no text still raises the error and still prevents the output file
 from being written; only the message is blank. To add or override messages
 from a pattern file, without touching either implementation's source, use
-`.error::n::"Message"` (section 3.14).
+`.error n = "Message"` (section 3.14).
 
 A `.raise n` directive in axx mini language raises an error with an error code n.
 
@@ -6918,9 +6917,9 @@ over a fixed set — when you want it.
 ### A.1 Z80
 
 ```
-.setsym:: BC:: 0x00
-.setsym:: DE:: 0x10
-.setsym:: HL:: 0x20
+.set BC = 0x00
+.set DE = 0x10
+.set HL = 0x20
 LD s,!d:: (s&0xf!=0)||(s>>4)>3;9 :: s|0x01,d&0xff,d>>8
 ```
 
@@ -6932,46 +6931,46 @@ LD s,!d:: (s&0xf!=0)||(s>>4)>3;9 :: s|0x01,d&0xff,d>>8
 A test fixture; the encodings are not the real ones.
 
 ```test.axx
-/* test
-.setsym ::a:: 7
-.setsym ::b:: 1
-.setsym ::%% ::7
-.setsym ::||:: 8
+// test
+.set a = 7
+.set b = 1
+.set %% = 7
+.set || = 8
 LDF A,!Fx :: 0x1,x,*(x,1),*(x,2),*(x,3)
 LDD A,!Dx :: 0x1,@@[8,*(x,%%)]
 LDQ A,!Qx :: 0x1,@@[16,*(x,%%)]
 LDR A,[ [ !x ] ]:: ~~0x3?3:0,x,x>>8
 LD\! A,B::0xcd
 
-/* ARM64
-.setsym ::r1 :: 2
-.setsym ::r2 :: 3
-.setsym ::r3 :: 4
-.setsym ::lsl:: 6
+// ARM64
+.set r1 = 2
+.set r2 = 3
+.set r3 = 4
+.set lsl = 6
 VMOV.F32 S!n,#!Fd::0x80|n,d>>24,d>>16,d>>8,d
 ADD w, x, y z #!d :: 0x88,d
-.check ::q::r1,r2
+.check q = r1,r2
 ADD q, y, !e :: 0x91,q,y,e
-.clrcheck::q
+.clear check q
 
-/* A64FX
-.setsym ::v0 :: 0
-.setsym ::x0 :: 1
+// A64FX
+.set v0 = 0
+.set x0 = 1
 ST1 {x.4S},\[y\] :: 0x01,x,y,0
 
-/* MIPS
-.setsym ::$s5 ::21
-.setsym ::$v0 ::2
-.setsym ::$a0 ::4
+// MIPS
+.set $s5 = 21
+.set $v0 = 2
+.set $a0 = 4
 ADDI x,y,!d :: @@[4,*(e:=(0x20000000|(y<<21)|(x<<16)|d&0xffff),(3-%%))]
 
-/* x86_64
-.setsym ::rax:: 0
-.setsym ::rbx:: 3
-.setsym ::rcx ::1
-.setsym ::rep ::1
-.setsym ::per::2
-.clearsym::per
+// x86_64
+.set rax = 0
+.set rbx = 3
+.set rcx = 1
+.set rep = 1
+.set per = 2
+.clear set per
 
 MMX A,B ::  ,0x12,0x13
 LEAQ r,\[s,t,!d,!e\] :: 0x48,0x8d,0x04,((@d)-1)<<6|t<<3|s,e
@@ -6979,7 +6978,7 @@ LEAQ r, ( s+t*!h\+!i) :: 0x48,0x8d,0x04,((@h)-1)<<6|t<<3|s,i
 [[z]]MOVSB :: ;z?0xf3:0,0xa4
 TEST !a:: a==3?0xc0:4,0x12,0x13
 
-/* ookakko test
+// ookakko test
 LD (IX[[+!d]]),(IX[[+!e]]):: 0xfd,0x04,d,e 
 NOP :: 0x01
 LOAD A,[B] :: 0x43
@@ -7049,7 +7048,7 @@ The line is folded in two here to fit the page. Join the two lines into one,
 dropping the leading blank of the second, or put a `\` at the end of the first
 and write the second without indenting it (line continuation, section 3.1;
 copied as two lines, the second is warned about as a line with no `::`).
-`d` and `n` are register symbols (`.setsym ::x0:: 0` and so on). The encodings of
+`d` and `n` are register symbols (`.set x0 = 0` and so on). The encodings of
 `#0x5555555555555555`, `#0xff`, `#0xf0f0f0f0f0f0f0f0`, `#0x7ffffffffffffffe`
 and the like agree with llvm-mc.
 
@@ -7146,172 +7145,174 @@ The x86_64 pattern file is also maintained separately at
 
 | Pattern file | Size | `::` lines | Source | Notes |
 |---|---|---|---|---|
-| **x86_64.axx** | 4.2 MB | 28,659 | **hello.s**, **bsection.s**, **x86_64_reloc.s**, **x86_64_rex.s**, **x86_64_avx.s**, **x86_64_err.s**, **reloctype.s**, **multistmt_elf.s**, **refrtype.s**, **refrtype_err.s** | x86_64-v3: segment addressing, AVX/AVX2, BMI1/BMI2, x87, EVEX/AVX-512. From AVX on checked against llvm-mc (see the note after the table) |
-| **x86_64m.axx** | 1.0 MB | 6,531 (28,791 expanded) | **hello.s**, **x86_64_reloc.s**, **x86_64_rex.s**, **x86_64_avx.s**, **x86_64_err.s** | x86_64-v3 written with macros. Also used by the Brainfuck demo. Expands to the same set of rows as `x86_64.axx` (identical once duplicate rows are dropped) |
-| **aarch64.axx** | 352 KB | 2,102 (9,431 expanded) | **aarch64.s**, **aarch64_reloc.s**, **aarch64_edge.s**, **aarch64_err.s** | AArch64 (A64): data processing, branches, exception generation, hints, barriers, system registers and SYS aliases, loads and stores, LSE atomics, scalar floating point, Advanced SIMD (vector and scalar) including the LD1-LD4 / ST1-ST4 structure accesses, cryptography, and the scalar extensions (PAuth, MTE, MOPS, FCMA, dot product, BFloat16, matrix multiply, LS64), and the GNU-style relocation modifiers `:lo12:`, `:pg_hi21:`, `:abs_g0:`-`:abs_g3:`, `:prel_g0:`-`:prel_g3:` and `:got:` / `:got_lo12:`, which with `-o` are emitted as relocations for the linker to fill in (`R_AARCH64_ADR_PREL_PG_HI21`, `ADD_ABS_LO12_NC`, the `LDST*_ABS_LO12_NC` family, `MOVW_UABS_G*` / `MOVW_PREL_G*`, `ADR_GOT_PAGE` and `LD64_GOT_LO12_NC`) and which with `-b` axx resolves itself, reading the GOT pair as naming the slot. With `-o` it is an AArch64 object without `-m`; a branch, `adr` or literal `ldr` to a local label of the same section is resolved in place, and the data directives (`.byte` `.hword` `.word` `.quad` `.xword` ...) take ABS / PREL relocations (`aarch64_reloc.s`, checked against llvm-mc 19). Also SVE and SVE2 -- arithmetic, shifts, compares, predicates, element counts, permutes, reductions, the whole load/store family (contiguous, replicating, non-fault, first-fault, gather, scatter, prefetch), the widening and narrowing groups, complex arithmetic and the SVE2 cryptography -- SME: streaming mode, the ZA array, and the integer, floating-point and BFloat16 outer products -- and SME2: the predicate-as-counter registers, the ZT0 lookup table, the multi-vector operations on Z registers, accumulation into the ZA array, and the multi-vector loads and stores in both their consecutive and strided forms |
-| **aarch64_logical.axx** | 9.5 KB | 76 (82 expanded) | **aarch64_logical_mini_demo.s** | The macro-layer version of the same AArch64 logical (immediate) group: the rows are generated with `!def`, and the bitmask immediate is encoded in a `binary_list` expression |
-| **aarch64_logical_mini.axx** | 9.2 KB | 86 | **aarch64_logical_mini_demo.s** | AArch64 logical (immediate): AND/ORR/EOR/ANDS/TST, 32- and 64-bit. Encodes the bitmask immediate with the mini language (section 3.15) |
-| **ppc64.axx** | 2.5 KB | 26 (plus `ppc64_isa.axx`) | **ppc64.s**, **ppc64_reloc2.s** and others | PowerPC64 big-endian (ELFv1): sets the byte order and the ELF description (`.elf` / `.elftype` / `.elfsection`), then includes `ppc64_isa.axx` |
-| **ppc64le.axx** | 2.4 KB | 26 (plus `ppc64_isa.axx`) | **ppc64.s**, **ppc64_reloc2.s** and others | The same for little-endian PowerPC64 (ELFv2) |
-| **ppc64_isa.axx** | 96 KB | 454 (4,776 expanded) | -- | The PowerPC64 instruction set (Power ISA v3.1, POWER10) shared by `ppc64.axx` and `ppc64le.axx`; not passed to axx directly. Fixed point, branches with the extended mnemonics, floating point, decimal floating point, VMX, VSX, quad precision, MMA including the prefixed masked forms, and the prefixed instructions, with a nop inserted before one that would cross a 64-byte boundary. Written with the macro layer and the mini language |
-| **mips.axx** | 919 B | 1 (plus `mips_isa.axx`) | **mips.s**, **mips_ase.s**, **mips_reloc2.s**, **mips_err.s** | MIPS big-endian, o32 (ELF32, REL), up to Release 5: sets the byte order, the ABI and the release, then includes `mips_isa.axx` |
-| **mipsel.axx** | 926 B | 1 (plus `mips_isa.axx`) | **mips.s**, **mips_ase.s**, **mips_reloc2.s** | The same for little-endian, o32 |
-| **mips64.axx** | 928 B | 1 (plus `mips_isa.axx`) | **mips.s**, **mips_ase.s**, **mips64_reloc2.s** | MIPS64 big-endian, n64 (ELF64, RELA) |
-| **mips64el.axx** | 935 B | 1 (plus `mips_isa.axx`) | **mips.s**, **mips_ase.s**, **mips64_reloc2.s** | The same for little-endian, n64 |
-| **mipsr6.axx** | 931 B | 1 (plus `mips_isa.axx`) | **mipsr6.s** | MIPS32 Release 6, big-endian, o32 |
-| **mipsr6el.axx** | 938 B | 1 (plus `mips_isa.axx`) | **mipsr6.s** | The same for little-endian, o32 |
-| **mips64r6.axx** | 938 B | 1 (plus `mips_isa.axx`) | **mipsr6.s** | MIPS64 Release 6, big-endian, n64 |
-| **mips64r6el.axx** | 945 B | 1 (plus `mips_isa.axx`) | **mipsr6.s** | The same for little-endian, n64 |
-| **mips_isa.axx** | 79 KB | 134 (about 5,000 expanded, about 3,570 under Release 6) | -- | The MIPS instruction set shared by the eight files above; not passed to axx directly. MIPS I to MIPS64 Release 6: the whole integer set (with the Release 2 bit-field and byte-swap instructions), the privileged instructions (COP0, TLB), the FPU (the S, D, W, L and PS formats, the sixteen `c.cond` compares, COP1X), COP2, the coprocessor 3 forms of MIPS I, the GNU pseudo-instructions that need no `$at` (`li`, `dli`, `la`, `dla`, `move`, `b` ...) and the relocation modifiers (`%hi`, `%lo`, `%higher`, `%highest`, `%gp_rel`, the `%got` and `%call16` families, the TLS ones, `%pcrel_hi` / `%pcrel_lo`). The extensions DSP (Release 1 and 2, Release 3 under R6), MSA, MT, VZ, EVA, MIPS-3D, SmartMIPS, MCU, XPA, CRC and GINV. When the front file sets `R6()` to 1, the instructions Release 6 removes (branch likely, multiply and divide on HI / LO, the `lwl` family, the `movz` family, the FP condition codes, PS, COP1X ...) are left out, `clz`, `ll` / `sc`, `cache` / `pref`, the `lwc2` family, `jr` ... take their Release 6 encodings, and the new instructions are added (the compact branches, the `aui` family, the PC-relative `lwpc` / `auipc` family, the three-register multiply and divide, `cmp.cond.fmt`, `maddf` and the other FPU ones). The syntax is that of GNU as under `.set noreorder` / `.set noat`. No microMIPS / MIPS16e (the compressed encodings), MDMX or vendor extensions. Under `-o`, o32 is REL (the addend written back into the field) and n64 is RELA (three types per `r_info`), with the PC-relative relocations of Release 6 (`R_MIPS_PC21_S2`, `PC26_S2`, `PC19_S2`, `PC18_S3`, `PCHI16`, `PCLO16`). Written with the macro layer and the mini language |
-| **sparc.axx** | 55 KB | 217 (7,982 expanded) | **sparc.s**, **sparc_reloc.s**, **sparc_reloc2.s**, **bf_sparc.s**, **sparc_err.s** | SPARC V7 / V8 / V9 and VIS 1-3: the integer set, the shifts and `sethi`; Bicc / BPcc / FBfcc / FBPfcc / BPr and the V8 CBccc (with `,a` and `,pt` / `,pn`), `call`, `jmpl`, `return` and Tcc; movcc / movr / fmovcc / fmovr; every integer and floating point load and store (the alternate space forms with an ASI number, a `#ASI_*` name or `%asi`, `casa` / `casxa`, `prefetch`); every FPop1 / FPop2 (s, d, q, the conversions, `fcmp`, the UltraSPARC Architecture 2007 `fnadd` family) and the fused multiply-add (`fmadd` ...); `rd` / `wr`, `rdpr` / `wrpr`, the V8 `%psr` family and the UA2005 `rdhpr` / `wrhpr`; `membar` (with the `#StoreLoad` ... names); the V8 coprocessor; the LEON `umac` / `smac` / `pwr`; the synthetic instructions (`cmp`, `mov`, `set` / `setuw` / `setsw` / `setx`, the `clr` family, the `inc` family ...); the operand modifiers (`%hi`, `%lo`, `%hh`, `%hm`, `%h44`, `%m44`, `%l44`, `%hix`, `%lox`, `%pc22`, `%pc10`, the GOT and TLS ones). `-o` writes ELF64 SPARCV9 (RELA). Checked byte-for-byte against llvm-mc 19, and the rows llvm-mc does not have against the encodings of the manuals. Written with the macro layer and the mini language |
-| **6809.axx** | 138 KB | 1,950 | **6809.s**, **6809_edge.s**, **6809_err.s** | Motorola 6809 |
-| **68000.axx** | 59 KB | 456 | **68000.s**, **68000_reloc.s**, **68000_err.s** | Motorola 68000. `-o` writes ELF32 M68K (RELA) without `-m`. An `.extern` with no type is `R_68K_32`; 16 / 8 bit PC relative references within the section are resolved by axx |
+| **x86_64.axx** | 4.2 MB | 23,389 | **hello.s**, **bsection.s**, **x86_64_reloc.s**, **x86_64_rex.s**, **x86_64_avx.s**, **x86_64_err.s**, **reloctype.s**, **multistmt_elf.s**, **refrtype.s**, **refrtype_err.s** | x86_64-v3: segment addressing, AVX/AVX2, BMI1/BMI2, x87, EVEX/AVX-512. From AVX on checked against llvm-mc (see the note after the table) |
+| **x86_64m.axx** | 1.0 MB | 5,357 (23,389 expanded) | **hello.s**, **x86_64_reloc.s**, **x86_64_rex.s**, **x86_64_avx.s**, **x86_64_err.s** | x86_64-v3 written with macros. Also used by the Brainfuck demo. Expands to the same set of rows as `x86_64.axx` (identical once duplicate rows are dropped) |
+| **aarch64.axx** | 352 KB | 1,789 (8,497 expanded) | **aarch64.s**, **aarch64_reloc.s**, **aarch64_edge.s**, **aarch64_err.s** | AArch64 (A64): data processing, branches, exception generation, hints, barriers, system registers and SYS aliases, loads and stores, LSE atomics, scalar floating point, Advanced SIMD (vector and scalar) including the LD1-LD4 / ST1-ST4 structure accesses, cryptography, and the scalar extensions (PAuth, MTE, MOPS, FCMA, dot product, BFloat16, matrix multiply, LS64), and the GNU-style relocation modifiers `:lo12:`, `:pg_hi21:`, `:abs_g0:`-`:abs_g3:`, `:prel_g0:`-`:prel_g3:` and `:got:` / `:got_lo12:`, which with `-o` are emitted as relocations for the linker to fill in (`R_AARCH64_ADR_PREL_PG_HI21`, `ADD_ABS_LO12_NC`, the `LDST*_ABS_LO12_NC` family, `MOVW_UABS_G*` / `MOVW_PREL_G*`, `ADR_GOT_PAGE` and `LD64_GOT_LO12_NC`) and which with `-b` axx resolves itself, reading the GOT pair as naming the slot. With `-o` it is an AArch64 object without `-m`; a branch, `adr` or literal `ldr` to a local label of the same section is resolved in place, and the data directives (`.byte` `.hword` `.word` `.quad` `.xword` ...) take ABS / PREL relocations (`aarch64_reloc.s`, checked against llvm-mc 19). Also SVE and SVE2 -- arithmetic, shifts, compares, predicates, element counts, permutes, reductions, the whole load/store family (contiguous, replicating, non-fault, first-fault, gather, scatter, prefetch), the widening and narrowing groups, complex arithmetic and the SVE2 cryptography -- SME: streaming mode, the ZA array, and the integer, floating-point and BFloat16 outer products -- and SME2: the predicate-as-counter registers, the ZT0 lookup table, the multi-vector operations on Z registers, accumulation into the ZA array, and the multi-vector loads and stores in both their consecutive and strided forms |
+| **aarch64_logical.axx** | 9.3 KB | 4 (10 expanded) | **aarch64_logical_mini_demo.s** | The macro-layer version of the same AArch64 logical (immediate) group: the rows are generated with `!def`, and the bitmask immediate is encoded in a `binary_list` expression |
+| **aarch64_logical_mini.axx** | 9.0 KB | 10 | **aarch64_logical_mini_demo.s** | AArch64 logical (immediate): AND/ORR/EOR/ANDS/TST, 32- and 64-bit. Encodes the bitmask immediate with the mini language (section 3.15) |
+| **ppc64.axx** | 2.6 KB | 0 (plus `ppc64_isa.axx`) | **ppc64.s**, **ppc64_reloc2.s** and others | PowerPC64 big-endian (ELFv1): sets the byte order and the ELF description (`.elf` / `.elftype` / `.elfsection`), then includes `ppc64_isa.axx` |
+| **ppc64le.axx** | 2.5 KB | 0 (plus `ppc64_isa.axx`) | **ppc64.s**, **ppc64_reloc2.s** and others | The same for little-endian PowerPC64 (ELFv2) |
+| **ppc64_isa.axx** | 96 KB | 256 (2,747 expanded) | -- | The PowerPC64 instruction set (Power ISA v3.1, POWER10) shared by `ppc64.axx` and `ppc64le.axx`; not passed to axx directly. Fixed point, branches with the extended mnemonics, floating point, decimal floating point, VMX, VSX, quad precision, MMA including the prefixed masked forms, and the prefixed instructions, with a nop inserted before one that would cross a 64-byte boundary. Written with the macro layer and the mini language |
+| **mips.axx** | 917 B | 0 (plus `mips_isa.axx`) | **mips.s**, **mips_ase.s**, **mips_reloc2.s**, **mips_err.s** | MIPS big-endian, o32 (ELF32, REL), up to Release 5: sets the byte order, the ABI and the release, then includes `mips_isa.axx` |
+| **mipsel.axx** | 925 B | 0 (plus `mips_isa.axx`) | **mips.s**, **mips_ase.s**, **mips_reloc2.s** | The same for little-endian, o32 |
+| **mips64.axx** | 926 B | 0 (plus `mips_isa.axx`) | **mips.s**, **mips_ase.s**, **mips64_reloc2.s** | MIPS64 big-endian, n64 (ELF64, RELA) |
+| **mips64el.axx** | 934 B | 0 (plus `mips_isa.axx`) | **mips.s**, **mips_ase.s**, **mips64_reloc2.s** | The same for little-endian, n64 |
+| **mipsr6.axx** | 929 B | 0 (plus `mips_isa.axx`) | **mipsr6.s** | MIPS32 Release 6, big-endian, o32 |
+| **mipsr6el.axx** | 937 B | 0 (plus `mips_isa.axx`) | **mipsr6.s** | The same for little-endian, o32 |
+| **mips64r6.axx** | 936 B | 0 (plus `mips_isa.axx`) | **mipsr6.s** | MIPS64 Release 6, big-endian, n64 |
+| **mips64r6el.axx** | 944 B | 0 (plus `mips_isa.axx`) | **mipsr6.s** | The same for little-endian, n64 |
+| **mips_isa.axx** | 79 KB | 25 (about 2,560 expanded, about 1,970 under Release 6) | -- | The MIPS instruction set shared by the eight files above; not passed to axx directly. MIPS I to MIPS64 Release 6: the whole integer set (with the Release 2 bit-field and byte-swap instructions), the privileged instructions (COP0, TLB), the FPU (the S, D, W, L and PS formats, the sixteen `c.cond` compares, COP1X), COP2, the coprocessor 3 forms of MIPS I, the GNU pseudo-instructions that need no `$at` (`li`, `dli`, `la`, `dla`, `move`, `b` ...) and the relocation modifiers (`%hi`, `%lo`, `%higher`, `%highest`, `%gp_rel`, the `%got` and `%call16` families, the TLS ones, `%pcrel_hi` / `%pcrel_lo`). The extensions DSP (Release 1 and 2, Release 3 under R6), MSA, MT, VZ, EVA, MIPS-3D, SmartMIPS, MCU, XPA, CRC and GINV. When the front file sets `R6()` to 1, the instructions Release 6 removes (branch likely, multiply and divide on HI / LO, the `lwl` family, the `movz` family, the FP condition codes, PS, COP1X ...) are left out, `clz`, `ll` / `sc`, `cache` / `pref`, the `lwc2` family, `jr` ... take their Release 6 encodings, and the new instructions are added (the compact branches, the `aui` family, the PC-relative `lwpc` / `auipc` family, the three-register multiply and divide, `cmp.cond.fmt`, `maddf` and the other FPU ones). The syntax is that of GNU as under `.set noreorder` / `.set noat`. No microMIPS / MIPS16e (the compressed encodings), MDMX or vendor extensions. Under `-o`, o32 is REL (the addend written back into the field) and n64 is RELA (three types per `r_info`), with the PC-relative relocations of Release 6 (`R_MIPS_PC21_S2`, `PC26_S2`, `PC19_S2`, `PC18_S3`, `PCHI16`, `PCLO16`). Written with the macro layer and the mini language |
+| **sparc.axx** | 55 KB | 34 (3,336 expanded) | **sparc.s**, **sparc_reloc.s**, **sparc_reloc2.s**, **bf_sparc.s**, **sparc_err.s** | SPARC V7 / V8 / V9 and VIS 1-3: the integer set, the shifts and `sethi`; Bicc / BPcc / FBfcc / FBPfcc / BPr and the V8 CBccc (with `,a` and `,pt` / `,pn`), `call`, `jmpl`, `return` and Tcc; movcc / movr / fmovcc / fmovr; every integer and floating point load and store (the alternate space forms with an ASI number, a `#ASI_*` name or `%asi`, `casa` / `casxa`, `prefetch`); every FPop1 / FPop2 (s, d, q, the conversions, `fcmp`, the UltraSPARC Architecture 2007 `fnadd` family) and the fused multiply-add (`fmadd` ...); `rd` / `wr`, `rdpr` / `wrpr`, the V8 `%psr` family and the UA2005 `rdhpr` / `wrhpr`; `membar` (with the `#StoreLoad` ... names); the V8 coprocessor; the LEON `umac` / `smac` / `pwr`; the synthetic instructions (`cmp`, `mov`, `set` / `setuw` / `setsw` / `setx`, the `clr` family, the `inc` family ...); the operand modifiers (`%hi`, `%lo`, `%hh`, `%hm`, `%h44`, `%m44`, `%l44`, `%hix`, `%lox`, `%pc22`, `%pc10`, the GOT and TLS ones). `-o` writes ELF64 SPARCV9 (RELA). Checked byte-for-byte against llvm-mc 19, and the rows llvm-mc does not have against the encodings of the manuals. Written with the macro layer and the mini language |
+| **6809.axx** | 138 KB | 1,881 | **6809.s**, **6809_edge.s**, **6809_err.s** | Motorola 6809 |
+| **68000.axx** | 59 KB | 391 | **68000.s**, **68000_reloc.s**, **68000_err.s** | Motorola 68000. `-o` writes ELF32 M68K (RELA) without `-m`. An `.extern` with no type is `R_68K_32`; 16 / 8 bit PC relative references within the section are resolved by axx |
 | **6800.axx** | 20 KB | 271 | **6800.s**, **6800_edge.s**, **6800_err.s** | Motorola 6800 |
 | **6502.axx** | 15 KB | 202 | **6502.s**, **6502_edge.s**, **6502_err.s** | MOS 6502 |
-| **z80.axx** | 8.8 KB | 283 | **z80.s**, **z80_err.s**, **import_test.s**, **import_test_err.s**, **listinc.s**, **labelc_err.s**, **dirjunk_err.s**, **multistmt.s**, **multistmt_err.s**, **charhex.s**, **bigexport.s**, **bigorg_err.s** | Zilog Z80 |
+| **z80.axx** | 8.7 KB | 239 | **z80.s**, **z80_err.s**, **import_test.s**, **import_test_err.s**, **listinc.s**, **labelc_err.s**, **dirjunk_err.s**, **multistmt.s**, **multistmt_err.s**, **charhex.s**, **bigexport.s**, **bigorg_err.s** | Zilog Z80 |
 | **8051.axx** | 9.1 KB | 111 | **8051.s**, **8051_err.s** | Intel 8051 |
-| **8080.axx** | 6.4 KB | 113 | **8080.s**, **8080_err.s** | Intel 8080 |
-| **8048.axx** | 6.5 KB | 96 | **8048.s**, **8048_edge.s**, **8048_err.s** | Intel 8048 |
+| **8080.axx** | 6.3 KB | 91 | **8080.s**, **8080_err.s** | Intel 8080 |
+| **8048.axx** | 6.5 KB | 95 | **8048.s**, **8048_edge.s**, **8048_err.s** | Intel 8048 |
 | **4004.axx** | 5.6 KB | 53 | **4004.s**, **4004_edge.s**, **4004_err.s** | Intel 4004 |
-| **test.axx** | 1.1 KB | 40 | **test.s** | Fragments of several ISAs; test only |
-| **8080toz80.axx** | 5.7 KB | 117 | **hello8080.s** | Intel 8080 to Zilog Z80 source translator; `.textmode`, `!L` and `{{.exp()}}` (3.18) at work |
-| **textmode.axx** | 2.0 KB | 13 | **textmode.s**, **multistmt_text.s** | `.textmode`, `!L`, `{{.exp()}}` and `;` comments (3.18); test only |
-| **callstr.axx** | 2.0 KB | 12 | **callstr.s** | A string returned by `.call` comes out as text in `.textmode`, and `-V` writes the same bytes as `-b`, `.emit` included (3.18); test only |
-| **expcap.axx** | 2.8 KB | 36 | **expcap.s** | `{{.exp()}}` emits the text of every kind of capture (3.18); test only |
-| **exprmiss.axx** | 1.1 KB | 8 | **exprmiss.s** | A line with no expression or factor where one belongs (empty, `1+`, `-`, `~`, `()`) matches none of `!`, `!!`, `!L` and `!F`/`!D`/`!Q`, and is let through by `.passthru` (3.3); test only |
-| **arrindex.axx** | 860 B | 14 | **arrindex.s** | Array symbols: bare names as items, a name as a subscript, `.index` (3.6.1); test only |
-| **passthru.axx** | 686 B | 6 | **passthru.s** | `.passthru` and `.eol` (3.16 / 3.17); test only |
-| **datadir.axx** | 1.0 KB | 3 | **datadir.s**, **datadir_err.s** | `.db` / `.dw` / `.dd` / `.dq` / `.do` / `.dy` / `.dz` (5.3); 8-bit, little, with `.eol`; test only |
-| **datadirbe.axx** | 613 B | 3 | **datadir.s** | the same source with 8-bit words, big-endian; test only |
-| **datadirw.axx** | 764 B | 3 | **datadir.s** | the same source with 16-bit words; test only |
-| **as.axx** | 1.8 KB | 46 | **as.s** | `.as` copies `.check` / `.enum` / `.reloc` where the line stands (3.7.12); test only |
-| **as_unord.axx** | 991 B | 14 | **as_unord.s** | `.as` in an `.unordered` file: copying in dependency order and the per-variable `.map` table (3.7.12); test only |
-| **as_err.axx** | 561 B | 7 | **as_err.s** | the errors of `.as` (3.7.12); test only |
-| **as_uerr.axx** | 757 B | 13 | **as_err.s** | duplicate definitions and cycles of `.as` in an `.unordered` file (3.7.12); test only |
-| **unordered.axx** | 1.7 KB | 28 | **unordered.s** | `.unordered` and per-variable `.map` (3.19): the Z80 `C` as a register and as carry; test only |
-| **symcap.axx** | 1.1 KB | 12 | **symcap.s** | the `!Y<set>[<var>]` symbol capture (3.6.3); test only |
-| **echo.axx** | 1.2 KB | 8 | **echo.s** | `.echo` on a body line (3.14.1); test only |
-| **ministr.axx** | 6.4 KB | 27 | **ministr.s** | Strings, arrays of strings and `.for ... in <array>` in the mini language (3.15); test only |
-| **islinked.axx** | 0.5 KB | 11 | **islinked.s** | The `.call` argument `.islinked(variable)` of the mini language (3.15), compared in the `-o` ELF and the `-b` image; test only |
-| **regress.axx** | 5.2 KB | 23 | **regress.s**, **regresserr.s**, **regresscr.s** (and **regresself.s** with `z80.axx`) | Regression test for the disagreements between Paxx and Caxx found by differential fuzzing and fixed (nested `?:`, long numeric literals, pow() special cases, the macro layer's `int()`, `hex()` and format specs, the diagnostics after an error, an `.equ` of a label at the end of a section, the value of an `.equ` that contains an undefined label, the rules for white space and character constants, the byte strings of the macro layer, CR line ends, the listing of bytes that are not UTF-8, a `.org` that moves backwards under `-o`, the integer evaluation of `error_patterns`, the size of a `**` result, case folding of non-ASCII letters, text after an expression and missing operands); test only |
-| **textesc.axx** | 462 B | 3 | **textesc.s** | The escapes of a text template (`\n` `\t` `\r` `\\` `\"` and any other character itself) and the warning for an unclosed string (section 3.5); test only |
-| **refrtype.axx** | 528 B | 7 | **refrtypep.s** | Per-reference relocation types `name@type` and how they are told from a pattern's `@` (5.6.2); includes `x86_64.axx` and adds patterns with `@` right after an expression variable; test only |
-| **regress2.axx** | 1.0 KB | 10 | **regress2_err.s** | Disagreements found by fuzzing the pattern files: `.call.call`, a pattern that ends in `\`, a negative mini-language global read in an expression, a `.setsym` union with an undefined set; test only |
-| **vliwnop_err.axx** | 435 B | 3 | **vliwlongn.s** | An error in the `.vliw` NOP expression is reported (section 4.1); test only |
-| **minithen_err.axx** | 340 B | 7 | **minidiag_err.s** | The diagnostic of an `.if` that does not end with `.then` quotes the word (section 3.15); test only |
-| **epicidx_err.axx** | 495 B | 6 | **vliwunord.s** | `.epic` index codes are compared as 32-bit signed integers; `1<<64` matches no index code (section 4.2); test only |
-| **elfattr.axx** | 2.2 KB | 28 | **elfpair.s** | ELF declarations with several attributes on a line (section 3.7.7): the description of `elfpair.axx`, which writes one item to a line, giving the same `.o`; includes `riscv64.axx`; test only |
-| **elfattr_err.axx** | 609 B | 12 | **elfattr_err.s** | Unknown or misplaced attributes and bad values in the ELF declarations (section 3.7.7); test only |
-| **elfold_err.axx** | 916 B | 33 | **elfattr_err.s** | Unknown ELF directives (the former names) and left-over fields that are not attributes (section 3.7.7); test only |
-| **elftnum_err.axx** | 743 B | 12 | **elfattr_err.s** | Spellings of a type number (numbers out of range, spellings that are not numbers) and `.elftype` rows with the same error (section 3.7.7); test only |
-| **elfextra.axx** | 481 B | 8 | -- | Two or more companion relocations on one type (section 3.7.7), seen with `--elfdesc`; test only |
-| **elfdecl_err.axx** | 612 B | 9 | **elfdecl_err.s** | Text after the expression or a missing operand in a number field of an ELF declaration, and an undefined name there (section 3.7.7); test only |
-| **subval_err.axx** | 402 B | 8 | **subval_err.s** | Text after an element or a missing operand in a `.sub` value list (section 3.7.2); test only |
-| **minichar_err.axx**, **miniif_err.axx** | 313 B, 322 B | 4, 4 | **minidiag_err.s** | The mini language quotes an unreadable character or a word that cannot be used in an expression as Python's `repr()` does (section 3.15); test only |
-| **elftype.axx** | 1.5 KB | 20 | **elftype.s** | type names defined with `.elftype`, written in `.reloc` / `.extern` / `.global` (3.7.6); test only |
-| **elfgen.axx** | 2.7 KB | 33 | **elfgen.s** | the ELF description of a machine outside the built-in table (EM_MSP430) (3.7.7); test only |
-| **elfprio.axx** | 1.7 KB | 22 | **elfprio.s** | the relocation type priority: default < pattern file < source file (3.7.8); test only |
-| **elfsec.axx** | 1.4 KB | 8 | **elfsec.s** | section attributes and `sh_addralign` declared with `.elfsection` (3.7.7); test only |
-| **elfpair.axx** | 4.7 KB | 38 (+ `riscv64.axx`) | **elfpair.s** | paired and companion relocations (`extra=`, `diff=`, with expressions of several labels and typed differences), a section group (`.elfgroup`), `sh_link` (`link=`) and CFI on a relaxing machine, on RISC-V. The relocations, the group and the section headers match llvm-mc (3.7.10, 3.7.11); test only |
-| **elfcfi.axx** | 1.9 KB | 29 | **elfcfi.s**, **cfiptr.s** | call frame information (`.cfi_*` to `.eh_frame`; `.elfcfi`, `.elfcfi::init`, `.elfcfi::reg`) on x86-64. The `.eh_frame` rows match llvm-mc (3.7.11); test only |
-| **elfmips.axx** | 3.1 KB | 31 | **elfmips.s** | a REL write-back function (`encode=`, `R_MIPS_HI16`) on MIPS32. The words, relocations and linked `.text` match llvm-mc / ld.lld (3.7.10); test only |
-| **elfmips64.axx** | 2.5 KB | 28 | **elfmips64.s** | a function that lays out `r_info` (`.elf::rinfo=`), MIPS64 n64 (3.7.10); test only |
-| **elfword.axx** | 1.6 KB | 24 | **elfword.s** | the unit of addends and symbol values (`.elf::unit=word`) on a toy machine with 16-bit words (3.7.10); test only |
-| **elfrel.axx** | 4.1 KB | 41 | **elfrel.s** | ARM (EM_ARM) described with `.elf::builtin=0`, without the built-in table, and the REL instruction-field types (`mask=` with `shift=` and `bias=`; 3.7.7, 3.7.9). The instruction words and relocations match llvm-mc; test only |
-| **elfsym.axx** | 2.8 KB | 22 | **elfsym.s** | the ELF symbol attributes written from the source (`.type`, `.size`, `.weak`, `.hidden`, `.protected`, `.internal`, `.other`, `.comm`; 5.6.1), together with a field width that is not a power of two (`data3=`) and a section element size (`entsize=` of `.elfsection`; 3.7.7). The machine is EM_MN10300, which is not in the built-in table; test only |
-| **riscv64.axx** | 12 KB | 112 | **riscv64.s**, **riscv64_reloc2.s** | RV64I, the base integer instruction set (U/I/S/B/J/R formats, loads and stores, branches, jumps, `call`, `li`/`mv`/`j`/`ret`/`nop`, `ecall`/`ebreak`). No C, M, A or F/D extension, no CSR instructions, no fence group. It is also the worked example of declaring what axx has no built-in numbers for: the built-in EM_RISCV table holds only the data types, so `CALL_PLT`, `BRANCH`, `JAL`, `HI20`, `LO12_I`/`_S` and the `PCREL` pair come from `.elftype` lines with `mask=` and `.reloc` (3.7.5-3.7.7). It links with `ld -m elf64lriscv` and runs |
-| **riscv64full.axx** | 77 KB | 242 (3,585 expanded) | **riscv64full.s**, **riscv64full_reloc.s**, **riscv64full_reloc2.s**, **riscv64full_edge.s**, **riscv64full_err.s** | RISC-V RV64 in full: I, M, A (with Zabha, Zacas, Zawrs), F, D, Q, Zfh, Zfa, C (Zca, Zcd, Zcb, Zcmp, Zcmt, Zcmop), Zba / Zbb / Zbc / Zbs, Zbkb / Zbkc / Zbkx, Zknd / Zkne / Zknh / Zksed / Zksh, Zicond, Zicbom / Zicboz / Zicbop, Zihintntl, Zimop, Zicfiss / Zicfilp, Zicsr with the CSR names, the privileged and H instructions, and V 1.0 with Zvbb, Zvbc, Zvkg, Zvkned, Zvknh, Zvksed, Zvksh and the bf16 parts; the GNU pseudo-instructions (`li` of any 64-bit constant, `call`, `tail`, `la`, the global loads and stores ...); optional rounding modes and `v0.t` masks. A superset of `riscv64.axx` that declares the RISC-V psABI relocations the instructions carry. Checked against llvm-mc 18 byte for byte, its `-o` relocations and linked images against LLVM's; the part of the ISA that LLVM 18 does not have (Q, Zabha, `vwsll`, `mnret`, `c.ntl.*`, `c.sspush`) is from the specifications. `riscv64full.s` exercises the rows; `riscv64full_reloc.s` and `riscv64full_reloc2.s` (`la` / `lla` and the global loads and stores, PC-relative data and label differences, checked against llvm-mc 19) are for `-o` |
-| **endsub.axx** | 1.2 KB | 20 | **endsub.s** | closing a `.sub` block with `.endsub` (3.7.2); test only |
-| **intel2att.axx** | 12 KB | 60 (3,437 expanded) | **intel2att.s** | x86-64 Intel to AT&T source translator; `.textmode`, `!Y`, `!L` and macro-layer pattern generation (3.18). The translated text assembles with GNU as |
-| **a64tox64_axx.axx** | 32 KB | 152 (1,903 expanded) | **bf_aarch64.s** | AArch64 to x86_64 source translator whose output `x86_64.axx` assembles; uses the runtimes `a64rt_axx.s` (Linux) and `a64rt_axx_freebsd.s` (FreeBSD) and the declaration file `a64ext.s` (3.18) |
-| **structx64.axx** | 7.6 KB | 29 (83 expanded) | **sample.sx**, **structx64.sx**, **structx64_err.sx** | x86_64 structured assembly (`IF`, `WHILE`, `REPEAT`, `BREAK`, `CONTINUE`) to imperative assembly translator whose output `x86_64.axx` assembles; keeps the block stack in mini-language globals and writes multi-line strings returned by `.call` (3.18). `structx64.sx` lays out every construct, the 10 operators, the operand forms and nesting; `test1` compares the translated text of `-V` and the `-b` image `x86_64.axx` assembles from it. `structx64_err.sx` holds the diagnostics of mismatched blocks (codes 90 to 94) |
-| **epicsketch.axx** | 562 B | 16 | **vliw.s**, **vliwcont.s**, **vliwint.s** | Sketch of an Itanium-style EPIC (`.epic` indexes and templates); test only (formerly `itanium.axx`) |
-| **hexagon.axx** | 525 KB | 6,605 | **hexagon.s**, **hexagon_reloc.s**, **hexagon_err.s**, **hexagon_dup.s**, **hexagon_dup_err.s** | Qualcomm Hexagon V5 to V73 scalar instructions (not HVX): 1,688 instructions, 147 aliases and 21 pseudo instructions, packets with `!!`, parse bits, constant extenders, new-value operands, `:endloop` and explicit duplexes `!!&` through `nest=` with their constant extenders (section 4.9). `-o` gives ELF32 (RELA, `R_HEX_*`). Generated from the LLVM 19 instruction tables, every row checked against llvm-mc 19, linked with ld.lld 19 |
-| **c6000.axx** | 1,397 KB | 6,041 | **c6000.s**, **c6000_reloc.s**, **c6000_op.s**, **c6000_err.s**, **c6000_compact.s**, **c6000_compact_err.s** | TI TMS320C6000 (C674x: the 32-bit instructions of the C62x, C64x, C64x+, C67x and C67x+, and the compact 16-bit instructions of the C64x+): 415 entries and 235 mnemonics, execute packets with `!!`, the p bit, predicates, PREFER ranks, the SPLOOP ii and SPMASK, gas's operators such as `$GOT`, the check for a functional unit used twice, and the header-based fetch packets of `.compact` (section 4.10). `-o` gives ELF32 (RELA, `R_C6000_*`). Generated from the binutils 2.43.1 instruction table, every line checked against tic6x-elf-as 2.43.1, linked with tic6x-elf-ld |
-| **itanium.axx** | 1,056 KB | 8,753 | **itanium.s**, **itanium_reloc.s**, **itanium_err.s** | All the Intel Itanium (IA-64) instructions. `first=low` in `.vliw` puts slot 0 at the bottom, and `.epic` index sets with stops inside a bundle choose the template (30 lines). Predicates `(p6)`, `in`/`loc`/`out` (the sizes of `alloc` kept in mini-language globals), gas operators such as `@gprel`, `data1`-`data8` (section 4.11). `-o` is ELF64 (RELA, `R_IA64_*`), positioned at the bundle's address plus the slot number. Generated from the binutils 2.43.1 tables, every line checked against ia64-linux-gnu-as 2.43.1, linked with ia64-linux-gnu-ld |
-| **vliw.axx** | 201 B | 10 | **vliw.s**, **vliwcont.s**, **vliwint.s**, **vliw_err.s** | Non-EPIC VLIW; test only |
-| **vliwslot.axx** | 796 B | 10 | **vliwslot.s** | The slot number `!!#` (section 4.5) in a non-EPIC VLIW, with Hexagon-style parse bits and a TI C6000-style p bit; test only |
-| **vliwslote.axx** | 848 B | 14 | **vliwslot.s** | The EPIC version of the `!!#` test; `!!#` is 0 in the template expression; test only |
-| **vliwvar.axx** | 608 B | 8 | **vliwmode.s** | The var mode of `.vliw` (section 4.6): Hexagon-style packets of 1 to 4 words with no padding; test only |
-| **vliwpack.axx** | 824 B | 8 | **vliwmode.s** | The pack mode of `.vliw` and a NOP instruction (section 4.6): C62x-style packing into 256-bit fetch packets; test only |
-| **vliwpackt.axx** | 968 B | 15 | **vliwmode.s** | `vliwpack.axx` with a 32-bit template after the instructions and a `.epic` list of numbers (section 4.6); test only |
-| **vliwpos.axx** | 771 B | 11 | **vliwpos.s** | The position after reordering, `!!@` (section 4.5): a bundle assembled again when its sequence changes, a list of numbers, a line with no order; test only |
-| **vliwsub2.axx** | 1.4 KB | 26 | **vliwsub2.s**, **vliwsub2_err.s** | Two-level nested bundles (`!!&(2)` and `nest=2`, section 4.4), `!!@` inside a nested bundle, a field-type relocation through two levels (section 4.7), and their errors; test only |
-| **vliwsubx.axx** | 1.5 KB | 48 | **vliwsubx.s**, **vliwsubx_err.s** | Extra relocations of `.reloc` (`type@k`) inside a nested bundle, on the words a function puts before the word (section 4.7), and their errors; test only |
-| **vliwsubw.axx** | 2.0 KB | 43 | **vliwsubw.s** | `-o` fields inside nested bundles: a 128-bit word, `encode=` and `resolve` types, an extra relocation of a second-level nested bundle (section 4.7); test only |
-| **vliwsubwr.axx** | 2.0 KB | 43 | **vliwsubw.s** | The REL version of `vliwsubw.axx` (addends written back into the fields); test only |
-| **vliwsubwq.axx** | 1.4 KB | 39 | **vliwsubw.s** | `vliwsubwr.axx` with `.vliw::reloc=!!@*16 pc=offset`: the addends of fields in a nested word are written back by taking the instruction and each level's word out of the bundle's value (section 4.7); test only |
-| **vliwwidth.axx** | 1.1 KB | 25 | **vliwwidth.s**, **vliwwidth_err.s** | `slots=` slots of different widths (12, 8 and 8 bits), the order, NOPs and `-o` positions (section 4.1), and their errors; test only |
-| **vliwwidthn.axx** | 732 B | 11 | **vliwwidthn.s**, **vliwwidthn_err.s** | A nested bundle with slots of different widths (16 and 4 bits, section 4.4), and its errors; test only |
-| **vliwmany.axx** | 571 B | 7 | **vliwmany.s** | A `slots=` with more than 16 slots (20, section 4.1); test only |
-| **vliwlate.axx** | 753 B | 13 | **vliwsub.s** | `vliwsub.axx` with the VLIW declarations after the ordinary instruction lines (section 4.1); test only |
-| **vliwword.axx** | 1004 B | 21 | **vliwword.s** | Fixed bundles and nested bundles with words that are not 8 bits (`.bits::16`), and an `-o` field (sections 4.1 and 4.4); test only |
-| **vliwwordv.axx** | 444 B | 9 | **vliwwordv.s** | A var bundle with 16-bit words (a template word in front, section 4.6); test only |
-| **vliwwordp.axx** | 406 B | 7 | **vliwwordp.s** | A pack bundle with 16-bit words and a NOP instruction (section 4.6); test only |
-| **vliwwordl.axx** | 565 B | 9 | **vliwwordl.s** | A `slots=` with 12-bit words (section 4.1); test only |
-| **vliwbig.axx** | 529 B | 7 | **vliwbig.s** | A fixed bundle wider than 256 bits (520 bits, section 4.1); test only |
-| **vliwopr.axx** | 887 B | 15 | **vliwopr.s**, **vliwopr_err.s** | `variable[k]` in the expressions of instructions inside a bundle (assembling again for a later instruction, inside a nested bundle; section 4.2), and its errors; test only |
-| **vliwlated.axx** | 861 B | 17 | **vliwsub.s** | Non-constant VLIW declarations (with `.setsym` names) after the ordinary instruction lines (section 4.1); test only |
-| **vliwdeep.axx** | 1.2 KB | 20 | **vliwdeep.s** | Nested bundles of twelve levels (`nest=2` to `nest=12`, section 4.4); test only |
-| **vliwstop.axx** | 791 B | 7 | **vliwstop.s** | A stop in the middle of an 80-instruction bundle (after the 71st, section 4.2); test only |
-| **vliwtplop.axx** | 987 B | 17 | **vliwtplop.s**, **vliwtplop_err.s** | Template expressions that read operands with `variable[k]` (a fixed bundle; values handed over with `;;w:=`, and k in the written order after reordering), and their errors (section 4.2); test only |
-| **vliwtplopn.axx** | 1009 B | 16 | **vliwtplopn.s** | The same in a var bundle (a template before the instructions) and a nested bundle (section 4.2); test only |
-| **vliwvart.axx** | 1.1 KB | 25 | **vliwvart.s** | A 16-bit template before the instructions in the var mode, ordered by index, and the `-o` relocations that move past it (section 4.6); test only |
-| **vliwnop.axx** | 594 B | 9 | **vliwmode.s** | A NOP instruction filling the empty slots of fixed bundles (section 4.6); test only |
-| **vliwmode_err.axx** | 661 B | 14 | **vliwmode_err.s** | Errors of the `.vliw` modes and NOP instructions; test only |
-| **vliwreloc.axx** | 892 B | 19 | **vliwreloc.s** | Relocations inside bundles (section 4.7) in the var mode; test relocation numbers; test only |
-| **vliwrelocp.axx** | 919 B | 20 | **vliwreloc.s** | The same in the pack mode, with a bundle moved past the padding; test only |
-| **vliwrelocf.axx** | 917 B | 19 | **vliwreloc.s** | The same in a fixed bundle whose slots are laid out byte by byte in source order; test only |
-| **vliwrelocx.axx** | 1.1 KB | 23 | **vliwreloc.s** | The same in a little-endian fixed bundle; the position is the bundle's address plus the slot number (section 4.7); test only |
-| **vliwrelocw.axx** | 1.3 KB | 31 | **vliwrelpos.s** | `.vliw::reloc=word`: relocations at the fields' real byte positions in a fixed bundle with a template and a slot order opposite to the byte order (section 4.7); test only |
-| **vliwrelocs.axx** | 1006 B | 30 | **vliwrelpos.s** | `reloc=` with the bundle's address as the position and a function choosing the type from the slot (the Xtensa FLIX way, section 4.7); test only |
-| **vliwrelocl.axx** | 1011 B | 27 | **vliwrelpos.s** | REL in the default layout (the bundle's address plus the slot number), addends written back into the fields inside the slots (section 4.7); test only |
-| **vliwrelocv.axx** | 1004 B | 30 | **vliwrelpos.s** | REL in a var bundle with an expression position, the PC base `offset` and a type function (section 4.7); test only |
-| **vliwrelocerr.axx**, **vliwrelocerr2.axx**, **vliwrelocerr3.axx**, **vliwrelocerr4.axx** | 802 B, 749 B, 645 B, 670 B | 20, 19, 17, 17 | **vliwrelpos_err.s** | `reloc=` errors: a slot not on whole words under `word`, a wrong PC base or function name and an undefined function, a REL field crossing slots; `vliwrelocerr4.axx` is REL in a bundle over 256 bits (now written back, not an error; section 4.7); test only |
-| **vliwslotdir.axx** | 1.0 KB | 29 | **vliwslotdir.s** | Later slots of a bundle and instructions of a nested bundle are matched from the directive state at the start of a line (`.reloc`, `.setsym` and so on, section 4.4); test only |
-| **vliwlevel.axx**, **vliwlevelerr.axx** | 1.1 KB, 269 B | 17, 7 | **vliwlevel.s**, **vliwlevel_err.s** | The count, number and position of each level, `!!!(n)`, `!!#(n)` and `!!@(n)`, and their errors (section 4.5); test only |
-| **vliwlongn.axx**, **vliwlonge.axx** | 385 B, 414 B | 5, 5 | **vliwlongn.s** | A NOP filling 128-bit slots (any length as a number, up to 256 bits as an expression; section 4.1); test only |
-| **vliwlongl.axx** | 817 B | 10 | **vliwlongl.s** | `slots=` masks over 256 bits (section 4.1); test only |
-| **vliwfmt.axx** | 976 B | 21 | **vliwfmt.s** | A format per bundle: `format=` declarations chosen by the number of `.epic` (outer and nested bundles; sections 4.1, 4.2 and 4.4); test only |
-| **vliwfmto.axx** | 1.1 KB | 27 | **vliwfmto.s** | Relocations in per-bundle formats (section 4.7); test only |
-| **vliwfmterr.axx**, **vliwfmterr2.axx**, **vliwfmterr3.axx** | 4.6 KB, 913 B, 349 B | 10, 18, 6 | **vliwfmt_err.s**, **vliwfmt_err2.s** | Errors of formats and long numbers (declarations, an undeclared number, a format that does not fit a nested bundle, a var bundle; section 4.1); test only |
-| **vliwrelbig.axx**, **vliwrelbigl.axx** | 513 B, 1.3 KB | 12, 13 | **vliwrelbig.s** | REL in a 512-bit bundle (the latter with scattered masks over 256 bits; section 4.7); test only |
-| **vliwprobe.axx**, **vliwprober.axx**, **vliwprobeerr.axx**, **vliwprobeerr2.axx** | 1.0 KB, 935 B, 885 B, 862 B | 23, 23, 22, 23 | **vliwprobe.s** | Relocations when the `nest=` function moves the bits of fields (swapped halves, trailing bytes, REL), and the errors (section 4.7); test only |
-| **vliwahead.axx**, **vliwaheadr.axx**, **vliwaheaderr.axx** | 688 B, 542 B, 351 B | 15, 17, 12 | **vliwahead.s**, **vliwaheadr.s**, **vliwahead_err.s** | Look-ahead `#>name` and `#>(k)name` (the next bundle's format in the template, instructions whose length changes, errors; section 3.15); test only |
-| **vliwunord.axx** | 557 B | 11 | **vliwunord.s** | Several `.epic` lines and `format=` declarations in an `.unordered` pattern file (section 3.19); test only |
-| **vliwunorderr.axx** | 403 B | 9 | **vliwunord.s** | Numbered `slots=`s under `.unordered` are compared by value (`1` and `0x1` clash; section 3.19); test only |
-| **vliwjunk.axx**, **vliwjunk2.axx**, **vliwjunk3.axx** | 543 B, 296 B, 475 B | 11, 6, 13 | **vliwjunk.s**, **vliwjunk3.s** | Text left after an expression and missing operands in the fields of VLIW declarations (`slots=` and `.epic`, `.vliw`, `nest=` and `reloc=`; section 4.1); test only |
-| **vliwjunkok.axx** | 589 B | 12 | **vliwjunkok.s** | Blanks in the fields of VLIW declarations (inside and around expressions, empty fields, between `}` and `,` of index sets; section 4.1); test only |
-| **vliwsub2fn_err.axx** | 678 B | 12 | **vliwsub2.s** | `nest=2` naming a function that does not exist: the diagnostic names `nest=2` (section 4.4); test only |
-| **vliwrange_err.axx**, **vliwrange2_err.axx** | 463 B, 325 B | 3, 3 | **vliwrange_err.s** | The number fields of `.vliw` are checked on the whole value (`0xffffffffffffffff` is out of range), and the diagnostic shows the value itself, not its low 64 bits (section 4.1); test only |
-| **vliwlongj_err.axx** | 1.4 KB | 11 | **vliwrelbig.s** | Text after the long masks of a `slots=` is reported promptly (section 4.1); test only |
-| **vliwsubtpl.axx** | 804 B | 14 | **vliwsubtpl.s** | `!!#` and `!!!` (the outer bundle's values) read in the template of a nested bundle, and `!!#(1)`, `!!@(1)` and `!!!(1)` in the template of a level-2 nested bundle (section 4.5); test only |
-| **vliwprobebr.axx** | 975 B | 21 | **vliwprobebr.s** | Adjacent untyped references in a nested bundle whose function swaps the bytes of the word (`-o`; two one-byte fields even in the second slot of the outer bundle, section 4.7); test only |
-| **vliwprobeins.axx** | 1.1 KB | 24 | **vliwprobeins.s** | A field type in a nested bundle whose function inserts a byte into the word (`-o`, RELA; the destination of the field's bits is checked even when the inserted byte happens to equal them, section 4.7); test only |
-| **vliwmaskerr.axx** | 550 B | 10 | **vliwmaskerr.s** | A `slots=` mask beyond the bundle bits of `.vliw` (section 4.1); test only |
-| **vliwlow.axx** | 819 B | 13 | **vliwlow.s** | `first=low` in `.vliw` (slot 0 at the bottom), stops inside a bundle and `!!!!` after a `.epic` index (sections 4.1, 4.2 and 4.4); test only |
-| **vliwgen.axx** | 726 B | 14 | **vliwgen.s**, **vliwgen_err.s** | `.epic` index sets and orders (`sort` and slot numbers), stops inside a bundle, and `slots=` scattered fields (sections 4.1 and 4.2); test only |
-| **vliwdir_err.axx** | 670 B | 15 | **vliwgen_err.s** | Errors in `.epic`, `slots=` and `nest=` declarations; test only |
-| **vliwname.axx** | 750 B | 14 | **vliwgen.s** | Index names of `.epic` (names in names, a name given again) and `.vliw` attributes on separate lines; the bundles of `vliwgen.axx` (sections 4.1 and 4.2); test only |
-| **vliwattr_err.axx** | 797 B | 19 | **vliwattr_err.s** | Unknown and misplaced attributes of `.vliw` and `.epic` (sections 4.1 and 4.2); test only |
-| **vliwval_err.axx** | 732 B | 20 | **vliwattr_err.s** | Bad values of `.vliw` and `.epic` attributes (out of range, not a choice, a required one missing; sections 4.1 and 4.2); test only |
+| **test.axx** | 1011 B | 19 | **test.s** | Fragments of several ISAs; test only |
+| **8080toz80.axx** | 5.7 KB | 91 | **hello8080.s** | Intel 8080 to Zilog Z80 source translator; `.textmode`, `!L` and `{{.exp()}}` (3.18) at work |
+| **textmode.axx** | 2.0 KB | 9 | **textmode.s**, **multistmt_text.s** | `.textmode`, `!L`, `{{.exp()}}` and `;` comments (3.18); test only |
+| **callstr.axx** | 2.0 KB | 10 | **callstr.s** | A string returned by `.call` comes out as text in `.textmode`, and `-V` writes the same bytes as `-b`, `.emit` included (3.18); test only |
+| **expcap.axx** | 2.8 KB | 21 | **expcap.s** | `{{.exp()}}` emits the text of every kind of capture (3.18); test only |
+| **exprmiss.axx** | 1.1 KB | 7 | **exprmiss.s** | A line with no expression or factor where one belongs (empty, `1+`, `-`, `~`, `()`) matches none of `!`, `!!`, `!L` and `!F`/`!D`/`!Q`, and is let through by `.passthru` (3.3); test only |
+| **arrindex.axx** | 841 B | 6 | **arrindex.s** | Array symbols: bare names as items, a name as a subscript, `.index` (3.6.1); test only |
+| **passthru.axx** | 682 B | 3 | **passthru.s** | `.passthru` and `.eol` (3.16 / 3.17); test only |
+| **datadir.axx** | 1.0 KB | 2 | **datadir.s**, **datadir_err.s** | `.db` / `.dw` / `.dd` / `.dq` / `.do` / `.dy` / `.dz` (5.3); 8-bit, little, with `.eol`; test only |
+| **datadirbe.axx** | 611 B | 2 | **datadir.s** | the same source with 8-bit words, big-endian; test only |
+| **datadirw.axx** | 763 B | 2 | **datadir.s** | the same source with 16-bit words; test only |
+| **as.axx** | 1.7 KB | 12 | **as.s** | `.as` copies `.check` / `.enum` / `.reloc` where the line stands (3.7.12); test only |
+| **as_unord.axx** | 970 B | 2 | **as_unord.s** | `.as` in an `.unordered` file: copying in dependency order and the per-variable `.map` table (3.7.12); test only |
+| **as_err.axx** | 560 B | 1 | **as_err.s** | the errors of `.as` (3.7.12); test only |
+| **as_uerr.axx** | 753 B | 1 | **as_err.s** | duplicate definitions and cycles of `.as` in an `.unordered` file (3.7.12); test only |
+| **unordered.axx** | 1.6 KB | 15 | **unordered.s** | `.unordered` and per-variable `.map` (3.19): the Z80 `C` as a register and as carry; test only |
+| **symcap.axx** | 1.1 KB | 5 | **symcap.s** | the `!Y<set>[<var>]` symbol capture (3.6.3); test only |
+| **echo.axx** | 1.1 KB | 5 | **echo.s** | `.echo` on a body line (3.14.1); test only |
+| **ministr.axx** | 6.4 KB | 19 | **ministr.s** | Strings, arrays of strings and `.for ... in <array>` in the mini language (3.15); test only |
+| **islinked.axx** | 559 B | 2 | **islinked.s** | The `.call` argument `.islinked(variable)` of the mini language (3.15), compared in the `-o` ELF and the `-b` image; test only |
+| **regress.axx** | 5.2 KB | 22 | **regress.s**, **regresserr.s**, **regresscr.s** (and **regresself.s** with `z80.axx`) | Regression test for the disagreements between Paxx and Caxx found by differential fuzzing and fixed (nested `?:`, long numeric literals, pow() special cases, the macro layer's `int()`, `hex()` and format specs, the diagnostics after an error, an `.equ` of a label at the end of a section, the value of an `.equ` that contains an undefined label, the rules for white space and character constants, the byte strings of the macro layer, CR line ends, the listing of bytes that are not UTF-8, a `.org` that moves backwards under `-o`, the integer evaluation of `error_patterns`, the size of a `**` result, case folding of non-ASCII letters, text after an expression and missing operands); test only |
+| **textesc.axx** | 461 B | 2 | **textesc.s** | The escapes of a text template (`\n` `\t` `\r` `\\` `\"` and any other character itself) and the warning for an unclosed string (section 3.5); test only |
+| **refrtype.axx** | 528 B | 2 | **refrtypep.s** | Per-reference relocation types `name@type` and how they are told from a pattern's `@` (5.6.2); includes `x86_64.axx` and adds patterns with `@` right after an expression variable; test only |
+| **regress2.axx** | 1014 B | 3 | **regress2_err.s** | Disagreements found by fuzzing the pattern files: `.call.call`, a pattern that ends in `\`, a negative mini-language global read in an expression, a `.set` union with an undefined set; test only |
+| **vliwnop_err.axx** | 432 B | 1 | **vliwlongn.s** | An error in the `.vliw` NOP expression is reported (section 4.1); test only |
+| **minithen_err.axx** | 340 B | 1 | **minidiag_err.s** | The diagnostic of an `.if` that does not end with `.then` quotes the word (section 3.15); test only |
+| **epicidx_err.axx** | 490 B | 1 | **vliwunord.s** | `.epic` index codes are compared as 32-bit signed integers; `1<<64` matches no index code (section 4.2); test only |
+| **elfattr.axx** | 2.2 KB | 2 | **elfpair.s** | ELF declarations with several attributes on a line (section 3.7.7): the description of `elfpair.axx`, which writes one item to a line, giving the same `.o`; includes `riscv64.axx`; test only |
+| **elfattr_err.axx** | 608 B | 1 | **elfattr_err.s** | Unknown or misplaced attributes and bad values in the ELF declarations (section 3.7.7); test only |
+| **elfold_err.axx** | 742 B | 4 | **elfattr_err.s** | Unknown ELF directives (the former names) and left-over fields that are not attributes (section 3.7.7); test only |
+| **elftnum_err.axx** | 733 B | 1 | **elfattr_err.s** | Spellings of a type number (numbers out of range, spellings that are not numbers) and `.elftype` rows with the same error (section 3.7.7); test only |
+| **elfextra.axx** | 488 B | 1 | -- | Two or more companion relocations on one type (section 3.7.7), seen with `--elfdesc`; test only |
+| **elfdecl_err.axx** | 611 B | 1 | **elfdecl_err.s** | Text after the expression or a missing operand in a number field of an ELF declaration, and an undefined name there (section 3.7.7); test only |
+| **subval_err.axx** | 398 B | 5 | **subval_err.s** | Text after an element or a missing operand in a `.sub` value list (section 3.7.2); test only |
+| **minichar_err.axx**, **miniif_err.axx** | 313 B, 322 B | 1, 1 | **minidiag_err.s** | The mini language quotes an unreadable character or a word that cannot be used in an expression as Python's `repr()` does (section 3.15); test only |
+| **elftype.axx** | 1.5 KB | 8 | **elftype.s** | type names defined with `.elftype`, written in `.reloc` / `.extern` / `.global` (3.7.6); test only |
+| **elfgen.axx** | 2.7 KB | 8 | **elfgen.s** | the ELF description of a machine outside the built-in table (EM_MSP430) (3.7.7); test only |
+| **elfprio.axx** | 1.7 KB | 6 | **elfprio.s** | the relocation type priority: default < pattern file < source file (3.7.8); test only |
+| **elfsec.axx** | 1.4 KB | 2 | **elfsec.s** | section attributes and `sh_addralign` declared with `.elfsection` (3.7.7); test only |
+| **elfpair.axx** | 4.7 KB | 2 (+ `riscv64.axx`) | **elfpair.s** | paired and companion relocations (`extra=`, `diff=`, with expressions of several labels and typed differences), a section group (`.elfgroup`), `sh_link` (`link=`) and CFI on a relaxing machine, on RISC-V. The relocations, the group and the section headers match llvm-mc (3.7.10, 3.7.11); test only |
+| **elfcfi.axx** | 1.9 KB | 12 | **elfcfi.s**, **cfiptr.s** | call frame information (`.cfi_*` to `.eh_frame`; `.elfcfi`, `.elfcfi init`, `.elfcfi reg`) on x86-64. The `.eh_frame` rows match llvm-mc (3.7.11); test only |
+| **elfmips.axx** | 3.1 KB | 7 | **elfmips.s** | a REL write-back function (`encode=`, `R_MIPS_HI16`) on MIPS32. The words, relocations and linked `.text` match llvm-mc / ld.lld (3.7.10); test only |
+| **elfmips64.axx** | 2.5 KB | 6 | **elfmips64.s** | a function that lays out `r_info` (`.elf rinfo=`), MIPS64 n64 (3.7.10); test only |
+| **elfword.axx** | 1.6 KB | 4 | **elfword.s** | the unit of addends and symbol values (`.elf unit=word`) on a toy machine with 16-bit words (3.7.10); test only |
+| **elfrel.axx** | 4.1 KB | 6 | **elfrel.s** | ARM (EM_ARM) described with `.elf builtin=0`, without the built-in table, and the REL instruction-field types (`mask=` with `shift=` and `bias=`; 3.7.7, 3.7.9). The instruction words and relocations match llvm-mc; test only |
+| **elfsym.axx** | 2.8 KB | 7 | **elfsym.s** | the ELF symbol attributes written from the source (`.type`, `.size`, `.weak`, `.hidden`, `.protected`, `.internal`, `.other`, `.comm`; 5.6.1), together with a field width that is not a power of two (`data3=`) and a section element size (`entsize=` of `.elfsection`; 3.7.7). The machine is EM_MN10300, which is not in the built-in table; test only |
+| **riscv64.axx** | 12 KB | 57 | **riscv64.s**, **riscv64_reloc2.s** | RV64I, the base integer instruction set (U/I/S/B/J/R formats, loads and stores, branches, jumps, `call`, `li`/`mv`/`j`/`ret`/`nop`, `ecall`/`ebreak`). No C, M, A or F/D extension, no CSR instructions, no fence group. It is also the worked example of declaring what axx has no built-in numbers for: the built-in EM_RISCV table holds only the data types, so `CALL_PLT`, `BRANCH`, `JAL`, `HI20`, `LO12_I`/`_S` and the `PCREL` pair come from `.elftype` lines with `mask=` and `.reloc` (3.7.5-3.7.7). It links with `ld -m elf64lriscv` and runs |
+| **riscv64full.axx** | 77 KB | 100 (3,102 expanded) | **riscv64full.s**, **riscv64full_reloc.s**, **riscv64full_reloc2.s**, **riscv64full_edge.s**, **riscv64full_err.s** | RISC-V RV64 in full: I, M, A (with Zabha, Zacas, Zawrs), F, D, Q, Zfh, Zfa, C (Zca, Zcd, Zcb, Zcmp, Zcmt, Zcmop), Zba / Zbb / Zbc / Zbs, Zbkb / Zbkc / Zbkx, Zknd / Zkne / Zknh / Zksed / Zksh, Zicond, Zicbom / Zicboz / Zicbop, Zihintntl, Zimop, Zicfiss / Zicfilp, Zicsr with the CSR names, the privileged and H instructions, and V 1.0 with Zvbb, Zvbc, Zvkg, Zvkned, Zvknh, Zvksed, Zvksh and the bf16 parts; the GNU pseudo-instructions (`li` of any 64-bit constant, `call`, `tail`, `la`, the global loads and stores ...); optional rounding modes and `v0.t` masks. A superset of `riscv64.axx` that declares the RISC-V psABI relocations the instructions carry. Checked against llvm-mc 18 byte for byte, its `-o` relocations and linked images against LLVM's; the part of the ISA that LLVM 18 does not have (Q, Zabha, `vwsll`, `mnret`, `c.ntl.*`, `c.sspush`) is from the specifications. `riscv64full.s` exercises the rows; `riscv64full_reloc.s` and `riscv64full_reloc2.s` (`la` / `lla` and the global loads and stores, PC-relative data and label differences, checked against llvm-mc 19) are for `-o` |
+| **endsub.axx** | 1.2 KB | 14 | **endsub.s** | closing a `.sub` block with `.endsub` (3.7.2); test only |
+| **intel2att.axx** | 12 KB | 45 (3,422 expanded) | **intel2att.s** | x86-64 Intel to AT&T source translator; `.textmode`, `!Y`, `!L` and macro-layer pattern generation (3.18). The translated text assembles with GNU as |
+| **a64tox64_axx.axx** | 32 KB | 133 (1,884 expanded) | **bf_aarch64.s** | AArch64 to x86_64 source translator whose output `x86_64.axx` assembles; uses the runtimes `a64rt_axx.s` (Linux) and `a64rt_axx_freebsd.s` (FreeBSD) and the declaration file `a64ext.s` (3.18) |
+| **structx64.axx** | 7.5 KB | 23 (77 expanded) | **sample.sx**, **structx64.sx**, **structx64_err.sx** | x86_64 structured assembly (`IF`, `WHILE`, `REPEAT`, `BREAK`, `CONTINUE`) to imperative assembly translator whose output `x86_64.axx` assembles; keeps the block stack in mini-language globals and writes multi-line strings returned by `.call` (3.18). `structx64.sx` lays out every construct, the 10 operators, the operand forms and nesting; `test1` compares the translated text of `-V` and the `-b` image `x86_64.axx` assembles from it. `structx64_err.sx` holds the diagnostics of mismatched blocks (codes 90 to 94) |
+| **epicsketch.axx** | 555 B | 4 | **vliw.s**, **vliwcont.s**, **vliwint.s** | Sketch of an Itanium-style EPIC (`.epic` indexes and templates); test only (formerly `itanium.axx`) |
+| **hexagon.axx** | 543 KB | 2,373 | **hexagon.s**, **hexagon_reloc.s**, **hexagon_err.s**, **hexagon_dup.s**, **hexagon_dup_err.s** | Qualcomm Hexagon V5 to V73 scalar instructions (not HVX): 1,688 instructions, 147 aliases and 21 pseudo instructions, packets with `!!`, parse bits, constant extenders, new-value operands, `:endloop` and explicit duplexes `!!&` through `nest=` with their constant extenders (section 4.9). `-o` gives ELF32 (RELA, `R_HEX_*`). Generated from the LLVM 19 instruction tables, every row checked against llvm-mc 19, linked with ld.lld 19 |
+| **c6000.axx** | 1.4 MB | 5,241 | **c6000.s**, **c6000_reloc.s**, **c6000_op.s**, **c6000_err.s**, **c6000_compact.s**, **c6000_compact_err.s** | TI TMS320C6000 (C674x: the 32-bit instructions of the C62x, C64x, C64x+, C67x and C67x+, and the compact 16-bit instructions of the C64x+): 415 entries and 235 mnemonics, execute packets with `!!`, the p bit, predicates, PREFER ranks, the SPLOOP ii and SPMASK, gas's operators such as `$GOT`, the check for a functional unit used twice, and the header-based fetch packets of `.compact` (section 4.10). `-o` gives ELF32 (RELA, `R_C6000_*`). Generated from the binutils 2.43.1 instruction table, every line checked against tic6x-elf-as 2.43.1, linked with tic6x-elf-ld |
+| **itanium.axx** | 1.0 MB | 7,439 | **itanium.s**, **itanium_reloc.s**, **itanium_err.s** | All the Intel Itanium (IA-64) instructions. `first=low` in `.vliw` puts slot 0 at the bottom, and `.epic` index sets with stops inside a bundle choose the template (30 lines). Predicates `(p6)`, `in`/`loc`/`out` (the sizes of `alloc` kept in mini-language globals), gas operators such as `@gprel`, `data1`-`data8` (section 4.11). `-o` is ELF64 (RELA, `R_IA64_*`), positioned at the bundle's address plus the slot number. Generated from the binutils 2.43.1 tables, every line checked against ia64-linux-gnu-as 2.43.1, linked with ia64-linux-gnu-ld |
+| **vliw.axx** | 189 B | 4 | **vliw.s**, **vliwcont.s**, **vliwint.s**, **vliw_err.s** | Non-EPIC VLIW; test only |
+| **vliwslot.axx** | 821 B | 4 | **vliwslot.s** | The slot number `$slot` (section 4.5) in a non-EPIC VLIW, with Hexagon-style parse bits and a TI C6000-style p bit; test only |
+| **vliwslote.axx** | 892 B | 4 | **vliwslot.s** | The EPIC version of the `$slot` test; `$slot` is 0 in the template expression; test only |
+| **vliwvar.axx** | 616 B | 3 | **vliwmode.s** | The var mode of `.vliw` (section 4.6): Hexagon-style packets of 1 to 4 words with no padding; test only |
+| **vliwpack.axx** | 838 B | 3 | **vliwmode.s** | The pack mode of `.vliw` and a NOP instruction (section 4.6): C62x-style packing into 256-bit fetch packets; test only |
+| **vliwpackt.axx** | 991 B | 3 | **vliwmode.s** | `vliwpack.axx` with a 32-bit template after the instructions and a `.epic` list of numbers (section 4.6); test only |
+| **vliwpos.axx** | 801 B | 3 | **vliwpos.s** | The position after reordering, `$order` (section 4.5): a bundle assembled again when its sequence changes, a list of numbers, a line with no order; test only |
+| **vliwsub2.axx** | 1.4 KB | 5 | **vliwsub2.s**, **vliwsub2_err.s** | Two-level nested bundles (`!!&(2)` and `nest=2`, section 4.4), `$order` inside a nested bundle, a field-type relocation through two levels (section 4.7), and their errors; test only |
+| **vliwsubx.axx** | 1.6 KB | 4 | **vliwsubx.s**, **vliwsubx_err.s** | Extra relocations of `.reloc` (`type@k`) inside a nested bundle, on the words a function puts before the word (section 4.7), and their errors; test only |
+| **vliwsubw.axx** | 2.0 KB | 4 | **vliwsubw.s** | `-o` fields inside nested bundles: a 128-bit word, `encode=` and `resolve` types, an extra relocation of a second-level nested bundle (section 4.7); test only |
+| **vliwsubwr.axx** | 2.0 KB | 4 | **vliwsubw.s** | The REL version of `vliwsubw.axx` (addends written back into the fields); test only |
+| **vliwsubwq.axx** | 1.4 KB | 4 | **vliwsubw.s** | `vliwsubwr.axx` with `.vliw reloc=$order*16 pc=offset`: the addends of fields in a nested word are written back by taking the instruction and each level's word out of the bundle's value (section 4.7); test only |
+| **vliwwidth.axx** | 1.1 KB | 4 | **vliwwidth.s**, **vliwwidth_err.s** | `slots=` slots of different widths (12, 8 and 8 bits), the order, NOPs and `-o` positions (section 4.1), and their errors; test only |
+| **vliwwidthn.axx** | 731 B | 3 | **vliwwidthn.s**, **vliwwidthn_err.s** | A nested bundle with slots of different widths (16 and 4 bits, section 4.4), and its errors; test only |
+| **vliwmany.axx** | 568 B | 1 | **vliwmany.s** | A `slots=` with more than 16 slots (20, section 4.1); test only |
+| **vliwlate.axx** | 752 B | 3 | **vliwsub.s** | `vliwsub.axx` with the VLIW declarations after the ordinary instruction lines (section 4.1); test only |
+| **vliwword.axx** | 1004 B | 4 | **vliwword.s** | Fixed bundles and nested bundles with words that are not 8 bits (`.bits 16`), and an `-o` field (sections 4.1 and 4.4); test only |
+| **vliwwordv.axx** | 445 B | 3 | **vliwwordv.s** | A var bundle with 16-bit words (a template word in front, section 4.6); test only |
+| **vliwwordp.axx** | 413 B | 2 | **vliwwordp.s** | A pack bundle with 16-bit words and a NOP instruction (section 4.6); test only |
+| **vliwwordl.axx** | 563 B | 1 | **vliwwordl.s** | A `slots=` with 12-bit words (section 4.1); test only |
+| **vliwbig.axx** | 530 B | 1 | **vliwbig.s** | A fixed bundle wider than 256 bits (520 bits, section 4.1); test only |
+| **vliwopr.axx** | 885 B | 7 | **vliwopr.s**, **vliwopr_err.s** | `variable[k]` in the expressions of instructions inside a bundle (assembling again for a later instruction, inside a nested bundle; section 4.2), and its errors; test only |
+| **vliwlated.axx** | 845 B | 3 | **vliwsub.s** | Non-constant VLIW declarations (with `.set` names) after the ordinary instruction lines (section 4.1); test only |
+| **vliwdeep.axx** | 1.2 KB | 2 | **vliwdeep.s** | Nested bundles of twelve levels (`nest=2` to `nest=12`, section 4.4); test only |
+| **vliwstop.axx** | 793 B | 1 | **vliwstop.s** | A stop in the middle of an 80-instruction bundle (after the 71st, section 4.2); test only |
+| **vliwtplop.axx** | 983 B | 3 | **vliwtplop.s**, **vliwtplop_err.s** | Template expressions that read operands with `variable[k]` (a fixed bundle; values handed over with `;;w:=`, and k in the written order after reordering), and their errors (section 4.2); test only |
+| **vliwtplopn.axx** | 999 B | 3 | **vliwtplopn.s** | The same in a var bundle (a template before the instructions) and a nested bundle (section 4.2); test only |
+| **vliwvart.axx** | 1.1 KB | 3 | **vliwvart.s** | A 16-bit template before the instructions in the var mode, ordered by index, and the `-o` relocations that move past it (section 4.6); test only |
+| **vliwnop.axx** | 610 B | 3 | **vliwmode.s** | A NOP instruction filling the empty slots of fixed bundles (section 4.6); test only |
+| **vliwmode_err.axx** | 645 B | 2 | **vliwmode_err.s** | Errors of the `.vliw` modes and NOP instructions; test only |
+| **vliwreloc.axx** | 906 B | 3 | **vliwreloc.s** | Relocations inside bundles (section 4.7) in the var mode; test relocation numbers; test only |
+| **vliwrelocp.axx** | 935 B | 4 | **vliwreloc.s** | The same in the pack mode, with a bundle moved past the padding; test only |
+| **vliwrelocf.axx** | 930 B | 3 | **vliwreloc.s** | The same in a fixed bundle whose slots are laid out byte by byte in source order; test only |
+| **vliwrelocx.axx** | 1.1 KB | 3 | **vliwreloc.s** | The same in a little-endian fixed bundle; the position is the bundle's address plus the slot number (section 4.7); test only |
+| **vliwrelocw.axx** | 1.3 KB | 4 | **vliwrelpos.s** | `.vliw reloc=word`: relocations at the fields' real byte positions in a fixed bundle with a template and a slot order opposite to the byte order (section 4.7); test only |
+| **vliwrelocs.axx** | 1.0 KB | 4 | **vliwrelpos.s** | `reloc=` with the bundle's address as the position and a function choosing the type from the slot (the Xtensa FLIX way, section 4.7); test only |
+| **vliwrelocl.axx** | 1.0 KB | 4 | **vliwrelpos.s** | REL in the default layout (the bundle's address plus the slot number), addends written back into the fields inside the slots (section 4.7); test only |
+| **vliwrelocv.axx** | 1.0 KB | 4 | **vliwrelpos.s** | REL in a var bundle with an expression position, the PC base `offset` and a type function (section 4.7); test only |
+| **vliwrelocerr.axx**, **vliwrelocerr2.axx**, **vliwrelocerr3.axx**, **vliwrelocerr4.axx** | 813 B, 759 B, 657 B, 682 B | 3, 3, 3, 3 | **vliwrelpos_err.s** | `reloc=` errors: a slot not on whole words under `word`, a wrong PC base or function name and an undefined function, a REL field crossing slots; `vliwrelocerr4.axx` is REL in a bundle over 256 bits (now written back, not an error; section 4.7); test only |
+| **vliwslotdir.axx** | 1.0 KB | 5 | **vliwslotdir.s** | Later slots of a bundle and instructions of a nested bundle are matched from the directive state at the start of a line (`.reloc`, `.set` and so on, section 4.4); test only |
+| **vliwlevel.axx**, **vliwlevelerr.axx** | 1.1 KB, 290 B | 6, 4 | **vliwlevel.s**, **vliwlevel_err.s** | The count, number and position of each level, `$count(n)`, `$slot(n)` and `$order(n)`, and their errors (section 4.5); test only |
+| **vliwlongn.axx**, **vliwlonge.axx** | 382 B, 411 B | 1, 1 | **vliwlongn.s** | A NOP filling 128-bit slots (any length as a number, up to 256 bits as an expression; section 4.1); test only |
+| **vliwlongl.axx** | 816 B | 1 | **vliwlongl.s** | `slots=` masks over 256 bits (section 4.1); test only |
+| **vliwfmt.axx** | 969 B | 5 | **vliwfmt.s** | A format per bundle: `format=` declarations chosen by the number of `.epic` (outer and nested bundles; sections 4.1, 4.2 and 4.4); test only |
+| **vliwfmto.axx** | 1.1 KB | 4 | **vliwfmto.s** | Relocations in per-bundle formats (section 4.7); test only |
+| **vliwfmterr.axx**, **vliwfmterr2.axx**, **vliwfmterr3.axx** | 4.6 KB, 905 B, 345 B | 1, 3, 1 | **vliwfmt_err.s**, **vliwfmt_err2.s** | Errors of formats and long numbers (declarations, an undeclared number, a format that does not fit a nested bundle, a var bundle; section 4.1); test only |
+| **vliwrelbig.axx**, **vliwrelbigl.axx** | 515 B, 1.3 KB | 1, 1 | **vliwrelbig.s** | REL in a 512-bit bundle (the latter with scattered masks over 256 bits; section 4.7); test only |
+| **vliwprobe.axx**, **vliwprober.axx**, **vliwprobeerr.axx**, **vliwprobeerr2.axx** | 1.0 KB, 938 B, 888 B, 865 B | 3, 3, 3, 3 | **vliwprobe.s** | Relocations when the `nest=` function moves the bits of fields (swapped halves, trailing bytes, REL), and the errors (section 4.7); test only |
+| **vliwahead.axx**, **vliwaheadr.axx**, **vliwaheaderr.axx** | 694 B, 540 B, 349 B | 2, 2, 6 | **vliwahead.s**, **vliwaheadr.s**, **vliwahead_err.s** | Look-ahead `#>name` and `#>(k)name` (the next bundle's format in the template, instructions whose length changes, errors; section 3.15); test only |
+| **vliwunord.axx** | 552 B | 1 | **vliwunord.s** | Several `.epic` lines and `format=` declarations in an `.unordered` pattern file (section 3.19); test only |
+| **vliwunorderr.axx** | 398 B | 1 | **vliwunord.s** | Numbered `slots=`s under `.unordered` are compared by value (`1` and `0x1` clash; section 3.19); test only |
+| **vliwjunk.axx**, **vliwjunk2.axx**, **vliwjunk3.axx** | 540 B, 294 B, 473 B | 1, 1, 1 | **vliwjunk.s**, **vliwjunk3.s** | Text left after an expression and missing operands in the fields of VLIW declarations (`slots=` and `.epic`, `.vliw`, `nest=` and `reloc=`; section 4.1); test only |
+| **vliwjunkok.axx** | 582 B | 3 | **vliwjunkok.s** | Blanks in the fields of VLIW declarations (inside and around expressions, empty fields, between `}` and `,` of index sets; section 4.1); test only |
+| **vliwsub2fn_err.axx** | 682 B | 5 | **vliwsub2.s** | `nest=2` naming a function that does not exist: the diagnostic names `nest=2` (section 4.4); test only |
+| **vliwrange_err.axx**, **vliwrange2_err.axx** | 461 B, 323 B | 1, 1 | **vliwrange_err.s** | The number fields of `.vliw` are checked on the whole value (`0xffffffffffffffff` is out of range), and the diagnostic shows the value itself, not its low 64 bits (section 4.1); test only |
+| **vliwlongj_err.axx** | 1.4 KB | 1 | **vliwrelbig.s** | Text after the long masks of a `slots=` is reported promptly (section 4.1); test only |
+| **vliwsubtpl.axx** | 836 B | 4 | **vliwsubtpl.s** | `$slot` and `$count` (the outer bundle's values) read in the template of a nested bundle, and `$slot(1)`, `$order(1)` and `$count(1)` in the template of a level-2 nested bundle (section 4.5); test only |
+| **vliwprobebr.axx** | 977 B | 2 | **vliwprobebr.s** | Adjacent untyped references in a nested bundle whose function swaps the bytes of the word (`-o`; two one-byte fields even in the second slot of the outer bundle, section 4.7); test only |
+| **vliwprobeins.axx** | 1.1 KB | 3 | **vliwprobeins.s** | A field type in a nested bundle whose function inserts a byte into the word (`-o`, RELA; the destination of the field's bits is checked even when the inserted byte happens to equal them, section 4.7); test only |
+| **vliwmaskerr.axx** | 546 B | 2 | **vliwmaskerr.s** | A `slots=` mask beyond the bundle bits of `.vliw` (section 4.1); test only |
+| **vliwlow.axx** | 838 B | 3 | **vliwlow.s** | `first=low` in `.vliw` (slot 0 at the bottom), stops inside a bundle and `$stop` after a `.epic` index (sections 4.1, 4.2 and 4.4); test only |
+| **vliwgen.axx** | 728 B | 3 | **vliwgen.s**, **vliwgen_err.s** | `.epic` index sets and orders (`sort` and slot numbers), stops inside a bundle, and `slots=` scattered fields (sections 4.1 and 4.2); test only |
+| **vliwdir_err.axx** | 663 B | 3 | **vliwgen_err.s** | Errors in `.epic`, `slots=` and `nest=` declarations; test only |
+| **vliwname.axx** | 749 B | 3 | **vliwgen.s** | Index names of `.epic` (names in names, a name given again) and `.vliw` attributes on separate lines; the bundles of `vliwgen.axx` (sections 4.1 and 4.2); test only |
+| **vliwattr_err.axx** | 781 B | 5 | **vliwattr_err.s** | Unknown and misplaced attributes of `.vliw` and `.epic` (sections 4.1 and 4.2); test only |
+| **vliwval_err.axx** | 717 B | 1 | **vliwattr_err.s** | Bad values of `.vliw` and `.epic` attributes (out of range, not a choice, a required one missing; sections 4.1 and 4.2); test only |
 | **manyvars.axx** | 27 KB | 128 | **manyvars.s** | 2048 lowercase variables, the limit (section 3.3); test only |
-| **vliwsub.axx** | 859 B | 14 | **vliwsub.s**, **vliwsub_err.s** | Nested bundles `!!&` with `nest=` and a function that emits the word (section 4.4); test only |
-| **vliwsubn.axx** | 717 B | 11 | **vliwsub.s** | `vliwsub.axx` without the function (the word emitted as bytes); test only |
-| **vliwrelocr.axx** | 1.3 KB | 27 | **vliwrelocr.s** | Relocations in a fixed bundle that a `.epic` order reorders, with a two-slot instruction (sections 4.2 and 4.7); test only |
-| **vliwsubr.axx** | 1.3 KB | 25 | **vliwsubr.s** | Relocations inside a nested bundle (`nest=`): references without a type, and field types turned into a mask in the word (section 4.7); test only |
-| **vliwsubrf.axx** | 1.2 KB | 29 | **vliwsubr.s**, **vliwsubr_err.s** | `vliwsubr.axx` with the word emitted by a function (a word added in front), and the errors of relocations inside a nested bundle; test only |
-| **letglobal.axx** | 1.6 KB | 52 | **letglobal.s** | Mini-language globals `.let` / `.global` (section 3.15): a serial number and the distance to an earlier slot of the bundle (Hexagon new-value style); test only |
-| **letglobal_err.axx** | 439 B | 24 | **letglobal_err.s** | Errors of `.global` at run time; test only |
-| **letdecl_err.axx** | 269 B | 16 | **letglobal_err.s** | Errors of `.let` and an empty `.global` found when the file is read; test only |
-| **letread.axx** | 655 B | 15 | **letread.s** | `#name` reading mini-language globals in pattern-file expressions (section 3.15): `binary_list`, `error_patterns` and `.setsym`; test only |
-| **letreadu.axx** | 421 B | 15 | **letread.s** | The same contents reordered under `.unordered` (`.setsym` and `.let` last); test only |
-| **arrcat.axx** | 483 B | 23 | **arrcat.s** | `+` of two arrays in the mini language (section 3.15); test only |
-| **arrcat_err.axx** | 332 B | 16 | **arrcat_err.s** | Errors of `+` between an array and a number or string; test only |
+| **gram.axx** | 1.2 KB | 18 | **gram.s** | The spellings the pattern-file grammar allows (comments, blanks, each directive such as `.set`, captures; [GRAMMAR_en.md](GRAMMAR_en.md)); test only |
+| **gramerr.axx** | 1.1 KB | 39 | **gram.s** | Diagnostics of grammar errors and of the old notation, with file name and line number; test only |
+| **vliwsub.axx** | 863 B | 3 | **vliwsub.s**, **vliwsub_err.s** | Nested bundles `!!&` with `nest=` and a function that emits the word (section 4.4); test only |
+| **vliwsubn.axx** | 716 B | 3 | **vliwsub.s** | `vliwsub.axx` without the function (the word emitted as bytes); test only |
+| **vliwrelocr.axx** | 1.3 KB | 3 | **vliwrelocr.s** | Relocations in a fixed bundle that a `.epic` order reorders, with a two-slot instruction (sections 4.2 and 4.7); test only |
+| **vliwsubr.axx** | 1.3 KB | 4 | **vliwsubr.s** | Relocations inside a nested bundle (`nest=`): references without a type, and field types turned into a mask in the word (section 4.7); test only |
+| **vliwsubrf.axx** | 1.2 KB | 4 | **vliwsubr.s**, **vliwsubr_err.s** | `vliwsubr.axx` with the word emitted by a function (a word added in front), and the errors of relocations inside a nested bundle; test only |
+| **letglobal.axx** | 1.6 KB | 6 | **letglobal.s** | Mini-language globals `.let` / `.global` (section 3.15): a serial number and the distance to an earlier slot of the bundle (Hexagon new-value style); test only |
+| **letglobal_err.axx** | 439 B | 5 | **letglobal_err.s** | Errors of `.global` at run time; test only |
+| **letdecl_err.axx** | 268 B | 2 | **letglobal_err.s** | Errors of `.let` and an empty `.global` found when the file is read; test only |
+| **letread.axx** | 643 B | 2 | **letread.s** | `#name` reading mini-language globals in pattern-file expressions (section 3.15): `binary_list`, `error_patterns` and `.set`; test only |
+| **letreadu.axx** | 412 B | 2 | **letread.s** | The same contents reordered under `.unordered` (`.set` and `.let` last); test only |
+| **arrcat.axx** | 483 B | 3 | **arrcat.s** | `+` of two arrays in the mini language (section 3.15); test only |
+| **arrcat_err.axx** | 332 B | 4 | **arrcat_err.s** | Errors of `+` between an array and a number or string; test only |
 | **labelcolon.axx** | 301 B | 4 | **labelcolon.s** | When a `name:` at the start of a line is a label (section 5.1); test only |
 | **bf.axx** | 128 B | 9 | **bf.s** | Brainfuck virtual CPU; hello-world demo |
 
-The `::` lines column counts the lines containing `::` in the file as written.
+The `::` lines column counts the pattern lines (the lines containing `::`) in the file as written.
 For files whose rows are generated by the macro layer the expanded count follows
 in brackets (`caxx <pattern file> -p <out>` writes the expansion out).
 
@@ -7414,10 +7415,10 @@ RELA for n64) besides the `-b` binaries. Of the SPARC pairs with
 `sparc.s`, `sparc_reloc.s` and `bf_sparc.s`, the last two compare their `-o` ELF objects. The two
 PowerPC64 pairs (`ppc64.axx` and `ppc64le.axx` with `ppc64_reloc2.s`) compare their
 `-o` ELF objects: the DS / DQ-form fields (the mask field of `.reloc`) and the
-PC-relative data of `.elf::pcguess=`. The two RISC-V pairs (`riscv64full.axx` with
+PC-relative data of `.elf pcguess=`. The two RISC-V pairs (`riscv64full.axx` with
 `riscv64full_reloc2.s`, `riscv64.axx` with `riscv64_reloc2.s`) compare their `-o`
 ELF objects too: the extra relocations of `.reloc` and `anchor`, `label-$$`
-data, and the label differences of `.elf::relax=0`. The two MIPS pairs
+data, and the label differences of `.elf relax=0`. The two MIPS pairs
 (`mips.axx` with `mips_reloc2.s`, o32 REL big-endian, and `mips64el.axx` with
 `mips64_reloc2.s`, n64 RELA little-endian) compare their `-o` ELF objects: the
 `la` / `dla` relocations and the PC-relative data. The SPARC pair `sparc.axx` with
@@ -7509,7 +7510,7 @@ they do from a file. The `reloctype.s` pair (`x86_64.axx`) compares
 the `-o` relocations of the types chosen with `.reloctype`. The `labelc_err.s` pair
 (`z80.axx`) compares the diagnostics showing that `.labelc` does not reach the
 labels above it. The `vliw_err.s` pair (`vliw.axx`) compares the
-diagnostics of empty slots and of a packet whose instructions do not fit. The `vliwcont.s` pairs (`vliw.axx` and `epicsketch.axx`) compare bundles split over several lines with trailing and leading `!!` (section 4.4) in the `-b` image and the `-v` listing. The `vliwint.s` pairs (the same two) feed the same continuations to interactive mode on standard input and compare the output and the diagnostics. The `vliwslot.s` pairs (`vliwslot.axx` and `vliwslote.axx`) compare the slot number `!!#` (section 4.5) in the `-b` image. The `vliwmode.s` pairs (`vliwvar.axx`, `vliwpack.axx` and `vliwnop.axx`) compare the `.vliw` modes and NOP instructions (section 4.6) in the `-b` image, and for `vliwpack.axx` also the labels and `$$` moved past the padding in the `-v` listing; the `vliwmode_err.s` pair (`vliwmode_err.axx`) compares their diagnostics. The `vliwpos.s` pair (`vliwpos.axx`) compares the position after reordering, `!!@` (section 4.5), in the `-b` image, the `vliwsub2.s` pairs (`vliwsub2.axx`) compare two-level nested bundles (section 4.4) in the `-b` image and the `-o` ELF, and the `vliwsub2_err.s` pair their diagnostics. The `vliwsubx.s` pair (`vliwsubx.axx`) compares extra relocations of `.reloc` inside a nested bundle (section 4.7) in the `-o` ELF, and the `vliwsubx_err.s` pair their diagnostics. The `vliwsubw.s` pairs compare `-o` fields inside nested bundles (section 4.7) in the `-o` ELF and the `-b` image of `vliwsubw.axx` (RELA) and the `-o` ELF of `vliwsubwr.axx` (REL); the `vliwwidth.s` pairs (`vliwwidth.axx`) compare slots of different widths (section 4.1) in the `-b` image and the `-o` ELF, and the `vliwwidth_err.s` pair their diagnostics; the `vliwwidthn.s` pair (`vliwwidthn.axx`) compares a nested bundle with slots of different widths (section 4.4) in the `-b` image, and the `vliwwidthn_err.s` pair its diagnostics; the `vliwmany.s` pair (`vliwmany.axx`) compares twenty slots in the `-b` image; and `vliwsub.s` also runs with `vliwlate.axx` (declarations written last, section 4.1) and `vliwlated.axx` (non-constant declarations written last) in the `-b` image. The `vliwword.s` pairs (`vliwword.axx`) compare bundles and nested bundles of 16-bit words in the `-b` image and the `-o` ELF; the `vliwwordv.s`, `vliwwordp.s` and `vliwwordl.s` pairs compare var and pack bundles of 16-bit words and a `slots=` of 12-bit words; the `vliwbig.s` pair a 520-bit bundle; the `vliwstop.s` pair a stop in the middle of an 80-instruction bundle; the `vliwdeep.s` pair twelve levels of nesting; and the `vliwopr.s` pair (`vliwopr.axx`) `variable[k]` in instruction expressions, all in the `-b` image, with the `vliwopr_err.s` pair its diagnostics. The `vliwtplop.s` (`vliwtplop.axx`) and `vliwtplopn.s` (`vliwtplopn.axx`) pairs compare templates that read operands (section 4.2) in the `-b` image, and the `vliwtplop_err.s` pair their diagnostics. The `vliwmode.s` pair also runs with `vliwpackt.axx` (a template after the instructions) in the `-b` image, and the `vliwvart.s` pairs (`vliwvart.axx`) compare a template before the instructions in the `-o` ELF and the `-b` image (section 4.6). The `vliwreloc.s` pairs compare relocations inside bundles (section 4.7) in the `-o` ELF of `vliwreloc.axx`, `vliwrelocp.axx`, `vliwrelocf.axx` and `vliwrelocx.axx` (the bundle's address plus the slot number), and the `vliwlow.s` pair compares negative instruction-bit counts and stops inside a bundle (sections 4.1, 4.2 and 4.4) in the `-b` image. The `vliwgen.s` pair (`vliwgen.axx`) compares `.epic` index sets and orders and `slots=` (sections 4.1 and 4.2) in the `-b` image, and the `vliwgen_err.s` pairs compare the diagnostics of `vliwgen.axx` and of the declaration errors in `vliwdir_err.axx`. The `vliwsub.s` pairs compare nested bundles `!!&` (section 4.4) in the `-b` image of `vliwsub.axx` (with a function) and `vliwsubn.axx` (without one), and the `vliwsub_err.s` pair their diagnostics. The `vliwrelocr.s` pairs (`vliwrelocr.axx`) compare relocations in a reordered bundle (sections 4.2 and 4.7) in the `-o` ELF and the `-b` image, the `vliwsubr.s` pairs compare relocations inside a nested bundle (section 4.7) in the `-o` ELF of `vliwsubr.axx` (the word as is) and `vliwsubrf.axx` (the word from a function), and the `vliwsubr_err.s` pair (`vliwsubrf.axx`) their errors. The `vliwrelpos.s` pairs compare the rule for relocations inside bundles, `reloc=` (section 4.7), in the `-o` ELF of `vliwrelocw.axx`, `vliwrelocs.axx`, `vliwrelocl.axx` and `vliwrelocv.axx`, the `vliwsubw.s` pair also runs with `vliwsubwq.axx` in the `-o` ELF, and the `vliwrelpos_err.s` pairs compare the diagnostics of `vliwrelocerr.axx` to `vliwrelocerr4.axx`. The `vliwslotdir.s` pairs (`vliwslotdir.axx`) compare the directive state reset for each slot (section 4.4) in the `-b` image and the `-o` ELF. `vliwlevel.s` compares `!!!(n)`, `!!#(n)` and `!!@(n)` (section 4.5); `vliwlongn.s` and `vliwlongl.s` long NOPs and masks; `vliwfmt.s` and `vliwfmto.s` per-bundle formats (section 4.1) in the `-b` image and the `-o` ELF; `vliwrelbig.s` REL in bundles over 256 bits and `vliwprobe.s` nested relocations through functions that move the bits of fields (section 4.7) in the `-o` ELF; `vliwahead.s` and `vliwaheadr.s` the look-ahead `#>name` (section 3.15) and `vliwunord.s` `.epic` under `.unordered` in the `-b` image; and `vliwlevel_err.s`, `vliwfmt_err.s`, `vliwfmt_err2.s`, `vliwahead_err.s` and `vliwprobe.s` the diagnostics of the errors. The `letglobal.s` pair compares the mini-language globals (section 3.15) in the `-b` image and the `-v` listing, and the `letglobal_err.s` pairs compare the diagnostics of `letglobal_err.axx` and `letdecl_err.axx`. The `arrcat.s` pair compares `+` of two arrays in the `-b` image, the `arrcat_err.s` pair its errors, and the `labelcolon.s` pair the label rule in the `-v` listing. The `hexagon.s` pair compares a sample of the Hexagon instructions in the `-b` image, the `hexagon_reloc.s` pair the `-o` ELF, the `hexagon_err.s` pair the diagnostics of the lines to refuse, the `hexagon_dup.s` pair duplexes in the `-b` image, and the `hexagon_dup_err.s` pair the diagnostics of duplexes to refuse. The `c6000.s` pair compares a sample of the TI C6000 instructions in the `-b` image, the `c6000_reloc.s` pair the `-o` ELF, the `c6000_op.s` pairs the `$` operators in the `-o` ELF and the `-b` image, the `c6000_err.s` pairs the diagnostics of the lines to refuse under `-b` and `-o`, the `c6000_compact.s` pairs compact regions under `-b` and `-o`, and the `c6000_compact_err.s` pairs the diagnostics of the lines to refuse in a region under `-b` and `-o`. The `itanium.s` pair compares a sample of the Itanium instructions and the bundle rules in the `-b` image, the `itanium_reloc.s` pair the `-o` ELF, and the `itanium_err.s` pairs the diagnostics of the lines to refuse under `-b` and `-o`. The `letread.s` pairs compare `#name` reading globals (section 3.15) in the `-b` image of `letread.axx` and of `letreadu.axx` under `.unordered`. The `dirjunk_err.s` pair (`z80.axx`)
+diagnostics of empty slots and of a packet whose instructions do not fit. The `vliwcont.s` pairs (`vliw.axx` and `epicsketch.axx`) compare bundles split over several lines with trailing and leading `!!` (section 4.4) in the `-b` image and the `-v` listing. The `vliwint.s` pairs (the same two) feed the same continuations to interactive mode on standard input and compare the output and the diagnostics. The `vliwslot.s` pairs (`vliwslot.axx` and `vliwslote.axx`) compare the slot number `$slot` (section 4.5) in the `-b` image. The `vliwmode.s` pairs (`vliwvar.axx`, `vliwpack.axx` and `vliwnop.axx`) compare the `.vliw` modes and NOP instructions (section 4.6) in the `-b` image, and for `vliwpack.axx` also the labels and `$$` moved past the padding in the `-v` listing; the `vliwmode_err.s` pair (`vliwmode_err.axx`) compares their diagnostics. The `vliwpos.s` pair (`vliwpos.axx`) compares the position after reordering, `$order` (section 4.5), in the `-b` image, the `vliwsub2.s` pairs (`vliwsub2.axx`) compare two-level nested bundles (section 4.4) in the `-b` image and the `-o` ELF, and the `vliwsub2_err.s` pair their diagnostics. The `vliwsubx.s` pair (`vliwsubx.axx`) compares extra relocations of `.reloc` inside a nested bundle (section 4.7) in the `-o` ELF, and the `vliwsubx_err.s` pair their diagnostics. The `vliwsubw.s` pairs compare `-o` fields inside nested bundles (section 4.7) in the `-o` ELF and the `-b` image of `vliwsubw.axx` (RELA) and the `-o` ELF of `vliwsubwr.axx` (REL); the `vliwwidth.s` pairs (`vliwwidth.axx`) compare slots of different widths (section 4.1) in the `-b` image and the `-o` ELF, and the `vliwwidth_err.s` pair their diagnostics; the `vliwwidthn.s` pair (`vliwwidthn.axx`) compares a nested bundle with slots of different widths (section 4.4) in the `-b` image, and the `vliwwidthn_err.s` pair its diagnostics; the `vliwmany.s` pair (`vliwmany.axx`) compares twenty slots in the `-b` image; and `vliwsub.s` also runs with `vliwlate.axx` (declarations written last, section 4.1) and `vliwlated.axx` (non-constant declarations written last) in the `-b` image. The `vliwword.s` pairs (`vliwword.axx`) compare bundles and nested bundles of 16-bit words in the `-b` image and the `-o` ELF; the `vliwwordv.s`, `vliwwordp.s` and `vliwwordl.s` pairs compare var and pack bundles of 16-bit words and a `slots=` of 12-bit words; the `vliwbig.s` pair a 520-bit bundle; the `vliwstop.s` pair a stop in the middle of an 80-instruction bundle; the `vliwdeep.s` pair twelve levels of nesting; and the `vliwopr.s` pair (`vliwopr.axx`) `variable[k]` in instruction expressions, all in the `-b` image, with the `vliwopr_err.s` pair its diagnostics. The `vliwtplop.s` (`vliwtplop.axx`) and `vliwtplopn.s` (`vliwtplopn.axx`) pairs compare templates that read operands (section 4.2) in the `-b` image, and the `vliwtplop_err.s` pair their diagnostics. The `vliwmode.s` pair also runs with `vliwpackt.axx` (a template after the instructions) in the `-b` image, and the `vliwvart.s` pairs (`vliwvart.axx`) compare a template before the instructions in the `-o` ELF and the `-b` image (section 4.6). The `vliwreloc.s` pairs compare relocations inside bundles (section 4.7) in the `-o` ELF of `vliwreloc.axx`, `vliwrelocp.axx`, `vliwrelocf.axx` and `vliwrelocx.axx` (the bundle's address plus the slot number), and the `vliwlow.s` pair compares negative instruction-bit counts and stops inside a bundle (sections 4.1, 4.2 and 4.4) in the `-b` image. The `vliwgen.s` pair (`vliwgen.axx`) compares `.epic` index sets and orders and `slots=` (sections 4.1 and 4.2) in the `-b` image, and the `vliwgen_err.s` pairs compare the diagnostics of `vliwgen.axx` and of the declaration errors in `vliwdir_err.axx`. The `vliwsub.s` pairs compare nested bundles `!!&` (section 4.4) in the `-b` image of `vliwsub.axx` (with a function) and `vliwsubn.axx` (without one), and the `vliwsub_err.s` pair their diagnostics. The `vliwrelocr.s` pairs (`vliwrelocr.axx`) compare relocations in a reordered bundle (sections 4.2 and 4.7) in the `-o` ELF and the `-b` image, the `vliwsubr.s` pairs compare relocations inside a nested bundle (section 4.7) in the `-o` ELF of `vliwsubr.axx` (the word as is) and `vliwsubrf.axx` (the word from a function), and the `vliwsubr_err.s` pair (`vliwsubrf.axx`) their errors. The `vliwrelpos.s` pairs compare the rule for relocations inside bundles, `reloc=` (section 4.7), in the `-o` ELF of `vliwrelocw.axx`, `vliwrelocs.axx`, `vliwrelocl.axx` and `vliwrelocv.axx`, the `vliwsubw.s` pair also runs with `vliwsubwq.axx` in the `-o` ELF, and the `vliwrelpos_err.s` pairs compare the diagnostics of `vliwrelocerr.axx` to `vliwrelocerr4.axx`. The `vliwslotdir.s` pairs (`vliwslotdir.axx`) compare the directive state reset for each slot (section 4.4) in the `-b` image and the `-o` ELF. `vliwlevel.s` compares `$count(n)`, `$slot(n)` and `$order(n)` (section 4.5); `vliwlongn.s` and `vliwlongl.s` long NOPs and masks; `vliwfmt.s` and `vliwfmto.s` per-bundle formats (section 4.1) in the `-b` image and the `-o` ELF; `vliwrelbig.s` REL in bundles over 256 bits and `vliwprobe.s` nested relocations through functions that move the bits of fields (section 4.7) in the `-o` ELF; `vliwahead.s` and `vliwaheadr.s` the look-ahead `#>name` (section 3.15) and `vliwunord.s` `.epic` under `.unordered` in the `-b` image; and `vliwlevel_err.s`, `vliwfmt_err.s`, `vliwfmt_err2.s`, `vliwahead_err.s` and `vliwprobe.s` the diagnostics of the errors. The `letglobal.s` pair compares the mini-language globals (section 3.15) in the `-b` image and the `-v` listing, and the `letglobal_err.s` pairs compare the diagnostics of `letglobal_err.axx` and `letdecl_err.axx`. The `arrcat.s` pair compares `+` of two arrays in the `-b` image, the `arrcat_err.s` pair its errors, and the `labelcolon.s` pair the label rule in the `-v` listing. The `hexagon.s` pair compares a sample of the Hexagon instructions in the `-b` image, the `hexagon_reloc.s` pair the `-o` ELF, the `hexagon_err.s` pair the diagnostics of the lines to refuse, the `hexagon_dup.s` pair duplexes in the `-b` image, and the `hexagon_dup_err.s` pair the diagnostics of duplexes to refuse. The `c6000.s` pair compares a sample of the TI C6000 instructions in the `-b` image, the `c6000_reloc.s` pair the `-o` ELF, the `c6000_op.s` pairs the `$` operators in the `-o` ELF and the `-b` image, the `c6000_err.s` pairs the diagnostics of the lines to refuse under `-b` and `-o`, the `c6000_compact.s` pairs compact regions under `-b` and `-o`, and the `c6000_compact_err.s` pairs the diagnostics of the lines to refuse in a region under `-b` and `-o`. The `itanium.s` pair compares a sample of the Itanium instructions and the bundle rules in the `-b` image, the `itanium_reloc.s` pair the `-o` ELF, and the `itanium_err.s` pairs the diagnostics of the lines to refuse under `-b` and `-o`. The `letread.s` pairs compare `#name` reading globals (section 3.15) in the `-b` image of `letread.axx` and of `letreadu.axx` under `.unordered`. The `dirjunk_err.s` pair (`z80.axx`)
 compares the diagnostics of text left after the argument of a directive. `datadir.s`
 compares the data directives such as `.db` (section 5.3): the `-v` listing built
 with three pattern files of different byte order and word width (`datadir.axx`,
@@ -7522,9 +7523,9 @@ and `as_uerr.axx`.
 
 The sixteen core pairs (`4004` `z80` `6502` `6800` `6809` `8080` `8048` `8051`
 `68000` `vliw` `epicsketch` `x86_64` `x86_64m` `bf` `8080toz80` `aarch64`) are run
-under `-o` (the ELF of the pattern's machine; x86-64 ELF64 when it has no `.elf::machine=`), `-m 3 -f 32 -o` (ELF32), `-g -o` (with DWARF), `-v` (the
+under `-o` (the ELF of the pattern's machine; x86-64 ELF64 when it has no `.elf machine=`), `-m 3 -f 32 -o` (ELF32), `-g -o` (with DWARF), `-v` (the
 listing) and `-V` (the text output) as well, to exercise the paths `-b` alone
-never compares, for four hundred and forty-one comparisons in all.
+never compares, for four hundred and forty-three comparisons in all.
 
 When comparing under `-g`, run both implementations in the same directory: DWARF
 records the working directory in `DW_AT_comp_dir`, so running them in different
@@ -7562,7 +7563,7 @@ reflects where the work has gone, not the limit of what axx can describe.
 | `axx.1.gz` | Man page |
 
 `test1` assembles all two hundred and seventy-two bundled pattern/source pairs
-with Paxx and Caxx and compares the results, four hundred and forty-one comparisons
+with Paxx and Caxx and compares the results, four hundred and forty-three comparisons
 in all (Appendix B lists what each pair compares).
 
 ### C.2 External

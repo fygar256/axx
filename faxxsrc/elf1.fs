@@ -245,23 +245,23 @@ defer mt-named-find ( a u -- rt true | false )
 \ ---- 単純な宣言 ----
 : de-machine ( row -- ) { r }
   r decl-fields { va vu na nu }
-  va vu s" .elf::machine" 0 65535 elf-num 0= if drop exit then { v }
+  va vu s" .elf machine" 0 65535 elf-num 0= if drop exit then { v }
   v d-machine dset
   na nu strip-st d-name-a dstr
   elf-mach-cli @ 0= elf-machine @ v <> and if v elf-machine ! elf-gen+ then ;
 : de-class ( row -- ) decl-fields 2drop strip-st
   2dup s" 32" str=cs if 2drop 1 d-class dset exit then
   2dup s" 64" str=cs if 2drop 2 d-class dset exit then
-  mb-reset s"  error - .elf::class: value must be 32 or 64, got '" mb+ mb+ s" '." mb+ mb-get diag-e ;
+  mb-reset s"  error - .elf class: value must be 32 or 64, got '" mb+ mb+ s" '." mb+ mb-get diag-e ;
 : de-rela ( row -- ) decl-fields 2drop strip-st slower
   2dup s" 1" str=cs >r 2dup s" rela" str=cs r> or if 2drop 1 d-rela dset exit then
   2dup s" 0" str=cs >r 2dup s" rel" str=cs r> or if 2drop 0 d-rela dset exit then
-  mb-reset s"  error - .elf::rela: value must be 1/rela or 0/rel, got '" mb+ mb+ s" '." mb+ mb-get diag-e ;
+  mb-reset s"  error - .elf rela: value must be 1/rela or 0/rel, got '" mb+ mb+ s" '." mb+ mb-get diag-e ;
 : de-width ( row -- ) { r }
   r decl-fields { wa wu ta tu }
-  wa wu s" .elf::data" 1 8 elf-num 0= if drop exit then { w }
+  wa wu s" .elf data" 1 8 elf-num 0= if drop exit then { w }
   ta tu strip-st { ta2 tu2 }
-  tu2 0= if s"  error - .elf::data: relocation type is not specified." diag-e exit then
+  tu2 0= if s"  error - .elf data: relocation type is not specified." diag-e exit then
   w n>s d-width om-find ?dup if
     dup dstr@ ta2 tu2 str=cs if drop exit then
     ta2 tu2 rot dstr exit
@@ -269,10 +269,10 @@ defer mt-named-find ( a u -- rt true | false )
   w n>s d-width om-put { sl } 0 sl ! 0 sl cell+ !
   ta2 tu2 sl dstr ;
 : de-extern ( row -- ) decl-fields 2drop strip-st
-  dup 0= if 2drop s"  error - .elf::extern: relocation type is not specified." diag-e exit then
+  dup 0= if 2drop s"  error - .elf extern: relocation type is not specified." diag-e exit then
   d-extern-a dstr ;
 : de-dwarf ( row -- ) decl-fields 2drop strip-st
-  dup 0= if 2drop s"  error - .elf::dwarf: relocation type is not specified." diag-e exit then
+  dup 0= if 2drop s"  error - .elf dwarf: relocation type is not specified." diag-e exit then
   d-dwarf-a dstr ;
 
 : hdr-range ( a u -- lo hi ok )
@@ -290,21 +290,21 @@ defer mt-named-find ( a u -- rt true | false )
     2drop mb-reset s"  error - .elf: unknown field '" mb+ fl fln mb+ s" ' (type, flags, version, entry, osabi, abiversion)." mb+ mb-get diag-e exit
   then
   { lo hi }
-  va vu s" .elf::" fl fln sconcat lo hi elf-num 0= if drop exit then { v }
+  va vu s" .elf " fl fln sconcat lo hi elf-num 0= if drop exit then { v }
   fl fln d-hdr om-find ?dup if @ v = else false then if exit then
   fl fln d-hdr om-put v swap !  elf-gen+ ;
 
 : de-field ( row -- ) { r }
   r decl-fields { ta tu ma mu }
   ta tu strip-st { t tl }
-  tl 0= if s"  error - .elftype::mask: relocation type is not specified." diag-e exit then
-  ma mu s" .elftype::mask" 1 -1 elf-num 0= if drop exit then { m }
+  tl 0= if s"  error - .elftype mask: relocation type is not specified." diag-e exit then
+  ma mu s" .elftype mask" 1 -1 elf-num 0= if drop exit then { m }
   0 { off }
-  r 3 rf-nb? if s" .elftype::offset" 0 255 elf-num 0= if drop exit then to off else 2drop then
+  r 3 rf-nb? if s" .elftype offset" 0 255 elf-num 0= if drop exit then to off else 2drop then
   0 { sh }
-  r 4 rf-nb? if s" .elftype::shift" 0 63 elf-num 0= if drop exit then to sh else 2drop then
+  r 4 rf-nb? if s" .elftype shift" 0 63 elf-num 0= if drop exit then to sh else 2drop then
   0 { bias }
-  r 5 rf-nb? if s" .elftype::bias" -2147483647 2147483647 elf-num 0= if drop exit then to bias else 2drop then
+  r 5 rf-nb? if s" .elftype bias" -2147483647 2147483647 elf-num 0= if drop exit then to bias else 2drop then
   t tl d-field om-find ?dup if
     m off sh bias fld4= if exit then
   then
@@ -316,24 +316,24 @@ defer mt-named-find ( a u -- rt true | false )
   2dup s" 0" str=cs if 2drop 0 ad dset exit then
   2dup s" 1" str=cs if 2drop 1 ad dset exit then
   mb-reset s"  error - " mb+ da du mb+ s" : value must be 0 or 1, got '" mb+ mb+ s" '." mb+ mb-get diag-e ;
-: de-pcguess ( row -- ) s" .elf::pcguess" d-pcguess de-01 ;
-: de-relaxd ( row -- ) s" .elf::relax" d-relax de-01 ;
-: de-builtin ( row -- ) s" .elf::builtin" d-builtin de-01 ;
+: de-pcguess ( row -- ) s" .elf pcguess" d-pcguess de-01 ;
+: de-relaxd ( row -- ) s" .elf relax" d-relax de-01 ;
+: de-builtin ( row -- ) s" .elf builtin" d-builtin de-01 ;
 
 : de-list ( row dname-a dname-u om -- ) { r da du om }
   r decl-fields 2drop lstrip-st rstrip-st
   dup 0= if 2drop mb-reset s"  error - " mb+ da du mb+ s" : relocation type is not specified." mb+ mb-get diag-e exit then
   2dup om om-find if 2drop exit then
   om om-put drop elf-gen+ ;
-: de-anchor ( row -- ) s" .elftype::anchor" d-anchor de-list ;
-: de-resolve ( row -- ) s" .elftype::resolve" d-resolve de-list ;
+: de-anchor ( row -- ) s" .elftype anchor" d-anchor de-list ;
+: de-resolve ( row -- ) s" .elftype resolve" d-resolve de-list ;
 
 : de-extra ( row -- ) { r }
   r 1 rf strip-st { ta tu }
   r 2 rf strip-st { ca cu }
-  tu 0= cu 0= or if s"  error - .elftype::extra: two relocation types are required." diag-e exit then
+  tu 0= cu 0= or if s"  error - .elftype extra: two relocation types are required." diag-e exit then
   0 { sym }
-  r 3 rf-nb? if s" .elftype::extra" 0 1 elf-num 0= if drop exit then to sym else 2drop then
+  r 3 rf-nb? if s" .elftype extra" 0 1 elf-num 0= if drop exit then to sym else 2drop then
   ta tu d-extra om-find ?dup if
     @ { co }
     ca cu co om-find ?dup if @ sym = if exit then then
@@ -355,15 +355,15 @@ defer mt-named-find ( a u -- rt true | false )
   r 2 rf strip-st { aa au }
   r 3 rf strip-st { ba bu }
   f1u 0> if f1a f1u plain-num? 0= else false then if
-    au 0= bu 0= or if s"  error - .elftype::diff: an add type and a subtract type are required." diag-e exit then
+    au 0= bu 0= or if s"  error - .elftype diff: an add type and a subtract type are required." diag-e exit then
     f1a f1u d-diff-t om-find ?dup if
       aa au ba bu dstr2= if exit then
     then
     f1a f1u d-diff-t om-put { sl }
     aa au sl dstr  ba bu sl 2 cells + dstr  elf-gen+ exit
   then
-  f1a f1u s" .elf::diff" 1 8 elf-num 0= if drop exit then { w }
-  au 0= bu 0= or if s"  error - .elf::diff: an add type and a subtract type are required." diag-e exit then
+  f1a f1u s" .elf diff" 1 8 elf-num 0= if drop exit then { w }
+  au 0= bu 0= or if s"  error - .elf diff: an add type and a subtract type are required." diag-e exit then
   w n>s d-diff om-find ?dup if
     aa au ba bu dstr2= if exit then
   then
@@ -373,35 +373,35 @@ defer mt-named-find ( a u -- rt true | false )
 
 : de-unaligned ( row -- ) { r }
   r 1 rf strip-st { ta tu }  r 2 rf strip-st { ua uu }
-  tu 0= uu 0= or if s"  error - .elftype::unaligned: a relocation type and its unaligned type are required." diag-e exit then
+  tu 0= uu 0= or if s"  error - .elftype unaligned: a relocation type and its unaligned type are required." diag-e exit then
   ta tu d-unaligned om-find ?dup if dstr@ ua uu str=cs if exit then then
   ta tu d-unaligned om-put { sl }  0 sl ! 0 sl cell+ !
   ua uu sl dstr ;
 
 : de-encode ( row -- ) { r }
   r 1 rf strip-st { ta tu }  r 2 rf strip-st { fa fu }  r 3 rf strip-st { ra ru }
-  tu 0= fu 0= or if s"  error - .elftype::encode: a relocation type and a function name are required." diag-e exit then
+  tu 0= fu 0= or if s"  error - .elftype encode: a relocation type and a function name are required." diag-e exit then
   \ 第 3 欄（0 か 1）: 1 なら resolve の「欄に収まるか」の検査を関数に任せる
   false { rg }  false { bad }
   ru 1 = if ra c@ 49 = to rg  ra c@ 48 <> rg 0= and to bad then
   ru 1 > if true to bad then
-  bad if s"  error - .elftype::encode: the value after the comma must be 0 or 1." diag-e exit then
+  bad if s"  error - .elftype encode: the value after the comma must be 0 or 1." diag-e exit then
   ta tu d-encode om-find ?dup if { s0 } fa fu s0 dstr  rg s0 2 cells + dset exit then
   ta tu d-encode om-put { sl }  0 sl ! 0 sl cell+ ! 0 sl 2 cells + !
   fa fu sl dstr  rg sl 2 cells + dset ;
 
 : de-rinfo ( row -- ) decl-fields 2drop strip-st
-  dup 0= if 2drop s"  error - .elf::rinfo: a function name is required." diag-e exit then
+  dup 0= if 2drop s"  error - .elf rinfo: a function name is required." diag-e exit then
   d-rinfo-a dstr ;
 
 : de-unit ( row -- ) decl-fields 2drop strip-st slower
   2dup s" byte" str=cs if 2drop 1 d-unit dset exit then
   2dup s" word" str=cs if 2drop 2 d-unit dset exit then
-  mb-reset s"  error - .elf::unit: value must be byte or word, got '" mb+ mb+ s" '." mb+ mb-get diag-e ;
+  mb-reset s"  error - .elf unit: value must be byte or word, got '" mb+ mb+ s" '." mb+ mb-get diag-e ;
 
 : de-link ( row -- ) { r }
   r 1 rf strip-st { na nu }  r 2 rf strip-st { la lu }  r 3 rf strip-st { ia iu }
-  nu 0= if s"  error - .elfsection::link: section name is not specified." diag-e exit then
+  nu 0= if s"  error - .elfsection link: section name is not specified." diag-e exit then
   na nu slower { ka ku }
   ka ku d-link om-find ?dup if
     la lu ia iu dstr2= if exit then
@@ -438,14 +438,14 @@ defer mt-named-find ( a u -- rt true | false )
     then
   loop
   d k { t tl }
-  tl 0= if s"  error - .elfcfi::init: an instruction is required." diag-e exit then
+  tl 0= if s"  error - .elfcfi init: an instruction is required." diag-e exit then
   t tl d-cfiinit om-find if exit then
   t tl d-cfiinit om-put drop elf-gen+ ;
 
 : de-cfireg ( row -- ) { r }
   r 1 rf strip-st slower { na nu }
-  nu 0= if s"  error - .elfcfi::reg: a register name is required." diag-e exit then
-  r 2 rf s" .elfcfi::reg" 0 65535 elf-num 0= if drop exit then { v }
+  nu 0= if s"  error - .elfcfi reg: a register name is required." diag-e exit then
+  r 2 rf s" .elfcfi reg" 0 65535 elf-num 0= if drop exit then { v }
   na nu d-cfireg om-find ?dup if @ v = if exit then then
   na nu d-cfireg om-put v swap !  elf-gen+ ;
 
@@ -504,30 +504,30 @@ defer mt-named-find ( a u -- rt true | false )
   r 0 rf slower { ka ku }
   ka ku s" .elf" str=cs if r de-elf exit then
   ka ku s" .elftype" str=cs if r de-type exit then
-  ka ku s" .elf::machine" str=cs if r de-machine exit then
-  ka ku s" .elf::class" str=cs if r de-class exit then
-  ka ku s" .elf::rela" str=cs if r de-rela exit then
-  ka ku s" .elf::data" str=cs if r de-width exit then
-  ka ku s" .elf::extern" str=cs if r de-extern exit then
-  ka ku s" .elf::dwarf" str=cs if r de-dwarf exit then
-  ka ku s" .elf::header" str=cs if r de-header exit then
+  ka ku s" .elf machine" str=cs if r de-machine exit then
+  ka ku s" .elf class" str=cs if r de-class exit then
+  ka ku s" .elf rela" str=cs if r de-rela exit then
+  ka ku s" .elf data" str=cs if r de-width exit then
+  ka ku s" .elf extern" str=cs if r de-extern exit then
+  ka ku s" .elf dwarf" str=cs if r de-dwarf exit then
+  ka ku s" .elf header" str=cs if r de-header exit then
   ka ku s" .elfsection" str=cs if r de-section exit then
-  ka ku s" .elftype::mask" str=cs if r de-field exit then
-  ka ku s" .elf::pcguess" str=cs if r de-pcguess exit then
-  ka ku s" .elf::relax" str=cs if r de-relaxd exit then
-  ka ku s" .elftype::anchor" str=cs if r de-anchor exit then
-  ka ku s" .elftype::resolve" str=cs if r de-resolve exit then
-  ka ku s" .elf::builtin" str=cs if r de-builtin exit then
-  ka ku s" .elftype::extra" str=cs if r de-extra exit then
-  ka ku s" .elf::diff" str=cs if r de-diff exit then
-  ka ku s" .elftype::diff" str=cs if r de-diff exit then
-  ka ku s" .elftype::encode" str=cs if r de-encode exit then
-  ka ku s" .elf::rinfo" str=cs if r de-rinfo exit then
-  ka ku s" .elf::unit" str=cs if r de-unit exit then
-  ka ku s" .elfsection::link" str=cs if r de-link exit then
+  ka ku s" .elftype mask" str=cs if r de-field exit then
+  ka ku s" .elf pcguess" str=cs if r de-pcguess exit then
+  ka ku s" .elf relax" str=cs if r de-relaxd exit then
+  ka ku s" .elftype anchor" str=cs if r de-anchor exit then
+  ka ku s" .elftype resolve" str=cs if r de-resolve exit then
+  ka ku s" .elf builtin" str=cs if r de-builtin exit then
+  ka ku s" .elftype extra" str=cs if r de-extra exit then
+  ka ku s" .elf diff" str=cs if r de-diff exit then
+  ka ku s" .elftype diff" str=cs if r de-diff exit then
+  ka ku s" .elftype encode" str=cs if r de-encode exit then
+  ka ku s" .elf rinfo" str=cs if r de-rinfo exit then
+  ka ku s" .elf unit" str=cs if r de-unit exit then
+  ka ku s" .elfsection link" str=cs if r de-link exit then
   ka ku s" .elfgroup" str=cs if r de-group exit then
   ka ku s" .elfcfi" str=cs if r de-cfi exit then
-  ka ku s" .elfcfi::init" str=cs if r de-cfiinit exit then
-  ka ku s" .elfcfi::reg" str=cs if r de-cfireg exit then
-  ka ku s" .elftype::unaligned" str=cs if r de-unaligned exit then ;
+  ka ku s" .elfcfi init" str=cs if r de-cfiinit exit then
+  ka ku s" .elfcfi reg" str=cs if r de-cfireg exit then
+  ka ku s" .elftype unaligned" str=cs if r de-unaligned exit then ;
 bind dir-elf-impl dir-elf

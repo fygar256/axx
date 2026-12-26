@@ -1,36 +1,26 @@
-/* elfold_err.axx -- 知らない ELF 宣言（前の名前）と、`.elftype` の幅の後ろ・`.elfsection` の名前の後ろの */
-/* 性質でない欄の誤り（マニュアル 3.7.7 節）。elfattr_err.s を -o で組む。 */
-.bits::8
-.elfmachine::62
+/* elfold_err.axx -- 知らない ELF 宣言（前の名前）と、`.elftype`・`.elfsection`・`.elfcfi`・`.elfgroup` の */
+/* 性質でない語の誤り（マニュアル 3.7.7 節）。elfattr_err.s を -o で組む。 */
+.bits 8
+.elfmachine 62
 .elfclass::64
-.elfrela::1
+.elfrela 1
 .elfwidth::4::abs32
-.elfextern::abs32
-.elfdwarf::abs32
+.elfextern abs32
 .elfheader::flags::1
-.elffield::abs32::0xff
-.elfpcguess::1
-.elfrelax::0
-.elfanchor::abs32
-.elfresolve::pc32
-.elfbuiltin::0
-.elfextra::abs32::none
-.elfdiff::4::abs32::pc32
-.elfencode::abs32::f
-.elfrinfo::f
-.elfunit::byte
-.elflink::.a::.text
-.elfcfiinit::def_cfa rsp, 8
-.elfcfireg::rsp::7
-.elfunaligned::abs32::abs16
-.elftype::t1::5::4::1
-.elftype::t2::5::4::0::mask=1
-.elfsection::.a::6
-.elfsection::.b::6::1::align=4
-.elfsection::.d:: ::1
-.elftype::t5::5::4::::9
-/* こちらは今の書き方 */
-.elftype::t3::5::4::pc
-.elftype::t4::5
-.elfsection::.c::flags=6
+.elffield abs32 0xff
+.elfcfiinit def_cfa rsp, 8
+.vliwlayout 0 0xff
+.elftype t1 = 5 width=4 1
+.elftype t2 = 5 width=4 0 mask=1
+.elftype t5 = 5 4
+.elfsection .a 6
+.elfsection .b 6 1 align=4
+.elfsection .d type=1 1
+.elfcfi 16 1 -8
+.elfcfi ra=16 code=1 data=-8 padding=8
+.elfgroup g sig=s flag=1
+/* こちらは正しい書き方 */
+.elftype t3 = 5 width=4 pc
+.elftype t4 = 5
+.elfsection .c flags=6
 NOP :: 0x90

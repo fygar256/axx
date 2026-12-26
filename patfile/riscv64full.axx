@@ -1,199 +1,199 @@
-/* ===================================================================
-/* riscv64full.axx -- RISC-V (RV64) pattern file for axx, full coverage
-/*
-/* A superset of riscv64.axx, in the same style: the macro layer writes
-/* the regular tables, the mini language does the encodings that no
-/* single expression can state (li, the scattered B / J fields, the
-/* vector configuration). The syntax is that of the GNU / LLVM
-/* assemblers; an instruction can be written in either case with any
-/* spacing, and a comment starts with ';' (as in every axx source).
-/*
-/* Coverage
-/*   RV64I (and the RV32I subset)   every instruction of the base set;
-/*                   FENCE with its pred/succ sets, FENCE.TSO, PAUSE,
-/*                   ECALL, EBREAK, FENCE.I (Zifencei); Zicsr with the
-/*                   CSR names of the user, supervisor, hypervisor,
-/*                   machine and debug levels or a number
-/*   M               MUL / DIV / REM and the W forms
-/*   A               LR / SC / AMO, .W .D (and Zabha .B .H), each with
-/*                   the .aq / .rl / .aqrl suffixes; Zacas (AMOCAS
-/*                   .W .D .Q); Zawrs
-/*   F D Q Zfh Zfa   loads and stores, arithmetic with the optional
-/*                   rounding-mode operand, fused multiply-add,
-/*                   conversions, compares, classify, moves, the
-/*                   Zfhmin / Zfbfmin conversions, Zfa (FLI, FMINM,
-/*                   FMAXM, FROUND, FROUNDNX, FLEQ, FLTQ, FCVTMOD.W.D)
-/*   C               the RVC set of RV64 with the double precision
-/*                   loads and stores (Zca, Zcd), Zcb, Zcmp, Zcmt, Zcmop
-/*   B and K         Zba Zbb Zbc Zbs, Zbkb Zbkc Zbkx, and the scalar
-/*                   cryptography Zknd Zkne Zknh Zksed Zksh
-/*   Zicond, Zicbom / Zicboz / Zicbop, Zihintntl, Zimop, Zicfiss and
-/*   Zicfilp (SSPUSH, SSPOPCHK, SSRDP, SSAMOSWAP, LPAD)
-/*   Privileged      SRET MRET MNRET DRET WFI, SFENCE.VMA and the
-/*                   Svinval group, the H extension (HFENCE.*, HINVAL.*,
-/*                   HLV.*, HLVX.*, HSV.*)
-/*   V               the vector extension 1.0: vsetvli / vsetivli /
-/*                   vsetvl; unit-stride, strided, indexed, segment,
-/*                   fault-only-first, mask and whole-register loads and
-/*                   stores; integer, fixed point, floating point,
-/*                   widening, narrowing, reduction, mask, permutation
-/*                   and conversion operations, with the optional v0.t
-/*                   mask; Zvbb, Zvbc, Zvkg, Zvkned, Zvknha / Zvknhb,
-/*                   Zvksed, Zvksh, Zvfbfmin, Zvfbfwma
-/*   Pseudo          nop, li (any 64-bit constant), mv, not, neg, negw,
-/*                   sext.w, zext.b / .h / .w, seqz, snez, sltz, sgtz,
-/*                   beqz ... bleu, j, jr, jalr, ret, call, tail, jump,
-/*                   la, lla, the global load and store forms (lw a0,sym
-/*                   / sw a0,sym,t0 / flw ft0,sym,t0 ...), csrr / csrw /
-/*                   csrs / csrc and their immediate forms, rdcycle,
-/*                   rdtime, rdinstret, frcsr ... fsflagsi, fmv.s /
-/*                   fabs.s / fneg.s (.d .h .q), fgt / fge, vmv.v.*,
-/*                   vneg, vnot, vfneg, vfabs, vmmv, vmclr, vmset,
-/*                   vmnot, vncvt, vwcvt, vmsgt.vv ... vmsgeu.vi, and
-/*                   the pre-1.0 vector names (vpopc.m, vmandnot.mm ...)
-/*
-/* Not covered
-/*   - the RV32-only forms (the *H CSRs, rdcycleh, zip / unzip, fmvh.x.d,
-/*     fmvp.d.x, c.jal, c.flw, c.fsw ...);
-/*   - Zfinx / Zdinx / Zhinx (floating point in the integer registers);
-/*   - vmsge.vx and vmsgeu.vx, which GNU as expands to two instructions;
-/*   - the GOT / TLS pseudos lga, la.tls.ie, la.tls.gd, tls_le ... and
-/*     %tprel_add, whose relocation pairs cannot be written as one row;
-/*   - the vendor extensions (Xthead*, Xventana*, ...).
-/*
-/* Registers. x0-x31, the ABI names (zero ra sp gp tp t0-t6 s0-s11 fp
-/* a0-a7), f0-f31, the floating point ABI names (ft0-ft11 fs0-fs11
-/* fa0-fa7) and v0-v31. They are pattern-file symbols, so an assembly
-/* label may not share a name with one (a label called f1 or v2 is
-/* refused; give labels longer names).
-/*
-/* Compressed instructions are only ever written explicitly (c.addi,
-/* c.lw ...). Nothing is compressed on its own, as with
-/* `.option norvc`, and a branch is never relaxed or inverted.
-/*
-/* Data directives. DB, HALF (2 bytes), WORD and DWORD (4 bytes), QUAD
-/* (8 bytes), FLOAT and DOUBLE. DWORD stays 4 bytes as in riscv64.axx.
-/* A symbol in WORD / DWORD / QUAD gets R_RISCV_32 / R_RISCV_64.
-/*
-/* ELF output (-o). The relocation types of the RISC-V psABI that an
-/* instruction can carry are declared below and every operand that can
-/* hold a symbol is typed with .reloc, so an object links with GNU ld
-/* and LLD: BRANCH, JAL, CALL_PLT, PCREL_HI20 / LO12_I / LO12_S, HI20,
-/* LO12_I / LO12_S, GOT_HI20, TLS_GOT_HI20, TLS_GD_HI20, TPREL_HI20,
-/* TPREL_LO12_I / LO12_S, RVC_BRANCH and RVC_JUMP. la / lla and the
-/* global load / store forms carry PCREL_HI20 on the auipc and
-/* PCREL_LO12_I / _S on the second instruction against a local symbol
-/* axx places on the auipc (.Lanchor<n>), as GNU as and llvm-mc do. In
-/* data, a difference of labels across sections and a value written as
-/* label-$$ are ADD32 / SUB32 or ADD64 / SUB64 pairs, and a difference
-/* inside one section is a constant (relax=0: no relaxation).
-/*
-/* Limits of a one-row-one-instruction model
-/*   - R_RISCV_RELAX is not emitted, so a linker does not relax.
-/*   - %pcrel_lo(label) names the label of the AUIPC. In the object the
-/*     relocation is right; in a flat binary (-b) its field is 0.
-/*   - la / lla and the global load / store forms work out the
-/*     pc-relative offset themselves for -b; under -o they carry the
-/*     relocation pair even for a target in the same section, which
-/*     GNU as -mno-relax and llvm-mc resolve themselves (the linked
-/*     image is the same). A branch, j, jal, call, tail, c.j, c.beqz or
-/*     c.bnez to a local label of the same section is resolved here, as
-/*     they do (resolve). call, tail and jump are one relocation
-/*     over the auipc + jalr pair.
-/*   - a 2- or 1-byte difference of labels across sections (half / db)
-/*     gets no relocation: no ADD16 / ADD8 pair is declared, so that an
-/*     instruction row can never be given one.
-/*   - li of a label or an expression is encoded once the value is
-/*     known, so its length can differ between the passes.
-/*   - li chooses the same instruction sequence as LLVM for nearly every
-/*     constant; where it differs (LLVM splits a last out-of-range addi
-/*     in two) the sequence is as short or one instruction longer, and
-/*     always loads the same value.
-/*
-/* Verification. Every row was assembled with LLVM's llvm-mc (version
-/* 18, RISC-V target, every extension enabled) and with axx, over many
-/* operand choices (every register file, the limits of every immediate,
-/* every rounding mode, every aq / rl combination, every EEW and segment
-/* count, masked and unmasked), and the bytes are identical. With -o the
-/* relocation entries (offset, type, symbol, addend) and the linked
-/* image (ld.lld) are identical to those of llvm-mc, except that LLVM
-/* turns a conditional branch to an external symbol into an inverted
-/* branch plus a jal, where this file, like GNU as, writes R_RISCV_BRANCH.
-/* The C (caxx) and Python (axx.py) implementations give identical
-/* output. What the LLVM version above does not know was written from
-/* the specifications and is not checked against an assembler: the Q
-/* instructions (checked against the D encodings with the format field
-/* changed), Zabha, vwsll, mnret, c.ntl.*, c.sspush and c.sspopchk. See
-/* riscv64full.s (the rows) and riscv64full_reloc.s (every relocation).
-/* riscv64full_reloc2.s (la / lla, the global forms, PC-relative data
-/* and label differences) was checked against llvm-mc 19 without relax:
-/* the same relocation entries, apart from the name of the local symbol,
-/* and the same image linked with ld.lld 19.
-/*
-/* Assemble and link with:
-/*   axx riscv64full.axx prog.s -o out.o
-/*   ld -m elf64lriscv -o out out.o
+// ===================================================================
+// riscv64full.axx -- RISC-V (RV64) pattern file for axx, full coverage
+//
+// A superset of riscv64.axx, in the same style: the macro layer writes
+// the regular tables, the mini language does the encodings that no
+// single expression can state (li, the scattered B / J fields, the
+// vector configuration). The syntax is that of the GNU / LLVM
+// assemblers; an instruction can be written in either case with any
+// spacing, and a comment starts with ';' (as in every axx source).
+//
+// Coverage
+//   RV64I (and the RV32I subset)   every instruction of the base set;
+//                   FENCE with its pred/succ sets, FENCE.TSO, PAUSE,
+//                   ECALL, EBREAK, FENCE.I (Zifencei); Zicsr with the
+//                   CSR names of the user, supervisor, hypervisor,
+//                   machine and debug levels or a number
+//   M               MUL / DIV / REM and the W forms
+//   A               LR / SC / AMO, .W .D (and Zabha .B .H), each with
+//                   the .aq / .rl / .aqrl suffixes; Zacas (AMOCAS
+//                   .W .D .Q); Zawrs
+//   F D Q Zfh Zfa   loads and stores, arithmetic with the optional
+//                   rounding-mode operand, fused multiply-add,
+//                   conversions, compares, classify, moves, the
+//                   Zfhmin / Zfbfmin conversions, Zfa (FLI, FMINM,
+//                   FMAXM, FROUND, FROUNDNX, FLEQ, FLTQ, FCVTMOD.W.D)
+//   C               the RVC set of RV64 with the double precision
+//                   loads and stores (Zca, Zcd), Zcb, Zcmp, Zcmt, Zcmop
+//   B and K         Zba Zbb Zbc Zbs, Zbkb Zbkc Zbkx, and the scalar
+//                   cryptography Zknd Zkne Zknh Zksed Zksh
+//   Zicond, Zicbom / Zicboz / Zicbop, Zihintntl, Zimop, Zicfiss and
+//   Zicfilp (SSPUSH, SSPOPCHK, SSRDP, SSAMOSWAP, LPAD)
+//   Privileged      SRET MRET MNRET DRET WFI, SFENCE.VMA and the
+//                   Svinval group, the H extension (HFENCE.*, HINVAL.*,
+//                   HLV.*, HLVX.*, HSV.*)
+//   V               the vector extension 1.0: vsetvli / vsetivli /
+//                   vsetvl; unit-stride, strided, indexed, segment,
+//                   fault-only-first, mask and whole-register loads and
+//                   stores; integer, fixed point, floating point,
+//                   widening, narrowing, reduction, mask, permutation
+//                   and conversion operations, with the optional v0.t
+//                   mask; Zvbb, Zvbc, Zvkg, Zvkned, Zvknha / Zvknhb,
+//                   Zvksed, Zvksh, Zvfbfmin, Zvfbfwma
+//   Pseudo          nop, li (any 64-bit constant), mv, not, neg, negw,
+//                   sext.w, zext.b / .h / .w, seqz, snez, sltz, sgtz,
+//                   beqz ... bleu, j, jr, jalr, ret, call, tail, jump,
+//                   la, lla, the global load and store forms (lw a0,sym
+//                   / sw a0,sym,t0 / flw ft0,sym,t0 ...), csrr / csrw /
+//                   csrs / csrc and their immediate forms, rdcycle,
+//                   rdtime, rdinstret, frcsr ... fsflagsi, fmv.s /
+//                   fabs.s / fneg.s (.d .h .q), fgt / fge, vmv.v.*,
+//                   vneg, vnot, vfneg, vfabs, vmmv, vmclr, vmset,
+//                   vmnot, vncvt, vwcvt, vmsgt.vv ... vmsgeu.vi, and
+//                   the pre-1.0 vector names (vpopc.m, vmandnot.mm ...)
+//
+// Not covered
+//   - the RV32-only forms (the *H CSRs, rdcycleh, zip / unzip, fmvh.x.d,
+//     fmvp.d.x, c.jal, c.flw, c.fsw ...);
+//   - Zfinx / Zdinx / Zhinx (floating point in the integer registers);
+//   - vmsge.vx and vmsgeu.vx, which GNU as expands to two instructions;
+//   - the GOT / TLS pseudos lga, la.tls.ie, la.tls.gd, tls_le ... and
+//     %tprel_add, whose relocation pairs cannot be written as one row;
+//   - the vendor extensions (Xthead*, Xventana*, ...).
+//
+// Registers. x0-x31, the ABI names (zero ra sp gp tp t0-t6 s0-s11 fp
+// a0-a7), f0-f31, the floating point ABI names (ft0-ft11 fs0-fs11
+// fa0-fa7) and v0-v31. They are pattern-file symbols, so an assembly
+// label may not share a name with one (a label called f1 or v2 is
+// refused; give labels longer names).
+//
+// Compressed instructions are only ever written explicitly (c.addi,
+// c.lw ...). Nothing is compressed on its own, as with
+// `.option norvc`, and a branch is never relaxed or inverted.
+//
+// Data directives. DB, HALF (2 bytes), WORD and DWORD (4 bytes), QUAD
+// (8 bytes), FLOAT and DOUBLE. DWORD stays 4 bytes as in riscv64.axx.
+// A symbol in WORD / DWORD / QUAD gets R_RISCV_32 / R_RISCV_64.
+//
+// ELF output (-o). The relocation types of the RISC-V psABI that an
+// instruction can carry are declared below and every operand that can
+// hold a symbol is typed with .reloc, so an object links with GNU ld
+// and LLD: BRANCH, JAL, CALL_PLT, PCREL_HI20 / LO12_I / LO12_S, HI20,
+// LO12_I / LO12_S, GOT_HI20, TLS_GOT_HI20, TLS_GD_HI20, TPREL_HI20,
+// TPREL_LO12_I / LO12_S, RVC_BRANCH and RVC_JUMP. la / lla and the
+// global load / store forms carry PCREL_HI20 on the auipc and
+// PCREL_LO12_I / _S on the second instruction against a local symbol
+// axx places on the auipc (.Lanchor<n>), as GNU as and llvm-mc do. In
+// data, a difference of labels across sections and a value written as
+// label-$$ are ADD32 / SUB32 or ADD64 / SUB64 pairs, and a difference
+// inside one section is a constant (relax=0: no relaxation).
+//
+// Limits of a one-row-one-instruction model
+//   - R_RISCV_RELAX is not emitted, so a linker does not relax.
+//   - %pcrel_lo(label) names the label of the AUIPC. In the object the
+//     relocation is right; in a flat binary (-b) its field is 0.
+//   - la / lla and the global load / store forms work out the
+//     pc-relative offset themselves for -b; under -o they carry the
+//     relocation pair even for a target in the same section, which
+//     GNU as -mno-relax and llvm-mc resolve themselves (the linked
+//     image is the same). A branch, j, jal, call, tail, c.j, c.beqz or
+//     c.bnez to a local label of the same section is resolved here, as
+//     they do (resolve). call, tail and jump are one relocation
+//     over the auipc + jalr pair.
+//   - a 2- or 1-byte difference of labels across sections (half / db)
+//     gets no relocation: no ADD16 / ADD8 pair is declared, so that an
+//     instruction row can never be given one.
+//   - li of a label or an expression is encoded once the value is
+//     known, so its length can differ between the passes.
+//   - li chooses the same instruction sequence as LLVM for nearly every
+//     constant; where it differs (LLVM splits a last out-of-range addi
+//     in two) the sequence is as short or one instruction longer, and
+//     always loads the same value.
+//
+// Verification. Every row was assembled with LLVM's llvm-mc (version
+// 18, RISC-V target, every extension enabled) and with axx, over many
+// operand choices (every register file, the limits of every immediate,
+// every rounding mode, every aq / rl combination, every EEW and segment
+// count, masked and unmasked), and the bytes are identical. With -o the
+// relocation entries (offset, type, symbol, addend) and the linked
+// image (ld.lld) are identical to those of llvm-mc, except that LLVM
+// turns a conditional branch to an external symbol into an inverted
+// branch plus a jal, where this file, like GNU as, writes R_RISCV_BRANCH.
+// The C (caxx) and Python (axx.py) implementations give identical
+// output. What the LLVM version above does not know was written from
+// the specifications and is not checked against an assembler: the Q
+// instructions (checked against the D encodings with the format field
+// changed), Zabha, vwsll, mnret, c.ntl.*, c.sspush and c.sspopchk. See
+// riscv64full.s (the rows) and riscv64full_reloc.s (every relocation).
+// riscv64full_reloc2.s (la / lla, the global forms, PC-relative data
+// and label differences) was checked against llvm-mc 19 without relax:
+// the same relocation entries, apart from the name of the local symbol,
+// and the same image linked with ld.lld 19.
+//
+// Assemble and link with:
+//   axx riscv64full.axx prog.s -o out.o
+//   ld -m elf64lriscv -o out out.o
 /* =================================================================== */
 
-.bits::8
-.elf::machine=243 name=RISC-V class=64 rela=1 pcguess=1 relax=0
-/* .elf::flags=5 would mark RVC + the double-float ABI. It is left
+.bits 8
+.elf machine=243 name=RISC-V class=64 rela=1 pcguess=1 relax=0
+// .elf flags=5 would mark RVC + the double-float ABI. It is left
 /* at 0 so the object mixes with any other; set it for your own ABI. */
 
-.error::2::"branch or jump target out of range, or not a multiple of 2"
-.error::3::"immediate value out of range"
-.error::5::"register out of range for this instruction"
-.error::8::"displacement out of range or not suitably aligned"
-.error::10::"shift amount, mask or field value out of range"
+.error 2 = "branch or jump target out of range, or not a multiple of 2"
+.error 3 = "immediate value out of range"
+.error 5 = "register out of range for this instruction"
+.error 8 = "displacement out of range or not suitably aligned"
+.error 10 = "shift amount, mask or field value out of range"
 
 /* --- which bits of the instruction the linker writes -------------- */
-/* a %pcrel_lo written by la / lla and the global forms (the extra
+// a %pcrel_lo written by la / lla and the global forms (the extra
 /* relocation of .reloc) names the local symbol axx places on the auipc */
-/* a call is two words: auipc's U field, then jalr's I field, read as
+// a call is two words: auipc's U field, then jalr's I field, read as
 /* one little-endian 8-byte integer */
 /* --- resolved in place --------------------------------------------- */
-/* A branch, jump or call to a local label of the same section is
-/* resolved here with no relocation, as GNU as -mno-relax and llvm-mc
-/* do (manual 3.7.7); a global or weak target keeps its relocation. The
-/* B / J / CB / CJ fields reorder the bits of the offset and a call
+// A branch, jump or call to a local label of the same section is
+// resolved here with no relocation, as GNU as -mno-relax and llvm-mc
+// do (manual 3.7.7); a global or weak target keeps its relocation. The
+// B / J / CB / CJ fields reorder the bits of the offset and a call
 /* splits it over auipc + jalr, so the encode= functions write them. */
 /* --- relocation types of the RISC-V psABI ------------------------- */
 /*     name             number width pc-relative                      */
-.elftype::branch::16::4::pc mask=0xfe000f80 shift=1 resolve encode=benc   /* R_RISCV_BRANCH */
-.elftype::jal::17::4::pc mask=0xfffff000 shift=1 resolve encode=jenc      /* R_RISCV_JAL */
-.elftype::call::19::8::pc mask=0xfff00000fffff000 resolve encode=callenc  /* R_RISCV_CALL_PLT (auipc + jalr) */
-.elftype::got_hi20::20::4::pc mask=0xfffff000                             /* R_RISCV_GOT_HI20 */
-.elftype::tls_got_hi20::21::4::pc mask=0xfffff000                         /* R_RISCV_TLS_GOT_HI20 */
-.elftype::tls_gd_hi20::22::4::pc mask=0xfffff000                          /* R_RISCV_TLS_GD_HI20 */
-.elftype::pcrel_hi20::23::4::pc mask=0xfffff000                           /* R_RISCV_PCREL_HI20 */
-.elftype::pcrel_lo12_i::24::4::pc mask=0xfff00000 anchor                  /* R_RISCV_PCREL_LO12_I */
-.elftype::pcrel_lo12_s::25::4::pc mask=0xfe000f80 anchor                  /* R_RISCV_PCREL_LO12_S */
-.elftype::hi20::26::4::mask=0xfffff000                                    /* R_RISCV_HI20  (lui) */
-.elftype::lo12_i::27::4::mask=0xfff00000                                  /* R_RISCV_LO12_I */
-.elftype::lo12_s::28::4::mask=0xfe000f80                                  /* R_RISCV_LO12_S */
-.elftype::tprel_hi20::29::4::mask=0xfffff000                              /* R_RISCV_TPREL_HI20 */
-.elftype::tprel_lo12_i::30::4::mask=0xfff00000                            /* R_RISCV_TPREL_LO12_I */
-.elftype::tprel_lo12_s::31::4::mask=0xfe000f80                            /* R_RISCV_TPREL_LO12_S */
-.elftype::rvc_branch::44::2::pc mask=0x1c7c shift=1 resolve encode=cbenc  /* R_RISCV_RVC_BRANCH */
-.elftype::rvc_jump::45::2::pc mask=0x1ffc shift=1 resolve encode=cjenc    /* R_RISCV_RVC_JUMP */
+.elftype branch = 16 width=4 pc mask=0xfe000f80 shift=1 resolve encode=benc   /* R_RISCV_BRANCH */
+.elftype jal = 17 width=4 pc mask=0xfffff000 shift=1 resolve encode=jenc      /* R_RISCV_JAL */
+.elftype call = 19 width=8 pc mask=0xfff00000fffff000 resolve encode=callenc  /* R_RISCV_CALL_PLT (auipc + jalr) */
+.elftype got_hi20 = 20 width=4 pc mask=0xfffff000                             /* R_RISCV_GOT_HI20 */
+.elftype tls_got_hi20 = 21 width=4 pc mask=0xfffff000                         /* R_RISCV_TLS_GOT_HI20 */
+.elftype tls_gd_hi20 = 22 width=4 pc mask=0xfffff000                          /* R_RISCV_TLS_GD_HI20 */
+.elftype pcrel_hi20 = 23 width=4 pc mask=0xfffff000                           /* R_RISCV_PCREL_HI20 */
+.elftype pcrel_lo12_i = 24 width=4 pc mask=0xfff00000 anchor                  /* R_RISCV_PCREL_LO12_I */
+.elftype pcrel_lo12_s = 25 width=4 pc mask=0xfe000f80 anchor                  /* R_RISCV_PCREL_LO12_S */
+.elftype hi20 = 26 width=4 mask=0xfffff000                                    /* R_RISCV_HI20  (lui) */
+.elftype lo12_i = 27 width=4 mask=0xfff00000                                  /* R_RISCV_LO12_I */
+.elftype lo12_s = 28 width=4 mask=0xfe000f80                                  /* R_RISCV_LO12_S */
+.elftype tprel_hi20 = 29 width=4 mask=0xfffff000                              /* R_RISCV_TPREL_HI20 */
+.elftype tprel_lo12_i = 30 width=4 mask=0xfff00000                            /* R_RISCV_TPREL_LO12_I */
+.elftype tprel_lo12_s = 31 width=4 mask=0xfe000f80                            /* R_RISCV_TPREL_LO12_S */
+.elftype rvc_branch = 44 width=2 pc mask=0x1c7c shift=1 resolve encode=cbenc  /* R_RISCV_RVC_BRANCH */
+.elftype rvc_jump = 45 width=2 pc mask=0x1ffc shift=1 resolve encode=cjenc    /* R_RISCV_RVC_JUMP */
 
 
 /* --- data references ----------------------------------------------- */
 /* R_RISCV_32 / R_RISCV_64; no absolute 8- or 16-bit type exists (0)  */
-.elf::class=64 data=0,0,abs32,abs64
+.elf class=64 data=0,0,abs32,abs64
 
 /* --- differences of labels and PC-relative data ------------------- */
-/* A 4- or 8-byte difference of labels in different sections, or with
-/* an external one (dword ext-dat), is an ADD/SUB pair; one that stays
-/* inside a section is a constant, since this linker does not shrink
-/* code (relax=0). Data written as label-$$ is the label added
-/* and a local symbol axx places on the field subtracted (pcguess=1),
+// A 4- or 8-byte difference of labels in different sections, or with
+// an external one (dword ext-dat), is an ADD/SUB pair; one that stays
+// inside a section is a constant, since this linker does not shrink
+// code (relax=0). Data written as label-$$ is the label added
+// and a local symbol axx places on the field subtracted (pcguess=1),
 /* as llvm-mc writes .word / .quad ext-. (manual 3.7.9, 3.7.10).      */
-.elftype::add32::35                                                       /* R_RISCV_ADD32 */
-.elftype::add64::36                                                       /* R_RISCV_ADD64 */
-.elftype::sub32::39                                                       /* R_RISCV_SUB32 */
-.elftype::sub64::40                                                       /* R_RISCV_SUB64 */
-.elf::diff4=add32,sub32 diff8=add64,sub64
+.elftype add32 = 35                                                       /* R_RISCV_ADD32 */
+.elftype add64 = 36                                                       /* R_RISCV_ADD64 */
+.elftype sub32 = 39                                                       /* R_RISCV_SUB32 */
+.elftype sub64 = 40                                                       /* R_RISCV_SUB64 */
+.elf diff4=add32,sub32 diff8=add64,sub64
 
 .func benc(f, a)
 .return (f & 0x01fff07f) | (((a >> 12) & 1) << 31) | (((a >> 5) & 0x3f) << 25) | (((a >> 1) & 0xf) << 8) | (((a >> 11) & 1) << 7)
@@ -212,34 +212,34 @@
 .return (f & 0xe003) | (((a >> 11) & 1) << 12) | (((a >> 4) & 1) << 11) | (((a >> 8) & 3) << 9) | (((a >> 10) & 1) << 8) | (((a >> 6) & 1) << 7) | (((a >> 7) & 1) << 6) | (((a >> 1) & 7) << 3) | (((a >> 5) & 1) << 2)
 .endfunc
 
-/* ===================================================================
-/* Registers
+// ===================================================================
+// Registers
 /* =================================================================== */
 !def regs(p, n) {
 !local i = 0
 !while i <= n {
-.setsym::!{p}!{i}::!{i}
+.set !{p}!{i} = !{i}
 !set i = i + 1
 }
 }
 !regs("X", 31)
 !regs("F", 31)
 !regs("V", 31)
-.setsym::ZERO::0
-.setsym::RA::1
-.setsym::SP::2
-.setsym::GP::3
-.setsym::TP::4
-.setsym::T0::5
-.setsym::T1::6
-.setsym::T2::7
-.setsym::S0::8
-.setsym::FP::8
-.setsym::S1::9
+.set ZERO = 0
+.set RA = 1
+.set SP = 2
+.set GP = 3
+.set TP = 4
+.set T0 = 5
+.set T1 = 6
+.set T2 = 7
+.set S0 = 8
+.set FP = 8
+.set S1 = 9
 !def aregs(p, base, n) {
 !local i = 0
 !while i <= n {
-.setsym::!{p}!{i}::!{base + i}
+.set !{p}!{i} = !{base + i}
 !set i = i + 1
 }
 }
@@ -250,30 +250,30 @@
 !def sregs() {
 !local i = 2
 !while i <= 11 {
-.setsym::S!{i}::!{16 + i}
-.setsym::FS!{i}::!{16 + i}
+.set S!{i} = !{16 + i}
+.set FS!{i} = !{16 + i}
 !set i = i + 1
 }
 }
 !sregs()
-.setsym::FS0::8
-.setsym::FS1::9
-.setsym::T3::28
-.setsym::T4::29
-.setsym::T5::30
-.setsym::T6::31
-.setsym::FT8::28
-.setsym::FT9::29
-.setsym::FT10::30
-.setsym::FT11::31
+.set FS0 = 8
+.set FS1 = 9
+.set T3 = 28
+.set T4 = 29
+.set T5 = 30
+.set T6 = 31
+.set FT8 = 28
+.set FT9 = 29
+.set FT10 = 30
+.set FT11 = 31
 
-/* The register classes, as sets (section 3.6.2), and the variable
-/* names that carry them. A variable name alone decides which register
-/* file an operand takes:
-/*   d s t        integer rd rs1 rs2
-/*   fd fs ft fu  floating point rd rs1 rs2 rs3
-/*   vd vs vt     vector vd vs2 vs1 (see the V section)
-/*   cd cs ct     compressed integer x8-x15 (rd' rs1' rs2')
+// The register classes, as sets (section 3.6.2), and the variable
+// names that carry them. A variable name alone decides which register
+// file an operand takes:
+//   d s t        integer rd rs1 rs2
+//   fd fs ft fu  floating point rd rs1 rs2 rs3
+//   vd vs vt     vector vd vs2 vs1 (see the V section)
+//   cd cs ct     compressed integer x8-x15 (rd' rs1' rs2')
 /*   cfd cft      compressed floating point f8-f15 */
 !def regset(nm, p, n, abi) {
 !local i = 0
@@ -285,38 +285,38 @@
 !set l = l + p + str(i)
 !set i = i + 1
 }
-.setsym::!{nm}::!{l}!{abi}
+.set !{nm} = !{l}!{abi}
 }
 !regset("XN", "X", 31, "")
 !regset("FN", "F", 31, "")
 !regset("VN", "V", 31, "")
-.setsym::XABI::ZERO,RA,SP,GP,TP,T0,T1,T2,S0,FP,S1,A0,A1,A2,A3,A4,A5,A6,A7,S2,S3,S4,S5,S6,S7,S8,S9,S10,S11,T3,T4,T5,T6
-.setsym::FABI::FT0,FT1,FT2,FT3,FT4,FT5,FT6,FT7,FS0,FS1,FA0,FA1,FA2,FA3,FA4,FA5,FA6,FA7,FS2,FS3,FS4,FS5,FS6,FS7,FS8,FS9,FS10,FS11,FT8,FT9,FT10,FT11
-.setsym::GPR::XN,XABI
-.setsym::FPR::FN,FABI
-.setsym::CGPR::X8,X9,X10,X11,X12,X13,X14,X15,S0,FP,S1,A0,A1,A2,A3,A4,A5
-.setsym::CFPR::F8,F9,F10,F11,F12,F13,F14,F15,FS0,FS1,FA0,FA1,FA2,FA3,FA4,FA5
-.check::d::GPR
-.check::s::GPR
-.check::t::GPR
-.check::fd::FPR
-.check::fs::FPR
-.check::ft::FPR
-.check::fu::FPR
-.check::vd::VN
-.check::vs::VN
-.check::vt::VN
-.check::cd::CGPR
-.check::cs::CGPR
-.check::ct::CGPR
-.check::cfd::CFPR
-.check::cft::CFPR
+.set XABI = ZERO,RA,SP,GP,TP,T0,T1,T2,S0,FP,S1,A0,A1,A2,A3,A4,A5,A6,A7,S2,S3,S4,S5,S6,S7,S8,S9,S10,S11,T3,T4,T5,T6
+.set FABI = FT0,FT1,FT2,FT3,FT4,FT5,FT6,FT7,FS0,FS1,FA0,FA1,FA2,FA3,FA4,FA5,FA6,FA7,FS2,FS3,FS4,FS5,FS6,FS7,FS8,FS9,FS10,FS11,FT8,FT9,FT10,FT11
+.set GPR = XN,XABI
+.set FPR = FN,FABI
+.set CGPR = X8,X9,X10,X11,X12,X13,X14,X15,S0,FP,S1,A0,A1,A2,A3,A4,A5
+.set CFPR = F8,F9,F10,F11,F12,F13,F14,F15,FS0,FS1,FA0,FA1,FA2,FA3,FA4,FA5
+.check d = GPR
+.check s = GPR
+.check t = GPR
+.check fd = FPR
+.check fs = FPR
+.check ft = FPR
+.check fu = FPR
+.check vd = VN
+.check vs = VN
+.check vt = VN
+.check cd = CGPR
+.check cs = CGPR
+.check ct = CGPR
+.check cfd = CFPR
+.check cft = CFPR
 
-/* ===================================================================
-/* Word emitters (mini language, section 3.15)
-/*
-/* w4: a 32-bit word, little endian. w2: a 16-bit word.
-/* b4 / j4: the scattered B-type and J-type words.
+// ===================================================================
+// Word emitters (mini language, section 3.15)
+//
+// w4: a 32-bit word, little endian. w2: a 16-bit word.
+// b4 / j4: the scattered B-type and J-type words.
 /* =================================================================== */
 .func w4(z)
 .return [z & 0xff, (z >> 8) & 0xff, (z >> 16) & 0xff, (z >> 24) & 0xff]
@@ -345,10 +345,10 @@ z = (((off >> 20) & 1) << 31) | (((off >> 1) & 0x3ff) << 21) | (((off >> 11) & 1
 .return
 .endfunc
 
-/* pc-relative pair: auipc rd,%pcrel_hi(off) ; second word with
-/* the %pcrel_lo(off) in its I-type field (second = base word without
-/* the immediate; rs/rd already in it). op2 is a function of the
-/* low 12 bits: second | ((off & 0xfff) << 20) for I-type,
+// pc-relative pair: auipc rd,%pcrel_hi(off) ; second word with
+// the %pcrel_lo(off) in its I-type field (second = base word without
+// the immediate; rs/rd already in it). op2 is a function of the
+// low 12 bits: second | ((off & 0xfff) << 20) for I-type,
 /* S-type split for a store. */
 .func pair_i(off, rd, second)
 a = 0x00000017 | ((((off + 0x800) >> 12) & 0xfffff) << 12) | (rd << 7)
@@ -366,12 +366,12 @@ b = second | (((off >> 5) & 0x7f) << 25) | ((off & 0x1f) << 7)
 .return
 .endfunc
 
-/* li: the constant materialisation LLVM and GNU use for RV64.
-/* lseq returns the sequence as pairs [kind, imm, kind, imm ...]:
-/*   kind 0 LUI   1 ADDI   2 ADDIW   3 SLLI   4 SRLI
-/* li4 turns one into words; the sequence starts from the value
-/* split into a low 12 bits and a (shifted) remainder, and is tried
-/* again from the value with its trailing zeros removed and from -1
+// li: the constant materialisation LLVM and GNU use for RV64.
+// lseq returns the sequence as pairs [kind, imm, kind, imm ...]:
+//   kind 0 LUI   1 ADDI   2 ADDIW   3 SLLI   4 SRLI
+// li4 turns one into words; the sequence starts from the value
+// split into a low 12 bits and a (shifted) remainder, and is tried
+// again from the value with its trailing zeros removed and from -1
 /* shifted right, keeping the shortest. */
 .func lseq(val)
 r = []
@@ -468,11 +468,11 @@ rs = rd
 .return
 .endfunc
 
-/* ===================================================================
-/* Row generators (macro layer, section 7)
-/*
-/* Z emits one row: nm, the operand text, the error list, the constant
-/* part of the word, and the operand fields or'ed into it.
+// ===================================================================
+// Row generators (macro layer, section 7)
+//
+// Z emits one row: nm, the operand text, the error list, the constant
+// part of the word, and the operand fields or'ed into it.
 /* =================================================================== */
 !def Z(nm, ops, er, base, fx) {
 !local head = nm
@@ -506,15 +506,15 @@ rs = rd
 !def Ri(nm, f3, op) {
 !local b = (f3 << 12) | op
 !Z(nm, "d,s,!v", E12(), b, "|((v&0xfff)<<20)|(s<<15)|(d<<7)")
-.reloc::v::lo12_i
+.reloc v = lo12_i
 !Z(nm, "d,s,%LO(!v)", "", b, "|((v&0xfff)<<20)|(s<<15)|(d<<7)")
-.clrreloc::v
-.reloc::v::pcrel_lo12_i
+.clear reloc v
+.reloc v = pcrel_lo12_i
 !Z(nm, "d,s,%PCREL_LO(!v)", "", b, "|((v&0)<<20)|(s<<15)|(d<<7)")
-.clrreloc::v
-.reloc::v::tprel_lo12_i
+.clear reloc v
+.reloc v = tprel_lo12_i
 !Z(nm, "d,s,%TPREL_LO(!v)", "", b, "|((v&0xfff)<<20)|(s<<15)|(d<<7)")
-.clrreloc::v
+.clear reloc v
 }
 
 /* shift by an immediate: bits is 6 (RV64) or 5 (the W forms) */
@@ -527,15 +527,15 @@ rs = rd
 !local b = (f3 << 12) | op
 !Z(nm, rd + ",!v(s)", "v>2047||v<-2048;8", b, "|((v&0xfff)<<20)|(s<<15)|(" + rd + "<<7)")
 !Z(nm, rd + ",(s)", "", b, "|(s<<15)|(" + rd + "<<7)")
-.reloc::v::lo12_i
+.reloc v = lo12_i
 !Z(nm, rd + ",%LO(!v)(s)", "", b, "|((v&0xfff)<<20)|(s<<15)|(" + rd + "<<7)")
-.clrreloc::v
-.reloc::v::pcrel_lo12_i
+.clear reloc v
+.reloc v = pcrel_lo12_i
 !Z(nm, rd + ",%PCREL_LO(!v)(s)", "", b, "|((v&0)<<20)|(s<<15)|(" + rd + "<<7)")
-.clrreloc::v
-.reloc::v::tprel_lo12_i
+.clear reloc v
+.reloc v = tprel_lo12_i
 !Z(nm, rd + ",%TPREL_LO(!v)(s)", "", b, "|((v&0xfff)<<20)|(s<<15)|(" + rd + "<<7)")
-.clrreloc::v
+.clear reloc v
 }
 
 /* stores: rt is t for the integer file, ft for the floating one */
@@ -544,82 +544,82 @@ rs = rd
 !local sp = "|(((v>>5)&0x7f)<<25)|((v&0x1f)<<7)|(" + rt + "<<20)|(s<<15)"
 !Z(nm, rt + ",!v(s)", "v>2047||v<-2048;8", b, sp)
 !Z(nm, rt + ",(s)", "", b, "|(s<<15)|(" + rt + "<<20)")
-.reloc::v::lo12_s
+.reloc v = lo12_s
 !Z(nm, rt + ",%LO(!v)(s)", "", b, sp)
-.clrreloc::v
-.reloc::v::pcrel_lo12_s
+.clear reloc v
+.reloc v = pcrel_lo12_s
 !Z(nm, rt + ",%PCREL_LO(!v)(s)", "", b, "|((v&0)<<7)|(s<<15)|(" + rt + "<<20)")
-.clrreloc::v
-.reloc::v::tprel_lo12_s
+.clear reloc v
+.reloc v = tprel_lo12_s
 !Z(nm, rt + ",%TPREL_LO(!v)(s)", "", b, sp)
-.clrreloc::v
+.clear reloc v
 }
 
-/* conditional branches. Bc: nm s,t,target. Bs: the operands swapped
+// conditional branches. Bc: nm s,t,target. Bs: the operands swapped
 /* (bgt, ble ...). Bz: against zero, side 0 = rs1, side 1 = rs2. */
 !def Bc(nm, f3) {
-.reloc::v::branch
+.reloc v = branch
 !{nm} s,t,!v :: !{EBR()} :: .call b4(v-$$,t,s,!{f3})
-.clrreloc::v
+.clear reloc v
 }
 !def Bs(nm, f3) {
-.reloc::v::branch
+.reloc v = branch
 !{nm} s,t,!v :: !{EBR()} :: .call b4(v-$$,s,t,!{f3})
-.clrreloc::v
+.clear reloc v
 }
 !def Bz(nm, f3, side) {
-.reloc::v::branch
+.reloc v = branch
 !if side == 0 !then {
 !{nm} s,!v :: !{EBR()} :: .call b4(v-$$,0,s,!{f3})
 } !else {
 !{nm} s,!v :: !{EBR()} :: .call b4(v-$$,s,0,!{f3})
 }
-.clrreloc::v
+.clear reloc v
 }
 
-/* ===================================================================
-/* RV32I / RV64I
+// ===================================================================
+// RV32I / RV64I
 /* =================================================================== */
 
 /* -- U-type: lui / auipc, and the modifiers ------------------------ */
-.reloc::v::hi20
+.reloc v = hi20
 LUI d,%HI(!v) :: .call w4(0x37|((((v+0x800)>>12)&0xfffff)<<12)|(d<<7))
-.clrreloc::v
-.reloc::v::tprel_hi20
+.clear reloc v
+.reloc v = tprel_hi20
 LUI d,%TPREL_HI(!v) :: .call w4(0x37|((((v+0x800)>>12)&0xfffff)<<12)|(d<<7))
-.clrreloc::v
-.reloc::v::pcrel_hi20
+.clear reloc v
+.reloc v = pcrel_hi20
 AUIPC d,%PCREL_HI(!v) :: .call w4(0x17|((((v-$$+0x800)>>12)&0xfffff)<<12)|(d<<7))
-.clrreloc::v
-.reloc::v::got_hi20
+.clear reloc v
+.reloc v = got_hi20
 AUIPC d,%GOT_PCREL_HI(!v) :: .call w4(0x17|((v&0)<<12)|(d<<7))
-.clrreloc::v
-.reloc::v::tls_got_hi20
+.clear reloc v
+.reloc v = tls_got_hi20
 AUIPC d,%TLS_IE_PCREL_HI(!v) :: .call w4(0x17|((v&0)<<12)|(d<<7))
-.clrreloc::v
-.reloc::v::tls_gd_hi20
+.clear reloc v
+.reloc v = tls_gd_hi20
 AUIPC d,%TLS_GD_PCREL_HI(!v) :: .call w4(0x17|((v&0)<<12)|(d<<7))
-.clrreloc::v
+.clear reloc v
 LUI d,!v :: v>1048575||v<-524288;3 :: .call w4(0x37|((v&0xfffff)<<12)|(d<<7))
 AUIPC d,!v :: v>1048575||v<-524288;3 :: .call w4(0x17|((v&0xfffff)<<12)|(d<<7))
 
 /* -- jumps --------------------------------------------------------- */
-.reloc::v::jal
+.reloc v = jal
 JAL d,!v :: !{EJ()} :: .call j4(v-$$,d)
 JAL !v :: !{EJ()} :: .call j4(v-$$,1)
 J !v :: !{EJ()} :: .call j4(v-$$,0)
-.clrreloc::v
+.clear reloc v
 !Z("JALR", "d,!v(s)", E12(), 0x67, "|((v&0xfff)<<20)|(s<<15)|(d<<7)")
 !Z("JALR", "d,s,!v", E12(), 0x67, "|((v&0xfff)<<20)|(s<<15)|(d<<7)")
 !Z("JALR", "d,(s)", "", 0x67, "|(s<<15)|(d<<7)")
 !Z("JALR", "d,s", "", 0x67, "|(s<<15)|(d<<7)")
 !Z("JALR", "s", "", 0x67 | (1 << 7), "|(s<<15)")
-.reloc::v::lo12_i
+.reloc v = lo12_i
 !Z("JALR", "d,%LO(!v)(s)", "", 0x67, "|((v&0xfff)<<20)|(s<<15)|(d<<7)")
-.clrreloc::v
-.reloc::v::pcrel_lo12_i
+.clear reloc v
+.reloc v = pcrel_lo12_i
 !Z("JALR", "d,%PCREL_LO(!v)(s)", "", 0x67, "|((v&0)<<20)|(s<<15)|(d<<7)")
-.clrreloc::v
+.clear reloc v
 !Z("JR", "s", "", 0x67, "|(s<<15)")
 !Z("RET", "", "", 0x00008067, "")
 
@@ -688,7 +688,7 @@ J !v :: !{EJ()} :: .call j4(v-$$,0)
 
 /* -- fences and system --------------------------------------------- */
 /* the predecessor / successor sets: any non-empty subset of iorw */
-.sub::fs
+.sub fs
 !def fsub() {
 !local m = 1
 !while m < 16 {
@@ -711,7 +711,7 @@ J !v :: !{EJ()} :: .call j4(v-$$,0)
 }
 !fsub()
 .endsub
-FENCE !S{{fs}}p,!S{{fs}}q :: .call w4(0x0f|(p<<24)|(q<<20))
+FENCE !S[fs]p,!S[fs]q :: .call w4(0x0f|(p<<24)|(q<<20))
 FENCE :: .call w4(0x0ff0000f)
 FENCE.TSO :: .call w4(0x8330000f)
 FENCE.I :: .call w4(0x0000100f)
@@ -734,8 +734,8 @@ NOP :: .call w4(0x00000013)
 LI d,!v :: .call li4(d,v)
 
 /* -- call, tail, la: pc-relative pairs ------------------------------ */
-/* call: auipc ra,%pcrel_hi(t) ; jalr ra,%pcrel_lo(t)(ra) -- two words,
-/* covered by one R_RISCV_CALL_PLT over the 8-byte pair. call d,t uses
+// call: auipc ra,%pcrel_hi(t) ; jalr ra,%pcrel_lo(t)(ra) -- two words,
+// covered by one R_RISCV_CALL_PLT over the 8-byte pair. call d,t uses
 /* d as the link register, tail uses t1 and does not link. */
 .func call8(off, rd, rt)
 a = 0x00000017 | ((((off + 0x800) >> 12) & 0xfffff) << 12) | (rt << 7)
@@ -744,18 +744,18 @@ b = 0x00000067 | ((off & 0xfff) << 20) | (rt << 15) | (rd << 7)
 .emit(b & 0xff, (b >> 8) & 0xff, (b >> 16) & 0xff, (b >> 24) & 0xff)
 .return
 .endfunc
-.reloc::v::call
+.reloc v = call
 CALL !v :: .call call8(v-$$,1,1)
 CALL d,!v :: .call call8(v-$$,d,d)
 TAIL !v :: .call call8(v-$$,0,6)
 JUMP !v,s :: .call call8(v-$$,0,s)
-.clrreloc::v
-/* la / lla: auipc + addi. The offset is worked out here for -b; under -o
-/* the auipc carries R_RISCV_PCREL_HI20 against the symbol and the addi
-/* R_RISCV_PCREL_LO12_I against a local symbol axx places on the auipc
-/* (the extra relocation of .reloc and anchor), as GNU as and llvm-mc
+.clear reloc v
+// la / lla: auipc + addi. The offset is worked out here for -b; under -o
+// the auipc carries R_RISCV_PCREL_HI20 against the symbol and the addi
+// R_RISCV_PCREL_LO12_I against a local symbol axx places on the auipc
+// (the extra relocation of .reloc and anchor), as GNU as and llvm-mc
 /* write. */
-.reloc::v::pcrel_hi20::::pcrel_lo12_i@4
+.reloc v = pcrel_hi20 also=pcrel_lo12_i@4
 LA d,!v :: .call pair_i(v-$$,d,0x13|(d<<15)|(d<<7))
 LLA d,!v :: .call pair_i(v-$$,d,0x13|(d<<15)|(d<<7))
 /* the global load / store forms: auipc + load, auipc + store */
@@ -772,15 +772,15 @@ LLA d,!v :: .call pair_i(v-$$,d,0x13|(d<<15)|(d<<7))
 !gl("LBU", 4, 0x03, "d")
 !gl("LHU", 5, 0x03, "d")
 !gl("LWU", 6, 0x03, "d")
-.reloc::v::pcrel_hi20::::pcrel_lo12_s@4
+.reloc v = pcrel_hi20 also=pcrel_lo12_s@4
 !gs("SB", 0, 0x23, "t")
 !gs("SH", 1, 0x23, "t")
 !gs("SW", 2, 0x23, "t")
 !gs("SD", 3, 0x23, "t")
-.clrreloc::v
+.clear reloc v
 
-/* ===================================================================
-/* M: multiply and divide
+// ===================================================================
+// M: multiply and divide
 /* =================================================================== */
 !Rr("MUL", 0x01, 0, 0x33)
 !Rr("MULH", 0x01, 1, 0x33)
@@ -796,8 +796,8 @@ LLA d,!v :: .call pair_i(v-$$,d,0x13|(d<<15)|(d<<7))
 !Rr("REMW", 0x01, 6, 0x3b)
 !Rr("REMUW", 0x01, 7, 0x3b)
 
-/* ===================================================================
-/* A: atomics. nm, nm.aq, nm.rl, nm.aqrl, each with (rs1) or 0(rs1)
+// ===================================================================
+// A: atomics. nm, nm.aq, nm.rl, nm.aqrl, each with (rs1) or 0(rs1)
 /* =================================================================== */
 !def amo1(nm, f5, f3, lr) {
 !local sfx = ""
@@ -839,13 +839,13 @@ LLA d,!v :: .call pair_i(v-$$,d,0x13|(d<<15)|(d<<7))
 !amo("AMOMINU", 0x18)
 !amo("AMOMAXU", 0x1c)
 
-/* ===================================================================
-/* Zicsr: the CSR instructions, with the symbolic names
+// ===================================================================
+// Zicsr: the CSR instructions, with the symbolic names
 /* =================================================================== */
 !def cs(nm, n) {
 !{nm}::!{n}
 }
-.sub::csr
+.sub csr
 !def csrtab() {
 !cs("FFLAGS", 0x001)
 !cs("FRM", 0x002)
@@ -990,17 +990,17 @@ LLA d,!v :: .call pair_i(v-$$,d,0x13|(d<<15)|(d<<7))
 !n::n
 .endsub
 !def csrops(nm, f3) {
-!Z(nm, "d,!S{{csr}}c,s", "c>4095||c<0;3", (f3 << 12) | 0x73, "|(c<<20)|(s<<15)|(d<<7)")
-!Z(nm + "I", "d,!S{{csr}}c,!v", "c>4095||c<0||v>31||v<0;3", ((f3 + 4) << 12) | 0x73, "|(c<<20)|(v<<15)|(d<<7)")
+!Z(nm, "d,!S[csr]c,s", "c>4095||c<0;3", (f3 << 12) | 0x73, "|(c<<20)|(s<<15)|(d<<7)")
+!Z(nm + "I", "d,!S[csr]c,!v", "c>4095||c<0||v>31||v<0;3", ((f3 + 4) << 12) | 0x73, "|(c<<20)|(v<<15)|(d<<7)")
 }
 !csrops("CSRRW", 1)
 !csrops("CSRRS", 2)
 !csrops("CSRRC", 3)
-!Z("CSRR", "d,!S{{csr}}c", "c>4095||c<0;3", (2 << 12) | 0x73, "|(c<<20)|(d<<7)")
+!Z("CSRR", "d,!S[csr]c", "c>4095||c<0;3", (2 << 12) | 0x73, "|(c<<20)|(d<<7)")
 !def csrp(nm, f3) {
-!Z(nm, "!S{{csr}}c,s", "c>4095||c<0;3", (f3 << 12) | 0x73, "|(c<<20)|(s<<15)")
-!Z(nm, "!S{{csr}}c,!v", "c>4095||c<0||v>31||v<0;3", ((f3 + 4) << 12) | 0x73, "|(c<<20)|(v<<15)")
-!Z(nm + "I", "!S{{csr}}c,!v", "c>4095||c<0||v>31||v<0;3", ((f3 + 4) << 12) | 0x73, "|(c<<20)|(v<<15)")
+!Z(nm, "!S[csr]c,s", "c>4095||c<0;3", (f3 << 12) | 0x73, "|(c<<20)|(s<<15)")
+!Z(nm, "!S[csr]c,!v", "c>4095||c<0||v>31||v<0;3", ((f3 + 4) << 12) | 0x73, "|(c<<20)|(v<<15)")
+!Z(nm + "I", "!S[csr]c,!v", "c>4095||c<0||v>31||v<0;3", ((f3 + 4) << 12) | 0x73, "|(c<<20)|(v<<15)")
 }
 !csrp("CSRW", 1)
 !csrp("CSRS", 2)
@@ -1027,8 +1027,8 @@ LLA d,!v :: .call pair_i(v-$$,d,0x13|(d<<15)|(d<<7))
 !Z("FSFLAGSI", "d,!v", "v>31||v<0;3", (5 << 12) | 0x73 | (1 << 20), "|(v<<15)|(d<<7)")
 !Z("FSFLAGSI", "!v", "v>31||v<0;3", (5 << 12) | 0x73 | (1 << 20), "|(v<<15)")
 
-/* ===================================================================
-/* Data
+// ===================================================================
+// Data
 /* =================================================================== */
 DB !v :: v>255;3,v<-128;3 :: v
 HALF !v :: v>65535;3,v<-32768;3 :: v,v>>8
@@ -1038,14 +1038,14 @@ QUAD !v :: v>18446744073709551615;3,v<-9223372036854775808;3 :: v,v>>8,v>>16,v>>
 FLOAT !Fv :: v,v>>8,v>>16,v>>24
 DOUBLE !Dv :: v,v>>8,v>>16,v>>24,v>>32,v>>40,v>>48,v>>56
 
-/* ===================================================================
-/* F, D, Q, Zfh, Zfa: floating point
-/*
-/* A row with a rounding mode written out uses the rm table; one without
-/* encodes the dynamic mode (7). fmt is 0 for S, 1 for D, 2 for H and
-/* 3 for Q.
+// ===================================================================
+// F, D, Q, Zfh, Zfa: floating point
+//
+// A row with a rounding mode written out uses the rm table; one without
+// encodes the dynamic mode (7). fmt is 0 for S, 1 for D, 2 for H and
+// 3 for Q.
 /* =================================================================== */
-.sub::rm
+.sub rm
 RNE::0
 RTZ::1
 RDN::2
@@ -1057,14 +1057,14 @@ DYN::7
 /* Fm: nm ops and nm ops,rm */
 !def Fm(nm, ops, base, fx) {
 !{nm} !{ops} :: .call w4(0x!{base | (7 << 12):08x}!{fx})
-!{nm} !{ops},!S{{rm}}r :: .call w4(0x!{base:08x}!{fx}|(r<<12))
+!{nm} !{ops},!S[rm]r :: .call w4(0x!{base:08x}!{fx}|(r<<12))
 }
 
-/* Fz: the same, but the form without a mode encodes rm = 0 (conversions
+// Fz: the same, but the form without a mode encodes rm = 0 (conversions
 /* that are exact: widening, and integer to double / quad) */
 !def Fz(nm, ops, base, fx) {
 !{nm} !{ops} :: .call w4(0x!{base:08x}!{fx})
-!{nm} !{ops},!S{{rm}}r :: .call w4(0x!{base:08x}!{fx}|(r<<12))
+!{nm} !{ops},!S[rm]r :: .call w4(0x!{base:08x}!{fx}|(r<<12))
 }
 
 !def fpf(sfx, fmt) {
@@ -1129,8 +1129,8 @@ DYN::7
 !fpf("H", 2)
 !fpf("Q", 3)
 
-/* fli: the 32 constants of Zfa, found from the binary32 pattern of the
-/* operand (the same table serves .s .d .h and .q); index 1 is the
+// fli: the 32 constants of Zfa, found from the binary32 pattern of the
+// operand (the same table serves .s .d .h and .q); index 1 is the
 /* minimum normal number, reached with the name MIN */
 .func fli4(base, rd, v)
 t = [0xbf800000, 0x00800000, 0x37800000, 0x38000000, 0x3b800000, 0x3c000000, 0x3d800000, 0x3e000000, 0x3e800000, 0x3ea00000, 0x3ec00000, 0x3ee00000, 0x3f000000, 0x3f200000, 0x3f400000, 0x3f600000, 0x3f800000, 0x3fa00000, 0x3fc00000, 0x3fe00000, 0x40000000, 0x40200000, 0x40400000, 0x40800000, 0x41000000, 0x41800000, 0x43000000, 0x43800000, 0x47000000, 0x47800000, 0x7f800000, 0x7fc00000]
@@ -1156,7 +1156,7 @@ z = base | (ix << 15) | (rd << 7)
 !Z("FMV.X.H", "d,fs", "", (0x1c << 27) | (2 << 25) | 0x53, "|(fs<<15)|(d<<7)")
 !Z("FMV.H.X", "fd,s", "", (0x1e << 27) | (2 << 25) | 0x53, "|(s<<15)|(fd<<7)")
 
-/* conversions between the floating point formats: FCVT.dst.src. A
+// conversions between the floating point formats: FCVT.dst.src. A
 /* widening one is exact, so without a mode it encodes rm = 0. */
 !def fcc(dst, df, src, sf, rm) {
 !local b = (0x08 << 27) | (df << 25) | (sf << 20) | 0x53
@@ -1198,22 +1198,22 @@ z = base | (ix << 15) | (rd << 7)
 !{nm} !{rt},!v,s :: .call pair_s(v-$$,s,0x!{(f3 << 12) | 0x27:x}|(s<<15)|(!{rt}<<20))
 }
 /* under -o, R_RISCV_PCREL_HI20 + PCREL_LO12_I / _S as for la (above) */
-.reloc::v::pcrel_hi20::::pcrel_lo12_i@4
+.reloc v = pcrel_hi20 also=pcrel_lo12_i@4
 !glf("FLH", 1, "fd")
 !glf("FLW", 2, "fd")
 !glf("FLD", 3, "fd")
 !glf("FLQ", 4, "fd")
-.reloc::v::pcrel_hi20::::pcrel_lo12_s@4
+.reloc v = pcrel_hi20 also=pcrel_lo12_s@4
 !gsf("FSH", 1, "ft")
 !gsf("FSW", 2, "ft")
 !gsf("FSD", 3, "ft")
 !gsf("FSQ", 4, "ft")
-.clrreloc::v
+.clear reloc v
 
-/* ===================================================================
-/* C: the compressed instructions (Zca, Zcf-less RV64, Zcd, Zcb), and
-/* Zcmp / Zcmt / Zcmop. Two-byte words; rd' rs1' rs2' are x8-x15 and
-/* written cd cs ct (cfd cft for f8-f15).
+// ===================================================================
+// C: the compressed instructions (Zca, Zcf-less RV64, Zcd, Zcb), and
+// Zcmp / Zcmt / Zcmop. Two-byte words; rd' rs1' rs2' are x8-x15 and
+// written cd cs ct (cfd cft for f8-f15).
 /* =================================================================== */
 !def Cz(nm, ops, er, base, fx) {
 !local head = nm
@@ -1227,9 +1227,9 @@ z = base | (ix << 15) | (rd << 7)
 }
 }
 
-/* register-based loads and stores of the quadrant 0.
-/*   w4: word access (offset multiple of 4, up to 124)
-/*   w8: doubleword access (offset multiple of 8, up to 248)
+// register-based loads and stores of the quadrant 0.
+//   w4: word access (offset multiple of 4, up to 124)
+//   w8: doubleword access (offset multiple of 8, up to 248)
 /* rd is cd / cfd for a load, ct / cft for a store */
 !def Cw4(nm, f3, rg) {
 !Cz(nm, rg + ",!v(cs)", "v<0||v>124||(v&3)!=0;8", (f3 << 13), "|(((v>>3)&7)<<10)|((cs-8)<<7)|(((v>>2)&1)<<6)|(((v>>6)&1)<<5)|((" + rg + "-8)<<2)")
@@ -1324,13 +1324,13 @@ C.LUI d,!v :: .call clui(d,v)
 UNIMP :: .call w4(0xc0001073)
 
 /* jumps and branches */
-.reloc::v::rvc_jump
+.reloc v = rvc_jump
 C.J !v :: (v-$$)>2046||(v-$$)<-2048||((v-$$)&1)!=0;2 :: .call w2(0xa001|((((v-$$)>>11)&1)<<12)|((((v-$$)>>4)&1)<<11)|((((v-$$)>>8)&3)<<9)|((((v-$$)>>10)&1)<<8)|((((v-$$)>>6)&1)<<7)|((((v-$$)>>7)&1)<<6)|((((v-$$)>>1)&7)<<3)|((((v-$$)>>5)&1)<<2))
-.clrreloc::v
-.reloc::v::rvc_branch
+.clear reloc v
+.reloc v = rvc_branch
 C.BEQZ cs,!v :: (v-$$)>254||(v-$$)<-256||((v-$$)&1)!=0;2 :: .call w2(0xc001|((((v-$$)>>8)&1)<<12)|((((v-$$)>>3)&3)<<10)|((cs-8)<<7)|((((v-$$)>>6)&3)<<5)|((((v-$$)>>1)&3)<<3)|((((v-$$)>>5)&1)<<2))
 C.BNEZ cs,!v :: (v-$$)>254||(v-$$)<-256||((v-$$)&1)!=0;2 :: .call w2(0xe001|((((v-$$)>>8)&1)<<12)|((((v-$$)>>3)&3)<<10)|((cs-8)<<7)|((((v-$$)>>6)&3)<<5)|((((v-$$)>>1)&3)<<3)|((((v-$$)>>5)&1)<<2))
-.clrreloc::v
+.clear reloc v
 
 /* Zcb */
 !Cz("C.LBU", "cd,!v(cs)", "v<0||v>3;8", 0x8000, "|((cs-8)<<7)|((v&1)<<6)|(((v>>1)&1)<<5)|((cd-8)<<2)")
@@ -1365,9 +1365,9 @@ C.MOP.!{n} :: .call w2(0x!{0x6081 | (((n - 1) / 2) << 8):04x})
 !Cz("CM.JT", "!v", "v<0||v>31;3", 0xa002, "|(v<<2)")
 !Cz("CM.JALT", "!v", "v<32||v>255;3", 0xa002, "|(v<<2)")
 
-/* Zcmp: push, pop and the move pairs. The register list is written
+// Zcmp: push, pop and the move pairs. The register list is written
 /* {ra}, {ra,s0}, {ra,s0-s1} ... {ra,s0-s11}; its number is rlist. */
-.sub::rl
+.sub rl
 !def rltab() {
 !local n = 4
 !while n < 16 {
@@ -1401,10 +1401,10 @@ a = -adj
 z = base | (rl << 4) | (((a - bs) >> 4) << 2)
 .return [z & 0xff, (z >> 8) & 0xff]
 .endfunc
-CM.PUSH !S{{rl}}r,!v :: .call cmpp(0xb802,r,v,1)
-CM.POP !S{{rl}}r,!v :: .call cmpp(0xba02,r,v,0)
-CM.POPRETZ !S{{rl}}r,!v :: .call cmpp(0xbc02,r,v,0)
-CM.POPRET !S{{rl}}r,!v :: .call cmpp(0xbe02,r,v,0)
+CM.PUSH !S[rl]r,!v :: .call cmpp(0xb802,r,v,1)
+CM.POP !S[rl]r,!v :: .call cmpp(0xba02,r,v,0)
+CM.POPRETZ !S[rl]r,!v :: .call cmpp(0xbc02,r,v,0)
+CM.POPRET !S[rl]r,!v :: .call cmpp(0xbe02,r,v,0)
 /* cm.mva01s / cm.mvsa01 take two of s0-s7 (x8 x9 x18-x23) */
 .func cmmv(base, a, b)
 ca = a - 16
@@ -1418,14 +1418,14 @@ cb = b - 8
 z = base | (ca << 7) | (cb << 2)
 .return [z & 0xff, (z >> 8) & 0xff]
 .endfunc
-.setsym::SREG::S0,S1,S2,S3,S4,S5,S6,S7,X8,X9,X18,X19,X20,X21,X22,X23,FP
-.check::m1::SREG
-.check::m2::SREG
+.set SREG = S0,S1,S2,S3,S4,S5,S6,S7,X8,X9,X18,X19,X20,X21,X22,X23,FP
+.check m1 = SREG
+.check m2 = SREG
 CM.MVA01S m1,m2 :: .call cmmv(0xac62,m1,m2)
 CM.MVSA01 m1,m2 :: m1==m2;5 :: .call cmmv(0xac22,m1,m2)
 
-/* ===================================================================
-/* Zba, Zbb, Zbc, Zbs, Zbkb, Zbkc, Zbkx: bit manipulation
+// ===================================================================
+// Zba, Zbb, Zbc, Zbs, Zbkb, Zbkc, Zbkx: bit manipulation
 /* =================================================================== */
 !def Ru(nm, base) {
 !Z(nm, "d,s", "", base, "|(s<<15)|(d<<7)")
@@ -1481,8 +1481,8 @@ CM.MVSA01 m1,m2 :: m1==m2;5 :: .call cmmv(0xac22,m1,m2)
 !Rr("XPERM4", 0x14, 2, 0x33)
 !Rr("XPERM8", 0x14, 4, 0x33)
 
-/* ===================================================================
-/* Scalar cryptography: Zknd, Zkne, Zknh, Zksed, Zksh
+// ===================================================================
+// Scalar cryptography: Zknd, Zkne, Zknh, Zksed, Zksh
 /* =================================================================== */
 !Rr("AES64DS", 0x1d, 0, 0x33)
 !Rr("AES64DSM", 0x1f, 0, 0x33)
@@ -1504,8 +1504,8 @@ CM.MVSA01 m1,m2 :: m1==m2;5 :: .call cmmv(0xac22,m1,m2)
 !Ru("SM3P0", 0x10801013)
 !Ru("SM3P1", 0x10901013)
 
-/* ===================================================================
-/* Zicond, cache-block operations, hints, may-be-operations
+// ===================================================================
+// Zicond, cache-block operations, hints, may-be-operations
 /* =================================================================== */
 !Rr("CZERO.EQZ", 0x07, 5, 0x33)
 !Rr("CZERO.NEZ", 0x07, 7, 0x33)
@@ -1575,9 +1575,9 @@ MOP.RR.!{n} d,s,t :: .call w4(0x!{0x82004073 | (((n >> 2) & 1) << 30) | ((n & 3)
 WRS.NTO :: .call w4(0x00d00073)
 WRS.STO :: .call w4(0x01d00073)
 
-/* ===================================================================
-/* Privileged: return and wait, address translation fences, the H
-/* extension
+// ===================================================================
+// Privileged: return and wait, address translation fences, the H
+// extension
 /* =================================================================== */
 SRET :: .call w4(0x10200073)
 MRET :: .call w4(0x30200073)
@@ -1617,14 +1617,14 @@ SFENCE.INVAL.IR :: .call w4(0x18100073)
 !hs("HSV.W", 0x6a004073)
 !hs("HSV.D", 0x6e004073)
 
-/* ===================================================================
-/* V: the vector extension 1.0
-/*
-/* vd, vs (= vs2) and vt (= vs1) are the vector register variables.
-/* An operation that may be masked is written twice: without a mask
-/* (vm = 1) and with the ,v0.t operand (vm = 0). In the instructions
-/* that name the operands "vd,vs1,vs2" (vmacc, vmadd, vnmsac ...) the
-/* order of the source text is kept, as the GNU assembler has it.
+// ===================================================================
+// V: the vector extension 1.0
+//
+// vd, vs (= vs2) and vt (= vs1) are the vector register variables.
+// An operation that may be masked is written twice: without a mask
+// (vm = 1) and with the ,v0.t operand (vm = 0). In the instructions
+// that name the operands "vd,vs1,vs2" (vmacc, vmadd, vnmsac ...) the
+// order of the source text is kept, as the GNU assembler has it.
 /* =================================================================== */
 
 /* vsetvli / vsetivli: vtype is sew[,lmul][,ta|tu][,ma|mu] or a number */
@@ -1650,7 +1650,7 @@ SFENCE.INVAL.IR :: .call w4(0x18100073)
 }
 !return 11 - l
 }
-.sub::vtype
+.sub vtype
 !def vtt() {
 !local s = 0
 !local l = 0
@@ -1706,8 +1706,8 @@ E!{8 << s}!{lt}!{tt}!{mt}::!{(mv << 7) | (tv << 6) | (s << 3) | lv}
 !vtt()
 !n::n
 .endsub
-VSETVLI d,s,!S{{vtype}}z :: z<0||z>2047;3 :: .call w4(0x00007057|(z<<20)|(s<<15)|(d<<7))
-VSETIVLI d,!v,!S{{vtype}}z :: v<0||v>31||z<0||z>1023;3 :: .call w4(0xc0007057|(z<<20)|(v<<15)|(d<<7))
+VSETVLI d,s,!S[vtype]z :: z<0||z>2047;3 :: .call w4(0x00007057|(z<<20)|(s<<15)|(d<<7))
+VSETIVLI d,!v,!S[vtype]z :: v<0||v>31||z<0||z>1023;3 :: .call w4(0xc0007057|(z<<20)|(v<<15)|(d<<7))
 VSETVL d,s,t :: .call w4(0x80007057|(t<<20)|(s<<15)|(d<<7))
 
 /* Vm: nm ops (vm = 1) and nm ops,v0.t (vm = 0), with an error list */
@@ -1796,9 +1796,9 @@ VSETVL d,s,t :: .call w4(0x80007057|(t<<20)|(s<<15)|(d<<7))
 !vmems()
 
 /* ---- arithmetic -------------------------------------------------- */
-/* Vg: nm+sfx with funct6 f6 and funct3 f3, operand kind:
-/*   v  vd,vs,vt      x  vd,vs,s       i  vd,vs,simm5    u  vd,vs,uimm5
-/*   f  vd,vs,fs      V  vd,vt,vs      X  vd,s,vs        F  vd,fs,vs
+// Vg: nm+sfx with funct6 f6 and funct3 f3, operand kind:
+//   v  vd,vs,vt      x  vd,vs,s       i  vd,vs,simm5    u  vd,vs,uimm5
+//   f  vd,vs,fs      V  vd,vt,vs      X  vd,s,vs        F  vd,fs,vs
 /* (V X F are the vd,vs1,vs2 order of the multiply-add group) */
 !def Vg(nm, sfx, f6, f3, kind) {
 !local b = (f6 << 26) | (f3 << 12) | 0x57
@@ -2127,9 +2127,9 @@ VSETVL d,s,t :: .call w4(0x80007057|(t<<20)|(s<<15)|(d<<7))
 !Vdec("VMSGE.VI", 0x1f)
 !Vdec("VMSGEU.VI", 0x1e)
 
-/* ===================================================================
-/* Vector bit manipulation and cryptography: Zvbb, Zvbc, Zvkg, Zvkned,
-/* Zvknha / Zvknhb, Zvksed, Zvksh
+// ===================================================================
+// Vector bit manipulation and cryptography: Zvbb, Zvbc, Zvkg, Zvkned,
+// Zvknha / Zvknhb, Zvksed, Zvksh
 /* =================================================================== */
 !Vg("VANDN", ".VV", 0x01, 0, "v")
 !Vg("VANDN", ".VX", 0x01, 4, "x")
@@ -2183,9 +2183,9 @@ VSETVL d,s,t :: .call w4(0x80007057|(t<<20)|(s<<15)|(d<<7))
 !Vk3("VSHA2CH.VV", 0x2e)
 !Vk3("VSHA2CL.VV", 0x2f)
 
-/* ===================================================================
-/* Later and small extensions: Zfbfmin / Zvfbfmin / Zvfbfwma (bf16),
-/* Zabha (byte and halfword atomics), c.sspush / c.sspopchk (Zicfiss)
+// ===================================================================
+// Later and small extensions: Zfbfmin / Zvfbfmin / Zvfbfwma (bf16),
+// Zabha (byte and halfword atomics), c.sspush / c.sspopchk (Zicfiss)
 /* =================================================================== */
 !Fm("FCVT.BF16.S", "fd,fs", 0x44800053, "|(fs<<15)|(fd<<7)")
 !Fm("FCVT.S.BF16", "fd,fs", 0x40600053, "|(fs<<15)|(fd<<7)")
@@ -2211,8 +2211,8 @@ C.SSPUSH RA :: .call w2(0x6081)
 C.SSPOPCHK X5 :: .call w2(0x6281)
 C.SSPOPCHK T0 :: .call w2(0x6281)
 
-/* ===================================================================
-/* Other spellings the assemblers accept
+// ===================================================================
+// Other spellings the assemblers accept
 /* =================================================================== */
 !Z("FMV.X.S", "d,fs", "", (0x1c << 27) | (0 << 25) | 0x53, "|(fs<<15)|(d<<7)")
 !Z("FMV.S.X", "fd,s", "", (0x1e << 27) | (0 << 25) | 0x53, "|(s<<15)|(fd<<7)")

@@ -1,49 +1,49 @@
 /* PowerPC64, big-endian (ELFv1 / ppc64). See ppc64_isa.axx. */
-.setsym::PPCLE::0
-.bits::big::8
+.set PPCLE = 0
+.bits 8 big
 
-/* A branch to a local label of the same section is resolved here with
-/* no relocation, as GNU as and llvm-mc do (manual 3.7.7); a global or
+// A branch to a local label of the same section is resolved here with
+// no relocation, as GNU as and llvm-mc do (manual 3.7.7); a global or
 /* weak target keeps REL24 / REL14. */
-/* DS form: the low 2 bits of the field are opcode bits (XO), which the
-/* linker keeps, so they are not cleared. The DQ forms (lq, lxv, stxv,
-/* lxvp, stxvp) use the same two types with a 12-bit field; their rows
-/* in ppc64_isa.axx say so with .reloc::d::<type>::0xfff0, which keeps
+// DS form: the low 2 bits of the field are opcode bits (XO), which the
+// linker keeps, so they are not cleared. The DQ forms (lq, lxv, stxv,
+// lxvp, stxvp) use the same two types with a 12-bit field; their rows
+// in ppc64_isa.axx say so with .reloc d = <type> mask=0xfff0, which keeps
 /* the low 4 bits (opcode bits, and TX for lxv / stxv). */
-/* ELF relocations (-o). Relocation types of the 64-bit PowerPC ELF ABI,
-/* and, for the instruction-field ones, where the field sits (mask=:
-/* the bits within the field, then offset=, its byte offset in the instruction).
-/* A 16-bit field is the low halfword of the word: bytes 2-3 big-endian,
-/* bytes 0-1 little-endian. A 34-bit prefixed field is 18 bits of the
+// ELF relocations (-o). Relocation types of the 64-bit PowerPC ELF ABI,
+// and, for the instruction-field ones, where the field sits (mask=:
+// the bits within the field, then offset=, its byte offset in the instruction).
+// A 16-bit field is the low halfword of the word: bytes 2-3 big-endian,
+// bytes 0-1 little-endian. A 34-bit prefixed field is 18 bits of the
 /* prefix word and 16 bits of the suffix word. */
-.elftype::addr32::1::4
-.elftype::addr24::2::4::mask=0x03fffffc
-.elftype::addr16::3::2::mask=0xffff offset=2
-.elftype::addr16_lo::4::2::mask=0xffff offset=2
-.elftype::addr16_hi::5::2::mask=0xffff offset=2
-.elftype::addr16_ha::6::2::mask=0xffff offset=2
-.elftype::addr14::7::4::mask=0xfffc
-.elftype::rel24::10::4::pc mask=0x03fffffc shift=2 resolve
-.elftype::rel14::11::4::pc mask=0xfffc shift=2 resolve
-.elftype::addr64::38::8
-.elftype::addr16_higher::39::2::mask=0xffff offset=2
-.elftype::addr16_highera::40::2::mask=0xffff offset=2
-.elftype::addr16_highest::41::2::mask=0xffff offset=2
-.elftype::addr16_highesta::42::2::mask=0xffff offset=2
-.elftype::addr16_ds::56::2::mask=0xfffc offset=2
-.elftype::addr16_lo_ds::57::2::mask=0xfffc offset=2
-.elftype::addr16_high::110::2::mask=0xffff offset=2
-.elftype::addr16_higha::111::2::mask=0xffff offset=2
-.elftype::d34::128::8::mask=0x0003ffff0000ffff
-.elftype::pcrel34::132::8::pc mask=0x0003ffff0000ffff
-.elftype::rel16::249::2::pc
+.elftype addr32 = 1 width=4
+.elftype addr24 = 2 width=4 mask=0x03fffffc
+.elftype addr16 = 3 width=2 mask=0xffff offset=2
+.elftype addr16_lo = 4 width=2 mask=0xffff offset=2
+.elftype addr16_hi = 5 width=2 mask=0xffff offset=2
+.elftype addr16_ha = 6 width=2 mask=0xffff offset=2
+.elftype addr14 = 7 width=4 mask=0xfffc
+.elftype rel24 = 10 width=4 pc mask=0x03fffffc shift=2 resolve
+.elftype rel14 = 11 width=4 pc mask=0xfffc shift=2 resolve
+.elftype addr64 = 38 width=8
+.elftype addr16_higher = 39 width=2 mask=0xffff offset=2
+.elftype addr16_highera = 40 width=2 mask=0xffff offset=2
+.elftype addr16_highest = 41 width=2 mask=0xffff offset=2
+.elftype addr16_highesta = 42 width=2 mask=0xffff offset=2
+.elftype addr16_ds = 56 width=2 mask=0xfffc offset=2
+.elftype addr16_lo_ds = 57 width=2 mask=0xfffc offset=2
+.elftype addr16_high = 110 width=2 mask=0xffff offset=2
+.elftype addr16_higha = 111 width=2 mask=0xffff offset=2
+.elftype d34 = 128 width=8 mask=0x0003ffff0000ffff
+.elftype pcrel34 = 132 width=8 pc mask=0x0003ffff0000ffff
+.elftype rel16 = 249 width=2 pc
 /* data: .long / .short / .quad of a symbol (data=), and .extern with no type */
-/* data written as label-$$ (.long ext-$$) is PC-relative: R_PPC64_REL64 /
-/* REL32 / REL16 with the constant part as the addend, as GNU as gives
+// data written as label-$$ (.long ext-$$) is PC-relative: R_PPC64_REL64 /
+// REL32 / REL16 with the constant part as the addend, as GNU as gives
 /* .quad / .long / .short ext-. (section 3.7.9) */
-.elf::machine=21 name=PowerPC64 class=64 pcguess=1 data=,addr16,addr32,addr64
-/* A prefixed instruction must not cross a 64-byte boundary, so .text
+.elf machine=21 name=PowerPC64 class=64 pcguess=1 data=,addr16,addr32,addr64
+// A prefixed instruction must not cross a 64-byte boundary, so .text
 /* keeps that alignment through the link, as GNU as does. */
-.elfsection::.text::flags=6 type=1 align=64
+.elfsection .text flags=6 type=1 align=64
 
 .include "ppc64_isa.axx"

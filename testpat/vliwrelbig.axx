@@ -1,12 +1,12 @@
-/* vliwrelbig.axx -- 256 ビットを超える束の REL（4.7 節）。512 ビットの束に 64 ビットのスロット 8 つ、位置は束の番地＋
-/* スロットの番号（.vliw::reloc=!!@）。加数はスロットのマスクで束の中へ書き戻す。vliwrelbig.s で組む（-o）。
-.bits::8
-.elf::machine=164 name=HEXAGON
-.elf::class=32
-.elf::rela=0
-.elftype::abs32::6::4
-.elf::data4=abs32
-.elf::extern=abs32
-.vliw::bits=512 insn=64
-.vliw::reloc=!!@
+// vliwrelbig.axx -- 256 ビットを超える束の REL（4.7 節）。512 ビットの束に 64 ビットのスロット 8 つ、位置は束の番地＋
+// スロットの番号（.vliw reloc=$order）。加数はスロットのマスクで束の中へ書き戻す。vliwrelbig.s で組む（-o）。
+.bits 8
+.elf machine=164 name=HEXAGON
+.elf class=32
+.elf rela=0
+.elftype abs32 = 6 width=4
+.elf data4=abs32
+.elf extern=abs32
+.vliw bits=512 insn=64
+.vliw reloc=$order
 LDI !a :: 0x02,0x10,0,0,a,a>>8,a>>16,a>>24

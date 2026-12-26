@@ -1,52 +1,52 @@
-/* =====================================================================
-/*  6502.axx -- MOS Technology 6502 full pattern file for axx
-/*
-/*  Covers all 151 official opcodes (56 mnemonics x 13 addressing modes).
-/*  Undocumented/illegal opcodes are intentionally not included.
-/*
-/*  Syntax accepted (standard 6502 notation):
-/*     LDA #$41          immediate
-/*     LDA $10           zero page   -- chosen automatically when value <= $FF
-/*     LDA $0400         absolute
-/*     LDA $10,X         zero page,X
-/*     LDA $0400,X       absolute,X
-/*     LDA $0400,Y       absolute,Y
-/*     LDA ($20,X)       (indirect,X)
-/*     LDA ($20),Y       (indirect),Y
-/*     JMP ($1234)       indirect
-/*     ASL A / ASL       accumulator
-/*     BNE label         relative
-/*
-/*  Forcing the addressing mode
-/*  ---------------------------
-/*  axx does not optimise instruction length by itself, so the zero-page /
-/*  absolute choice above is made inside the pattern by a ternary on the
-/*  operand value.  A forward label is unknown on the first relaxation pass,
-/*  so its instruction may change length between passes; axx re-runs pass 1
-/*  until the addresses stop moving, and refuses to write output if they
-/*  never settle.  When you want to pin the form down yourself:
-/*
-/*     LDA <$0010        force zero page (2 bytes)   -- error if operand > $FF
-/*     LDA >$0010        force absolute  (3 bytes)
-/*     STA <label,X      force zero page,X
-/*     STA >label,X      force absolute,X
-/*     LDX <label,Y      force zero page,Y (also STX <label,Y, STY <label,X)
-/*     LDA >label,Y      absolute,Y -- the only ,Y form of LDA/STA/ADC/...;
-/*                       the > is accepted for symmetry
-/*
-/*  Operand ranges: a zero-page operand is 0..$FF; an absolute operand is
-/*  -$8000..$FFFF, a negative value standing for its 16-bit two's
-/*  complement (LDA -1 is LDA $FFFF).  The automatic choice therefore takes
-/*  zero page only for 0..$FF and absolute for everything else, so LDA -1
-/*  and LDA >-1 assemble the same.  An immediate is -$80..$FF.
-/*
-/*  Numbers use axx expression syntax (0x41 / 65 / 0b1000001), not $41.
-/*  Use  .org $c000  ->  .org 0xc000.
-/*
-/*  Error codes raised by this file
-/*     2  Address out of range   (operand does not fit the forced/only form,
-/*                                or a branch target is further than -128..+127)
-/*     3  Value out of range     (immediate operand outside -$80..$FF)
+// =====================================================================
+//  6502.axx -- MOS Technology 6502 full pattern file for axx
+//
+//  Covers all 151 official opcodes (56 mnemonics x 13 addressing modes).
+//  Undocumented/illegal opcodes are intentionally not included.
+//
+//  Syntax accepted (standard 6502 notation):
+//     LDA #$41          immediate
+//     LDA $10           zero page   -- chosen automatically when value <= $FF
+//     LDA $0400         absolute
+//     LDA $10,X         zero page,X
+//     LDA $0400,X       absolute,X
+//     LDA $0400,Y       absolute,Y
+//     LDA ($20,X)       (indirect,X)
+//     LDA ($20),Y       (indirect),Y
+//     JMP ($1234)       indirect
+//     ASL A / ASL       accumulator
+//     BNE label         relative
+//
+//  Forcing the addressing mode
+//  ---------------------------
+//  axx does not optimise instruction length by itself, so the zero-page /
+//  absolute choice above is made inside the pattern by a ternary on the
+//  operand value.  A forward label is unknown on the first relaxation pass,
+//  so its instruction may change length between passes; axx re-runs pass 1
+//  until the addresses stop moving, and refuses to write output if they
+//  never settle.  When you want to pin the form down yourself:
+//
+//     LDA <$0010        force zero page (2 bytes)   -- error if operand > $FF
+//     LDA >$0010        force absolute  (3 bytes)
+//     STA <label,X      force zero page,X
+//     STA >label,X      force absolute,X
+//     LDX <label,Y      force zero page,Y (also STX <label,Y, STY <label,X)
+//     LDA >label,Y      absolute,Y -- the only ,Y form of LDA/STA/ADC/...;
+//                       the > is accepted for symmetry
+//
+//  Operand ranges: a zero-page operand is 0..$FF; an absolute operand is
+//  -$8000..$FFFF, a negative value standing for its 16-bit two's
+//  complement (LDA -1 is LDA $FFFF).  The automatic choice therefore takes
+//  zero page only for 0..$FF and absolute for everything else, so LDA -1
+//  and LDA >-1 assemble the same.  An immediate is -$80..$FF.
+//
+//  Numbers use axx expression syntax (0x41 / 65 / 0b1000001), not $41.
+//  Use  .org $c000  ->  .org 0xc000.
+//
+//  Error codes raised by this file
+//     2  Address out of range   (operand does not fit the forced/only form,
+//                                or a branch target is further than -128..+127)
+//     3  Value out of range     (immediate operand outside -$80..$FF)
 /* ===================================================================== */
 
 
@@ -253,7 +253,7 @@ STY >!v :: v>0xffff||v<-0x8000;2 :: 0x8c,@@[2,*(v,%%)]
 STY !v :: v>0xffff||v<-0x8000;2 :: (v>0xff||v<0)?0x8c:0x84,v&0xff,;((v>0xff||v<0)?((v>>8)&0xff):0)
 
 /* ---------- relative branches ---------- */
-/* $$ is the location counter at the start of this instruction; the
+// $$ is the location counter at the start of this instruction; the
 /* displacement is measured from the byte after the operand ($$+2). */
 BCC !e                    :: (e-$$-2)>127||(e-$$-2)<-128;2:: 0x90,(e-$$-2)&0xff
 BCS !e                    :: (e-$$-2)>127||(e-$$-2)<-128;2:: 0xb0,(e-$$-2)&0xff

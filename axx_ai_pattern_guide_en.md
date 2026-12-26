@@ -65,7 +65,7 @@ Pick a model close to the target.
 2. **`PatternMatcher`** (`match` / `match0` / `match0_brackets`): character-by-character matching, the kinds of capture (`!`, `!!`, `!F` / `!D` / `!Q`, `!L`, `!E`, `!Y`, `!S`), the specificity score `(n_expr, -n_lit, n_sym)` and the combinations of `[[ ]]`
 3. **`PatternFileReader`**: splitting into fields on `::`, and how `.sub`, `.func` and `.include` are handled
 4. **`ExpressionEvaluator`**: the operator precedence (`term0` to `term11`)
-5. **`DirectiveProcessor`**: directives such as `.setsym`, `.check`, `.map`, `.reloc` and `.elf*`
+5. **`DirectiveProcessor`**: directives such as `.set`, `.check`, `.map`, `.reloc` and `.elf*`
 6. **`ObjectGenerator.makeobj`**: evaluating `binary_list` (`;`, `;;`, `@@[]`, text templates, `.call`)
 7. When needed, **`MiniInterp`** (the mini language) and **`MacroPreprocessor`** (the macro layer)
 
@@ -103,7 +103,7 @@ Before any instructions, have the AI build only the groundwork every line will u
 
 The skeleton contains:
 
-- **Word width and byte order**: `.bits::big::8` and the like (manual 3.10)
+- **Word width and byte order**: `.bits 8 big` and the like (manual 3.10)
 - **Characters allowed in identifiers**: `.symbolc` when register names look like `$v0` or `%r1` (3.6)
 - **Register names and numbers**: an array symbol holding the names, then `.map` to give each variable its numbers and its check in one line (3.6.1, 3.7.3)
 - **Error messages**: register the text for each code with `.error` (3.14)
@@ -111,16 +111,16 @@ The skeleton contains:
 An example skeleton (a made-up 32-bit machine; the encoding is for illustration):
 
 ```
-/* TOY32: 32-bit fixed length, big-endian, GNU as syntax
-.bits::big::8
-.error::3::"Immediate out of range."
-.error::5::"Register out of range."
-.setsym::gpr::[R0,R1,R2,R3,R4,R5,R6,R7]
-.map::rd::gpr
-.map::rs::gpr
-.map::rt::gpr
+// TOY32: 32-bit fixed length, big-endian, GNU as syntax
+.bits 8 big
+.error 3 = "Immediate out of range."
+.error 5 = "Register out of range."
+.set gpr = [R0,R1,R2,R3,R4,R5,R6,R7]
+.map rd = gpr
+.map rs = gpr
+.map rt = gpr
 
-/* one model line (the AI extends this shape to the other instructions)
+// one model line (the AI extends this shape to the other instructions)
 ADD rd,rs,rt :: @@[4,*((0x01<<26)|(rs<<21)|(rt<<16)|(rd<<11),3-%%)]
 ```
 
@@ -211,7 +211,7 @@ Asking the AI "from the field widths in the specification, write one value that 
 
 ## Step 6: compress with the macro layer
 
-Once the comparisons pass, have the AI rewrite rows of the same shape so that the macro layer generates them. The file shrinks to a fraction of its size and becomes easier for a person to read and check. For x86_64, the 28,659 lines of `x86_64.axx` become 6,531 lines in `x86_64m.axx`, written with macros.
+Once the comparisons pass, have the AI rewrite rows of the same shape so that the macro layer generates them. The file shrinks to a fraction of its size and becomes easier for a person to read and check. For x86_64, the 23,389 lines of `x86_64.axx` become 5,357 lines in `x86_64m.axx`, written with macros.
 
 An example rewrite:
 
@@ -235,7 +235,7 @@ caxx toy32.axx     toy32_test.s -b new.bin
 cmp old.bin new.bin
 ```
 
-In the macro layer of a pattern file, comments on statement lines use `/*`, not `;`, because `;` separates the error code in an error field (`v>0xff;2`) (manual 7.4).
+In the macro layer of a pattern file, comments on statement lines use `/* */` or a leading `//`, not `;`, because `;` separates the error code in an error field (`v>0xff;2`) (manual 7.4).
 
 ## Step 7: add the ELF description
 
@@ -243,18 +243,18 @@ Do this step only when you want linkable `.o` files with `-o`. If raw `-b` binar
 
 1. **Get a base**: for one of the 11 built-in machines, `caxx toy32.axx -m <number> --elfdesc` writes its description out as declarations. For any other machine, use a close machine's description or `elfgen.axx` as the model.
 2. **Give the AI the ABI's relocation table**: have it transcribe each type's name, number, width, PC-relativeness and the bits of the instruction word it fills (`mask=`) into one `.elftype` line per type.
-3. **Assign types to instructions**: wrap the branch and address-building rows between `.reloc` and `.clrreloc`.
+3. **Assign types to instructions**: wrap the branch and address-building rows between `.reloc` and `.clear reloc`.
 4. **Resolve branches within a section**: add `resolve` to the `.elftype` line of the types the reference assembler resolves itself.
 5. **Compare**: write a test that refers to external labels (`toy32_reloc.s`) and compare the output of `readelf -r` with the reference `.o`. Finally, link with ld or ld.lld and run the result.
 
 An example declaration (PowerPC64 `bl`, from manual 3.7.7):
 
 ```
-.elftype::rel24::10::4::pc mask=0x03fffffc shift=2 resolve
+.elftype rel24 = 10 width=4 pc mask=0x03fffffc shift=2 resolve
 
-.reloc::t::rel24
+.reloc t = rel24
 BL !t :: .call w4(0x48000001|((t-$$)&0x3fffffc))
-.clrreloc::t
+.clear reloc t
 ```
 
 ```sh
@@ -275,14 +275,14 @@ The table below lists the axx rules an AI tends to get wrong. Pasting it at the 
 | An `_` right after a capture is swallowed into the variable name (`!v_!w` reads as `v_`) | Write `!v\_!w` or `!v _!w` | 3.3, 3.12 |
 | Lowercase means a variable, uppercase a literal. A label named on a pattern line needs an uppercase letter or a `.` | Put an uppercase letter or a `.` in such label names | 3.3 |
 | Reusing a lowercase variable for another kind of operand makes it accept any symbol | Place a new `.check` or `.map` wherever its meaning changes | 3.7 |
-| `.reloc` stays in force for every following row until it is taken back | Write `.clrreloc` right after the rows it belongs to | 3.7.5 |
+| `.reloc` stays in force for every following row until it is taken back | Write `.clear reloc` right after the rows it belongs to | 3.7.5 |
 | `!x` does not match when there is no expression | Enclose optional operands in `[[ ]]` | 3.3, 3.8 |
 | The sign of `%` differs: divisor's sign in the pattern layer, dividend's in the mini language and macro layer | Do not move expressions with negative values between layers | 6.2 |
 | Inside `binary_list`, `x%0` is not a remainder but resets the repeat index | Write `x % 0` with a space, or parenthesize | 6.2 |
 | Comments start with `/*`. A continued line ends in `\`, and the next line must not be indented | Follow the `/*` and `\` rules | 3.1 |
 | At most 20 `[[ ]]` groups per line | Split the pattern into several lines | 3.8 |
 | Error codes 4 and 7 and above have no message text | Register messages with `.error` | 3.14 |
-| Directives apply in the order written; a later `.setsym` overrides an earlier one | Declare `.unordered` to make the order irrelevant | 3.2, 3.19 |
+| Directives apply in the order written; a later `.set` overrides an earlier one | Declare `.unordered` to make the order irrelevant | 3.2, 3.19 |
 
 ## Completion checklist
 

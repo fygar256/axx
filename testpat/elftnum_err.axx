@@ -1,14 +1,14 @@
 /* elftnum_err.axx -- 型番号の綴り（マニュアル 3.7.7 節）。型の綴りの数は 0..2147483647 の整数で、範囲の外の数や */
 /* 数の形でない綴りは知らない型になる。同じ誤りの .elftype は行ごとに報告する。elfattr_err.s を -o で組む。 */
-.bits::8
-.elf::machine=62 data1=2147483647 data2=2147483648 data3=-1 data4=4294967297 data5=010 data6=0o7 data7=1_0 data8=0x
-.elf::extern=99999999999999999999 dwarf=0b11
-.elf::diff4=0x100000001,-0
-.elftype::pc32::unaligned=-1
-.elftype::plt32::extra=99999999999999999999
-.elftype::abs32::extra=0x_1f extra=1__0 extra=0x1g extra=+5
-.elftype::t1::0
-.elftype::t2::0
-.elftype::t3::99999999999999999999
-.elftype::t4::99999999999999999999
+.bits 8
+.elf machine=62 data1=2147483647 data2=2147483648 data3=-1 data4=4294967297 data5=010 data6=0o7 data7=1_0 data8=0x
+.elf extern=99999999999999999999 dwarf=0b11
+.elf diff4=0x100000001,-0
+.elftype pc32 unaligned=-1
+.elftype plt32 extra=99999999999999999999
+.elftype abs32 extra=0x_1f extra=1__0 extra=0x1g extra=+5
+.elftype t1 = 0
+.elftype t2 = 0
+.elftype t3 = 99999999999999999999
+.elftype t4 = 99999999999999999999
 NOP :: 0x90

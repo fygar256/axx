@@ -77,13 +77,13 @@ axx は 1 文字ずつ照合するので、文法はパターンの書き手が�
 出力欄に文字列テンプレートを書いて `.textmode` を宣言すると、パターンファイルはソースからソースへの翻訳器になります。同梱の例:
 
 - `8080toz80.axx`: Intel 8080 のソースを Z80 の記法へ
-- `intel2att.axx`: x86-64 の Intel 構文を AT&T 構文へ（60 行が 3,437 パターンに展開されます）
+- `intel2att.axx`: x86-64 の Intel 構文を AT&T 構文へ（45 行が 3,422 パターンに展開されます）
 - `a64tox64_axx.axx`: AArch64 のアセンブリを x86\_64 へ。axx だけで実行ファイルまで作れます
 - `structx64.axx`: x86\_64 の構造化アセンブリ（`IF` / `ELSEIF` / `ELSE` / `ENDIF`、`WHILE` / `ENDW`、`REPEAT` / `UNTIL`、`BREAK` / `CONTINUE`）を、`x86_64.axx` でアセンブルできる命令形アセンブリへ。サンプルは `asmsrc/sample.sx` です
 
 ### VLIW、EPIC、任意のワード幅
 
-`.vliw`（`.vliw::bits=128 insn=41 template=5` のように性質を名前で並べる）と `.epic` の 2 つの宣言で、Itanium（IA-64、`itanium.axx`）の EPIC を含む VLIW 機を扱えます。`.epic` の索引の集合・名前と並べ方、飛び飛びの欄（`slots=`）、入れ子のバンドル（`!!&` と `nest=`。Hexagon の duplex）、束の中のリロケーションの位置と型（`reloc=`。IA-64・Xtensa FLIX などの psABI）、束ごとの形式（`format=`）、入れ子の段ごとの数と位置（`!!!(n)`・`!!#(n)`・`!!@(n)`）、後ろの束の情報を前の束に書く先読み（`#>名前`）もパターンファイルで宣言します。関数で詰め直した欄の `-o` は、axx が関数を呼び直して欄の行き先を調べます。1 ビットから 64 ビットまでのワード幅を `.bits::12` などで指定でき、ビットスライス機や 4 ビット機にも対応します。半精度から四倍精度までの浮動小数点即値は `!F` / `!D` / `!Q` で扱います。
+`.vliw`（`.vliw bits=128 insn=41 template=5` のように性質を名前で並べる）と `.epic` の 2 つの宣言で、Itanium（IA-64、`itanium.axx`）の EPIC を含む VLIW 機を扱えます。`.epic` の索引の集合・名前と並べ方、飛び飛びの欄（`slots=`）、入れ子のバンドル（`!!&` と `nest=`。Hexagon の duplex）、束の中のリロケーションの位置と型（`reloc=`。IA-64・Xtensa FLIX などの psABI）、束ごとの形式（`format=`）、入れ子の段ごとの数と位置（`$count(n)`・`$slot(n)`・`$order(n)`）、後ろの束の情報を前の束に書く先読み（`#>名前`）もパターンファイルで宣言します。関数で詰め直した欄の `-o` は、axx が関数を呼び直して欄の行き先を調べます。1 ビットから 64 ビットまでのワード幅を `.bits 12` などで指定でき、ビットスライス機や 4 ビット機にも対応します。半精度から四倍精度までの浮動小数点即値は `!F` / `!D` / `!Q` で扱います。
 
 ### 1 対 1 で、有限静的変換で書ける ISA なら、どのプロセッサでも
 
@@ -205,6 +205,7 @@ LLVM の AsmMatcher は、Hexagon のニーモニックのない `r0 = r1` と�
 | 紹介論文 | `axx_introduction_paper_en.md` | `axx_introduction_paper.md` |
 | ELF の一般化 | `elf_generalization_en.md` | `elf_generalization.md` |
 | VLIW・EPIC の一般化 | `vliw_epic_generalization_en.md` | `vliw_epic_generalization.md` |
+| パターンファイルの文法 | `GRAMMAR_en.md` | `GRAMMAR.md` |
 | マクロ層のリファレンス | `macro_en.md` | `MACRO.md` |
 | ミニ言語のリファレンス | `mini_en.md` | `MINI.md` |
 | AI でパターンファイルを書く | `axx_ai_pattern_guide_en.md` | `axx_ai_pattern_guide_ja.md` |

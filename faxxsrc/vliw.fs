@@ -194,7 +194,7 @@ variable vp-sbase                  \ vliw-build のテンプレートが読む�
   tb vbuf-n +! ;
 \ 組み立ての途中の値 (1 語の局所変数を抑えるため。gforth 0.7.3 の局所の領域があふれる)
 variable vb-lay  variable vb-at  variable vb-ibyte  variable vb-noi  variable vb-nv  variable vb-vbits
-\ 束の形式 (当たった .epic の番号の .vliw::format= か slots=): テンプレートのマスク (bq の番地)、
+\ 束の形式 (当たった .epic の番号の .vliw format= か slots=): テンプレートのマスク (bq の番地)、
 \ スロットのマスクの並び (bq の並びの番地)、その数
 variable vb-lt  variable vb-ls  variable vb-nls
 \ テンプレートの式を評価する (k が負なら 0)。!!# は vliw-slot のまま読む (入れ子の束のテンプレートの式では外の束の
@@ -225,7 +225,7 @@ create vb-loffs VLIW-MAXMASK 1+ cells allot
   vb-lay @ 0= if true exit then
   vb-nls @ 0 ?do
     vb-ls @ i MBQ * + bq-popcnt vliw-instbits @ > if
-      mb-reset s"  error - .vliw::slots: a slot mask must have 1 to "
+      mb-reset s"  error - .vliw slots: a slot mask must have 1 to "
       mb+ vliw-instbits @ mb-n s"  bits set (the instruction bits)." mb+ mb-get diag-e false unloop exit
     then
   loop
@@ -334,8 +334,8 @@ variable vb-moved                    \ 並べ替えたか (並べ替えたら i 
       false expr-missing !
       VG-RPOS vg @ VG-RPOS vg cell+ @ 0 expr-pat { ri } q>n i 5 vbr@ !
       i 0= if
-        s" .vliw::reloc" VG-RPOS vg @ VG-RPOS vg cell+ @ pat-missing
-        dup 0= if drop s" .vliw::reloc" s" the position" VG-RPOS vg @ VG-RPOS vg cell+ @ ri s" " pat-trailing then
+        s" .vliw reloc" VG-RPOS vg @ VG-RPOS vg cell+ @ pat-missing
+        dup 0= if drop s" .vliw reloc" s" the position" VG-RPOS vg @ VG-RPOS vg cell+ @ ri s" " pat-trailing then
         if true to bad leave then
       then
     loop
@@ -433,19 +433,19 @@ create vb-sbits 8200 allot          \ スロットの値のビット (幅は 819
 \ その欄へ下から詰める (axx.py の vliwprocess() と同じ)
 : vliw-build ( k -- ok ) { k }
   vliw-bits @ abs vb-vbits !
-  \ 束の形式: 当たった .epic の番号の .vliw::format= (0 なら slots=、無ければ .vliw の並び)
+  \ 束の形式: 当たった .epic の番号の .vliw format= (0 なら slots=、無ければ .vliw の並び)
   VG-HASL vg @ vb-lay !  VG-LT vg @ vb-lt !  VG-LS vg @ vb-ls !  VG-NLS vg @ vb-nls !
   vb-lay @ if VG-LBITS vg @ if VG-LBITS vg @ vb-vbits ! then then
   k 0>= if k cells vliw-num-a + @ else 0 then { num }
   num if
     num vg-format { lt }
-    lt 0= if mb-reset s"  error - VLIW: no .vliw::format=" mb+ num mb-n s" ." mb+ mb-get diag-e false exit then
+    lt 0= if mb-reset s"  error - VLIW: no .vliw format=" mb+ num mb-n s" ." mb+ mb-get diag-e false exit then
     true vb-lay !  lt 3 cells + @ vb-lt !  lt 4 cells + @ vb-ls !  lt 2 cells + @ vb-nls !
     vliw-bits @ abs vb-vbits !  lt cell+ @ if lt cell+ @ vb-vbits ! then
   then
   \ 形式のマスクは束のビット数の中 (外のビットを黙って捨てない。axx.py の vliwprocess())
   vb-lay @ if vb-lt @ vb-ls @ vb-nls @ vm-bitlen vb-vbits @ > else false then if
-    s"  error - .vliw::slots: a mask has bits beyond the bundle bits." diag-e false exit
+    s"  error - .vliw slots: a mask has bits beyond the bundle bits." diag-e false exit
   then
   vb-lay @ if vb-lt @ bq-popcnt else vliw-tmplbits @ abs then vb-at !
   k vp-sbase @ vb-template vb-at @ q-ones qand { templ }
@@ -535,7 +535,7 @@ create vb-sbits 8200 allot          \ スロットの値のビット (幅は 819
   nv pc +!
   true ;
 
-: no-sub-msg ( -- ) s"  error - '!!&' joins the instructions of a nested bundle, but the pattern file has no .vliw::nest=1." diag-e ;
+: no-sub-msg ( -- ) s"  error - '!!&' joins the instructions of a nested bundle, but the pattern file has no .vliw nest=1." diag-e ;
 : vsl-mark ( k -- ) vbuf-n @ swap cells vsl + ! ;    \ k 番目のスロットの頭
 
 : vliw-process-impl ( la lu idxs flag idx -- vflag ) { la lu idxs flag idx }
@@ -661,7 +661,7 @@ create sblv-tab SBLV cells allot  sblv-tab SBLV cells erase
 \ いま組んでいる段の宣言の欄 (off は VG-SN などの 1 段目の欄の位置)。1 段目は VG-SN などの欄そのもの、
 \ 2 段目からは段ごとの置き場 (subd@) の中。パターンの照合のたびにディレクティブの行を処理し直すので、
 \ 宣言を 1 段目の欄へ写して使うことはできない
-\ 当たった .epic の番号の .vliw::format= のマスクを使う段の、宣言の写し (SUBDSZ。sbo-on が真の段だけ。
+\ 当たった .epic の番号の .vliw format= のマスクを使う段の、宣言の写し (SUBDSZ。sbo-on が真の段だけ。
 \ sb-format が作り、vgs が読む)
 create sbo-on SBLV cells allot  sbo-on SBLV cells erase
 SBLV SUBDSZ * lazy sbo-blk
@@ -742,7 +742,7 @@ defer nest-unit ( a u idx lv -- idxs flag idx' )
 : sb-ssize ( s -- n ) sb-swidth vwn ;
 \ この段の宣言の名前 (nest=1・nest=2 …) を mb に足す
 : sb-dname+ ( -- ) sb-lv @ 1 max nest-name mb+ ;
-\ 当たった .epic の番号の .vliw::format= のマスクを、この段の nest= のマスクの代わりに使う (束のビット数を書いて
+\ 当たった .epic の番号の .vliw format= のマスクを、この段の nest= のマスクの代わりに使う (束のビット数を書いて
 \ いればそのビット数)。この段の宣言を写してマスクとビット数を替え、vgs がそれを読むようにする (axx.py の
 \ Assembler._subbundle() と同じ検査)
 : sb-format ( -- )
@@ -750,16 +750,16 @@ defer nest-unit ( a u idx lv -- idxs flag idx' )
   sb-k @ cells vliw-num-a + @ { num }
   num 0= if exit then
   num vg-format { ly }
-  ly 0= if mb-reset s"  error - VLIW: no .vliw::format=" mb+ num mb-n s" ." mb+ mb-get diag-e false sb-ok ! exit then
+  ly 0= if mb-reset s"  error - VLIW: no .vliw format=" mb+ num mb-n s" ." mb+ mb-get diag-e false sb-ok ! exit then
   ly cell+ @ ?dup 0= if VG-SBITS vgs @ then { lb }
   ly 3 cells + @ ly 4 cells + @ ly 2 cells + @ vm-bitlen { hi }
   lb 256 > hi lb > or if
-    mb-reset s"  error - VLIW: .vliw::format=" mb+ num mb-n s"  does not fit a nested bundle of " mb+ sb-dname+
+    mb-reset s"  error - VLIW: .vliw format=" mb+ num mb-n s"  does not fit a nested bundle of " mb+ sb-dname+
     s"  (at most 256 bits and the masks within the bits)." mb+ mb-get diag-e false sb-ok ! exit
   then
   ly 2 cells + @ 0 ?do
     ly 4 cells + @ i MBQ * + bq-popcnt VG-SN vgs @ > if
-      mb-reset s"  error - VLIW: a slot mask of .vliw::format=" mb+ num mb-n s"  must have 1 to " mb+
+      mb-reset s"  error - VLIW: a slot mask of .vliw format=" mb+ num mb-n s"  must have 1 to " mb+
       VG-SN vgs @ mb-n s"  bits set (the instruction bits of " mb+ sb-dname+ s" )." mb+ mb-get diag-e false sb-ok ! unloop exit
     then
   loop
@@ -880,7 +880,7 @@ defer nest-unit ( a u idx lv -- idxs flag idx' )
   lv sub-has? 0= if
     mb-reset s"  error - '" mb+ lv sub-sep-text mb+
     s" ' joins the instructions of a nested bundle of level " mb+ lv mb-n
-    s" , but the pattern file has no .vliw::nest=" mb+ lv mb-n s" ." mb+ mb-get diag-e
+    s" , but the pattern file has no .vliw nest=" mb+ lv mb-n s" ." mb+ mb-get diag-e
     q0 false idx exit
   then
   sb-lv @ { plv }

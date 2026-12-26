@@ -1,31 +1,31 @@
-/* vliwsubx.axx -- 入れ子のバンドルの中の .reloc の追加の再配置（4.7 節）。E の参照は型の欄 x6（mask= の
-/* オフセット 4）と追加の再配置 x32@0 で、x32 は語の頭から 0 − 4 = −4 バイト、関数 sx が語の前に出す
-/* 4 バイトに付く（Hexagon の duplex の拡張子と同じ形）。N は同じ .reloc で前の語を出さないので、-o では
-/* エラー。vliwsubx.s・vliwsubx_err.s で組む。
-.bits::8
-.elf::machine=164 name=HEXAGON
-.elf::class=32
-.elf::rela=1
-.elftype::abs32::6::4
-.elftype::abs8::8::1
-.elftype::x32::17::4
-.elftype::x6::30::4
-.elftype::x32::mask=0xffffffc0
-.elftype::x6::mask=0x3f offset=4
-.elf::data4=abs32
-.elf::data1=abs8
-.vliw::bits=128 insn=32 mode=var
+// vliwsubx.axx -- 入れ子のバンドルの中の .reloc の追加の再配置（4.7 節）。E の参照は型の欄 x6（mask= の
+// オフセット 4）と追加の再配置 x32@0 で、x32 は語の頭から 0 − 4 = −4 バイト、関数 sx が語の前に出す
+// 4 バイトに付く（Hexagon の duplex の拡張子と同じ形）。N は同じ .reloc で前の語を出さないので、-o では
+// エラー。vliwsubx.s・vliwsubx_err.s で組む。
+.bits 8
+.elf machine=164 name=HEXAGON
+.elf class=32
+.elf rela=1
+.elftype abs32 = 6 width=4
+.elftype abs8 = 8 width=1
+.elftype x32 = 17 width=4
+.elftype x6 = 30 width=4
+.elftype x32 mask=0xffffffc0
+.elftype x6 mask=0x3f offset=4
+.elf data4=abs32
+.elf data1=abs8
+.vliw bits=128 insn=32 mode=var
 .let xe=0
 .let xv=0
-.vliw::nest=1 bits=16 insn=8 slots=0xff00,0x00ff func=sx
-.epic::{1,2,3},{1,2,3}::0::order=sort
-.reloc::e::x6::0x3f::x32@0
+.vliw nest=1 bits=16 insn=8 slots=0xff00,0x00ff func=sx
+.epic {1,2,3},{1,2,3} order=sort => 0
+.reloc e = x6 mask=0x3f also=x32@0
 E !e :: :: .call ex(1,e) :: 2
 N !e :: :: .call ex(0,e) :: 3
-.clrreloc::e
+.clear reloc e
 P !a :: :: a :: 1
 W !a :: :: a,a>>8,a>>16,a>>24
-/* ex(前の語を出すか, 値): 命令の 1 バイト（値の下位 6 ビット）。出すなら値を xv に預ける。
+// ex(前の語を出すか, 値): 命令の 1 バイト（値の下位 6 ビット）。出すなら値を xv に預ける。
 .func ex(f, v)
 .global xe, xv
 .if f .then
@@ -34,7 +34,7 @@ xv = v
 .endif
 .return [0xc0 | (v & 0x3f)]
 .endfunc
-/* sx(語, !!#, !!!): 預けた値があれば、そのビット 31-6 の 4 バイトを語の前に出す。
+// sx(語, $slot, $count): 預けた値があれば、そのビット 31-6 の 4 バイトを語の前に出す。
 .func sx(w, n, c)
 .global xe, xv
 out = []

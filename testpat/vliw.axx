@@ -1,14 +1,14 @@
-/* VLIW
-.setsym::R1::1
-.setsym::R2::2
-.setsym::R3::3
-.setsym::R4::4
-.bits::big::8
+// VLIW
+.set R1 = 1
+.set R2 = 2
+.set R3 = 3
+.set R4 = 4
+.bits 8 big
 
-.vliw::bits=128 insn=32 nop=0x00
+.vliw bits=128 insn=32 nop=0x00
 AD a,b,c::0x01,a,b,c
 LOD d,[!e]::0x02,d,e,e>>8
-JMP !a ::0x03,a,a>>8,!!!
+JMP !a ::0x03,a,a>>8,$count
 NOP ::0x00
 
 

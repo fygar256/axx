@@ -1,5 +1,5 @@
 /* エラー 7 は F0/F1 以外のフラグ番号（CPL F2 など）。表に無い番号なので文言をここで定める */
-.error::7::"Flag number out of range."
+.error 7 = "Flag number out of range."
 
 ADD    A,@R!n  ::       n>1;5,n<0;5 ::       n|0x60
 ADD    A,# !d  ::       d>0xFF;3,d<-128;3 ::       0x03,d

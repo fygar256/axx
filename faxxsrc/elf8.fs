@@ -45,7 +45,7 @@ variable g-na  variable g-nu  variable g-abs  variable g-first  variable g-nw  v
   k vbr-wmap { b }
   b 0< if
     qt 0= if
-      mb-reset s"  error - .vliw::reloc: slot " mb+ k mb-n
+      mb-reset s"  error - .vliw reloc: slot " mb+ k mb-n
       s"  of the bundle does not lie on whole words, so 'word' cannot place a relocation in it." mb+ mb-get diag-e
     then
     w e-bpw @ * exit
@@ -66,7 +66,7 @@ variable g-na  variable g-nu  variable g-abs  variable g-first  variable g-nw  v
   VG-RFN vg @ VG-RFN vg cell+ @ { fa fu }
   fu if
     fa fu mfuncs om-find 0= if
-      mb-reset s"  error - .vliw::reloc: no function named '" mb+ fa fu mb+ s" '." mb+ mb-get diag-e false exit
+      mb-reset s"  error - .vliw reloc: no function named '" mb+ fa fu mb+ s" '." mb+ mb-get diag-e false exit
     then
   then
   true ;
@@ -81,14 +81,14 @@ create vbr-mtmp MBQ allot
   rl-n @ 1- rl@ { e }
   w vbr-slot { k }
   vbr-fu @ if
-    s" .vliw::reloc" vbr-fa @ vbr-fu @ e 5 cells + @ qn k qn elf-call-func if e 5 cells + ! then
+    s" .vliw reloc" vbr-fa @ vbr-fu @ e 5 cells + @ qn k qn elf-call-func if e 5 cells + ! then
   then
   has 0= vbr-word @ or mt-rela? or if exit then
   e 12 cells + @ { sub }
   w k 0 vbr@ @ - { d }
   sub if sub 0 nest-lv 5 cells + @ else e 10 cells + @ e-bpw @ / 1 max then { nw }
   d 0< d nw + k 1 vbr@ @ > or if
-    mb-reset s"  error - .vliw::reloc: a relocated field crosses slot " mb+ k mb-n
+    mb-reset s"  error - .vliw reloc: a relocated field crosses slot " mb+ k mb-n
     s"  of the bundle, so REL cannot write its addend back." mb+ mb-get diag-e exit
   then
   sub if sub @ else 0 then 1+ { nl }

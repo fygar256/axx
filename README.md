@@ -77,13 +77,13 @@ With the mini language, the whole AArch64 logical-immediate instruction group fi
 Put string templates in the output field and declare `.textmode`, and a pattern file becomes a source-to-source translator. Bundled examples:
 
 - `8080toz80.axx`: Intel 8080 source into Z80 notation
-- `intel2att.axx`: x86-64 Intel syntax into AT&T syntax (60 lines expand to 3,437 patterns)
+- `intel2att.axx`: x86-64 Intel syntax into AT&T syntax (45 lines expand to 3,422 patterns)
 - `a64tox64_axx.axx`: AArch64 assembly into x86\_64, all the way to an executable with axx alone
 - `structx64.axx`: x86\_64 structured assembly (`IF` / `ELSEIF` / `ELSE` / `ENDIF`, `WHILE` / `ENDW`, `REPEAT` / `UNTIL`, `BREAK` / `CONTINUE`) into imperative assembly that `x86_64.axx` assembles. The sample is `asmsrc/sample.sx`
 
 ### VLIW, EPIC and any word size
 
-Two declarations, `.vliw` (attributes listed by name, such as `.vliw::bits=128 insn=41 template=5`) and `.epic`, handle VLIW machines, including the EPIC of Itanium (IA-64, `itanium.axx`); `.epic` index sets and orders, named index sets, scattered fields (`slots=`), nested bundles (`!!&` with `nest=`, Hexagon duplexes), the position and type of relocations inside a bundle (`reloc=`, for psABIs such as IA-64 and Xtensa FLIX), a format per bundle (`format=`), the count and position of each nesting level (`!!!(n)`, `!!#(n)`, `!!@(n)`) and look-ahead that writes a later bundle's information into an earlier one (`#>name`) are declared in the pattern file too. For `-o` on fields repacked by a function, axx calls the function again to find where each field goes. Word sizes from 1 to 64 bits are set with `.bits::12` and the like, covering bit-slice and 4-bit machines. Floating-point immediates from half to quad precision use `!F` / `!D` / `!Q`.
+Two declarations, `.vliw` (attributes listed by name, such as `.vliw bits=128 insn=41 template=5`) and `.epic`, handle VLIW machines, including the EPIC of Itanium (IA-64, `itanium.axx`); `.epic` index sets and orders, named index sets, scattered fields (`slots=`), nested bundles (`!!&` with `nest=`, Hexagon duplexes), the position and type of relocations inside a bundle (`reloc=`, for psABIs such as IA-64 and Xtensa FLIX), a format per bundle (`format=`), the count and position of each nesting level (`$count(n)`, `$slot(n)`, `$order(n)`) and look-ahead that writes a later bundle's information into an earlier one (`#>name`) are declared in the pattern file too. For `-o` on fields repacked by a function, axx calls the function again to find where each field goes. Word sizes from 1 to 64 bits are set with `.bits 12` and the like, covering bit-slice and 4-bit machines. Floating-point immediates from half to quad precision use `!F` / `!D` / `!Q`.
 
 ### Any processor, as long as its ISA is a one-to-one finite static transformation
 
@@ -205,6 +205,7 @@ LLVM's AsmMatcher needed dedicated handling for Hexagon's mnemonic-less `r0 = r1
 | Introduction paper | `axx_introduction_paper_en.md` | `axx_introduction_paper.md` |
 | ELF generalization | `elf_generalization_en.md` | `elf_generalization.md` |
 | VLIW / EPIC generalization | `vliw_epic_generalization_en.md` | `vliw_epic_generalization.md` |
+| Pattern-file grammar | `GRAMMAR_en.md` | `GRAMMAR.md` |
 | Macro layer reference | `macro_en.md` | `MACRO.md` |
 | Mini language reference | `mini_en.md` | `MINI.md` |
 | Writing pattern files with AI | `axx_ai_pattern_guide_en.md` | `axx_ai_pattern_guide_ja.md` |

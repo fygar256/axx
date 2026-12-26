@@ -1,15 +1,15 @@
-/* utm.axx -- a universal Turing machine in the axx mini language
-/*
-/* One source line:  TM <rules>,<input>
-/*   <rules>  quintuples q+s+w+m+n joined with '+'
-/*            in state q reading symbol s: write w, move left if m=0 or right if m=1, go to state n
-/*            start state 1, halting state 0, symbol 0 is blank; it also halts when (q,s) has no rule
-/*   <input>  symbols joined with '+' (the head starts on the first symbol); 0 for a blank tape
-/* Output:    the tape on halting, from the leftmost to the rightmost non-blank cell (one word per cell)
+// utm.axx -- a universal Turing machine in the axx mini language
+//
+// One source line:  TM <rules>,<input>
+//   <rules>  quintuples q+s+w+m+n joined with '+'
+//            in state q reading symbol s: write w, move left if m=0 or right if m=1, go to state n
+//            start state 1, halting state 0, symbol 0 is blank; it also halts when (q,s) has no rule
+//   <input>  symbols joined with '+' (the head starts on the first symbol); 0 for a blank tape
+// Output:    the tape on halting, from the leftmost to the rightmost non-blank cell (one word per cell)
 
 TM !d,!x :: .call utm(.exp(d),.exp(x))
 
-/* "12+0+7" -> [12, 0, 7]
+// "12+0+7" -> [12, 0, 7]
 .func nums(s)
 a=[]
 n=0

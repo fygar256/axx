@@ -152,6 +152,9 @@ create pat-chain-a 64 cells allot  create pat-chain-u 64 cells allot
 : warn-nosep ( a u -- )
   mb-reset s"  warning - pattern line has no '::' field separator and can never match (likely a stray line left over from a multi-line comment, or a binary_list/error_patterns continued onto the next physical line without a '\' at the end of the line before): " mb+ pat-repr mb+ mb-get diag-w ;
 
+variable gerr-a  variable gerr-u                 \ 文法の誤りの文言 (長さ 0 なら無し)
+defer pat-parse ( a u -- )                       \ 1 行を欄にする (gram.fs)
+bind split-fields pat-parse
 defer check-sub-refs ( -- )                       \ .sub の参照の検査 (読み込み時に一度)
 : check-sub-refs-nn61 ; bind check-sub-refs-nn61 check-sub-refs
 defer echo-validate ( a u -- )                   \ .echo の引数を検査 (誤りは診断)
@@ -162,13 +165,13 @@ defer echo-validate ( a u -- )                   \ .echo の引数を検査 (誤
   func-active? ka ku s" .FUNC" str=cs or if ra ru ka ku fa fu ln func-handle exit then
   ka ku s" .LET" str=cs if
     in-sub @ if
-      mb-reset s"  error - '.let' cannot be written inside '.sub::" mb+ cur-sub-a @ cur-sub-u @ mb+ s" '." mb+ mb-get diag-e exit
+      mb-reset s"  error - '.let' cannot be written inside '.sub " mb+ cur-sub-a @ cur-sub-u @ mb+ s" '." mb+ mb-get diag-e exit
     then
     ra ru trim 4 /string fa fu ln pat-let-add exit
   then
   ka ku s" .ECHO" str=cs if
     in-sub @ if
-      mb-reset s"  error - '.echo' cannot be written inside '.sub::" mb+ cur-sub-a @ cur-sub-u @ mb+ s" '." mb+ mb-get diag-e exit
+      mb-reset s"  error - '.echo' cannot be written inside '.sub " mb+ cur-sub-a @ cur-sub-u @ mb+ s" '." mb+ mb-get diag-e exit
     then
     6 nflds !  6 0 do 0 0 i fld! loop
     s" .echo" 0 fld!
@@ -179,12 +182,18 @@ defer echo-validate ( a u -- )                   \ .echo の引数を検査 (誤
   ra ru lstrip { sa su }
   su 8 >= if sa 8 s" .INCLUDE" str=ci else false then
   if sa su do-include exit then
-  ra ru split-fields
+  ra ru pat-parse
+  gerr-u @ 0= in-sub @ and if 0 fld@ is-directive? if
+    s" '" 0 fld@ sconcat s" ' cannot be written inside '.sub " sconcat cur-sub-a @ cur-sub-u @ sconcat s" '." sconcat gerr-u ! gerr-a !
+  then then
+  gerr-u @ if
+    mb-reset s"  error - " mb+ fa fu mb+ s" :" mb+ ln mb-n s" : " mb+ gerr-a @ gerr-u @ mb+ mb-get diag-e exit
+  then
   0 fld@ trim supper { k0a k0u }
   k0a k0u s" .SUB" str=cs if
     nflds @ 1 > if 1 fld@ trim else s" " then { na nu }
     in-sub @ if
-      mb-reset s"  error - '.sub' inside '.sub::" mb+ cur-sub-a @ cur-sub-u @ mb+ s" ': sub tables cannot be nested." mb+ mb-get diag-e
+      mb-reset s"  error - '.sub' inside '.sub " mb+ cur-sub-a @ cur-sub-u @ mb+ s" ': sub tables cannot be nested." mb+ mb-get diag-e
     else na nu sub-name? 0= if
       mb-reset s"  error - '.sub' needs a table name made of letters, digits and '_': '" mb+ na nu mb+ s" '" mb+ mb-get diag-e
     else
@@ -195,7 +204,7 @@ defer echo-validate ( a u -- )                   \ .echo の引数を検査 (誤
     then then
     exit
   then
-  k0a k0u s" .RETURN" str=cs k0a k0u s" .ENDSUB" str=cs or if
+  k0a k0u s" .ENDSUB" str=cs if
     in-sub @ 0= if
       mb-reset s"  error - '" mb+ k0a k0u slower mb+ s" ' without a matching '.sub'." mb+ mb-get diag-e
     then
@@ -214,14 +223,14 @@ defer echo-validate ( a u -- )                   \ .echo の引数を検査 (誤
   k0a k0u s" .MAP" str=cs if
     nflds @ 2 > if 1 fld@ trim else s" " then { va vu }
     vu 0= nflds @ 3 < or if
-      s"  error - .map: needs '.map::<variable>::<name,name,...>[::<expression in the variable>]'." diag-e
+      s"  error - .map: needs '.map <variable> = <name,name,...> [=> <expression in the variable>]'." diag-e
     else va vu var-name? 0= if
       mb-reset s"  error - .map: variable should be a lower case name ('" mb+ va vu mb+ s" ')." mb+ mb-get diag-e
     then then
   then
   nflds @ 1 = if
     0 fld@ trim nip if
-      k0a k0u s" .PASSTHRU .EOL .TEXTMODE .UNORDERED .CLEARSYM .CLRCHECK .CLRRELOC .CLRENUM" word-in?
+      k0a k0u s" .PASSTHRU .EOL .TEXTMODE .UNORDERED" word-in?  k0a k0u 7 min s" .CLEAR " str=cs or
       0= if 0 fld@ warn-nosep then
     then
   then
@@ -253,36 +262,18 @@ defer echo-validate ( a u -- )                   \ .echo の引数を検査 (誤
   fid close-file drop
   pat-depth @ 64 < if rpa pat-depth @ cells pat-chain-a + !  rpu pat-depth @ cells pat-chain-u + ! then
   true ;
-: read-pattern-impl ( fa fu -- ) { fa fu } 0 0 0 0 0 0 0 0 0 0 0 { tab n li inc legacy was bare treat rc oda odu }
+: read-pattern-impl ( fa fu -- ) { fa fu } 0 0 0 0 0 { tab n inc oda odu }
   fa fu pat-open-ok 0= if exit then
   pat-dir-a @ to oda  pat-dir-u @ to odu
   in-sub @ { osub }  cur-sub-a @ { osa }  cur-sub-u @ { osu }  false in-sub !
   fa fu abs-dir pat-dir-u !  pat-dir-a !
-  fa fu load-lines to n to tab
+  fa fu load-lines to n to tab  tab n blank-slashes
   pat-depth @ 0= if pat-macro-reset pat-func-reset then
   tab n fa fu pat-macro-expand to n to tab
-  n 1+ cells allocate throw to rc
-  false rc n cells + !
+  false to inc
   n 0 ?do
-    n 1- i - to li
-    tab li tl@ s" */" search nip nip  li 1+ cells rc + @ or  li cells rc + !
-  loop
-  false to inc  false to legacy
-  n 0 ?do
-    i to li
-    inc to was
-    tab li tl@ inc rm-comment to inc
-    inc 0= if false to legacy
-    else was 0= if
-      tab li tl@ starts-open? to bare
-      legacy bare and if true to treat
-      else
-        li 1+ n < if tab li 1+ tl@ starts-open? else false then
-        li 1+ cells rc + @ 0= or to treat
-      then
-      treat if false to inc  bare to legacy else false to legacy then
-    then then
-    tab li tl-file tab li tl-ln pat-line
+    tab i tl@ inc pat-strip to inc
+    tab i tl-file tab i tl-ln pat-line
   loop
   inc if
     mb-reset s"  warning - pattern file '" mb+ fa fu mb+
@@ -290,12 +281,12 @@ defer echo-validate ( a u -- )                   \ .echo の引数を検査 (誤
   then
   in-sub @ if
     mb-reset s"  error - pattern file '" mb+ fa fu mb+ s" ' ends while sub table '" mb+ cur-sub-a @ cur-sub-u @ mb+
-    s" ' is still open (missing '.return' or '.endsub')." mb+ mb-get diag-e
+    s" ' is still open (missing '.endsub')." mb+ mb-get diag-e
   then
   osub in-sub !  osa cur-sub-a !  osu cur-sub-u !
   fa fu func-end-file
   pat-depth @ 0= if check-sub-refs pat-func-compile then
-  rc free throw  tab free throw
+  tab free throw
   oda pat-dir-a !  odu pat-dir-u ! ;
 bind read-pattern-impl read-pattern
 
@@ -324,37 +315,19 @@ defer pexp-file ( fa fu -- )
     exit
   then
   oa ou pexp-put ;
-: pexp-file-impl ( fa fu -- ) { fa fu } 0 0 0 0 0 0 0 0 0 0 0 { tab n li inc legacy was bare treat rc oda odu }
+: pexp-file-impl ( fa fu -- ) { fa fu } 0 0 0 0 0 { tab n inc oda odu }
   fa fu pat-open-ok 0= if exit then
   pat-dir-a @ to oda  pat-dir-u @ to odu
   fa fu abs-dir pat-dir-u !  pat-dir-a !
-  fa fu load-lines to n to tab
+  fa fu load-lines to n to tab  tab n blank-slashes
   pat-depth @ 0= if pat-macro-reset then
   0 pexp-nfunc !
   tab n fa fu pat-macro-expand to n to tab
-  n 1+ cells allocate throw to rc
-  false rc n cells + !
+  false to inc
   n 0 ?do
-    n 1- i - to li
-    tab li tl@ s" */" search nip nip  li 1+ cells rc + @ or  li cells rc + !
+    tab i tl@ inc pat-strip to inc
+    tab i tl@ pexp-line
   loop
-  false to inc  false to legacy
-  n 0 ?do
-    i to li
-    inc to was
-    tab li tl@ inc rm-comment to inc
-    inc 0= if false to legacy
-    else was 0= if
-      tab li tl@ starts-open? to bare
-      legacy bare and if true to treat
-      else
-        li 1+ n < if tab li 1+ tl@ starts-open? else false then
-        li 1+ cells rc + @ 0= or to treat
-      then
-      treat if false to inc  bare to legacy else false to legacy then
-    then then
-    tab li tl@ pexp-line
-  loop
-  rc free throw  tab free throw
+  tab free throw
   oda pat-dir-a !  odu pat-dir-u ! ;
 bind pexp-file-impl pexp-file

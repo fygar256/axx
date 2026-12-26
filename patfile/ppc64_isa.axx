@@ -1,135 +1,135 @@
-/* ===================================================================
-/* PowerPC64 (Power ISA v3.1) instruction set -- pattern file for axx
-/*
-/* This file holds the instruction set only. Do not pass it to axx
-/* directly; use one of the two wrappers, which fix the byte order
-/* first and then include this file:
-/*
-/*   ppc64.axx     big-endian    (ELF64 MSB, e_machine 21)
-/*   ppc64le.axx   little-endian (ELF64 LSB, e_machine 21, ELFv2)
-/*
-/* Coverage -- Power ISA v3.1 (POWER10) in the GNU assembler syntax:
-/*   - Branch: I/B/XL forms, BO/BI/BH operands, absolute and link
-/*     variants, and the extended mnemonics (blr, bctr, beq, bnelr+,
-/*     bdnz, bdnzt, bt, bf, ...) with an optional CR field and the
-/*     "+" / "-" prediction hints (the Power ISA "at" bit encoding)
-/*   - CR logical, mcrf, system call (sc, scv), rfid/hrfid/urfid/rfscv
-/*   - Fixed-point: every D/DS/DQ/X load and store incl. update,
-/*     indexed, byte-reversed, multiple/string (big-endian only, as
-/*     the ISA requires; ppc64le.axx reports error 15), load-and-reserve /
-/*     store-conditional, caching-inhibited and atomic memory ops;
-/*     arithmetic (XO forms with o/./o.), multiply-add, modulo,
-/*     compare (incl. cmprb, cmpeqb, setb, setbc...), trap, logical,
-/*     count/popcount/parity, rotate and shift (M/MD/MDS/XS forms),
-/*     isel, the v3.1 bit-manipulation ops (cfuged, pdepd, pextd,
-/*     cntlzdm, brh/brw/brd), and the move to/from SPR/CR/MSR group
-/*   - Extended mnemonics: li, lis, la, subi, subis, subic, sub, subc,
-/*     mr, not, nop, xnop, cmpw/cmpd/cmplw/cmpld(+i), tw<cond>(i),
-/*     td<cond>(i), rotlwi, slwi, srwi, clrlwi, extlwi, inslwi,
-/*     rotldi, sldi, srdi, clrldi, extrdi, insrdi, clrlsldi, ...,
-/*     mflr/mtlr/mfctr/mtctr and many more SPR aliases, crset/crclr/
-/*     crmove/crnot, lwsync/hwsync/ptesync, isellt/iselgt/iseleq
-/*   - The @l, @h, @ha, @high, @higha, @higher, @highera, @highest and
-/*     @highesta operand modifiers on every 16-bit immediate and every
-/*     D-form displacement
-/*   - Storage control: cache ops, sync/eieio/isync, wait, copy/paste,
-/*     msgsnd family, SLB and TLB management, hash{st,chk}[p]
-/*   - Floating point: loads/stores, A/X-form arithmetic, conversions,
-/*     rounding, compares, FPSCR ops (mffs family, mtfsf, mtfsfi, ...)
-/*   - Decimal floating point: arithmetic, quantize, round, compare,
-/*     test, conversion, BCD, insert/extract exponent, shifts (and the
-/*     quad "q" forms)
-/*   - Vector (VMX / AltiVec): VX, VA and VC forms incl. the v2.07,
-/*     v3.0 and v3.1 additions (divide, modulo, mask ops, string ops,
-/*     insert/extract, quad-word ops, BCD, crypto, ...)
-/*   - VSX: loads/stores, scalar and vector DP/SP arithmetic, FMA,
-/*     compare, convert, round, test, logical, permute, splat,
-/*     insert/extract, the quad-precision (xs*qp) group, and moves
-/*     between GPRs and VSRs
-/*   - MMA: xxmfacc/xxmtacc/xxsetaccz, the xv*ger* outer products and
-/*     their prefixed masked forms (pmxv*ger*: XMSK, YMSK, PMSK)
-/*   - Prefixed (8-byte) instructions: paddi/pli/pla, the prefixed
-/*     loads and stores (incl. the @pcrel form), pnop, xxsplti32dx,
-/*     xxspltiw, xxspltidp, xxblendv*, xxpermx, xxeval, pmxv*. One that
-/*     would cross a 64-byte boundary gets a nop in front of it, as GNU
-/*     as does (PC-relative operands count from the instruction itself)
-/*   - Data: .byte/.short/.long/.quad written in the target byte order
-/*
-/* Register spelling. Every register may be written the three ways
-/* GNU as accepts: a bare number (addi 3,1,8), a name (addi r3,r1,8)
-/* or a %-name (addi %r3,%r1,8). The names are r0-r31 (sp = r1,
-/* rtoc = r2), f0-f31, v0-v31, vs0-vs63, cr0-cr7. The CR-bit operands
-/* of bc, crand, isel, ... are plain numbers or expressions (0-31);
-/* the extended branch mnemonics take a CR field instead (beq cr7,x).
-/*
-/* A note on names: every register name above is a pattern-file
-/* symbol, and axx does not let an assembly-source label share a name
-/* with one. Give labels names that no register spelling uses.
-/*
-/* Not covered: the transactional-memory instructions (removed in
-/* v3.1), and the embedded (Book E) and SPE instruction sets.
-/*
-/* ELF output (-o). The wrappers declare the 64-bit PowerPC ELF ABI
-/* relocation types with .elftype, and every operand that
-/* can hold a symbol is typed with .reloc, so an object links like one
-/* from GNU as: REL24 / ADDR24 (b, bl, ba), REL14 / ADDR14 (bc and the
-/* extended conditional branches), ADDR16 / _LO / _HI / _HA / _HIGH /
-/* _HIGHA / _HIGHER(A) / _HIGHEST(A) (the @ modifiers), ADDR16_DS /
-/* _LO_DS (DS and DQ forms), D34 / PCREL34 (prefixed), and ADDR16 /
-/* ADDR32 / ADDR64 for data. The field is written as 0 and the addend
-/* goes in the RELA entry. A DS-form field is 14 bits and a DQ-form
-/* field 12 bits under the same two types, so the DQ rows (lq, lxv,
-/* stxv, lxvp, stxvp) give their own mask with .reloc::d::<type>::0xfff0
-/* and the opcode bits below the field (XO, TX) are kept. Data written
-/* as label-$$ is PC-relative (pcguess=1 in the wrappers): REL64 /
-/* REL32 / REL16 with the constant part as the addend, and a label of
-/* the same section gives a constant, as GNU as does for .quad / .long /
-/* .short label-. (see ppc64_reloc2.s). The .elftype mask= field and the
-/* mask field of .reloc need an axx that has them. A branch to a local
-/* label of the same section is resolved here with no relocation, as
-/* GNU as and llvm-mc do (resolve in the wrappers). Differences from
-/* GNU as that the linker makes disappear: a relocation against a local
-/* label names that label (GNU as uses the section symbol), and GNU as
-/* leaves the addend in the field of hinted bc and of prefixed
-/* instructions.
-/* .align inside code pads with the .padding byte, not with nops.
-/*
-/* Extras beyond GNU as: a zero displacement may be omitted
-/* (lwz 3,(1)), mfpid/mtpid, cp_abort as another name for cpabort, and
-/* the v2.05 lfdp/stfdp(x) pair.
-/*
-/* Verified against GNU as 2.42 (-mpower10) in both byte orders:
-/*   - every pattern row instantiated, byte-for-byte identical;
-/*   - every relocatable row against an external symbol: relocation
-/*     entries (offset, type, symbol, addend) identical, and the linked
-/*     text (GNU ld) identical;
-/*   - the C (caxx) and Python (axx.py) implementations give identical
-/*     output. See ppc64.s.
-/* Rechecked against llvm-mc 19 (-mcpu=pwr10) and ld.lld 19 in both
-/* byte orders with ppc64_reloc_test.s at the addends 16 and 12 and with
-/* ppc64_reloc2.s: words and relocation entries identical apart from
-/* the symbol (a local label against llvm-mc's section symbol), and the
-/* linked .text / .data identical. llvm-mc 19 cannot be compared on D34
-/* (it writes no relocation for pla / paddi / pli / pl* with a symbol
-/* and a register) or REL16 (it rejects .short label-.).
+// ===================================================================
+// PowerPC64 (Power ISA v3.1) instruction set -- pattern file for axx
+//
+// This file holds the instruction set only. Do not pass it to axx
+// directly; use one of the two wrappers, which fix the byte order
+// first and then include this file:
+//
+//   ppc64.axx     big-endian    (ELF64 MSB, e_machine 21)
+//   ppc64le.axx   little-endian (ELF64 LSB, e_machine 21, ELFv2)
+//
+// Coverage -- Power ISA v3.1 (POWER10) in the GNU assembler syntax:
+//   - Branch: I/B/XL forms, BO/BI/BH operands, absolute and link
+//     variants, and the extended mnemonics (blr, bctr, beq, bnelr+,
+//     bdnz, bdnzt, bt, bf, ...) with an optional CR field and the
+//     "+" / "-" prediction hints (the Power ISA "at" bit encoding)
+//   - CR logical, mcrf, system call (sc, scv), rfid/hrfid/urfid/rfscv
+//   - Fixed-point: every D/DS/DQ/X load and store incl. update,
+//     indexed, byte-reversed, multiple/string (big-endian only, as
+//     the ISA requires; ppc64le.axx reports error 15), load-and-reserve /
+//     store-conditional, caching-inhibited and atomic memory ops;
+//     arithmetic (XO forms with o/./o.), multiply-add, modulo,
+//     compare (incl. cmprb, cmpeqb, setb, setbc...), trap, logical,
+//     count/popcount/parity, rotate and shift (M/MD/MDS/XS forms),
+//     isel, the v3.1 bit-manipulation ops (cfuged, pdepd, pextd,
+//     cntlzdm, brh/brw/brd), and the move to/from SPR/CR/MSR group
+//   - Extended mnemonics: li, lis, la, subi, subis, subic, sub, subc,
+//     mr, not, nop, xnop, cmpw/cmpd/cmplw/cmpld(+i), tw<cond>(i),
+//     td<cond>(i), rotlwi, slwi, srwi, clrlwi, extlwi, inslwi,
+//     rotldi, sldi, srdi, clrldi, extrdi, insrdi, clrlsldi, ...,
+//     mflr/mtlr/mfctr/mtctr and many more SPR aliases, crset/crclr/
+//     crmove/crnot, lwsync/hwsync/ptesync, isellt/iselgt/iseleq
+//   - The @l, @h, @ha, @high, @higha, @higher, @highera, @highest and
+//     @highesta operand modifiers on every 16-bit immediate and every
+//     D-form displacement
+//   - Storage control: cache ops, sync/eieio/isync, wait, copy/paste,
+//     msgsnd family, SLB and TLB management, hash{st,chk}[p]
+//   - Floating point: loads/stores, A/X-form arithmetic, conversions,
+//     rounding, compares, FPSCR ops (mffs family, mtfsf, mtfsfi, ...)
+//   - Decimal floating point: arithmetic, quantize, round, compare,
+//     test, conversion, BCD, insert/extract exponent, shifts (and the
+//     quad "q" forms)
+//   - Vector (VMX / AltiVec): VX, VA and VC forms incl. the v2.07,
+//     v3.0 and v3.1 additions (divide, modulo, mask ops, string ops,
+//     insert/extract, quad-word ops, BCD, crypto, ...)
+//   - VSX: loads/stores, scalar and vector DP/SP arithmetic, FMA,
+//     compare, convert, round, test, logical, permute, splat,
+//     insert/extract, the quad-precision (xs*qp) group, and moves
+//     between GPRs and VSRs
+//   - MMA: xxmfacc/xxmtacc/xxsetaccz, the xv*ger* outer products and
+//     their prefixed masked forms (pmxv*ger*: XMSK, YMSK, PMSK)
+//   - Prefixed (8-byte) instructions: paddi/pli/pla, the prefixed
+//     loads and stores (incl. the @pcrel form), pnop, xxsplti32dx,
+//     xxspltiw, xxspltidp, xxblendv*, xxpermx, xxeval, pmxv*. One that
+//     would cross a 64-byte boundary gets a nop in front of it, as GNU
+//     as does (PC-relative operands count from the instruction itself)
+//   - Data: .byte/.short/.long/.quad written in the target byte order
+//
+// Register spelling. Every register may be written the three ways
+// GNU as accepts: a bare number (addi 3,1,8), a name (addi r3,r1,8)
+// or a %-name (addi %r3,%r1,8). The names are r0-r31 (sp = r1,
+// rtoc = r2), f0-f31, v0-v31, vs0-vs63, cr0-cr7. The CR-bit operands
+// of bc, crand, isel, ... are plain numbers or expressions (0-31);
+// the extended branch mnemonics take a CR field instead (beq cr7,x).
+//
+// A note on names: every register name above is a pattern-file
+// symbol, and axx does not let an assembly-source label share a name
+// with one. Give labels names that no register spelling uses.
+//
+// Not covered: the transactional-memory instructions (removed in
+// v3.1), and the embedded (Book E) and SPE instruction sets.
+//
+// ELF output (-o). The wrappers declare the 64-bit PowerPC ELF ABI
+// relocation types with .elftype, and every operand that
+// can hold a symbol is typed with .reloc, so an object links like one
+// from GNU as: REL24 / ADDR24 (b, bl, ba), REL14 / ADDR14 (bc and the
+// extended conditional branches), ADDR16 / _LO / _HI / _HA / _HIGH /
+// _HIGHA / _HIGHER(A) / _HIGHEST(A) (the @ modifiers), ADDR16_DS /
+// _LO_DS (DS and DQ forms), D34 / PCREL34 (prefixed), and ADDR16 /
+// ADDR32 / ADDR64 for data. The field is written as 0 and the addend
+// goes in the RELA entry. A DS-form field is 14 bits and a DQ-form
+// field 12 bits under the same two types, so the DQ rows (lq, lxv,
+// stxv, lxvp, stxvp) give their own mask with .reloc d = <type> mask=0xfff0
+// and the opcode bits below the field (XO, TX) are kept. Data written
+// as label-$$ is PC-relative (pcguess=1 in the wrappers): REL64 /
+// REL32 / REL16 with the constant part as the addend, and a label of
+// the same section gives a constant, as GNU as does for .quad / .long /
+// .short label-. (see ppc64_reloc2.s). The .elftype mask= field and the
+// mask field of .reloc need an axx that has them. A branch to a local
+// label of the same section is resolved here with no relocation, as
+// GNU as and llvm-mc do (resolve in the wrappers). Differences from
+// GNU as that the linker makes disappear: a relocation against a local
+// label names that label (GNU as uses the section symbol), and GNU as
+// leaves the addend in the field of hinted bc and of prefixed
+// instructions.
+// .align inside code pads with the .padding byte, not with nops.
+//
+// Extras beyond GNU as: a zero displacement may be omitted
+// (lwz 3,(1)), mfpid/mtpid, cp_abort as another name for cpabort, and
+// the v2.05 lfdp/stfdp(x) pair.
+//
+// Verified against GNU as 2.42 (-mpower10) in both byte orders:
+//   - every pattern row instantiated, byte-for-byte identical;
+//   - every relocatable row against an external symbol: relocation
+//     entries (offset, type, symbol, addend) identical, and the linked
+//     text (GNU ld) identical;
+//   - the C (caxx) and Python (axx.py) implementations give identical
+//     output. See ppc64.s.
+// Rechecked against llvm-mc 19 (-mcpu=pwr10) and ld.lld 19 in both
+// byte orders with ppc64_reloc_test.s at the addends 16 and 12 and with
+// ppc64_reloc2.s: words and relocation entries identical apart from
+// the symbol (a local label against llvm-mc's section symbol), and the
+// linked .text / .data identical. llvm-mc 19 cannot be compared on D34
+// (it writes no relocation for pla / paddi / pli / pl* with a symbol
+// and a register) or REL16 (it rejects .short label-.).
 /* =================================================================== */
 
-/* ===================================================================
-/* Error messages (Technical_Manual.md section 3.14)
+// ===================================================================
+// Error messages (Technical_Manual.md section 3.14)
 /* =================================================================== */
-.error::2::"branch target out of range or not a multiple of 4"
-.error::3::"immediate value out of range"
-.error::5::"register out of range (an even register is required here)"
-.error::8::"displacement out of range or not suitably aligned"
-.error::10::"shift, mask or field value out of range"
-.error::15::"load/store multiple and string instructions are big-endian only"
+.error 2 = "branch target out of range or not a multiple of 4"
+.error 3 = "immediate value out of range"
+.error 5 = "register out of range (an even register is required here)"
+.error 8 = "displacement out of range or not suitably aligned"
+.error 10 = "shift, mask or field value out of range"
+.error 15 = "load/store multiple and string instructions are big-endian only"
 
-/* ===================================================================
-/* Word emitters (mini language, section 3.15)
-/*
-/* PPCLE is set by the wrapper: 0 = big-endian, 1 = little-endian.
-/* A prefixed instruction is two words, prefix first, each word in the
-/* target byte order.
+// ===================================================================
+// Word emitters (mini language, section 3.15)
+//
+// PPCLE is set by the wrapper: 0 = big-endian, 1 = little-endian.
+// A prefixed instruction is two words, prefix first, each word in the
+// target byte order.
 /* =================================================================== */
 .func w4(z)
 .if #PPCLE .then
@@ -173,15 +173,15 @@
 .return .call w4((op << 26) | (rs << 21) | (ra << 16) | ((sh & 31) << 11) | ((mb & 31) << 6) | ((me & 31) << 1) | rc)
 .endfunc
 
-/* md(xo,rs,ra,sh,mb,rc): an MD-form rotate doubleword. The 6-bit sh
+// md(xo,rs,ra,sh,mb,rc): an MD-form rotate doubleword. The 6-bit sh
 /* and mb fields are split in the encoding (sh5 at bit 30, mb5 last). */
 .func md(xo, rs, ra, sh, mb, rc)
 m = ((mb & 31) << 1) | ((mb >> 5) & 1)
 .return .call w4(0x78000000 | (rs << 21) | (ra << 16) | ((sh & 31) << 11) | (m << 5) | (xo << 2) | (((sh >> 5) & 1) << 1) | rc)
 .endfunc
 
-/* ===================================================================
-/* Macro helpers (section 7)
+// ===================================================================
+// Macro helpers (section 7)
 /* =================================================================== */
 !def find(s, c) {
 !local i = 0
@@ -205,21 +205,21 @@ m = ((mb & 31) << 1) | ((mb >> 5) & 1)
 !return s
 }
 
-/* xg(nm, base, spec, rc): one instruction row from an operand spec.
-/*
-/*   nm    mnemonic, upper case (it is a pattern literal)
-/*   base  the instruction word with every operand field zero
-/*   spec  the operands in source order, comma separated:
-/*           rt@21      register variable rt, field at bit shift 21
-/*           rt@21e     the same, and the register must be even
-/*           xt@21+0    a 6-bit VSX register: low 5 bits at shift 21,
-/*                      the high bit at shift 0 (TX/AX/BX/CX)
-/*           !u:sh@11/5 an unsigned 5-bit expression at shift 11
-/*           !s:si@0/16 a signed 16-bit expression at shift 0
-/*   rc    1 also emits the record form "nm." with bit 31 set
-/*
-/* The register classes come from the .check lists below, so a
-/* variable name alone decides which register file an operand takes.
+// xg(nm, base, spec, rc): one instruction row from an operand spec.
+//
+//   nm    mnemonic, upper case (it is a pattern literal)
+//   base  the instruction word with every operand field zero
+//   spec  the operands in source order, comma separated:
+//           rt@21      register variable rt, field at bit shift 21
+//           rt@21e     the same, and the register must be even
+//           xt@21+0    a 6-bit VSX register: low 5 bits at shift 21,
+//                      the high bit at shift 0 (TX/AX/BX/CX)
+//           !u:sh@11/5 an unsigned 5-bit expression at shift 11
+//           !s:si@0/16 a signed 16-bit expression at shift 0
+//   rc    1 also emits the record form "nm." with bit 31 set
+//
+// The register classes come from the .check lists below, so a
+// variable name alone decides which register file an operand takes.
 /* The field shifts are LSB-based (shift 21 = the RT/RS/FRT field). */
 !def xg(nm, base, spec, rc = 0) {
 !local ops = ""
@@ -303,7 +303,7 @@ m = ((mb & 31) << 1) | ((mb >> 5) & 1)
 }
 }
 
-/* Shorthands for the common primary opcodes: the extended opcode goes
+// Shorthands for the common primary opcodes: the extended opcode goes
 /* in as the value the survey tables list (xo<<1 is done here). */
 !def x31(nm, xo, spec, rc = 0) {
 !xg(nm, (31 << 26) | (xo << 1), spec, rc)
@@ -330,54 +330,54 @@ m = ((mb & 31) << 1) | ((mb >> 5) & 1)
 !x31(nm + "O", xo | 512, spec, 1)
 }
 
-/* The @-modifier rows for a 16-bit immediate field (the low 16 bits
-/* of the word). ops is the operand text before the immediate and f
+// The @-modifier rows for a 16-bit immediate field (the low 16 bits
+// of the word). ops is the operand text before the immediate and f
 /* the register-field expression. */
 !def hsfx(nm, ops, base, f) {
-.reloc::v::addr16_lo
+.reloc v = addr16_lo
 !{nm} !{ops}!v@L :: .call w4(0x!{base:08x}!{f}|(v&0xffff))
-.clrreloc::v
-.reloc::v::addr16_hi
+.clear reloc v
+.reloc v = addr16_hi
 !{nm} !{ops}!v@H :: .call w4(0x!{base:08x}!{f}|((v>>16)&0xffff))
-.clrreloc::v
-.reloc::v::addr16_ha
+.clear reloc v
+.reloc v = addr16_ha
 !{nm} !{ops}!v@HA :: .call w4(0x!{base:08x}!{f}|(((v+0x8000)>>16)&0xffff))
-.clrreloc::v
-.reloc::v::addr16_high
+.clear reloc v
+.reloc v = addr16_high
 !{nm} !{ops}!v@HIGH :: .call w4(0x!{base:08x}!{f}|((v>>16)&0xffff))
-.clrreloc::v
-.reloc::v::addr16_higha
+.clear reloc v
+.reloc v = addr16_higha
 !{nm} !{ops}!v@HIGHA :: .call w4(0x!{base:08x}!{f}|(((v+0x8000)>>16)&0xffff))
-.clrreloc::v
-.reloc::v::addr16_higher
+.clear reloc v
+.reloc v = addr16_higher
 !{nm} !{ops}!v@HIGHER :: .call w4(0x!{base:08x}!{f}|((v>>32)&0xffff))
-.clrreloc::v
-.reloc::v::addr16_highera
+.clear reloc v
+.reloc v = addr16_highera
 !{nm} !{ops}!v@HIGHERA :: .call w4(0x!{base:08x}!{f}|(((v+0x80008000)>>32)&0xffff))
-.clrreloc::v
-.reloc::v::addr16_highest
+.clear reloc v
+.reloc v = addr16_highest
 !{nm} !{ops}!v@HIGHEST :: .call w4(0x!{base:08x}!{f}|((v>>48)&0xffff))
-.clrreloc::v
-.reloc::v::addr16_highesta
+.clear reloc v
+.reloc v = addr16_highesta
 !{nm} !{ops}!v@HIGHESTA :: .call w4(0x!{base:08x}!{f}|(((v+0x800080008000)>>48)&0xffff))
-.clrreloc::v
+.clear reloc v
 }
 
-/* ===================================================================
-/* Registers
+// ===================================================================
+// Registers
 /* =================================================================== */
 !def regs(p, n) {
 !local i = 0
 !while i <= n {
-.setsym::!{p}!{i}::!{i}
-.setsym::%!{p}!{i}::!{i}
+.set !{p}!{i} = !{i}
+.set %!{p}!{i} = !{i}
 !set i = i + 1
 }
 }
 !def nums(n) {
 !local i = 0
 !while i <= n {
-.setsym::!{i}::!{i}
+.set !{i} = !{i}
 !set i = i + 1
 }
 }
@@ -387,8 +387,8 @@ m = ((mb & 31) << 1) | ((mb >> 5) & 1)
 !regs("V", 31)
 !regs("VS", 63)
 !regs("CR", 7)
-.setsym::SP::1
-.setsym::RTOC::2
+.set SP = 1
+.set RTOC = 2
 
 !set N7 = lst("", 7)
 !set N31 = lst("", 31)
@@ -399,69 +399,69 @@ m = ((mb & 31) << 1) | ((mb >> 5) & 1)
 !set VSRS = N63 + "," + lst("VS", 63) + "," + lst("%VS", 63)
 !set CRS = N7 + "," + lst("CR", 7) + "," + lst("%CR", 7)
 
-/* Variable roles. Every one is positional (.check, section 3.7) and
-/* is set once here, so an operand of the wrong register file is
-/* rejected instead of assembling into wrong bytes.
-/*   rt rs ra rb rc      general registers
-/*   ft fs fa fb fc      floating-point registers
-/*   vt vs va vb vc      vector (VMX) registers
-/*   xt xs xa xb xc      VSX registers 0-63
-/*   bf bfa              CR fields
+// Variable roles. Every one is positional (.check, section 3.7) and
+// is set once here, so an operand of the wrong register file is
+// rejected instead of assembling into wrong bytes.
+//   rt rs ra rb rc      general registers
+//   ft fs fa fb fc      floating-point registers
+//   vt vs va vb vc      vector (VMX) registers
+//   xt xs xa xb xc      VSX registers 0-63
+//   bf bfa              CR fields
 /*   acc                 MMA accumulators 0-7 */
-.check::rt::!{GPRS}
-.check::rs::!{GPRS}
-.check::ra::!{GPRS}
-.check::rb::!{GPRS}
-.check::rc::!{GPRS}
-.check::ft::!{FPRS}
-.check::fs::!{FPRS}
-.check::fa::!{FPRS}
-.check::fb::!{FPRS}
-.check::fc::!{FPRS}
-.check::vt::!{VRS}
-.check::vs::!{VRS}
-.check::va::!{VRS}
-.check::vb::!{VRS}
-.check::vc::!{VRS}
-.check::xt::!{VSRS}
-.check::xs::!{VSRS}
-.check::xa::!{VSRS}
-.check::xb::!{VSRS}
-.check::xc::!{VSRS}
-.check::bf::!{CRS}
-.check::bfa::!{CRS}
-.check::acc::!{N7}
+.check rt = !{GPRS}
+.check rs = !{GPRS}
+.check ra = !{GPRS}
+.check rb = !{GPRS}
+.check rc = !{GPRS}
+.check ft = !{FPRS}
+.check fs = !{FPRS}
+.check fa = !{FPRS}
+.check fb = !{FPRS}
+.check fc = !{FPRS}
+.check vt = !{VRS}
+.check vs = !{VRS}
+.check va = !{VRS}
+.check vb = !{VRS}
+.check vc = !{VRS}
+.check xt = !{VSRS}
+.check xs = !{VSRS}
+.check xa = !{VSRS}
+.check xb = !{VSRS}
+.check xc = !{VSRS}
+.check bf = !{CRS}
+.check bfa = !{CRS}
+.check acc = !{N7}
 
-/* ===================================================================
-/* Branch
+// ===================================================================
+// Branch
 /* =================================================================== */
 /* I form. The displacement is relative to the branch itself ($$). */
-.reloc::t::rel24
+.reloc t = rel24
 B !t ::((t-$$)<-33554432)||((t-$$)>33554428)||(((t-$$)&3)!=0);2 :: .call w4(0x48000000|((t-$$)&0x3fffffc))
-.clrreloc::t
-.reloc::t::rel24
+.clear reloc t
+.reloc t = rel24
 BL !t ::((t-$$)<-33554432)||((t-$$)>33554428)||(((t-$$)&3)!=0);2 :: .call w4(0x48000001|((t-$$)&0x3fffffc))
-.clrreloc::t
-.reloc::t::addr24
+.clear reloc t
+.reloc t = addr24
 BA !t ::(t<-33554432)||(t>33554428)||((t&3)!=0);2 :: .call w4(0x48000002|(t&0x3fffffc))
-.clrreloc::t
-.reloc::t::addr24
+.clear reloc t
+.reloc t = addr24
 BLA !t ::(t<-33554432)||(t>33554428)||((t&3)!=0);2 :: .call w4(0x48000003|(t&0x3fffffc))
-.clrreloc::t
+.clear reloc t
 
 /* B form, raw BO,BI */
-.reloc::t::rel14
+.reloc t = rel14
 BC !bo,!bi,!t ::bo<0;3,bo>31;3,bi<0;3,bi>31;3,((t-$$)<-32768)||((t-$$)>32764)||(((t-$$)&3)!=0);2 :: .call w4(0x40000000|(bo<<21)|(bi<<16)|((t-$$)&0xfffc))
-.clrreloc::t
-.reloc::t::rel14
+.clear reloc t
+.reloc t = rel14
 BCL !bo,!bi,!t ::bo<0;3,bo>31;3,bi<0;3,bi>31;3,((t-$$)<-32768)||((t-$$)>32764)||(((t-$$)&3)!=0);2 :: .call w4(0x40000001|(bo<<21)|(bi<<16)|((t-$$)&0xfffc))
-.clrreloc::t
-.reloc::t::addr14
+.clear reloc t
+.reloc t = addr14
 BCA !bo,!bi,!t ::bo<0;3,bo>31;3,bi<0;3,bi>31;3,(t<-32768)||(t>32764)||((t&3)!=0);2 :: .call w4(0x40000002|(bo<<21)|(bi<<16)|(t&0xfffc))
-.clrreloc::t
-.reloc::t::addr14
+.clear reloc t
+.reloc t = addr14
 BCLA !bo,!bi,!t ::bo<0;3,bo>31;3,bi<0;3,bi>31;3,(t<-32768)||(t>32764)||((t&3)!=0);2 :: .call w4(0x40000003|(bo<<21)|(bi<<16)|(t&0xfffc))
-.clrreloc::t
+.clear reloc t
 
 /* XL form, raw BO,BI[,BH] */
 BCLR !bo,!bi[[,!bh]] ::bo<0;3,bo>31;3,bi<0;3,bi>31;3,bh<0;3,bh>3;3 :: .call w4(0x4c000020|(bo<<21)|(bi<<16)|(bh<<11))
@@ -477,13 +477,13 @@ BLRL :: .call w4(0x4e800021)
 BCTR :: .call w4(0x4e800420)
 BCTRL :: .call w4(0x4e800421)
 
-/* Extended conditional branches.
-/*
-/* bcr(nm, h, bo, bi, cf): the shapes of one decrement / CR-bit
-/* condition -- to a target (l, a, la) and to LR / CTR (lrl, ctrl).
-/* h is the "+" / "-" prediction hint, which goes after the whole
-/* mnemonic (bdnzl+, btctr-). cf = 2 means BI is written as an
-/* expression operand (bt / bdnzt family); cf = 0 means there is no
+// Extended conditional branches.
+//
+// bcr(nm, h, bo, bi, cf): the shapes of one decrement / CR-bit
+// condition -- to a target (l, a, la) and to LR / CTR (lrl, ctrl).
+// h is the "+" / "-" prediction hint, which goes after the whole
+// mnemonic (bdnzl+, btctr-). cf = 2 means BI is written as an
+// expression operand (bt / bdnzt family); cf = 0 means there is no
 /* BI at all (bdnz family). */
 !def bcr(nm, h, bo, bi, cf, ctr = 1) {
 !local b = (16 << 26) | (bo << 21) | (bi << 16)
@@ -493,34 +493,34 @@ BCTRL :: .call w4(0x4e800421)
 !local ab = "(t<-32768)||(t>32764)||((t&3)!=0);2"
 !local bie = "bi<0;3,bi>31;3,"
 !if cf == 0 !then {
-.reloc::t::rel14
+.reloc t = rel14
 !{nm}!{h} !t ::!{rel} :: .call w4(0x!{b:08x}|((t-$$)&0xfffc))
-.clrreloc::t
-.reloc::t::rel14
+.clear reloc t
+.reloc t = rel14
 !{nm}L!{h} !t ::!{rel} :: .call w4(0x!{b | 1:08x}|((t-$$)&0xfffc))
-.clrreloc::t
-.reloc::t::addr14
+.clear reloc t
+.reloc t = addr14
 !{nm}A!{h} !t ::!{ab} :: .call w4(0x!{b | 2:08x}|(t&0xfffc))
-.clrreloc::t
-.reloc::t::addr14
+.clear reloc t
+.reloc t = addr14
 !{nm}LA!{h} !t ::!{ab} :: .call w4(0x!{b | 3:08x}|(t&0xfffc))
-.clrreloc::t
+.clear reloc t
 !{nm}LR!{h} :: .call w4(0x!{l:08x})
 !{nm}LRL!{h} :: .call w4(0x!{l | 1:08x})
 }
 !if cf == 2 !then {
-.reloc::t::rel14
+.reloc t = rel14
 !{nm}!{h} !bi,!t ::!{bie}!{rel} :: .call w4(0x!{b:08x}|(bi<<16)|((t-$$)&0xfffc))
-.clrreloc::t
-.reloc::t::rel14
+.clear reloc t
+.reloc t = rel14
 !{nm}L!{h} !bi,!t ::!{bie}!{rel} :: .call w4(0x!{b | 1:08x}|(bi<<16)|((t-$$)&0xfffc))
-.clrreloc::t
-.reloc::t::addr14
+.clear reloc t
+.reloc t = addr14
 !{nm}A!{h} !bi,!t ::!{bie}!{ab} :: .call w4(0x!{b | 2:08x}|(bi<<16)|(t&0xfffc))
-.clrreloc::t
-.reloc::t::addr14
+.clear reloc t
+.reloc t = addr14
 !{nm}LA!{h} !bi,!t ::!{bie}!{ab} :: .call w4(0x!{b | 3:08x}|(bi<<16)|(t&0xfffc))
-.clrreloc::t
+.clear reloc t
 !{nm}LR!{h} !bi ::!{bie} :: .call w4(0x!{l:08x}|(bi<<16))
 !{nm}LRL!{h} !bi ::!{bie} :: .call w4(0x!{l | 1:08x}|(bi<<16))
 !if ctr == 1 !then {
@@ -530,9 +530,9 @@ BCTRL :: .call w4(0x4e800421)
 }
 }
 
-/* Conditions on a CR field (beq, bnelr+, bgectrl- ...), with an
-/* optional CR field operand in front (beq cr7,x adds 4*crf to BI).
-/* The hints use the Power ISA "at" bits of BO: "+" = at 11 (likely
+// Conditions on a CR field (beq, bnelr+, bgectrl- ...), with an
+// optional CR field operand in front (beq cr7,x adds 4*crf to BI).
+// The hints use the Power ISA "at" bits of BO: "+" = at 11 (likely
 /* taken), "-" = at 10 (likely not taken). */
 !def bch(cn, bo, bit) {
 !local sfx = ""
@@ -561,30 +561,30 @@ BCTRL :: .call w4(0x4e800421)
 !local c = (19 << 26) | (bo << 21) | (bi << 16) | (528 << 1)
 !local rel = "((t-$$)<-32768)||((t-$$)>32764)||(((t-$$)&3)!=0);2"
 !local ab = "(t<-32768)||(t>32764)||((t&3)!=0);2"
-.reloc::t::rel14
+.reloc t = rel14
 !{nm}!{h} !t ::!{rel} :: .call w4(0x!{b:08x}|((t-$$)&0xfffc))
-.clrreloc::t
-.reloc::t::rel14
+.clear reloc t
+.reloc t = rel14
 !{nm}!{h} bf,!t ::!{rel} :: .call w4(0x!{b:08x}|(bf<<18)|((t-$$)&0xfffc))
-.clrreloc::t
-.reloc::t::rel14
+.clear reloc t
+.reloc t = rel14
 !{nm}L!{h} !t ::!{rel} :: .call w4(0x!{b | 1:08x}|((t-$$)&0xfffc))
-.clrreloc::t
-.reloc::t::rel14
+.clear reloc t
+.reloc t = rel14
 !{nm}L!{h} bf,!t ::!{rel} :: .call w4(0x!{b | 1:08x}|(bf<<18)|((t-$$)&0xfffc))
-.clrreloc::t
-.reloc::t::addr14
+.clear reloc t
+.reloc t = addr14
 !{nm}A!{h} !t ::!{ab} :: .call w4(0x!{b | 2:08x}|(t&0xfffc))
-.clrreloc::t
-.reloc::t::addr14
+.clear reloc t
+.reloc t = addr14
 !{nm}A!{h} bf,!t ::!{ab} :: .call w4(0x!{b | 2:08x}|(bf<<18)|(t&0xfffc))
-.clrreloc::t
-.reloc::t::addr14
+.clear reloc t
+.reloc t = addr14
 !{nm}LA!{h} !t ::!{ab} :: .call w4(0x!{b | 3:08x}|(t&0xfffc))
-.clrreloc::t
-.reloc::t::addr14
+.clear reloc t
+.reloc t = addr14
 !{nm}LA!{h} bf,!t ::!{ab} :: .call w4(0x!{b | 3:08x}|(bf<<18)|(t&0xfffc))
-.clrreloc::t
+.clear reloc t
 !{nm}LR!{h} :: .call w4(0x!{l:08x})
 !{nm}LR!{h} bf :: .call w4(0x!{l:08x}|(bf<<18))
 !{nm}LRL!{h} :: .call w4(0x!{l | 1:08x})
@@ -609,7 +609,7 @@ BCTRL :: .call w4(0x4e800421)
 !bch("UN", 12, 3)
 !bch("NU", 4, 3)
 
-/* Decrement CTR: bdnz / bdz, with hints (BO 1a00t: "+" a=1 t=1,
+// Decrement CTR: bdnz / bdz, with hints (BO 1a00t: "+" a=1 t=1,
 /* "-" a=1 t=0), and the CR-bit conditional forms. */
 !bcr("BDNZ", "-", 24, 0, 0)
 !bcr("BDNZ", "+", 25, 0, 0)
@@ -621,7 +621,7 @@ BCTRL :: .call w4(0x4e800421)
 !bcr("BDNZF", "", 0, 0, 2, 0)
 !bcr("BDZT", "", 10, 0, 2, 0)
 !bcr("BDZF", "", 2, 0, 2, 0)
-/* Branch on a CR bit given as an operand. The hinted rows come
+// Branch on a CR bit given as an operand. The hinted rows come
 /* first so that "bt- 5,x" is never read as "bt" with BI = -5. */
 !bcr("BT", "-", 14, 0, 2)
 !bcr("BT", "+", 15, 0, 2)
@@ -630,8 +630,8 @@ BCTRL :: .call w4(0x4e800421)
 !bcr("BF", "+", 7, 0, 2)
 !bcr("BF", "", 4, 0, 2)
 
-/* ===================================================================
-/* CR logical, system call and return from interrupt
+// ===================================================================
+// CR logical, system call and return from interrupt
 /* =================================================================== */
 !def crl(nm, xo) {
 !x19(nm, xo, "!u:bt@21/5,!u:ba@16/5,!u:bb@11/5")
@@ -662,39 +662,39 @@ RFEBB :: .call w4(0x4c000924)
 !x19("STOP", 370, "")
 !x19("ISYNC", 150, "")
 
-/* ===================================================================
-/* Fixed-point loads and stores
+// ===================================================================
+// Fixed-point loads and stores
 /* =================================================================== */
-/* D form: nm reg,d(ra) and nm reg,sym@l(ra) (plus the other @-forms,
-/* which are rare on a displacement but legal). reg is the register
+// D form: nm reg,d(ra) and nm reg,sym@l(ra) (plus the other @-forms,
+// which are rare on a displacement but legal). reg is the register
 /* variable of the data operand (rt, rs, ft, fs). */
 !def dmem(nm, op, reg) {
 !local b = op << 26
-.reloc::d::addr16
+.reloc d = addr16
 !{nm} !{reg},!d(ra) ::d<-32768;8,d>32767;8 :: .call w4(0x!{b:08x}|(!{reg}<<21)|(ra<<16)|(d&0xffff))
-.clrreloc::d
+.clear reloc d
 !{nm} !{reg},(ra) :: .call w4(0x!{b:08x}|(!{reg}<<21)|(ra<<16))
-.reloc::d::addr16_lo
+.reloc d = addr16_lo
 !{nm} !{reg},!d@L(ra) :: .call w4(0x!{b:08x}|(!{reg}<<21)|(ra<<16)|(d&0xffff))
-.clrreloc::d
-.reloc::d::addr16_hi
+.clear reloc d
+.reloc d = addr16_hi
 !{nm} !{reg},!d@H(ra) :: .call w4(0x!{b:08x}|(!{reg}<<21)|(ra<<16)|((d>>16)&0xffff))
-.clrreloc::d
-.reloc::d::addr16_ha
+.clear reloc d
+.reloc d = addr16_ha
 !{nm} !{reg},!d@HA(ra) :: .call w4(0x!{b:08x}|(!{reg}<<21)|(ra<<16)|(((d+0x8000)>>16)&0xffff))
-.clrreloc::d
+.clear reloc d
 }
-/* DS form: the displacement is a multiple of 4; the low 2 bits hold
+// DS form: the displacement is a multiple of 4; the low 2 bits hold
 /* the extended opcode. */
 !def dsmem(nm, op, xo, reg, fx = "") {
 !local b = (op << 26) | xo
-.reloc::d::addr16_ds
+.reloc d = addr16_ds
 !{nm} !{reg},!d(ra) ::d<-32768;8,d>32767;8,(d&3)!=0;8 :: .call w4(0x!{b:08x}|(!{reg}<<21)|(ra<<16)|(d&0xfffc))
-.clrreloc::d
+.clear reloc d
 !{nm} !{reg},(ra) :: .call w4(0x!{b:08x}|(!{reg}<<21)|(ra<<16))
-.reloc::d::addr16_lo_ds
+.reloc d = addr16_lo_ds
 !{nm} !{reg},!d@L(ra) ::(d&3)!=0;8 :: .call w4(0x!{b:08x}|(!{reg}<<21)|(ra<<16)|(d&0xfffc))
-.clrreloc::d
+.clear reloc d
 }
 
 !dmem("LBZ", 34, "rt")
@@ -711,53 +711,53 @@ RFEBB :: .call w4(0x4c000924)
 !dmem("STHU", 45, "rs")
 !dmem("STW", 36, "rs")
 !dmem("STWU", 37, "rs")
-/* Load / store multiple: big-endian mode only (Power ISA), so the
+// Load / store multiple: big-endian mode only (Power ISA), so the
 /* little-endian wrapper reports error 15 for them. */
-.reloc::d::addr16
+.reloc d = addr16
 LMW rt,!d(ra) ::#PPCLE!=0;15,d<-32768;8,d>32767;8 :: .call w4(0xb8000000|(rt<<21)|(ra<<16)|(d&0xffff))
-.clrreloc::d
+.clear reloc d
 LMW rt,(ra) ::#PPCLE!=0;15 :: .call w4(0xb8000000|(rt<<21)|(ra<<16))
-.reloc::d::addr16_lo
+.reloc d = addr16_lo
 LMW rt,!d@L(ra) ::#PPCLE!=0;15 :: .call w4(0xb8000000|(rt<<21)|(ra<<16)|(d&0xffff))
-.clrreloc::d
-.reloc::d::addr16_hi
+.clear reloc d
+.reloc d = addr16_hi
 LMW rt,!d@H(ra) ::#PPCLE!=0;15 :: .call w4(0xb8000000|(rt<<21)|(ra<<16)|((d>>16)&0xffff))
-.clrreloc::d
-.reloc::d::addr16_ha
+.clear reloc d
+.reloc d = addr16_ha
 LMW rt,!d@HA(ra) ::#PPCLE!=0;15 :: .call w4(0xb8000000|(rt<<21)|(ra<<16)|(((d+0x8000)>>16)&0xffff))
-.clrreloc::d
-.reloc::d::addr16
+.clear reloc d
+.reloc d = addr16
 STMW rs,!d(ra) ::#PPCLE!=0;15,d<-32768;8,d>32767;8 :: .call w4(0xbc000000|(rs<<21)|(ra<<16)|(d&0xffff))
-.clrreloc::d
+.clear reloc d
 STMW rs,(ra) ::#PPCLE!=0;15 :: .call w4(0xbc000000|(rs<<21)|(ra<<16))
-.reloc::d::addr16_lo
+.reloc d = addr16_lo
 STMW rs,!d@L(ra) ::#PPCLE!=0;15 :: .call w4(0xbc000000|(rs<<21)|(ra<<16)|(d&0xffff))
-.clrreloc::d
-.reloc::d::addr16_hi
+.clear reloc d
+.reloc d = addr16_hi
 STMW rs,!d@H(ra) ::#PPCLE!=0;15 :: .call w4(0xbc000000|(rs<<21)|(ra<<16)|((d>>16)&0xffff))
-.clrreloc::d
-.reloc::d::addr16_ha
+.clear reloc d
+.reloc d = addr16_ha
 STMW rs,!d@HA(ra) ::#PPCLE!=0;15 :: .call w4(0xbc000000|(rs<<21)|(ra<<16)|(((d+0x8000)>>16)&0xffff))
-.clrreloc::d
+.clear reloc d
 !dsmem("LD", 58, 0, "rt")
 !dsmem("LDU", 58, 1, "rt")
 !dsmem("LWA", 58, 2, "rt")
 !dsmem("STD", 62, 0, "rs")
 !dsmem("STDU", 62, 1, "rs")
 /* quadword: RTp / RSp is an even register */
-.reloc::d::addr16_ds::0xfff0
+.reloc d = addr16_ds mask=0xfff0
 LQ rt,!d(ra) ::(rt&1)!=0;5,d<-32768;8,d>32767;8,(d&15)!=0;8 :: .call w4(0xe0000000|(rt<<21)|(ra<<16)|(d&0xfff0))
-.clrreloc::d
-.reloc::d::addr16_lo_ds::0xfff0
+.clear reloc d
+.reloc d = addr16_lo_ds mask=0xfff0
 LQ rt,!d@L(ra) ::(rt&1)!=0;5,(d&15)!=0;8 :: .call w4(0xe0000000|(rt<<21)|(ra<<16)|(d&0xfff0))
-.clrreloc::d
+.clear reloc d
 LQ rt,(ra) ::(rt&1)!=0;5 :: .call w4(0xe0000000|(rt<<21)|(ra<<16))
-.reloc::d::addr16_ds
+.reloc d = addr16_ds
 STQ rs,!d(ra) ::(rs&1)!=0;5,d<-32768;8,d>32767;8,(d&3)!=0;8 :: .call w4(0xf8000002|(rs<<21)|(ra<<16)|(d&0xfffc))
-.clrreloc::d
-.reloc::d::addr16_lo_ds
+.clear reloc d
+.reloc d = addr16_lo_ds
 STQ rs,!d@L(ra) ::(rs&1)!=0;5,(d&3)!=0;8 :: .call w4(0xf8000002|(rs<<21)|(ra<<16)|(d&0xfffc))
-.clrreloc::d
+.clear reloc d
 STQ rs,(ra) ::(rs&1)!=0;5 :: .call w4(0xf8000002|(rs<<21)|(ra<<16))
 
 /* X form, indexed */
@@ -843,14 +843,14 @@ STSWI rs,ra,!nb ::#PPCLE!=0;15,nb<0;3,nb>31;3 :: .call w4(0x7c0005aa|(rs<<21)|(r
 !hashx("HASHCHK", 754)
 !hashx("HASHCHKP", 690)
 
-/* ===================================================================
-/* Fixed-point arithmetic
+// ===================================================================
+// Fixed-point arithmetic
 /* =================================================================== */
 /* D form with a signed 16-bit immediate: rt,ra,SI */
 !def dsi(nm, op, lo = -32768, hi = 32767) {
-.reloc::v::addr16
+.reloc v = addr16
 !{nm} rt,ra,!v ::v<!{lo};3,v>!{hi};3 :: .call w4(0x!{op << 26:08x}|(rt<<21)|(ra<<16)|(v&0xffff))
-.clrreloc::v
+.clear reloc v
 !hsfx(nm, "rt,ra,", op << 26, "|(rt<<21)|(ra<<16)")
 }
 !dsi("ADDI", 14)
@@ -865,20 +865,20 @@ SUBIS rt,ra,!v ::v<-65535;3,v>32768;3 :: .call w4(0x3c000000|(rt<<21)|(ra<<16)|(
 SUBIC rt,ra,!v ::v<-32767;3,v>32768;3 :: .call w4(0x30000000|(rt<<21)|(ra<<16)|((-v)&0xffff))
 SUBIC. rt,ra,!v ::v<-32767;3,v>32768;3 :: .call w4(0x34000000|(rt<<21)|(ra<<16)|((-v)&0xffff))
 /* li / lis / la */
-.reloc::v::addr16
+.reloc v = addr16
 LI rt,!v ::v<-32768;3,v>32767;3 :: .call w4(0x38000000|(rt<<21)|(v&0xffff))
-.clrreloc::v
+.clear reloc v
 !hsfx("LI", "rt,", 14 << 26, "|(rt<<21)")
-.reloc::v::addr16
+.reloc v = addr16
 LIS rt,!v ::v<-32768;3,v>65535;3 :: .call w4(0x3c000000|(rt<<21)|(v&0xffff))
-.clrreloc::v
+.clear reloc v
 !hsfx("LIS", "rt,", 15 << 26, "|(rt<<21)")
-.reloc::d::addr16
+.reloc d = addr16
 LA rt,!d(ra) ::d<-32768;3,d>32767;3 :: .call w4(0x38000000|(rt<<21)|(ra<<16)|(d&0xffff))
-.clrreloc::d
-.reloc::d::addr16_lo
+.clear reloc d
+.reloc d = addr16_lo
 LA rt,!d@L(ra) :: .call w4(0x38000000|(rt<<21)|(ra<<16)|(d&0xffff))
-.clrreloc::d
+.clear reloc d
 /* addpcis: DX form, D split d0:d1:d2; lnia and subpcis */
 ADDPCIS rt,!d ::d<-32768;3,d>32767;3 :: .call w4(0x4c000004|(rt<<21)|(((d>>1)&31)<<16)|(((d>>6)&0x3ff)<<6)|(d&1))
 SUBPCIS rt,!d ::d<-32767;3,d>32768;3 :: .call w4(0x4c000004|(rt<<21)|((((-d)>>1)&31)<<16)|((((-d)>>6)&0x3ff)<<6)|((-d)&1))
@@ -941,28 +941,28 @@ LNIA rt :: .call w4(0x4c000004|(rt<<21))
 !madd("MADDLD", 51)
 !x31("DARN", 755, "rt@21,!u:l@16/2")
 
-/* ===================================================================
-/* Fixed-point compare
+// ===================================================================
+// Fixed-point compare
 /* =================================================================== */
 CMP bf,!l,ra,rb ::l<0;3,l>1;3 :: .call w4(0x7c000000|(bf<<23)|(l<<21)|(ra<<16)|(rb<<11))
 CMPL bf,!l,ra,rb ::l<0;3,l>1;3 :: .call w4(0x7c000040|(bf<<23)|(l<<21)|(ra<<16)|(rb<<11))
-.reloc::v::addr16
+.reloc v = addr16
 CMPI bf,!l,ra,!v ::l<0;3,l>1;3,v<-32768;3,v>32767;3 :: .call w4(0x2c000000|(bf<<23)|(l<<21)|(ra<<16)|(v&0xffff))
-.clrreloc::v
-.reloc::v::addr16
+.clear reloc v
+.reloc v = addr16
 CMPLI bf,!l,ra,!v ::l<0;3,l>1;3,v<0;3,v>65535;3 :: .call w4(0x28000000|(bf<<23)|(l<<21)|(ra<<16)|(v&0xffff))
-.clrreloc::v
+.clear reloc v
 !def cmpx(nm, base) {
 !{nm} ra,rb :: .call w4(0x!{base:08x}|(ra<<16)|(rb<<11))
 !{nm} bf,ra,rb :: .call w4(0x!{base:08x}|(bf<<23)|(ra<<16)|(rb<<11))
 }
 !def cmpxi(nm, base, lo, hi) {
-.reloc::v::addr16
+.reloc v = addr16
 !{nm} ra,!v ::v<!{lo};3,v>!{hi};3 :: .call w4(0x!{base:08x}|(ra<<16)|(v&0xffff))
-.clrreloc::v
-.reloc::v::addr16
+.clear reloc v
+.reloc v = addr16
 !{nm} bf,ra,!v ::v<!{lo};3,v>!{hi};3 :: .call w4(0x!{base:08x}|(bf<<23)|(ra<<16)|(v&0xffff))
-.clrreloc::v
+.clear reloc v
 !hsfx(nm, "ra,", base, "|(ra<<16)")
 !hsfx(nm, "bf,ra,", base, "|(bf<<23)|(ra<<16)")
 }
@@ -983,27 +983,27 @@ CMPLI bf,!l,ra,!v ::l<0;3,l>1;3,v<0;3,v>65535;3 :: .call w4(0x28000000|(bf<<23)|
 !x31("SETNBCR", 480, "rt@21,!u:bi@16/5")
 !x31("MCRXRX", 576, "bf@23")
 
-/* ===================================================================
-/* Fixed-point trap
+// ===================================================================
+// Fixed-point trap
 /* =================================================================== */
 !x31("TW", 4, "!u:to@21/5,ra@16,rb@11")
 !x31("TD", 68, "!u:to@21/5,ra@16,rb@11")
-.reloc::v::addr16
+.reloc v = addr16
 TWI !to,ra,!v ::to<0;3,to>31;3,v<-32768;3,v>32767;3 :: .call w4(0x0c000000|(to<<21)|(ra<<16)|(v&0xffff))
-.clrreloc::v
-.reloc::v::addr16
+.clear reloc v
+.reloc v = addr16
 TDI !to,ra,!v ::to<0;3,to>31;3,v<-32768;3,v>32767;3 :: .call w4(0x08000000|(to<<21)|(ra<<16)|(v&0xffff))
-.clrreloc::v
+.clear reloc v
 TRAP :: .call w4(0x7fe00008)
 !def trp(cn, to) {
 TW!{cn} ra,rb :: .call w4(0x!{(31 << 26) | (to << 21) | (4 << 1):08x}|(ra<<16)|(rb<<11))
 TD!{cn} ra,rb :: .call w4(0x!{(31 << 26) | (to << 21) | (68 << 1):08x}|(ra<<16)|(rb<<11))
-.reloc::v::addr16
+.reloc v = addr16
 TW!{cn}I ra,!v ::v<-32768;3,v>32767;3 :: .call w4(0x!{(3 << 26) | (to << 21):08x}|(ra<<16)|(v&0xffff))
-.clrreloc::v
-.reloc::v::addr16
+.clear reloc v
+.reloc v = addr16
 TD!{cn}I ra,!v ::v<-32768;3,v>32767;3 :: .call w4(0x!{(2 << 26) | (to << 21):08x}|(ra<<16)|(v&0xffff))
-.clrreloc::v
+.clear reloc v
 }
 !trp("LT", 16)
 !trp("LE", 20)
@@ -1021,14 +1021,14 @@ TD!{cn}I ra,!v ::v<-32768;3,v>32767;3 :: .call w4(0x!{(2 << 26) | (to << 21):08x
 !trp("LNG", 6)
 !trp("U", 31)
 
-/* ===================================================================
-/* Fixed-point logical
+// ===================================================================
+// Fixed-point logical
 /* =================================================================== */
 /* D form with an unsigned 16-bit immediate: ra,rs,UI */
 !def dui(nm, op) {
-.reloc::v::addr16
+.reloc v = addr16
 !{nm} ra,rs,!v ::v<0;3,v>65535;3 :: .call w4(0x!{op << 26:08x}|(rs<<21)|(ra<<16)|(v&0xffff))
-.clrreloc::v
+.clear reloc v
 !hsfx(nm, "ra,rs,", op << 26, "|(rs<<21)|(ra<<16)")
 }
 !dui("ANDI.", 28)
@@ -1089,8 +1089,8 @@ ISELLT rt,ra,rb :: .call w4(0x7c00001e|(rt<<21)|(ra<<16)|(rb<<11))
 ISELGT rt,ra,rb :: .call w4(0x7c00005e|(rt<<21)|(ra<<16)|(rb<<11))
 ISELEQ rt,ra,rb :: .call w4(0x7c00009e|(rt<<21)|(ra<<16)|(rb<<11))
 
-/* ===================================================================
-/* Fixed-point rotate and shift
+// ===================================================================
+// Fixed-point rotate and shift
 /* =================================================================== */
 !def rlwm(nm, op) {
 !{nm} ra,rs,!sh,!mb,!me ::sh<0;10,sh>31;10,mb<0;10,mb>31;10,me<0;10,me>31;10 :: .call rlw(!{op},rs,ra,sh,mb,me,0)
@@ -1146,7 +1146,7 @@ ROTLW!{sfx} ra,rs,rb :: .call w4(0x!{0x5c00003e | rc:08x}|(rs<<21)|(ra<<16)|(rb<
 }
 !rlwx("", 0)
 !rlwx(".", 1)
-/* Extended rotate mnemonics, doubleword (rldicl / rldicr / rldic /
+// Extended rotate mnemonics, doubleword (rldicl / rldicr / rldic /
 /* rldimi / rldcl) */
 !def rldx(sfx, rc) {
 ROTLDI!{sfx} ra,rs,!n ::n<0;10,n>63;10 :: .call md(0,rs,ra,n,0,!{rc})
@@ -1164,8 +1164,8 @@ ROTLD!{sfx} ra,rs,rb :: .call w4(0x!{0x78000010 | rc:08x}|(rs<<21)|(ra<<16)|(rb<
 !rldx("", 0)
 !rldx(".", 1)
 
-/* ===================================================================
-/* Move to/from SPR, CR, MSR
+// ===================================================================
+// Move to/from SPR, CR, MSR
 /* =================================================================== */
 /* The SPR number is written with its two 5-bit halves swapped. */
 MFSPR rt,!n ::n<0;3,n>1023;3 :: .call w4(0x7c0002a6|(rt<<21)|((n&31)<<16)|(((n>>5)&31)<<11))
@@ -1205,7 +1205,7 @@ MT!{nm} rs :: .call w4(0x!{0x7c0003a6 | f:08x}|(rs<<21))
 !spr("PPR32", 898)
 MTTBL rs :: .call w4(0x7c1c43a6|(rs<<21))
 MTTBU rs :: .call w4(0x7c1d43a6|(rs<<21))
-/* mftb / mftbu are written as mfspr 268 / 269, as GNU as does for
+// mftb / mftbu are written as mfspr 268 / 269, as GNU as does for
 /* POWER4 and later (the old XFX opcode 371 is phased out). */
 MFTB rt :: .call w4(0x7c0c42a6|(rt<<21))
 MFTB rt,!n ::n<0;3,n>1023;3 :: .call w4(0x7c0002a6|(rt<<21)|((n&31)<<16)|(((n>>5)&31)<<11))
@@ -1213,7 +1213,7 @@ MFTBU rt :: .call w4(0x7c0d42a6|(rt<<21))
 /* CR */
 !x31("MFCR", 19, "rt@21")
 !xg("MFOCRF", (31 << 26) | (1 << 20) | (19 << 1), "rt@21,!u:fxm@12/8")
-/* mtcrf with a single-bit mask is emitted as mtocrf (bit 11 set),
+// mtcrf with a single-bit mask is emitted as mtocrf (bit 11 set),
 /* as GNU as does for POWER4 and later. */
 MTCRF !fxm,rs ::fxm<0;3,fxm>255;3 :: .call w4(0x7c000120|(rs<<21)|((fxm&255)<<12)|((((fxm!=0)&&((fxm&(fxm-1))==0))&1)<<20))
 !xg("MTOCRF", (31 << 26) | (1 << 20) | (144 << 1), "!u:fxm@12/8,rs@21")
@@ -1228,8 +1228,8 @@ MTCR rs :: .call w4(0x7c0ff120|(rs<<21))
 !x31("MFBHRBE", 302, "rt@21,!u:bhrbe@11/10")
 !x31("CLRBHRB", 430, "")
 
-/* ===================================================================
-/* Storage control, synchronization, messages, SLB / TLB
+// ===================================================================
+// Storage control, synchronization, messages, SLB / TLB
 /* =================================================================== */
 !x31("DCBT", 278, "ra@16,rb@11")
 !x31("DCBT", 278, "ra@16,rb@11,!u:th@21/5")
@@ -1300,8 +1300,8 @@ SLBIA :: .call w4(0x7c0003e4)
 !x31("TLBIEL", 274, "rb@11,rs@21,!u:ric@18/2,!u:prs@17/1,!u:r@16/1")
 !x31("TLBSYNC", 566, "")
 
-/* ===================================================================
-/* Floating point
+// ===================================================================
+// Floating point
 /* =================================================================== */
 !dmem("LFS", 48, "ft")
 !dmem("LFSU", 49, "ft")
@@ -1311,18 +1311,18 @@ SLBIA :: .call w4(0x7c0003e4)
 !dmem("STFSU", 53, "fs")
 !dmem("STFD", 54, "fs")
 !dmem("STFDU", 55, "fs")
-.reloc::d::addr16_ds
+.reloc d = addr16_ds
 LFDP ft,!d(ra) ::(ft&1)!=0;5,d<-32768;8,d>32767;8,(d&3)!=0;8 :: .call w4(0xe4000000|(ft<<21)|(ra<<16)|(d&0xfffc))
-.clrreloc::d
-.reloc::d::addr16_lo_ds
+.clear reloc d
+.reloc d = addr16_lo_ds
 LFDP ft,!d@L(ra) ::(ft&1)!=0;5,(d&3)!=0;8 :: .call w4(0xe4000000|(ft<<21)|(ra<<16)|(d&0xfffc))
-.clrreloc::d
-.reloc::d::addr16_ds
+.clear reloc d
+.reloc d = addr16_ds
 STFDP fs,!d(ra) ::(fs&1)!=0;5,d<-32768;8,d>32767;8,(d&3)!=0;8 :: .call w4(0xf4000000|(fs<<21)|(ra<<16)|(d&0xfffc))
-.clrreloc::d
-.reloc::d::addr16_lo_ds
+.clear reloc d
+.reloc d = addr16_lo_ds
 STFDP fs,!d@L(ra) ::(fs&1)!=0;5,(d&3)!=0;8 :: .call w4(0xf4000000|(fs<<21)|(ra<<16)|(d&0xfffc))
-.clrreloc::d
+.clear reloc d
 !def xfl(nm, xo) {
 !x31(nm, xo, "ft@21,ra@16,rb@11")
 }
@@ -1424,9 +1424,9 @@ STFDP fs,!d@L(ra) ::(fs&1)!=0;5,(d&3)!=0;8 :: .call w4(0xf4000000|(fs<<21)|(ra<<
 !x63("MTFSB0", 70, "!u:bt@21/5", 1)
 !x63("MTFSB1", 38, "!u:bt@21/5", 1)
 
-/* ===================================================================
-/* Decimal floating point (op 59 = long, op 63 = extended "q" forms)
-/* The extended forms operate on even/odd FPR pairs.
+// ===================================================================
+// Decimal floating point (op 59 = long, op 63 = extended "q" forms)
+// The extended forms operate on even/odd FPR pairs.
 /* =================================================================== */
 !def dfp3(nm, xo) {
 !x59(nm, xo, "ft@21,fa@16,fb@11", 1)
@@ -1491,8 +1491,8 @@ STFDP fs,!d@L(ra) ::(fs&1)!=0;5,(d&3)!=0;8 :: .call w4(0xf4000000|(fs<<21)|(ra<<
 !x59("DSCRI", 98, "ft@21,fa@16,!u:sh@10/6", 1)
 !x63("DSCRIQ", 98, "ft@21e,fa@16e,!u:sh@10/6", 1)
 
-/* ===================================================================
-/* Vector (VMX / AltiVec)
+// ===================================================================
+// Vector (VMX / AltiVec)
 /* =================================================================== */
 /* loads and stores (X form, op 31) */
 !def xvl(nm, xo) {
@@ -1514,8 +1514,8 @@ STFDP fs,!d@L(ra) ::(fs&1)!=0;5,(d&3)!=0;8 :: .call w4(0xf4000000|(fs<<21)|(ra<<
 !xvs("STVEHX", 167)
 !xvs("STVEWX", 199)
 
-/* VX / VA / VC forms. The table value is the low 11 bits of the word
-/* (VX: XO, VA: vc<<6|XO with vc = 0, VC: Rc<<10|XO), as the GNU
+// VX / VA / VC forms. The table value is the low 11 bits of the word
+// (VX: XO, VA: vc<<6|XO with vc = 0, VC: Rc<<10|XO), as the GNU
 /* assembler's own opcode table lists them. */
 !x4("VADDUBM", 0, "vt@21,va@16,vb@11")
 !x4("VMUL10CUQ", 1, "vt@21,va@16")
@@ -1923,8 +1923,8 @@ MTVSRBMI vt,!b ::b<0;3,b>65535;3 :: .call w4(0x10000014|(vt<<21)|(((b>>6)&0x3ff)
 VMR vt,va :: .call w4(0x10000484|(vt<<21)|(va<<16)|(va<<11))
 VNOT vt,va :: .call w4(0x10000504|(vt<<21)|(va<<16)|(va<<11))
 
-/* ===================================================================
-/* VSX
+// ===================================================================
+// VSX
 /* =================================================================== */
 /* XX1 loads and stores: T/S split, TX at bit 0 */
 !def xxl(nm, xo) {
@@ -1971,36 +1971,36 @@ VNOT vt,va :: .call w4(0x10000504|(vt<<21)|(va<<16)|(va<<11))
 /* paired vector load/store: XTp = 32*TX + 2*Tp, even */
 LXVPX xt,ra,rb ::(xt&1)!=0;5 :: .call w4(0x7c00029a|(((xt>>1)&15)<<22)|(((xt>>5)&1)<<21)|(ra<<16)|(rb<<11))
 STXVPX xs,ra,rb ::(xs&1)!=0;5 :: .call w4(0x7c00039a|(((xs>>1)&15)<<22)|(((xs>>5)&1)<<21)|(ra<<16)|(rb<<11))
-.reloc::d::addr16_ds::0xfff0
+.reloc d = addr16_ds mask=0xfff0
 LXVP xt,!d(ra) ::(xt&1)!=0;5,d<-32768;8,d>32767;8,(d&15)!=0;8 :: .call w4(0x18000000|(((xt>>1)&15)<<22)|(((xt>>5)&1)<<21)|(ra<<16)|(d&0xfff0))
-.clrreloc::d
-.reloc::d::addr16_lo_ds::0xfff0
+.clear reloc d
+.reloc d = addr16_lo_ds mask=0xfff0
 LXVP xt,!d@L(ra) ::(xt&1)!=0;5,(d&15)!=0;8 :: .call w4(0x18000000|(((xt>>1)&15)<<22)|(((xt>>5)&1)<<21)|(ra<<16)|(d&0xfff0))
-.clrreloc::d
-.reloc::d::addr16_ds::0xfff0
+.clear reloc d
+.reloc d = addr16_ds mask=0xfff0
 STXVP xs,!d(ra) ::(xs&1)!=0;5,d<-32768;8,d>32767;8,(d&15)!=0;8 :: .call w4(0x18000001|(((xs>>1)&15)<<22)|(((xs>>5)&1)<<21)|(ra<<16)|(d&0xfff0))
-.clrreloc::d
-.reloc::d::addr16_lo_ds::0xfff0
+.clear reloc d
+.reloc d = addr16_lo_ds mask=0xfff0
 STXVP xs,!d@L(ra) ::(xs&1)!=0;5,(d&15)!=0;8 :: .call w4(0x18000001|(((xs>>1)&15)<<22)|(((xs>>5)&1)<<21)|(ra<<16)|(d&0xfff0))
-.clrreloc::d
+.clear reloc d
 /* DS / DQ form VSX loads and stores (op 57 / 61) */
 !dsmem("LXSD", 57, 2, "vt")
 !dsmem("LXSSP", 57, 3, "vt")
 !dsmem("STXSD", 61, 2, "vs")
 !dsmem("STXSSP", 61, 3, "vs")
-.reloc::d::addr16_ds::0xfff0
+.reloc d = addr16_ds mask=0xfff0
 LXV xt,!d(ra) ::d<-32768;8,d>32767;8,(d&15)!=0;8 :: .call w4(0xf4000001|((xt&31)<<21)|(((xt>>5)&1)<<3)|(ra<<16)|(d&0xfff0))
-.clrreloc::d
-.reloc::d::addr16_lo_ds::0xfff0
+.clear reloc d
+.reloc d = addr16_lo_ds mask=0xfff0
 LXV xt,!d@L(ra) ::(d&15)!=0;8 :: .call w4(0xf4000001|((xt&31)<<21)|(((xt>>5)&1)<<3)|(ra<<16)|(d&0xfff0))
-.clrreloc::d
+.clear reloc d
 LXV xt,(ra) :: .call w4(0xf4000001|((xt&31)<<21)|(((xt>>5)&1)<<3)|(ra<<16))
-.reloc::d::addr16_ds::0xfff0
+.reloc d = addr16_ds mask=0xfff0
 STXV xs,!d(ra) ::d<-32768;8,d>32767;8,(d&15)!=0;8 :: .call w4(0xf4000005|((xs&31)<<21)|(((xs>>5)&1)<<3)|(ra<<16)|(d&0xfff0))
-.clrreloc::d
-.reloc::d::addr16_lo_ds::0xfff0
+.clear reloc d
+.reloc d = addr16_lo_ds mask=0xfff0
 STXV xs,!d@L(ra) ::(d&15)!=0;8 :: .call w4(0xf4000005|((xs&31)<<21)|(((xs>>5)&1)<<3)|(ra<<16)|(d&0xfff0))
-.clrreloc::d
+.clear reloc d
 STXV xs,(ra) :: .call w4(0xf4000005|((xs&31)<<21)|(((xs>>5)&1)<<3)|(ra<<16))
 /* moves between GPRs and VSRs (XX1) */
 !x31("MFVSRD", 51, "ra@16,xs@21+0")
@@ -2293,8 +2293,8 @@ XXLNOT xt,xa :: .call w4(0xf0000510|((xt&31)<<21)|((xt>>5)&1)|((xa&31)<<16)|(((x
 !qsel("XSCVDPQP", 836, 22)
 !qsel("XSCVQPSDZ", 836, 25)
 
-/* ===================================================================
-/* MMA (Matrix-Multiply Assist)
+// ===================================================================
+// MMA (Matrix-Multiply Assist)
 /* =================================================================== */
 !xg("XXMFACC", (31 << 26) | (177 << 1), "!u:acc@23/3")
 !xg("XXMTACC", (31 << 26) | (1 << 16) | (177 << 1), "!u:acc@23/3")
@@ -2337,25 +2337,25 @@ XXLNOT xt,xa :: .call w4(0xf0000510|((xt&31)<<21)|((xt>>5)&1)|((xa&31)<<16)|(((x
 !ger("XVF64GERNP", 122, 1)
 !ger("XVF64GERNN", 250, 1)
 
-/* ===================================================================
-/* Prefixed instructions (Power ISA v3.1), 8 bytes: prefix, suffix
-/*
-/* d is a 34-bit signed displacement split 18:16 over the two words.
-/* R = 1 makes it PC relative (relative to the prefix word); RA must
-/* then be 0. The @pcrel spelling (pld 3,sym@pcrel) computes
-/* sym - $$ and sets R = 1. A prefixed instruction may not cross a
-/* 64-byte boundary.
+// ===================================================================
+// Prefixed instructions (Power ISA v3.1), 8 bytes: prefix, suffix
+//
+// d is a 34-bit signed displacement split 18:16 over the two words.
+// R = 1 makes it PC relative (relative to the prefix word); RA must
+// then be 0. The @pcrel spelling (pld 3,sym@pcrel) computes
+// sym - $$ and sets R = 1. A prefixed instruction may not cross a
+// 64-byte boundary.
 /* =================================================================== */
-/* A prefixed instruction may not cross a 64-byte boundary. When it
-/* would (the location counter is 60 mod 64), a nop is emitted first,
-/* as GNU as does; PAD is that optional nop, and PQ the address of the
+// A prefixed instruction may not cross a 64-byte boundary. When it
+// would (the location counter is 60 mod 64), a nop is emitted first,
+// as GNU as does; PAD is that optional nop, and PQ the address of the
 /* prefixed instruction itself, which PC-relative operands count from. */
 !set PAD = "@@[(($$&63)==60),0x60*(1-#PPCLE),0,0,0x60*#PPCLE],"
 !set PQ = "($$+((($$&63)==60)*4))"
 
-/* Prefixed masked forms (MMIRR): pmxv<name> AT,XA,XB,XMSK,YMSK[,PMSK].
-/* The prefix holds the masks: XMSK 4 bits, YMSK 4 bits (2 for the
-/* f64 forms), PMSK 8 / 4 / 2 bits for the 4-, 8- and 16-bit element
+// Prefixed masked forms (MMIRR): pmxv<name> AT,XA,XB,XMSK,YMSK[,PMSK].
+// The prefix holds the masks: XMSK 4 bits, YMSK 4 bits (2 for the
+// f64 forms), PMSK 8 / 4 / 2 bits for the 4-, 8- and 16-bit element
 /* forms (none for f32 / f64). The suffix is the unprefixed xv*ger*. */
 !def pger(nm, xo, pb) {
 !local sw = (59 << 26) | (xo << 3)
@@ -2403,10 +2403,10 @@ PM!{nm} !acc,xa,xb,!xm,!ym ::!{ce},ym<0;3,ym>3;3,(xa&1)!=0;5 :: !{PAD}.call w8(0
 !pger("XVF64GERNP", 122, -1)
 !pger("XVF64GERNN", 250, -1)
 !set D34 = "d<-8589934592;8,d>8589934591;8"
-/* pfx(nm, ptype, sop, reg, sfx): ptype 0x04000000 (8LS) or
-/* 0x06000000 (MLS); sop is the suffix word with the operand fields
-/* zero; reg is the data operand ("rt", or "xt6" / "xs6" for the VSX
-/* forms whose TX bit sits in the suffix opcode, or "xtp" / "xsp" for
+// pfx(nm, ptype, sop, reg, sfx): ptype 0x04000000 (8LS) or
+// 0x06000000 (MLS); sop is the suffix word with the operand fields
+// zero; reg is the data operand ("rt", or "xt6" / "xs6" for the VSX
+// forms whose TX bit sits in the suffix opcode, or "xtp" / "xsp" for
 /* the paired forms). */
 !def pfx(nm, ptype, sop, reg) {
 !local rf = "(" + reg + "<<21)"
@@ -2440,13 +2440,13 @@ PM!{nm} !acc,xa,xb,!xm,!ym ::!{ce},ym<0;3,ym>3;3,(xa&1)!=0;5 :: !{PAD}.call w8(0
 !set rf = "(rs<<21)"
 !set er = "(rs&1)!=0;5,"
 }
-.reloc::d::d34
+.reloc d = d34
 !{nm} !{rv},!d(ra) ::!{er}!{D34} :: !{PAD}.call w8(0x!{ptype:08x}|((d>>16)&0x3ffff),0x!{sop:08x}|!{rf}|(ra<<16)|(d&0xffff))
-.clrreloc::d
+.clear reloc d
 !{nm} !{rv},!d(ra),!r ::!{er}!{D34},r<0;3,r>1;3,(r==1)&&(ra!=0);5 :: !{PAD}.call w8(0x!{ptype:08x}|(r<<20)|((d>>16)&0x3ffff),0x!{sop:08x}|!{rf}|(ra<<16)|(d&0xffff))
-.reloc::t::pcrel34
+.reloc t = pcrel34
 !{nm} !{rv},!t@PCREL ::!{er}((t-!{PQ})<-8589934592)||((t-!{PQ})>8589934591);8 :: !{PAD}.call w8(0x!{ptype | 0x100000:08x}|(((t-!{PQ})>>16)&0x3ffff),0x!{sop:08x}|!{rf}|((t-!{PQ})&0xffff))
-.clrreloc::t
+.clear reloc t
 }
 /* MLS: the D-form loads and stores and paddi */
 !pfx("PLBZ", 0x06000000, 34 << 26, "rt")
@@ -2476,13 +2476,13 @@ PM!{nm} !acc,xa,xb,!xm,!ym ::!{ce},ym<0;3,ym>3;3,(xa&1)!=0;5 :: !{PAD}.call w8(0
 !pfx("PLXVP", 0x04000000, 58 << 26, "xtp")
 !pfx("PSTXVP", 0x04000000, 62 << 26, "xsp")
 /* paddi / pli */
-.reloc::d::d34
+.reloc d = d34
 PADDI rt,ra,!d ::!{D34} :: !{PAD}.call w8(0x06000000|((d>>16)&0x3ffff),0x38000000|(rt<<21)|(ra<<16)|(d&0xffff))
-.clrreloc::d
+.clear reloc d
 PADDI rt,ra,!d,!r ::!{D34},r<0;3,r>1;3,(r==1)&&(ra!=0);5 :: !{PAD}.call w8(0x06000000|(r<<20)|((d>>16)&0x3ffff),0x38000000|(rt<<21)|(ra<<16)|(d&0xffff))
-.reloc::d::d34
+.reloc d = d34
 PLI rt,!d ::!{D34} :: !{PAD}.call w8(0x06000000|((d>>16)&0x3ffff),0x38000000|(rt<<21)|(d&0xffff))
-.clrreloc::d
+.clear reloc d
 PNOP :: :: !{PAD}.call w8(0x07000000,0x00000000)
 /* 8RR / MMIRR VSX: the immediate lives in the prefix */
 XXSPLTI32DX xt,!ix,!v ::ix<0;3,ix>1;3,v<-2147483648;3,v>4294967295;3 :: !{PAD}.call w8(0x05000000|((v>>16)&0xffff),0x80000000|((xt&31)<<21)|(ix<<17)|(((xt>>5)&1)<<16)|(v&0xffff))
@@ -2507,14 +2507,14 @@ XXSPLTIDP xt,!v ::v<-2147483648;3,v>4294967295;3 :: !{PAD}.call w8(0x05000000|((
 !xx4p("XXPERMX", 0x05000000, 0x88000000, 3)
 !xx4p("XXEVAL", 0x05000000, 0x88000010, 8)
 
-/* ===================================================================
-/* Data, in the target byte order
-/*
-/* axx itself provides .ascii / .asciz / .zero / .resb ... ; these add
-/* the GNU spellings of the sized integer directives. One value per
-/* line. The bytes are written one list element each, so that under -o
-/* a symbol in the value is seen across the whole field and gets the
-/* data relocation of that width (ADDR16 / ADDR32 / ADDR64).
+// ===================================================================
+// Data, in the target byte order
+//
+// axx itself provides .ascii / .asciz / .zero / .resb ... ; these add
+// the GNU spellings of the sized integer directives. One value per
+// line. The bytes are written one list element each, so that under -o
+// a symbol in the value is seen across the whole field and gets the
+// data relocation of that width (ADDR16 / ADDR32 / ADDR64).
 /* =================================================================== */
 .BYTE !v :: v&0xff
 .SHORT !v :: @@[2,(v>>(8*(1*(1-#PPCLE)+(%%)*(2*(#PPCLE)-1))))&0xff]

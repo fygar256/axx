@@ -25,16 +25,16 @@
 
 .textmode
 
-.error::90::"ELSEIF/ELSE without IF"
-.error::91::"ENDIF without IF"
-.error::92::"ENDW without WHILE"
-.error::93::"UNTIL without REPEAT"
-.error::94::"BREAK/CONTINUE outside loop"
+.error 90 = "ELSEIF/ELSE without IF"
+.error 91 = "ENDIF without IF"
+.error 92 = "ENDW without WHILE"
+.error 93 = "UNTIL without REPEAT"
+.error 94 = "BREAK/CONTINUE outside loop"
 
 /* --------------------------------------------------------------------- */
 /*  オペランド: 書かれた綴りをそのまま拾う */
 /* --------------------------------------------------------------------- */
-.sub::opd
+.sub opd
 BYTE \[!La\]B::1
 WORD \[!La\]B::2
 DWORD \[!La\]B::3
@@ -295,12 +295,12 @@ l = .call lb(id, s)
 
 !set k = 0
 !while k < 10 {
-BREAK IF !S{{opd}}a!{op(k)}!S{{opd}}b    :: .call s_jif(.exp(a),.exp(b),!{k},"end")
-CONTINUE IF !S{{opd}}a!{op(k)}!S{{opd}}b :: .call s_jif(.exp(a),.exp(b),!{k},"cont")
-ELSEIF !S{{opd}}a!{op(k)}!S{{opd}}b      :: .call s_elseif(.exp(a),.exp(b),!{k})
-IF !S{{opd}}a!{op(k)}!S{{opd}}b          :: .call s_if(.exp(a),.exp(b),!{k})
-WHILE !S{{opd}}a!{op(k)}!S{{opd}}b       :: .call s_while(.exp(a),.exp(b),!{k})
-UNTIL !S{{opd}}a!{op(k)}!S{{opd}}b       :: .call s_until(.exp(a),.exp(b),!{k})
+BREAK IF !S[opd]a!{op(k)}!S[opd]b    :: .call s_jif(.exp(a),.exp(b),!{k},"end")
+CONTINUE IF !S[opd]a!{op(k)}!S[opd]b :: .call s_jif(.exp(a),.exp(b),!{k},"cont")
+ELSEIF !S[opd]a!{op(k)}!S[opd]b      :: .call s_elseif(.exp(a),.exp(b),!{k})
+IF !S[opd]a!{op(k)}!S[opd]b          :: .call s_if(.exp(a),.exp(b),!{k})
+WHILE !S[opd]a!{op(k)}!S[opd]b       :: .call s_while(.exp(a),.exp(b),!{k})
+UNTIL !S[opd]a!{op(k)}!S[opd]b       :: .call s_until(.exp(a),.exp(b),!{k})
 !set k = k + 1
 }
 

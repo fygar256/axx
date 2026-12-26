@@ -1,5 +1,5 @@
-/* .global の誤り（letglobal_err.s で組む）。どの行も診断を出し、出力ファイルは書かれない。
-/* 読むときの .let の誤りは letdecl_err.axx。
+// .global の誤り（letglobal_err.s で組む）。どの行も診断を出し、出力ファイルは書かれない。
+// 読むときの .let の誤りは letdecl_err.axx。
 .let a=1
 .func f()
 .global q

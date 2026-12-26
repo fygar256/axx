@@ -1,20 +1,20 @@
-/* vliwword.axx -- 8 ビットでないワード（.bits::16）の VLIW（4.1・4.4 節）。64 ビットの fixed の束に 16 ビットの
-/* 命令を 4 つ（スロット 0 が上位、空きは NOP のコード 0x1111）。B は 2 ワードで 2 スロットを取る。スロットの 1 つを
-/* `!!&` の入れ子（16 ビットの語。テンプレートは 15-12、スロット 0 は 8 ビットで 11-4、スロット 1 は 4 ビットで 3-0）
-/* にでき、P・F はどちらも 1 ワード。F の欄は型 f4（1 ワードの下位 4 ビット）で、-o では語の頭に付く。
-/* vliwword.s で組む。
-.bits::16
-.elf::machine=164 name=HEXAGON
-.elf::class=32
-.elf::rela=1
-.elftype::abs32::6::4
-.elftype::f4::30::2
-.elftype::f4::mask=0xf
-.elf::data4=abs32
-.vliw::bits=64 insn=16 nop=0x1111
-.vliw::nest=1 bits=16 insn=8 template=0xf000 slots=0x0ff0,0x000f
-.epic::{1,2},{1,2}::0x5::order=sort
-.reloc::f::f4
+// vliwword.axx -- 8 ビットでないワード（.bits 16）の VLIW（4.1・4.4 節）。64 ビットの fixed の束に 16 ビットの
+// 命令を 4 つ（スロット 0 が上位、空きは NOP のコード 0x1111）。B は 2 ワードで 2 スロットを取る。スロットの 1 つを
+// `!!&` の入れ子（16 ビットの語。テンプレートは 15-12、スロット 0 は 8 ビットで 11-4、スロット 1 は 4 ビットで 3-0）
+// にでき、P・F はどちらも 1 ワード。F の欄は型 f4（1 ワードの下位 4 ビット）で、-o では語の頭に付く。
+// vliwword.s で組む。
+.bits 16
+.elf machine=164 name=HEXAGON
+.elf class=32
+.elf rela=1
+.elftype abs32 = 6 width=4
+.elftype f4 = 30 width=2
+.elftype f4 mask=0xf
+.elf data4=abs32
+.vliw bits=64 insn=16 nop=0x1111
+.vliw nest=1 bits=16 insn=8 template=0xf000 slots=0x0ff0,0x000f
+.epic {1,2},{1,2} order=sort => 0x5
+.reloc f = f4
 A !a :: :: a
 B !a :: :: a,a>>16
 P !a :: :: a&0xff :: 1

@@ -47,14 +47,14 @@ The examples below use `caxx`; `paxx` and `faxx` give the same results.
 Each line of a pattern file is one instruction form and its machine code.
 
 ```
-/* step1.axx -- the smallest pattern file
+// step1.axx -- the smallest pattern file
 NOP  :: 0x00
 HALT :: 0x76
 ```
 
 - Left of `::` is the instruction form; right of it is the list of bytes to
   emit (`binary_list`).
-- `/*` starts a comment that runs to the end of the line.
+- `/* ... */` is a comment, and so is a line that starts with `//`.
 - Uppercase letters match both upper- and lowercase letters in the source.
 
 The source `step1.s`:
@@ -128,23 +128,23 @@ You can attach your own messages with `.error` (chapter 9).
 
 ## 5. Registers: symbols and lowercase variables
 
-Register names get their numbers from `.setsym`. A **lowercase name** in the
+Register names get their numbers from `.set`. A **lowercase name** in the
 instruction form is a variable that reads the **value of the symbol** written
 at that position.
 
 ```
-.setsym::A::7
-.setsym::B::0
-.setsym::C::1
-.setsym::D::2
-.check::r::A,B,C,D
-.check::s::A,B,C,D
+.set A = 7
+.set B = 0
+.set C = 1
+.set D = 2
+.check r = A,B,C,D
+.check s = A,B,C,D
 MOV r,s :: :: 0x40|r<<3|s
 ```
 
 - `mov c,a` reads C (1) into `r` and A (7) into `s`, and emits `0x40|1<<3|7` =
   `0x4f`.
-- `.check::r::A,B,C,D` limits the symbols that may stand where `r` is to A, B,
+- `.check r = A,B,C,D` limits the symbols that may stand where `r` is to A, B,
   C and D. Without it, any symbol of the pattern file would match, so a
   `.check` on register variables is recommended.
 
@@ -155,15 +155,15 @@ MOV r,s :: :: 0x40|r<<3|s
 With these tools we can write all of TOY's instructions.
 
 ```
-/* toy.axx -- the small 8-bit CPU "TOY" of the tutorial
-/* registers
-.setsym::A::7
-.setsym::B::0
-.setsym::C::1
-.setsym::D::2
-.check::r::A,B,C,D
-.check::s::A,B,C,D
-/* instructions
+// toy.axx -- the small 8-bit CPU "TOY" of the tutorial
+// registers
+.set A = 7
+.set B = 0
+.set C = 1
+.set D = 2
+.check r = A,B,C,D
+.check s = A,B,C,D
+// instructions
 NOP           ::                          :: 0x00
 HALT          ::                          :: 0x76
 LD r,!n       :: n>255;3                  :: 0x06|r<<3,n
@@ -195,8 +195,8 @@ TOY does not need it, but variants can also share one line. **`[[ ]]`** is an
 This suits a prefix that may or may not be written, such as `rep` on x86.
 
 ```
-.setsym::REP::0xf3
-.check::rep::REP
+.set REP = 0xf3
+.check rep = REP
 [[rep]]MOVSB :: :: ;rep,0xa4
 ```
 
@@ -375,7 +375,7 @@ what you meant.
 **`.error`** attaches a message to a code.
 
 ```
-.error::7::"the bit number must be 0 to 7"
+.error 7 = "the bit number must be 0 to 7"
 BIT !b,(!a) :: b>7;7 :: 0xcb,0x40|b<<3,a
 ```
 
@@ -433,7 +433,7 @@ The translation of chapter 10 can also lower **structured constructs** such as
 the smallest such translator, handling only x86-64 `if a == b` … `endif`.
 
 ```
-/* struct.axx -- the smallest translator lowering IF / ENDIF into cmp and a conditional jump
+// struct.axx -- the smallest translator lowering IF / ENDIF into cmp and a conditional jump
 .textmode
 .let n=0
 .let st=[]
@@ -532,9 +532,9 @@ structured assembly to imperative assembly".
 pattern file declares the ELF machine and the relocation types.
 
 ```
-/* elf.axx -- the least declarations for ELF relocatable objects (borrowing x86-64)
-.elf::machine=62 name=X86_64 class=64 rela=1 data4=abs32 extern=abs32
-.elftype::abs32::10::4
+// elf.axx -- the least declarations for ELF relocatable objects (borrowing x86-64)
+.elf machine=62 name=X86_64 class=64 rela=1 data4=abs32 extern=abs32
+.elftype abs32 = 10 width=4
 CALL !a :: 0xe8,a,a>>8,a>>16,a>>24
 ```
 
@@ -558,9 +558,9 @@ On VLIW machines, instructions joined with `!!` are packed into one bundle.
 instruction (`insn=`) and the NOP that fills empty slots (`nop=`).
 
 ```
-/* vliw.axx -- a VLIW packing four 8-bit instructions into a 32-bit bundle
-.bits::big::8
-.vliw::bits=32 insn=8 nop=0x00
+// vliw.axx -- a VLIW packing four 8-bit instructions into a 32-bit bundle
+.bits 8 big
+.vliw bits=32 insn=8 nop=0x00
 ADD !a :: 0x10|(a&15)
 SUB !a :: 0x20|(a&15)
 ```
@@ -573,7 +573,7 @@ SUB !a :: 0x20|(a&15)
 - The three instructions joined with `!!` become one 32-bit bundle, and the
   empty slot is filled with the NOP (0x00).
 - A line without `!!` is assembled as one ordinary instruction.
-- `.bits::big::8` makes the output big-endian (the default is little-endian).
+- `.bits 8 big` makes the output big-endian (the default is little-endian).
 
 ### Bundles with a template (EPIC)
 
@@ -582,13 +582,13 @@ instructions the bundle holds. `template=` gives its bits, and `.epic` gives
 its value for each sequence of kinds.
 
 ```
-/* epic.axx -- an EPIC packing three instructions and an 8-bit template into a 32-bit bundle
-.bits::big::8
-.vliw::bits=32 insn=8 template=8 nop=0x00
-.epic::M=1 I=2 Any=M,I
-.epic::M,I::0x01
-.epic::M,M,I::0x02
-.epic::I,Any::0x03::order=1,0
+// epic.axx -- an EPIC packing three instructions and an 8-bit template into a 32-bit bundle
+.bits 8 big
+.vliw bits=32 insn=8 template=8 nop=0x00
+.epic M=1 I=2 Any=M,I
+.epic M,I => 0x01
+.epic M,M,I => 0x02
+.epic I,Any order=1,0 => 0x03
 LD !a :: :: 0x10|(a&15) :: 1
 ADD !a :: :: 0x20|(a&15) :: 2
 ```
@@ -601,9 +601,9 @@ ADD !a :: :: 0x20|(a&15) :: 2
 
 - The fourth field of a pattern line (`1`, `2`) is the number of the
   instruction's kind (its index).
-- `.epic::M=1 I=2 Any=M,I` names the indices. A name starts with a capital
+- `.epic M=1 I=2 Any=M,I` names the indices. A name starts with a capital
   letter. `Any` stands for either M or I.
-- `.epic::M,I::0x01` says that a bundle of M then I has the template 0x01. It
+- `.epic M,I => 0x01` says that a bundle of M then I has the template 0x01. It
   goes into the last byte of the bundle, at the right end.
 - `order=1,0` puts the first instruction in slot 1 and the second in slot 0; in
   the third bundle the `ld` comes first.

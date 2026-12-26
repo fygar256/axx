@@ -125,7 +125,7 @@ If M halts after t steps, the return value of `utm` equals out(M, x).
 | E (output words) | ℓ + ρ + 1 |
 | B (integer width) | 2^(B−2) > max(t, 10N) |
 
-By Lemmas 1.1–1.4, `.call utm(…)` returns the array out(M, x), and by P5 it becomes the line's word sequence (with the default `.bits::8`, symbols must be below 256; m = 2 is enough for universality). The line references no labels, and by P6 it returns the same value however many times it is called. The line's length therefore does not change between iterations, and pass 1 converges in two iterations (the same argument as the corollary in section 7 of axx_generality_proof.md). Pass 2 emits the same words, and with no errors the `-b` file is exactly out(M, x). The same argument holds for any Λ ≥ Λ*.
+By Lemmas 1.1–1.4, `.call utm(…)` returns the array out(M, x), and by P5 it becomes the line's word sequence (with the default `.bits 8`, symbols must be below 256; m = 2 is enough for universality). The line references no labels, and by P6 it returns the same value however many times it is called. The line's length therefore does not change between iterations, and pass 1 converges in two iterations (the same argument as the corollary in section 7 of axx_generality_proof.md). Pass 2 emits the same words, and with no errors the `-b` file is exactly out(M, x). The same argument holds for any Λ ≥ Λ*.
 
 **(U2).** Suppose M does not halt on x. By Lemmas 1.2 and 1.3 the outer loop never exits, and each iteration executes at least one statement.
 
@@ -306,21 +306,21 @@ The conclusion rests on three conditions.
 
 ## Appendix A: utm.axx (universal Turing machine in the mini language)
 
-In a pattern file, a comment runs from `/*` to the end of the line. No comment lines are placed inside `.func` bodies.
+In a pattern file, a `//` at the start of a line makes the line a comment. No comment lines are placed inside `.func` bodies.
 
 ```
-/* utm.axx -- a universal Turing machine in the axx mini language
-/*
-/* One source line:  TM <rules>,<input>
-/*   <rules>  quintuples q+s+w+m+n joined with '+'
-/*            in state q reading symbol s: write w, move left if m=0 or right if m=1, go to state n
-/*            start state 1, halting state 0, symbol 0 is blank; it also halts when (q,s) has no rule
-/*   <input>  symbols joined with '+' (the head starts on the first symbol); 0 for a blank tape
-/* Output:    the tape on halting, from the leftmost to the rightmost non-blank cell (one word per cell)
+// utm.axx -- a universal Turing machine in the axx mini language
+//
+// One source line:  TM <rules>,<input>
+//   <rules>  quintuples q+s+w+m+n joined with '+'
+//            in state q reading symbol s: write w, move left if m=0 or right if m=1, go to state n
+//            start state 1, halting state 0, symbol 0 is blank; it also halts when (q,s) has no rule
+//   <input>  symbols joined with '+' (the head starts on the first symbol); 0 for a blank tape
+// Output:    the tape on halting, from the leftmost to the rightmost non-blank cell (one word per cell)
 
 TM !d,!x :: .call utm(.exp(d),.exp(x))
 
-/* "12+0+7" -> [12, 0, 7]
+// "12+0+7" -> [12, 0, 7]
 .func nums(s)
 a=[]
 n=0
@@ -532,8 +532,8 @@ The file contains no comments, so `!include "tm.inc"` works on both the source s
 Only the beginning is shown; the rest is identical to Appendix A from `.func nums` onward. `inc_line.axx` for Theorem 3 replaces these two pattern lines and `acc`/`fin` with the single line `IN !x :: .call utm("…",.exp(x))`.
 
 ```
-/* P_M for M = binary increment, reading the whole source file through $$
-/* each line "D v" (v = 0..2) appends one symbol; the last line "END" runs M
+// P_M for M = binary increment, reading the whole source file through $$
+// each line "D v" (v = 0..2) appends one symbol; the last line "END" runs M
 D !v :: v<0;1,v>2;1 :: .call acc($$,v)
 END :: .call fin($$)
 

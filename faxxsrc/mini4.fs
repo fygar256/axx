@@ -510,7 +510,7 @@ variable mc-k
   a k 1+ + e k 1+ - { ta tu }
   e 1+ { nk }
   na nu mfuncs om-find ?dup 0= if
-    mb-reset s"  error - '.call': no function named " mb+ na nu repr1 mb+ s"  (define it with '.func::" mb+ na nu mb+ s" :: ... .endfunc')." mb+ mini-diag nk exit
+    mb-reset s"  error - '.call': no function named " mb+ na nu repr1 mb+ s"  (define it with '.func " mb+ na nu mb+ s" (...) ... .endfunc')." mb+ mini-diag nk exit
   then
   @ { fn }
   ta tu na nu mi-call-args { args n ok }

@@ -369,7 +369,7 @@ defer expr
 : hash-term ( -- q )                               \ #name / #name[i]
   1 adv symword { ra ru }  ra ru supper { ta tu }
   ta tu arr-len { alen }
-  \ パターンファイルの式 (error_patterns・binary_list・ディレクティブ) では、.setsym に無い
+  \ パターンファイルの式 (error_patterns・binary_list・ディレクティブ) では、.set に無い
   \ 名前はミニ言語のグローバル (.let) を読む (axx.py の factor() と同じ)
   caps-pat @ alen 0< and if
     ta tu sym-num-get if exit then
@@ -458,6 +458,8 @@ defer expr
   to x
   x ix qbyte drop bw-result ;
 
+\ 内部の綴りの項の名前 (診断用)。w は !!!・!!#・!!@ の 3 文字目
+: vliw-term ( w -- a u ) dup 35 = if drop s" $slot" exit then  64 = if s" $order" exit then  s" $count" ;
 \ !!!(n)・!!#(n)・!!@(n) (ep は !! の頭)。n の式を読み、段 n の値を返す (axx.py の _factor_impl() と同じ)
 : vlv-factor ( -- q )
   2 ch { w }
@@ -466,11 +468,11 @@ defer expr
   expr { nq }
   sp caps-pat !
   cur 41 = if 1 adv else
-    mb-reset s"  error - '!!" mb+ w mb-c s" (': missing ')'." mb+ mb-get xerr
+    mb-reset s"  error - '" mb+ w vliw-term mb+ s" (': missing ')'." mb+ mb-get xerr
   then
   nq qundef? if q0 to nq then
   nq q-neg? nq 1 qw nq 2 qw or nq 3 qw or 0<> or nq @ 255 > or if
-    mb-reset s"  error - VLIW: the level of '!!" mb+ w mb-c s" (" mb+ nq q>dec mb+ s" )' must be 0 to 255." mb+
+    mb-reset s"  error - VLIW: the level of '" mb+ w vliw-term mb+ s" (" mb+ nq q>dec mb+ s" )' must be 0 to 255." mb+
     mb-get xerr  q0 exit
   then
   w nq @ vlv-value qn exp-float @ if qi>dq then ;

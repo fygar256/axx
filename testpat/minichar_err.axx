@@ -1,5 +1,5 @@
-/* minichar_err.axx -- ミニ言語の読めない文字の診断は文字を Python の repr の形で引用する（`'` は "'"）。
-/* Faxx だけが '''、'\' と書いていた。minidiag_err.s で組む（パターンファイルの誤りで止まる）。
+// minichar_err.axx -- ミニ言語の読めない文字の診断は文字を Python の repr の形で引用する（`'` は "'"）。
+// Faxx だけが '''、'\' と書いていた。minidiag_err.s で組む（パターンファイルの誤りで止まる）。
 .func f(a)
 .return a'
 .endfunc

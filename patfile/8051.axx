@@ -1,52 +1,52 @@
-/* =====================================================================
-/*  8051.axx -- Intel 8051 / MCS-51 pattern file (complete instruction set)
-/*
-/*  Covers all 111 documented 8051 instruction forms / 255 opcodes
-/*  (every opcode 0x00-0xFF except the single undefined/reserved 0xA5),
-/*  cross-checked against the Intel MCS-51 "Instruction Set Summary":
-/*  arithmetic (ADD/ADDC/SUBB/INC/DEC/MUL/DIV/DA), logical (ANL/ORL/XRL/
-/*  CLR/CPL/RL/RLC/RR/RRC/SWAP), data transfer (MOV/MOVC/MOVX/PUSH/POP/
-/*  XCH/XCHD), boolean/bit (CLR/SETB/CPL/ANL/ORL/MOV on C and on bit
-/*  addresses, JC/JNC/JB/JNB/JBC) and program branching (ACALL/LCALL/
-/*  RET/RETI/AJMP/LJMP/SJMP/JMP/JZ/JNZ/CJNE/DJNZ/NOP).
-/*
-/*  ============================= SYNTAX =============================
-/*
-/*  Working registers R0-R7 (whichever bank is currently selected via
-/*  PSW.RS1:RS0) are written R0..R7 and captured with the "R!n" idiom,
-/*  e.g. ADD A,R!n. Indirect addressing through R0/R1 only is written
-/*  @R0 / @R1 ("@R!n" with n range-checked to 0..1).
-/*
-/*  `direct` is any 8-bit internal-RAM/SFR address (0x00-0xFF) and is
-/*  accepted here as a plain integer expression -- write it as a number
-/*  or define a name for it with `.equ` in your source, e.g.:
-/*      P1:  .equ 0x90
-/*      ACC: .equ 0xe0
-/*      MOV P1,#0xff
-/*  `bit` (0x00-0xFF) is the same idea for the bit-addressable space
-/*  (bit-addressable RAM is 0x00-0x7F; bit-addressable SFRs are 0x80-0xFF
-/*  in steps of 8) -- also just an integer expression / .equ'd name here.
-/*
-/*  #data is an 8-bit immediate (# followed by an expression); MOV
-/*  DPTR,#data16 is the one 16-bit-immediate instruction. A is the
-/*  accumulator and is always written bare (never R0..R7); C is the
-/*  carry flag, used as the boolean accumulator for the bit instructions.
-/*
-/*  Two byte-order quirks worth knowing:
-/*   - LJMP/LCALL addr16 and MOV DPTR,#data16 are encoded big-endian
-/*     (high byte first) -- unlike most other 8-bit CPUs' 16-bit fields.
-/*   - MOV direct,direct (opcode 0x85) stores its two address bytes in
-/*     SOURCE, DEST order even though it reads "MOV dest,src" in text;
-/*     this is a well-known 8051 encoding quirk, reproduced faithfully
-/*     below.
-/*  AJMP/ACALL addr11 can only reach the same 2KB page as the address of
-/*  the instruction *after* the AJMP/ACALL; this is range-checked against
-/*  $$ (see 3.11 in README.md), not silently truncated.
-/*
-/*  Opcode 0xA5 has no assigned instruction in the official MCS-51 set
-/*  and is intentionally omitted here, matching the 6502.axx/8080.axx
-/*  house convention of not inventing undocumented opcodes.
-/*
+// =====================================================================
+//  8051.axx -- Intel 8051 / MCS-51 pattern file (complete instruction set)
+//
+//  Covers all 111 documented 8051 instruction forms / 255 opcodes
+//  (every opcode 0x00-0xFF except the single undefined/reserved 0xA5),
+//  cross-checked against the Intel MCS-51 "Instruction Set Summary":
+//  arithmetic (ADD/ADDC/SUBB/INC/DEC/MUL/DIV/DA), logical (ANL/ORL/XRL/
+//  CLR/CPL/RL/RLC/RR/RRC/SWAP), data transfer (MOV/MOVC/MOVX/PUSH/POP/
+//  XCH/XCHD), boolean/bit (CLR/SETB/CPL/ANL/ORL/MOV on C and on bit
+//  addresses, JC/JNC/JB/JNB/JBC) and program branching (ACALL/LCALL/
+//  RET/RETI/AJMP/LJMP/SJMP/JMP/JZ/JNZ/CJNE/DJNZ/NOP).
+//
+//  ============================= SYNTAX =============================
+//
+//  Working registers R0-R7 (whichever bank is currently selected via
+//  PSW.RS1:RS0) are written R0..R7 and captured with the "R!n" idiom,
+//  e.g. ADD A,R!n. Indirect addressing through R0/R1 only is written
+//  @R0 / @R1 ("@R!n" with n range-checked to 0..1).
+//
+//  `direct` is any 8-bit internal-RAM/SFR address (0x00-0xFF) and is
+//  accepted here as a plain integer expression -- write it as a number
+//  or define a name for it with `.equ` in your source, e.g.:
+//      P1:  .equ 0x90
+//      ACC: .equ 0xe0
+//      MOV P1,#0xff
+//  `bit` (0x00-0xFF) is the same idea for the bit-addressable space
+//  (bit-addressable RAM is 0x00-0x7F; bit-addressable SFRs are 0x80-0xFF
+//  in steps of 8) -- also just an integer expression / .equ'd name here.
+//
+//  #data is an 8-bit immediate (# followed by an expression); MOV
+//  DPTR,#data16 is the one 16-bit-immediate instruction. A is the
+//  accumulator and is always written bare (never R0..R7); C is the
+//  carry flag, used as the boolean accumulator for the bit instructions.
+//
+//  Two byte-order quirks worth knowing:
+//   - LJMP/LCALL addr16 and MOV DPTR,#data16 are encoded big-endian
+//     (high byte first) -- unlike most other 8-bit CPUs' 16-bit fields.
+//   - MOV direct,direct (opcode 0x85) stores its two address bytes in
+//     SOURCE, DEST order even though it reads "MOV dest,src" in text;
+//     this is a well-known 8051 encoding quirk, reproduced faithfully
+//     below.
+//  AJMP/ACALL addr11 can only reach the same 2KB page as the address of
+//  the instruction *after* the AJMP/ACALL; this is range-checked against
+//  $$ (see 3.11 in README.md), not silently truncated.
+//
+//  Opcode 0xA5 has no assigned instruction in the official MCS-51 set
+//  and is intentionally omitted here, matching the 6502.axx/8080.axx
+//  house convention of not inventing undocumented opcodes.
+//
 
 /* --------------------------------------------------------------- */
 /*  Arithmetic: ADD / ADDC / SUBB / INC / DEC / MUL / DIV / DA      */

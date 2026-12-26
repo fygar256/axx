@@ -1,78 +1,78 @@
-/* =====================================================================
-/*  6809.axx -- MC6809 pattern file with DIRECT PAGE (DP) TRACKING
-/*
-/*  `dpreg` definition is mandatory; using it without a definition results
-/*  in an "undefined symbol" error. Conversely, by specifying `dpreg: .equ 0`,
-/*  you can use source code written for `dp=0` exactly as it is.
-/*
-/*  Covers the complete official MC6809 instruction set: all inherent,
-/*  immediate, direct, extended, indexed (all 5 basic types x indirect,
-/*  every register combination) and relative-branch encodings, plus
-/*  PSHS/PULS/PSHU/PULU register lists, TFR/EXG, and the page-1 (0x10)
-/*  and page-2 (0x11) prefixed instructions.  Undocumented/illegal
-/*  opcodes (e.g. the reset-vector-only 0x3E) are intentionally not
-/*  included, matching the existing 6502.axx house convention.
-/*
-/*
-/*  ============================= SYNTAX =============================
-/*
-/*  Direct/extended addressing.  This file tracks the direct page
-/*  register through the source symbol `dpreg`, which the source MUST
-/*  define, e.g.  `dpreg: .equ 0x20`.  Use `dpreg: .equ 0` for the
-/*  usual DP=reset-value convention:
-/*
-/*     LDA $10            direct   (auto: chosen when (v>>8)&0xff == dpreg)
-/*     LDA $1000          extended (auto: chosen otherwise)
-/*     LDA <$10           force direct   (low byte is used; error only if
-/*                        the operand does not fit in 16 bits)
-/*     LDA >$10           force extended (always a 2-byte address)
-/*
-/*  Indexed addressing.  r stands for one of X, Y, U, S:
-/*
-/*     LDA ,r             zero offset               LDA [,r]    indirect
-/*     LDA ,r+            post-increment by 1        (no indirect form)
-/*     LDA ,r++           post-increment by 2        LDA [,r++]  indirect
-/*     LDA ,-r            pre-decrement by 1          (no indirect form)
-/*     LDA ,--r           pre-decrement by 2         LDA [,--r]  indirect
-/*     LDA A,r / B,r / D,r     accumulator offset     [A,r] / [B,r] / [D,r] indirect
-/*     LDA n,r            constant offset, auto-picks the shortest of
-/*                        5-bit (-16..15, no extra byte) / 8-bit
-/*                        (-128..127, +1 byte) / 16-bit (+2 bytes)
-/*     LDA [n,r]          indirect constant offset, auto 8-bit/16-bit
-/*                        (indirect has no 5-bit form on real hardware)
-/*     LDA <<n,r          force 5-bit offset    (error if out of range)
-/*     LDA <n,r           force 8-bit offset    (error if out of range)
-/*     LDA >n,r           force 16-bit offset
-/*     LDA [<n,r] / [>n,r]    force 8-bit / 16-bit indirect offset
-/*     LDA n,PCR          8-bit-or-16-bit auto PC-relative offset
-/*     LDA <n,PCR / >n,PCR    force 8-bit / 16-bit PC-relative
-/*     LDA [n,PCR] / [<n,PCR] / [>n,PCR]     indirect PC-relative forms
-/*     LDA [$1234]        extended indirect (fixed 2-byte address)
-/*
-/*  The forced-offset prefixes <<, < and > follow the lwasm / asm6809
-/*  convention (< = 8-bit, > = 16-bit, << = 5-bit which those assemblers
-/*  spell as <<  or cannot force at all).  Note this differs from the
-/*  older revisions of THIS file, where < meant 5-bit and > meant 8-bit.
-/*
-/*  Data definition:
-/*     FCB v[,w[,x[,y[,z[,i[,j[,k]]]]]]]   up to 8 values, 1 byte each
-/*     FDB v[,w[,x[,y]]]                   up to 4 values, 2 bytes each
-/*                                         (big-endian, Motorola order)
-/*
-/*  Numbers use axx expression syntax (0x10 / 16 / 0b10000), not $10.
-/*
-/*  Register lists for PSHS/PULS/PSHU/PULU accept any of the 8 valid
-/*  register names in any order and any combination, plus D as the
-/*  conventional shorthand for A,B (postbyte bits 0x06), e.g.:
-/*     PSHS A,B,X,Y       PSHU/PULU reject U and PSHS/PULS reject S,
-/*     PSHS D,X           because a stack pointer cannot be pushed on
-/*                        its own stack (some assemblers silently accept
-/*                        it and encode the OTHER stack pointer).
-/*
-/*  Error codes raised by this file
-/*     2  Address out of range (forced addressing mode operand too big)
-/*     3  Value out of range   (immediate operand or FCB value outside
-/*        -$80..$FF, or 16-bit immediate outside -$8000..$FFFF)
+// =====================================================================
+//  6809.axx -- MC6809 pattern file with DIRECT PAGE (DP) TRACKING
+//
+//  `dpreg` definition is mandatory; using it without a definition results
+//  in an "undefined symbol" error. Conversely, by specifying `dpreg: .equ 0`,
+//  you can use source code written for `dp=0` exactly as it is.
+//
+//  Covers the complete official MC6809 instruction set: all inherent,
+//  immediate, direct, extended, indexed (all 5 basic types x indirect,
+//  every register combination) and relative-branch encodings, plus
+//  PSHS/PULS/PSHU/PULU register lists, TFR/EXG, and the page-1 (0x10)
+//  and page-2 (0x11) prefixed instructions.  Undocumented/illegal
+//  opcodes (e.g. the reset-vector-only 0x3E) are intentionally not
+//  included, matching the existing 6502.axx house convention.
+//
+//
+//  ============================= SYNTAX =============================
+//
+//  Direct/extended addressing.  This file tracks the direct page
+//  register through the source symbol `dpreg`, which the source MUST
+//  define, e.g.  `dpreg: .equ 0x20`.  Use `dpreg: .equ 0` for the
+//  usual DP=reset-value convention:
+//
+//     LDA $10            direct   (auto: chosen when (v>>8)&0xff == dpreg)
+//     LDA $1000          extended (auto: chosen otherwise)
+//     LDA <$10           force direct   (low byte is used; error only if
+//                        the operand does not fit in 16 bits)
+//     LDA >$10           force extended (always a 2-byte address)
+//
+//  Indexed addressing.  r stands for one of X, Y, U, S:
+//
+//     LDA ,r             zero offset               LDA [,r]    indirect
+//     LDA ,r+            post-increment by 1        (no indirect form)
+//     LDA ,r++           post-increment by 2        LDA [,r++]  indirect
+//     LDA ,-r            pre-decrement by 1          (no indirect form)
+//     LDA ,--r           pre-decrement by 2         LDA [,--r]  indirect
+//     LDA A,r / B,r / D,r     accumulator offset     [A,r] / [B,r] / [D,r] indirect
+//     LDA n,r            constant offset, auto-picks the shortest of
+//                        5-bit (-16..15, no extra byte) / 8-bit
+//                        (-128..127, +1 byte) / 16-bit (+2 bytes)
+//     LDA [n,r]          indirect constant offset, auto 8-bit/16-bit
+//                        (indirect has no 5-bit form on real hardware)
+//     LDA <<n,r          force 5-bit offset    (error if out of range)
+//     LDA <n,r           force 8-bit offset    (error if out of range)
+//     LDA >n,r           force 16-bit offset
+//     LDA [<n,r] / [>n,r]    force 8-bit / 16-bit indirect offset
+//     LDA n,PCR          8-bit-or-16-bit auto PC-relative offset
+//     LDA <n,PCR / >n,PCR    force 8-bit / 16-bit PC-relative
+//     LDA [n,PCR] / [<n,PCR] / [>n,PCR]     indirect PC-relative forms
+//     LDA [$1234]        extended indirect (fixed 2-byte address)
+//
+//  The forced-offset prefixes <<, < and > follow the lwasm / asm6809
+//  convention (< = 8-bit, > = 16-bit, << = 5-bit which those assemblers
+//  spell as <<  or cannot force at all).  Note this differs from the
+//  older revisions of THIS file, where < meant 5-bit and > meant 8-bit.
+//
+//  Data definition:
+//     FCB v[,w[,x[,y[,z[,i[,j[,k]]]]]]]   up to 8 values, 1 byte each
+//     FDB v[,w[,x[,y]]]                   up to 4 values, 2 bytes each
+//                                         (big-endian, Motorola order)
+//
+//  Numbers use axx expression syntax (0x10 / 16 / 0b10000), not $10.
+//
+//  Register lists for PSHS/PULS/PSHU/PULU accept any of the 8 valid
+//  register names in any order and any combination, plus D as the
+//  conventional shorthand for A,B (postbyte bits 0x06), e.g.:
+//     PSHS A,B,X,Y       PSHU/PULU reject U and PSHS/PULS reject S,
+//     PSHS D,X           because a stack pointer cannot be pushed on
+//                        its own stack (some assemblers silently accept
+//                        it and encode the OTHER stack pointer).
+//
+//  Error codes raised by this file
+//     2  Address out of range (forced addressing mode operand too big)
+//     3  Value out of range   (immediate operand or FCB value outside
+//        -$80..$FF, or 16-bit immediate outside -$8000..$FFFF)
 /* ===================================================================== */
 
 /* ---------- inherent (no operand) ---------- */
@@ -113,80 +113,80 @@ SWI2 :: 0x10,0x3F
 SWI3 :: 0x11,0x3F
 
 /* ---------- register transfer / exchange ---------- */
-.setsym::D::0
-.setsym::X::1
-.setsym::Y::2
-.setsym::U::3
-.setsym::S::4
-.setsym::PC::5
-.setsym::A::8
-.setsym::B::9
-.setsym::CC::10
-.setsym::DP::11
-.check::p::D,X,Y,U,S,PC,A,B,CC,DP
-.check::q::D,X,Y,U,S,PC,A,B,CC,DP
+.set D = 0
+.set X = 1
+.set Y = 2
+.set U = 3
+.set S = 4
+.set PC = 5
+.set A = 8
+.set B = 9
+.set CC = 10
+.set DP = 11
+.check p = D,X,Y,U,S,PC,A,B,CC,DP
+.check q = D,X,Y,U,S,PC,A,B,CC,DP
 TFR p,q :: 0x1F,(p<<4)|q
 EXG p,q :: 0x1E,(p<<4)|q
-.clrcheck::p
-.clrcheck::q
+.clear check p
+.clear check q
 
 /* ---------- stack (S) push/pull -- any combination, any order ---------- */
-.setsym::CC::0x01
-.setsym::A::0x02
-.setsym::B::0x04
-.setsym::DP::0x08
-.setsym::X::0x10
-.setsym::Y::0x20
-.setsym::U::0x40
-.setsym::PC::0x80
-.setsym::D::0x06
-.check::a::CC,A,B,D,DP,X,Y,U,PC
-.check::b::CC,A,B,D,DP,X,Y,U,PC
-.check::c::CC,A,B,D,DP,X,Y,U,PC
-.check::d::CC,A,B,D,DP,X,Y,U,PC
-.check::e::CC,A,B,D,DP,X,Y,U,PC
-.check::f::CC,A,B,D,DP,X,Y,U,PC
-.check::g::CC,A,B,D,DP,X,Y,U,PC
-.check::h::CC,A,B,D,DP,X,Y,U,PC
+.set CC = 0x01
+.set A = 0x02
+.set B = 0x04
+.set DP = 0x08
+.set X = 0x10
+.set Y = 0x20
+.set U = 0x40
+.set PC = 0x80
+.set D = 0x06
+.check a = CC,A,B,D,DP,X,Y,U,PC
+.check b = CC,A,B,D,DP,X,Y,U,PC
+.check c = CC,A,B,D,DP,X,Y,U,PC
+.check d = CC,A,B,D,DP,X,Y,U,PC
+.check e = CC,A,B,D,DP,X,Y,U,PC
+.check f = CC,A,B,D,DP,X,Y,U,PC
+.check g = CC,A,B,D,DP,X,Y,U,PC
+.check h = CC,A,B,D,DP,X,Y,U,PC
 PSHS a[[,b]][[,c]][[,d]][[,e]][[,f]][[,g]][[,h]] :: :: 0x34,a|b|c|d|e|f|g|h
 PULS a[[,b]][[,c]][[,d]][[,e]][[,f]][[,g]][[,h]] :: :: 0x35,a|b|c|d|e|f|g|h
-.clrcheck::a
-.clrcheck::b
-.clrcheck::c
-.clrcheck::d
-.clrcheck::e
-.clrcheck::f
-.clrcheck::g
-.clrcheck::h
+.clear check a
+.clear check b
+.clear check c
+.clear check d
+.clear check e
+.clear check f
+.clear check g
+.clear check h
 
 /* ---------- stack (U) push/pull -- any combination, any order ---------- */
-.setsym::CC::0x01
-.setsym::A::0x02
-.setsym::B::0x04
-.setsym::DP::0x08
-.setsym::X::0x10
-.setsym::Y::0x20
-.setsym::S::0x40
-.setsym::PC::0x80
-.setsym::D::0x06
-.check::a::CC,A,B,D,DP,X,Y,S,PC
-.check::b::CC,A,B,D,DP,X,Y,S,PC
-.check::c::CC,A,B,D,DP,X,Y,S,PC
-.check::d::CC,A,B,D,DP,X,Y,S,PC
-.check::e::CC,A,B,D,DP,X,Y,S,PC
-.check::f::CC,A,B,D,DP,X,Y,S,PC
-.check::g::CC,A,B,D,DP,X,Y,S,PC
-.check::h::CC,A,B,D,DP,X,Y,S,PC
+.set CC = 0x01
+.set A = 0x02
+.set B = 0x04
+.set DP = 0x08
+.set X = 0x10
+.set Y = 0x20
+.set S = 0x40
+.set PC = 0x80
+.set D = 0x06
+.check a = CC,A,B,D,DP,X,Y,S,PC
+.check b = CC,A,B,D,DP,X,Y,S,PC
+.check c = CC,A,B,D,DP,X,Y,S,PC
+.check d = CC,A,B,D,DP,X,Y,S,PC
+.check e = CC,A,B,D,DP,X,Y,S,PC
+.check f = CC,A,B,D,DP,X,Y,S,PC
+.check g = CC,A,B,D,DP,X,Y,S,PC
+.check h = CC,A,B,D,DP,X,Y,S,PC
 PSHU a[[,b]][[,c]][[,d]][[,e]][[,f]][[,g]][[,h]] :: :: 0x36,a|b|c|d|e|f|g|h
 PULU a[[,b]][[,c]][[,d]][[,e]][[,f]][[,g]][[,h]] :: :: 0x37,a|b|c|d|e|f|g|h
-.clrcheck::a
-.clrcheck::b
-.clrcheck::c
-.clrcheck::d
-.clrcheck::e
-.clrcheck::f
-.clrcheck::g
-.clrcheck::h
+.clear check a
+.clear check b
+.clear check c
+.clear check d
+.clear check e
+.clear check f
+.clear check g
+.clear check h
 
 /* ---------- condition-code / wait immediate ---------- */
 ORCC #!v :: v>0xff||v<-0x80;3 :: 0x1A,v
@@ -236,11 +236,11 @@ LBRA !e :: e>0xffff||e<0;2 :: 0x16,((e-$$-3)>>8)&0xff,(e-$$-3)&0xff
 LBSR !e :: e>0xffff||e<0;2 :: 0x17,((e-$$-3)>>8)&0xff,(e-$$-3)&0xff
 
 /* ---------- index register symbol for all indexed addressing below ---------- */
-.setsym::X::0
-.setsym::Y::1
-.setsym::U::2
-.setsym::S::3
-.check::r::X,Y,U,S
+.set X = 0
+.set Y = 1
+.set U = 2
+.set S = 3
+.check r = X,Y,U,S
 
 /* ---------- load effective address (indexed addressing only) ---------- */
 LEAX ,r :: :: 0x30,0x84|(r<<5)

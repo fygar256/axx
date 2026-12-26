@@ -210,7 +210,7 @@ variable ip-ok
     i d-cfiinit om-live? if
       i d-cfiinit om-key ini-one
       ip-ok @ 0= if
-        mb-reset s"  error - .elfcfi::init: cannot use '" mb+ i d-cfiinit om-key mb+ s" '." mb+ mb-get diag-e
+        mb-reset s"  error - .elfcfi init: cannot use '" mb+ i d-cfiinit om-key mb+ s" '." mb+ mb-get diag-e
         false unloop exit
       then
       1 ini-n +!

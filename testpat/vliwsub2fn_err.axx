@@ -1,13 +1,13 @@
-/* vliwsub2fn_err.axx -- nest=2 の関数が無いときの診断は宣言の名前 .vliw::nest=2 を言う（Faxx だけが nest= と
-/* 書いていた）。vliwsub2.axx の 2 段目に無い関数 nofn を付けたもの。vliwsub2.s で組む。
-.bits::8
-.vliw::bits=128 insn=32 mode=var
-.vliw::nest=1 bits=32 insn=14 template=0xf0000000 slots=0x0fffc000,0x00003fff
-.vliw::nest=2 bits=14 insn=6 template=0x3000 slots=0x0fc0,0x003f func=nofn
-.epic::{0,1},{0,1}::0x5::order=sort
-.epic::{2,3},{2,3}::0x2::order=sort
+// vliwsub2fn_err.axx -- nest=2 の関数が無いときの診断は宣言の名前 .vliw nest=2 を言う（Faxx だけが nest= と
+// 書いていた）。vliwsub2.axx の 2 段目に無い関数 nofn を付けたもの。vliwsub2.s で組む。
+.bits 8
+.vliw bits=128 insn=32 mode=var
+.vliw nest=1 bits=32 insn=14 template=0xf0000000 slots=0x0fffc000,0x00003fff
+.vliw nest=2 bits=14 insn=6 template=0x3000 slots=0x0fc0,0x003f func=nofn
+.epic {0,1},{0,1} order=sort => 0x5
+.epic {2,3},{2,3} order=sort => 0x2
 P !a :: :: a&0xff,(a>>8)&0x3f :: 1
-Q !a :: :: (a&15)|(!!@<<4) :: 2
-R !a :: :: (a&15)|(!!@<<4) :: 3
-S !f :: :: (f&15)|(!!@<<4) :: 2
+Q !a :: :: (a&15)|($order<<4) :: 2
+R !a :: :: (a&15)|($order<<4) :: 3
+S !f :: :: (f&15)|($order<<4) :: 2
 W !a :: :: a,a>>8,a>>16,a>>24

@@ -70,7 +70,7 @@ A consequence of the tokenizer-less design is that even "which characters make u
 
 ### 3.4 Order-independent matching via a specificity score
 
-In a pattern file, directives (`.setsym` and so on) are order-dependent, but patterns themselves are not. axx does not stop at the first matching pattern; it assigns a specificity tuple `(n_expr, -n_lit, n_sym)` to every pattern that matches and selects the smallest. That is, the pattern with the fewest expression captures wins; ties go to the one with the most literal characters matched, then to the one with the fewest symbol captures.
+In a pattern file, directives (`.set` and so on) are order-dependent, but patterns themselves are not. axx does not stop at the first matching pattern; it assigns a specificity tuple `(n_expr, -n_lit, n_sym)` to every pattern that matches and selects the smallest. That is, the pattern with the fewest expression captures wins; ties go to the one with the most literal characters matched, then to the one with the fewest symbol captures.
 
 ```
 MOV A,!d :: 0xAA,d
@@ -79,11 +79,11 @@ MOV A,B  :: 0xBB
 
 Swapping these two lines does not change the result. Pattern authors are freed from the implicit burden of table-driven assemblers: "write the more specific pattern first". This matters most in large pattern files such as x86_64, where special cases sit far from the general rules they override.
 
-The current version can extend this property to the directives as well. With the one line `.unordered` in a pattern file, every directive holds for the whole file, and neither where a directive is written nor how the directives are arranged among themselves means anything. Two different definitions of the same thing, and directives such as `.clrcheck` that only mean "from here on", are errors. References between `.setsym` definitions are resolved in dependency order. `.map` keeps a table of names and values per variable, so a name like the Z80 `C`, which is 1 as a register and 3 as a condition (carry), can be written both ways in one file without redefining it with `.setsym`. A file without `.unordered` is still read from top to bottom.
+The current version can extend this property to the directives as well. With the one line `.unordered` in a pattern file, every directive holds for the whole file, and neither where a directive is written nor how the directives are arranged among themselves means anything. Two different definitions of the same thing, and directives such as `.clear check` that only mean "from here on", are errors. References between `.set` definitions are resolved in dependency order. `.map` keeps a table of names and values per variable, so a name like the Z80 `C`, which is 1 as a register and 3 as a condition (carry), can be written both ways in one file without redefining it with `.set`. A file without `.unordered` is still read from top to bottom.
 
 ### 3.5 The symbol system — numbers, strings, arrays and sets
 
-`.setsym::name::value` is a single directive that defines different kinds of symbol depending on how the value field looks.
+`.set name = value` is a single directive that defines different kinds of symbol depending on how the value field looks.
 
 | Value field | Defines |
 |---|---|
@@ -101,22 +101,22 @@ Sets can be combined by intersection, union, symmetric difference and difference
 
 On top of the symbol system sit mechanisms for constraining and capturing operand positions.
 
-`.check::x::r1,r2,r3` restricts which symbols may appear at the position of variable x. This is equivalent to type checking of register classes, and it makes it possible to write groups of registers with the same role but different widths — `AL`/`BL` and `AX`/`BX` — as separate patterns without ambiguity.
+`.check x = r1,r2,r3` restricts which symbols may appear at the position of variable x. This is equivalent to type checking of register classes, and it makes it possible to write groups of registers with the same role but different widths — `AL`/`BL` and `AX`/`BX` — as separate patterns without ambiguity.
 
 ```
-.check::s::AL,BL
-.check::t::AX,BX
+.check s = AL,BL
+.check t = AX,BX
 MOV s,!a  :: 0xb0|s,a
 MOV t,!a  :: 0xb8|t,a,a>>8
 ```
 
-`.map::x::R0,R1,R2,R3::1<<x` combines giving values to a list of names and the `.check` for that position into one line. `.enum` captures register *lists* (including `-` ranges) such as those of the 68000 `MOVEM` and folds their composition into a single value. `.sub` gathers the alternatives that may appear at a position into a named *table of patterns*, referred to by `!S{{name}}variable`. Whereas `.check` restricts a symbol, a subtable lets a pattern stand at that position. `.as::s::r` copies the `.check`, `.map`, `.enum` and `.reloc` that the variable r has at that point to the variable s, so an instruction with several operands of the same register class needs its constraint written only once.
+`.map x = R0,R1,R2,R3 => 1<<x` combines giving values to a list of names and the `.check` for that position into one line. `.enum` captures register *lists* (including `-` ranges) such as those of the 68000 `MOVEM` and folds their composition into a single value. `.sub` gathers the alternatives that may appear at a position into a named *table of patterns*, referred to by `!S[name]variable`. Whereas `.check` restricts a symbol, a subtable lets a pattern stand at that position. `.as s = r` copies the `.check`, `.map`, `.enum` and `.reloc` that the variable r has at that point to the variable s, so an instruction with several operands of the same register class needs its constraint written only once.
 
-The symbol capturer `!Yset[variable]`, added in the current version, reads one item name of a set at that position and binds its *index* to the variable.
+The symbol capturer `!Y[set]variable`, added in the current version, reads one item name of a set at that position and binds its *index* to the variable.
 
 ```
-.setsym::x::AX,BX,CX
-ENC !Yx[z] :: 0x40|z
+.set x = AX,BX,CX
+ENC !Y[x]z :: 0x40|z
 ```
 
 Whereas `.check` merely restricts a position, `!Y` restricts it and also passes on "which one it was". Because the lookup runs from name to index and from index to name, two sets with the same ordering let one spelling be mapped onto the other. This plays a central role in the source-to-source translation of Section 6.
@@ -131,7 +131,7 @@ The pattern notation of axx itself is Turing incomplete. binary_list has only fi
 
 This is a design choice, not a lack of capability. Making the notation Turing complete would turn the whole DSL into a "program" and lose the guarantee that pattern matching terminates. Processor architectures can be made arbitrarily complex if one so chooses; a Turing-complete notation could follow any architecture, but at the cost of the pattern file becoming code rather than declarative data. axx chose to remain declarative data with guaranteed termination.
 
-The current version does not, however, make this choice an inescapable constraint. Only when an element of binary_list is written as `.call name(args, …)` does control pass to a function in the mini language defined by `.func` … `.endfunc`. The mini language is a Turing-complete procedural language with assignment, `.if`/`.elif`/`.else`/`.endif`, `.while`, `.for` (over a numeric range or an array's elements), recursion, variable-length arrays and strings; values passed to `.emit` become the words at that position. When it detects an out-of-range value or the like, it can report an error code with `.raise`, and `.echo` provides debugging output that does not affect the result. Labels, the location counter and `.setsym` symbols can be read through the assembler's own expression evaluator.
+The current version does not, however, make this choice an inescapable constraint. Only when an element of binary_list is written as `.call name(args, …)` does control pass to a function in the mini language defined by `.func` … `.endfunc`. The mini language is a Turing-complete procedural language with assignment, `.if`/`.elif`/`.else`/`.endif`, `.while`, `.for` (over a numeric range or an array's elements), recursion, variable-length arrays and strings; values passed to `.emit` become the words at that position. When it detects an out-of-range value or the like, it can report an error code with `.raise`, and `.echo` provides debugging output that does not affect the result. Labels, the location counter and `.set` symbols can be read through the assembler's own expression evaluator.
 
 ```
 BR !t :: .call rel8(t)
@@ -150,7 +150,7 @@ As a real example, the AArch64 logical immediate requires a search that decompos
 
 What matters is that this computational power is not mixed into the pattern notation. Computation appears only as a separate language called by name, when the author explicitly writes `.call`. Matching terminates as before, and instructions that can be written declaratively remain declarative single lines. Whether to step into unbounded computation is a per-line choice, not a property of the pattern file as a whole.
 
-In the current version the mini language has gained one more entry point besides binary_list. When writing ELF, write-back into fields in REL format (`encode=`) and the construction of `r_info` (`.elf::rinfo=`) can be delegated to functions written in the pattern file (Section 7). Here too, computation appears only as functions declared by name, and the ELF-writing code itself stays ignorant of the machine. This shows that the principle of isolating computational power is applied consistently even outside encoding.
+In the current version the mini language has gained one more entry point besides binary_list. When writing ELF, write-back into fields in REL format (`encode=`) and the construction of `r_info` (`.elf rinfo=`) can be delegated to functions written in the pattern file (Section 7). Here too, computation appears only as functions declared by name, and the ELF-writing code itself stays ignorant of the machine. This shows that the principle of isolating computational power is applied consistently even outside encoding.
 
 ISAs outside the scope still exist, but the reason lies in the reduction thesis itself, not in computational power. The following three lie outside the model of "one-to-one correspondence between instructions and machine code", so no amount of added computational power reaches them.
 
@@ -172,7 +172,7 @@ The current version of axx consists of three layers of different character.
 
 The important point is that both layers with computational power are added **as layers separate from the pattern layer**, so the declarativeness of the pattern layer itself is preserved. The macro layer sits before reading and the mini language at encoding time, and each is activated only when an explicit notation is written (a statement beginning with `!`, a `.call`, or a function named in a declaration). Both are implemented to the same specification in `axx.py` and `caxx.c`.
 
-The practical effect of the macro layer is substantial. The x86_64 pattern set through AVX-512 is 28,659 lines when written flat, but `x86_64m.axx`, written with macros, is 6,531 lines — about a quarter — and expands at load time into a byte-for-byte identical pattern set. AArch64 (2,112 lines → 9,431), Power ISA (454 → 4,776) and the whole of RISC-V (281 → 3,585) are likewise written with the macro layer.
+The practical effect of the macro layer is substantial. The x86_64 pattern set through AVX-512 is 23,389 lines when written flat, but `x86_64m.axx`, written with macros, is 5,357 lines — about a quarter — and expands at load time into a byte-for-byte identical pattern set. AArch64 (1,789 lines → 8,497), Power ISA (256 → 2,747) and the whole of RISC-V (100 → 3,102) are likewise written with the macro layer.
 
 ### 5.1 Syntax
 
@@ -233,7 +233,7 @@ This one line rewrites `MOV R1,0x10` into `LD R1,0x10`. The same text is also em
 
 `.textmode` sets up translator use with a single directive. It turns on `.passthru`, which passes through lines that match no pattern, and `.eol`, which makes one source line into one output line; in addition, it does not treat undefined labels in expressions captured by `!L` as errors, and it carries the source's `;` comments and leading indentation over to the rewritten text. Only the lines to be rewritten need patterns; the rest flows through verbatim.
 
-The bundled `8080toz80.axx` translates Intel 8080 source into Zilog Z80 notation, and `intel2att.axx` translates x86-64 Intel syntax into AT&T syntax. The latter combines spelling maps built from sets and `!Y` with pattern generation in the macro layer; its 60 lines expand into 3,437 patterns. The translated output passes through GNU as. `a64tox64_axx.axx` translates AArch64 assembly into the notation of axx's own `x86_64.axx`, handling the register mapping, the calling-convention glue and the remapping of system calls together with a small runtime. A Brainfuck interpreter written for AArch64 is translated and turned into an x86_64 executable with axx alone, and it runs `mandelbrot.bf` correctly.
+The bundled `8080toz80.axx` translates Intel 8080 source into Zilog Z80 notation, and `intel2att.axx` translates x86-64 Intel syntax into AT&T syntax. The latter combines spelling maps built from sets and `!Y` with pattern generation in the macro layer; its 45 lines expand into 3,422 patterns. The translated output passes through GNU as. `a64tox64_axx.axx` translates AArch64 assembly into the notation of axx's own `x86_64.axx`, handling the register mapping, the calling-convention glue and the remapping of system calls together with a small runtime. A Brainfuck interpreter written for AArch64 is translated and turned into an x86_64 executable with axx alone, and it runs `mandelbrot.bf` correctly.
 
 ### 6.3 Significance
 
@@ -248,15 +248,15 @@ At the time of the previous edition, ELF64 relocatable object output via `-o` wo
 - **Machine-dependent knowledge** — relocation types, ELF class, RELA/REL, ELF header fields, section header attributes, the shape of fields within instruction words, paired and accompanying relocations, the layout of `r_info`, the unit of addends, section groups, and CIE fields for CFI. These are declared in the **pattern file**.
 - **Program-dependent knowledge** — symbol type, size, binding, visibility, common symbols, and per-function CFI (`.cfi_*`). These are declared in the **source file**.
 
-The code that writes ELF contains no processing that branches on the machine number. axx has built-in tables for eleven machines — i386, M68K, PowerPC, PowerPC64, s390x, ARM, SuperH, SPARCV9, x86-64, AArch64 and RISC-V — but these are merely declarations written in advance, and with `.elf::builtin=0` an ELF can be built from declarations alone without using the tables. `--elfdesc` writes out the effective description, combining built-in tables and declarations, in the form of pattern-file declarations. The implementation itself thus provides a way to confirm that tables and declarations have the same expressive power.
+The code that writes ELF contains no processing that branches on the machine number. axx has built-in tables for eleven machines — i386, M68K, PowerPC, PowerPC64, s390x, ARM, SuperH, SPARCV9, x86-64, AArch64 and RISC-V — but these are merely declarations written in advance, and with `.elf builtin=0` an ELF can be built from declarations alone without using the tables. `--elfdesc` writes out the effective description, combining built-in tables and declarations, in the form of pattern-file declarations. The implementation itself thus provides a way to confirm that tables and declarations have the same expressive power.
 
 ### 7.2 The vocabulary of declarations
 
 Five declarations write a description: `.elf` for the settings of the machine, `.elftype` for a relocation type with all its attributes on one line, and `.elfsection`, `.elfgroup` and `.elfcfi` for the rest.
 
 ```
-.elf::machine=21 name=PowerPC64 class=64 pcguess=1 data=,addr16,addr32,addr64
-.elftype::rel24::10::4::pc mask=0x03fffffc shift=2 resolve
+.elf machine=21 name=PowerPC64 class=64 pcguess=1 data=,addr16,addr32,addr64
+.elftype rel24 = 10 width=4 pc mask=0x03fffffc shift=2 resolve
 ```
 
 The vocabulary is small and corresponds to the individual elements of ELF.
@@ -293,15 +293,15 @@ The output is limited to relocatable objects (`ET_REL`). Generating executables 
 
 Evidence that the minimal core has been correctly carved out is that later extensions sit on it without changing the core. In addition to Sections 6 and 7, axx demonstrates this with the following.
 
-**VLIW/EPIC support.** Declaring the bundle bit count, instruction bit count, template bit count and NOP code, as in `.vliw::bits=128 insn=41 template=5 nop=00`, and adding only a few symbols — `!!` (instruction concatenation), `!!!` (number of concatenated instructions) and `!!!!` (stop bit) — handles VLIW processors including Itanium-style EPIC. EPIC patterns take an index code as a fourth field, and the template is determined by the combination of indices. The template is placed at the right end, or at the left end with `side=left`. The part excluded from the reduction thesis in Section 2 ("except EPIC/VLIW") is recovered by extension.
+**VLIW/EPIC support.** Declaring the bundle bit count, instruction bit count, template bit count and NOP code, as in `.vliw bits=128 insn=41 template=5 nop=00`, and adding only a few symbols — `!!` (instruction concatenation), `$count` (number of concatenated instructions) and `$stop` (stop bit) — handles VLIW processors including Itanium-style EPIC. EPIC patterns take an index code as a fourth field, and the template is determined by the combination of indices. The template is placed at the right end, or at the left end with `side=left`. The part excluded from the reduction thesis in Section 2 ("except EPIC/VLIW") is recovered by extension.
 
-**Non-8-bit word widths.** A declaration such as `.bits::12` handles bit-slice processors and processors whose machine words are not byte-sized (4, 11, 12 bits and so on, from 1 to 64 bits), endianness included. When `.bits` is set, addresses are in words, and in ELF output `unit=word` makes addends and symbol values word-based as well.
+**Non-8-bit word widths.** A declaration such as `.bits 12` handles bit-slice processors and processors whose machine words are not byte-sized (4, 11, 12 bits and so on, from 1 to 64 bits), endianness included. When `.bits` is set, addresses are in words, and in ELF output `unit=word` makes addends and symbol values word-based as well.
 
 **Floating-point immediates.** `!F` (32-bit), `!D` (64-bit) and `!Q` (128-bit) evaluate a floating-point expression to an integer bit pattern. An instruction such as AArch64's `fmov s0,#3.0` can be written as the one-line pattern `FMOV fsd,#!Dv`.
 
 **Optional parts.** A part of the instruction enclosed in `[[ ]]` is optional; when omitted, the variable's initial value 0 is used. This is how Z80 `inc (ix)` and `inc (ix+d)` can be written in one line.
 
-**Describing diagnostics.** `.error::n::"text"` gives text to an error code, and `.echo` written on a body line provides debug output for pattern files. Diagnostics, too, are declared on the pattern-file side.
+**Describing diagnostics.** `.error n = "text"` gives text to an error code, and `.echo` written on a body line provides debug output for pattern files. Diagnostics, too, are declared on the pattern-file side.
 
 **Original operators.** Operators specialized for binary generation are integrated into the expression language: the prefix operator `@`, which returns the position of the most significant set bit (the Hebimarumatta operator); the binary operator `'`, which sign-extends from an arbitrary bit position (the SEX operator); symbol-value reference `#`; and `*(x,y)`, which takes the y-th byte from the bottom. Integers in expressions and in the mini language wrap around at 256 bits. These make it possible to fit the encoding of addressing modes into a one-line expression (for example, computing the bit position of the scale value in x86_64 LEAQ: `((@h)-1)<<6|t<<3|s`).
 

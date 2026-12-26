@@ -1,102 +1,102 @@
-/* =====================================================================
-/*  6800.axx -- Motorola MC6800 full pattern file for axx
-/*
-/*  Covers the complete official MC6800 instruction set: all 51
-/*  inherent (1-byte) opcodes, the 15 short (8-bit) relative branches
-/*  plus BSR, the accumulator-A and accumulator-B groups (immediate /
-/*  direct / indexed / extended), the memory read-modify-write group
-/*  (NEG/COM/LSR/ROR/ASR/ASL(LSL)/ROL/DEC/INC/TST/CLR/JMP -- indexed
-/*  and extended only, the MC6800 has no direct-page form of these),
-/*  JSR (indexed/extended only), and the 16-bit CPX/LDS/STS/LDX/STX
-/*  group. 197 opcodes in total. Undocumented/illegal opcodes (e.g.
-/*  the HCF-behaving 0x9D/0xDD, or the partial-STA 0x87/0x8F/0xC7/0xCF)
-/*  are intentionally not included, matching the existing 6502.axx /
-/*  6809.axx house convention.
-/*
-/*  Mnemonics use the widely-used single-token form (LDAA, LDAB, STAA,
-/*  STAB, ...) found in most modern MC6800 cross-assemblers, not the
-/*  older two-token "LDA A" form used by Motorola's original resident
-/*  assembler.
-/*
-/*  ============================= SYNTAX =============================
-/*
-/*  Immediate / direct / extended / indexed (accumulator-A shown, B is
-/*  identical in form):
-/*
-/*     LDAA #$41          immediate (8-bit, -$80..$FF; CPX/LDS/LDX take
-/*                        a 16-bit immediate instead, -$8000..$FFFF,
-/*                        e.g. LDX #$1234 or LDX #-1)
-/*     LDAA $10           direct    (auto: chosen when value <= $FF)
-/*     LDAA $1000         extended  (auto: chosen otherwise)
-/*     LDAA <$10          force direct    (error if operand > $FF)
-/*     LDAA >$10          force extended  (always a 2-byte address)
-/*     LDAA 5,X           indexed -- unsigned 8-bit offset from X only;
-/*                        the MC6800 has a single index register and no
-/*                        indirect/auto-inc/auto-dec indexed forms (all
-/*                        of those are 6809 additions)
-/*     LDAA ,X            indexed with an offset of 0
-/*
-/*  axx does not optimise instruction length by itself, so the direct /
-/*  extended choice above is made inside the pattern by a ternary on the
-/*  operand value. A forward label is unknown on the first relaxation
-/*  pass, so its instruction may change length between passes; axx
-/*  re-runs pass 1 until the addresses stop moving, and refuses to write
-/*  output if they never settle.
-/*
-/*  Memory read-modify-write groups have NO direct-page form on real
-/*  MC6800 hardware -- only indexed and extended exist (plus separate
-/*  inherent opcodes for the accumulator forms, e.g. NEGA/NEGB):
-/*
-/*     NEG 5,X            indexed
-/*     NEG $1000          extended (always 3 bytes; there is no
-/*                        direct/extended auto-choice to make here)
-/*     NEG >$1000         extended, forced explicitly (same encoding;
-/*                        accepted for symmetry with the accumulator
-/*                        groups below)
-/*     NEG <$10           always an error (error code 1) -- there is
-/*                        no direct-page form to force here; this is
-/*                        defined on purpose so the typo is caught
-/*                        instead of silently mis-assembling (axx's
-/*                        expression grammar also treats a leading
-/*                        unmatched `<`/`>` as the comparison operator,
-/*                        so an undefined `<`/`>` prefix elsewhere would
-/*                        otherwise silently parse as `0 < value` and
-/*                        emit a 0 operand rather than raising an error)
-/*     NEGA / NEGB         accumulator forms (inherent, 1 byte)
-/*
-/*  Relative branches (including BSR) are 2 bytes; the displacement is
-/*  measured from the address of the byte after the instruction ($$+2):
-/*
-/*     BEQ label
-/*     BSR sub
-/*
-/*  Aliases provided for convenience, matching common assembler usage:
-/*     LSL / LSLA / LSLB    same opcodes as ASL / ASLA / ASLB
-/*     BHS                  same opcode as BCC (branch if C=0)
-/*     BLO                  same opcode as BCS (branch if C=1)
-/*
-/*  Data definition (numbers use axx expression syntax, 0x10 / 16 /
-/*  0b10000, not $10):
-/*     FCB v[,w[,x[,y[,z[,i[,j[,k]]]]]]]   up to 8 values, 1 byte each
-/*     FDB v[,w[,x[,y]]]                   up to 4 values, 2 bytes each
-/*                                         (big-endian, Motorola order)
-/*     RMB !n                              reserve n bytes, filled with
-/*                                         0x00 in the binary output.
-/*                                         For a true no-output
-/*                                         reservation (e.g. inside a
-/*                                         .bss section) use axx's
-/*                                         built-in `.resb n` instead.
-/*  There is no FCC directive here (axx has no generic delimited-
-/*  string operand capture outside its built-in directives); use the
-/*  built-in `.ascii "text"` / `.asciz "text"` directives for strings.
-/*
-/*  Error codes raised by this file
-/*     1  Invalid syntax        (only from NEG/COM/.../JMP/JSR `<value`,
-/*        which has no addressing mode to mean -- see above)
-/*     2  Address out of range  (indexed offset > 8 bits, forced direct
-/*        operand > $FF, or forced/computed extended address > $FFFF)
-/*     3  Value out of range    (immediate operand or FCB value outside
-/*        -$80..$FF, or 16-bit immediate outside -$8000..$FFFF)
+// =====================================================================
+//  6800.axx -- Motorola MC6800 full pattern file for axx
+//
+//  Covers the complete official MC6800 instruction set: all 51
+//  inherent (1-byte) opcodes, the 15 short (8-bit) relative branches
+//  plus BSR, the accumulator-A and accumulator-B groups (immediate /
+//  direct / indexed / extended), the memory read-modify-write group
+//  (NEG/COM/LSR/ROR/ASR/ASL(LSL)/ROL/DEC/INC/TST/CLR/JMP -- indexed
+//  and extended only, the MC6800 has no direct-page form of these),
+//  JSR (indexed/extended only), and the 16-bit CPX/LDS/STS/LDX/STX
+//  group. 197 opcodes in total. Undocumented/illegal opcodes (e.g.
+//  the HCF-behaving 0x9D/0xDD, or the partial-STA 0x87/0x8F/0xC7/0xCF)
+//  are intentionally not included, matching the existing 6502.axx /
+//  6809.axx house convention.
+//
+//  Mnemonics use the widely-used single-token form (LDAA, LDAB, STAA,
+//  STAB, ...) found in most modern MC6800 cross-assemblers, not the
+//  older two-token "LDA A" form used by Motorola's original resident
+//  assembler.
+//
+//  ============================= SYNTAX =============================
+//
+//  Immediate / direct / extended / indexed (accumulator-A shown, B is
+//  identical in form):
+//
+//     LDAA #$41          immediate (8-bit, -$80..$FF; CPX/LDS/LDX take
+//                        a 16-bit immediate instead, -$8000..$FFFF,
+//                        e.g. LDX #$1234 or LDX #-1)
+//     LDAA $10           direct    (auto: chosen when value <= $FF)
+//     LDAA $1000         extended  (auto: chosen otherwise)
+//     LDAA <$10          force direct    (error if operand > $FF)
+//     LDAA >$10          force extended  (always a 2-byte address)
+//     LDAA 5,X           indexed -- unsigned 8-bit offset from X only;
+//                        the MC6800 has a single index register and no
+//                        indirect/auto-inc/auto-dec indexed forms (all
+//                        of those are 6809 additions)
+//     LDAA ,X            indexed with an offset of 0
+//
+//  axx does not optimise instruction length by itself, so the direct /
+//  extended choice above is made inside the pattern by a ternary on the
+//  operand value. A forward label is unknown on the first relaxation
+//  pass, so its instruction may change length between passes; axx
+//  re-runs pass 1 until the addresses stop moving, and refuses to write
+//  output if they never settle.
+//
+//  Memory read-modify-write groups have NO direct-page form on real
+//  MC6800 hardware -- only indexed and extended exist (plus separate
+//  inherent opcodes for the accumulator forms, e.g. NEGA/NEGB):
+//
+//     NEG 5,X            indexed
+//     NEG $1000          extended (always 3 bytes; there is no
+//                        direct/extended auto-choice to make here)
+//     NEG >$1000         extended, forced explicitly (same encoding;
+//                        accepted for symmetry with the accumulator
+//                        groups below)
+//     NEG <$10           always an error (error code 1) -- there is
+//                        no direct-page form to force here; this is
+//                        defined on purpose so the typo is caught
+//                        instead of silently mis-assembling (axx's
+//                        expression grammar also treats a leading
+//                        unmatched `<`/`>` as the comparison operator,
+//                        so an undefined `<`/`>` prefix elsewhere would
+//                        otherwise silently parse as `0 < value` and
+//                        emit a 0 operand rather than raising an error)
+//     NEGA / NEGB         accumulator forms (inherent, 1 byte)
+//
+//  Relative branches (including BSR) are 2 bytes; the displacement is
+//  measured from the address of the byte after the instruction ($$+2):
+//
+//     BEQ label
+//     BSR sub
+//
+//  Aliases provided for convenience, matching common assembler usage:
+//     LSL / LSLA / LSLB    same opcodes as ASL / ASLA / ASLB
+//     BHS                  same opcode as BCC (branch if C=0)
+//     BLO                  same opcode as BCS (branch if C=1)
+//
+//  Data definition (numbers use axx expression syntax, 0x10 / 16 /
+//  0b10000, not $10):
+//     FCB v[,w[,x[,y[,z[,i[,j[,k]]]]]]]   up to 8 values, 1 byte each
+//     FDB v[,w[,x[,y]]]                   up to 4 values, 2 bytes each
+//                                         (big-endian, Motorola order)
+//     RMB !n                              reserve n bytes, filled with
+//                                         0x00 in the binary output.
+//                                         For a true no-output
+//                                         reservation (e.g. inside a
+//                                         .bss section) use axx's
+//                                         built-in `.resb n` instead.
+//  There is no FCC directive here (axx has no generic delimited-
+//  string operand capture outside its built-in directives); use the
+//  built-in `.ascii "text"` / `.asciz "text"` directives for strings.
+//
+//  Error codes raised by this file
+//     1  Invalid syntax        (only from NEG/COM/.../JMP/JSR `<value`,
+//        which has no addressing mode to mean -- see above)
+//     2  Address out of range  (indexed offset > 8 bits, forced direct
+//        operand > $FF, or forced/computed extended address > $FFFF)
+//     3  Value out of range    (immediate operand or FCB value outside
+//        -$80..$FF, or 16-bit immediate outside -$8000..$FFFF)
 /* ===================================================================== */
 
 /* ---------- inherent (no operand) ---------- */
@@ -157,7 +157,7 @@ TSTB :: 0x5D
 CLRB :: 0x5F
 
 /* ---------- short (8-bit) relative branches, including BSR ---------- */
-/* $$ is the location counter at the start of this instruction; the
+// $$ is the location counter at the start of this instruction; the
 /* displacement is measured from the byte after the operand ($$+2). */
 BRA !e :: (e-$$-2)>127||(e-$$-2)<-128;2 :: 0x20,(e-$$-2)&0xff
 BHI !e :: (e-$$-2)>127||(e-$$-2)<-128;2 :: 0x22,(e-$$-2)&0xff

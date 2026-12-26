@@ -1,24 +1,24 @@
-/* vliwwidth.axx -- 幅の違うスロット（4.2 節）。32 ビットの束の 31-28 がテンプレート、スロット 0 は 12 ビット
-/* （27-16）、スロット 1・2 は 8 ビット（15-8・7-0）。A は 2 バイトの 12 ビットの命令、B は 1 バイトの 8 ビットの
-/* 命令。命令はスロットの境目に合わせて置き、空きは NOP のバイト（0xabc の下位）をスロットの幅で埋める。
-/* F は型の欄 f8 のリロケーション（-o。位置は束の番地＋スロットの番号）。vliwwidth.s・vliwwidth_err.s で組む。
-.bits::big
-.elf::machine=164 name=HEXAGON
-.elf::class=32
-.elf::rela=1
-.elftype::abs32::6::4
-.elftype::f8::8::1
-.elftype::f8::mask=0xff
-.elf::data4=abs32
-.vliw::bits=32 insn=12 nop=0xabc
-.vliw::template=0xf0000000 slots=0x0fff0000,0x0000ff00,0x000000ff
-.epic::1,2,2::0x1
-.epic::1,2::0x2
-.epic::2,1,2::0x3::order=1,0,2
-.epic::1::0x4
-.epic::2,1::0x5
-.epic::2::0x6
-.reloc::f::f8
+// vliwwidth.axx -- 幅の違うスロット（4.2 節）。32 ビットの束の 31-28 がテンプレート、スロット 0 は 12 ビット
+// （27-16）、スロット 1・2 は 8 ビット（15-8・7-0）。A は 2 バイトの 12 ビットの命令、B は 1 バイトの 8 ビットの
+// 命令。命令はスロットの境目に合わせて置き、空きは NOP のバイト（0xabc の下位）をスロットの幅で埋める。
+// F は型の欄 f8 のリロケーション（-o。位置は束の番地＋スロットの番号）。vliwwidth.s・vliwwidth_err.s で組む。
+.bits big
+.elf machine=164 name=HEXAGON
+.elf class=32
+.elf rela=1
+.elftype abs32 = 6 width=4
+.elftype f8 = 8 width=1
+.elftype f8 mask=0xff
+.elf data4=abs32
+.vliw bits=32 insn=12 nop=0xabc
+.vliw template=0xf0000000 slots=0x0fff0000,0x0000ff00,0x000000ff
+.epic 1,2,2 => 0x1
+.epic 1,2 => 0x2
+.epic 2,1,2 order=1,0,2 => 0x3
+.epic 1 => 0x4
+.epic 2,1 => 0x5
+.epic 2 => 0x6
+.reloc f = f8
 A !a :: :: (a>>8)&15,a&0xff :: 1
 B !a :: :: a&0xff :: 2
 F !f :: :: f&0xff :: 2

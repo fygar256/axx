@@ -1,7 +1,7 @@
-/* vliwwordp.axx -- 8 ビットでないワード（.bits::16）の pack の束（4.6 節）。64 ビット（4 ワード）のフェッチ
-/* パケットに 16 ビットの命令を詰め、境目をまたぐ束の前を NOP の命令（!!# と !!! を混ぜる）で埋める。
-/* vliwwordp.s で組む。
-.bits::16
-.vliw::bits=64 insn=16 mode=pack nop="nop"
-NOP :: :: 0x7700|(!!#<<4)|!!!
+// vliwwordp.axx -- 8 ビットでないワード（.bits 16）の pack の束（4.6 節）。64 ビット（4 ワード）のフェッチ
+// パケットに 16 ビットの命令を詰め、境目をまたぐ束の前を NOP の命令（$slot と $count を混ぜる）で埋める。
+// vliwwordp.s で組む。
+.bits 16
+.vliw bits=64 insn=16 mode=pack nop="nop"
+NOP :: :: 0x7700|($slot<<4)|$count
 A !a :: :: a

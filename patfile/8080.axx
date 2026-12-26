@@ -1,62 +1,62 @@
-/* =====================================================================
-/*  8080.axx -- Intel 8080 pattern file (complete official instruction set)
-/*
-/*  Covers all 78 documented 8080 instruction types / 244 opcodes: data
-/*  transfer (MOV/MVI/LXI/LDA/STA/LHLD/SHLD/LDAX/STAX/XCHG), arithmetic
-/*  (ADD/ADI/ADC/ACI/SUB/SUI/SBB/SBI/INR/DCR/INX/DCX/DAD/DAA), logical
-/*  (ANA/ANI/ORA/ORI/XRA/XRI/CMP/CPI/RLC/RRC/RAL/RAR/CMA/CMC/STC), branch
-/*  (JMP/Jccc/CALL/Cccc/RET/Rccc/RST/PCHL), and stack/IO/control
-/*  (PUSH/POP/XTHL/SPHL/IN/OUT/EI/DI/HLT/NOP). Opcodes cross-checked
-/*  against techheap/dunfield 8080 references and the Intel 8080
-/*  Assembly Language Programming Manual. Undocumented opcodes are
-/*  intentionally not included, matching the 6502.axx/6809.axx house
-/*  convention.
-/*
-/*  ============================= SYNTAX =============================
-/*
-/*  8-bit registers are B,C,D,E,H,L,A. `M` means "memory referenced
-/*  through the H:L pair", e.g. MOV A,M / MOV M,A / INR M / MVI M,5.
-/*
-/*  Register pairs use the FIRST letter of the pair only, per standard
-/*  8080 syntax -- B means BC, D means DE, H means HL:
-/*
-/*     LXI  B,0x1234   INX  D    DAD  H    DCX  SP
-/*     PUSH H          POP  D    PUSH PSW  POP  PSW   (PSW = flags:A)
-/*
-/*  LDAX/STAX only accept B or D (indirect load/store through BC or DE
-/*  -- the 8080 has no indirect addressing through HL or SP for these).
-/*
-/*  Conditions are fused directly into the mnemonic with no separate
-/*  operand token, so each of the 8 conditions is its own instruction
-/*  (this is the opposite convention from Z80, which writes "JP cc,a"):
-/*
-/*     JMP/JNZ/JZ/JNC/JC/JPO/JPE/JP/JM   addr
-/*     CALL/CNZ/CZ/CNC/CC/CPO/CPE/CP/CM  addr
-/*     RET/RNZ/RZ/RNC/RC/RPO/RPE/RP/RM
-/*
-/*  All jump/call targets and LDA/STA/LHLD/SHLD addresses are 16-bit,
-/*  encoded little-endian (low byte first). Immediate operands to
-/*  MVI/ADI/ACI/SUI/SBI/ANI/XRI/ORI/CPI, RST, and IN/OUT ports are
-/*  range-checked (values are still accepted as either 0..0xff or, for
-/*  the byte-wide ones, as a negative two's-complement equivalent,
-/*  since only the upper bound is enforced -- matching the 6502.axx/
-/*  x86_64.axx idiom for plain immediates).
-/*
+// =====================================================================
+//  8080.axx -- Intel 8080 pattern file (complete official instruction set)
+//
+//  Covers all 78 documented 8080 instruction types / 244 opcodes: data
+//  transfer (MOV/MVI/LXI/LDA/STA/LHLD/SHLD/LDAX/STAX/XCHG), arithmetic
+//  (ADD/ADI/ADC/ACI/SUB/SUI/SBB/SBI/INR/DCR/INX/DCX/DAD/DAA), logical
+//  (ANA/ANI/ORA/ORI/XRA/XRI/CMP/CPI/RLC/RRC/RAL/RAR/CMA/CMC/STC), branch
+//  (JMP/Jccc/CALL/Cccc/RET/Rccc/RST/PCHL), and stack/IO/control
+//  (PUSH/POP/XTHL/SPHL/IN/OUT/EI/DI/HLT/NOP). Opcodes cross-checked
+//  against techheap/dunfield 8080 references and the Intel 8080
+//  Assembly Language Programming Manual. Undocumented opcodes are
+//  intentionally not included, matching the 6502.axx/6809.axx house
+//  convention.
+//
+//  ============================= SYNTAX =============================
+//
+//  8-bit registers are B,C,D,E,H,L,A. `M` means "memory referenced
+//  through the H:L pair", e.g. MOV A,M / MOV M,A / INR M / MVI M,5.
+//
+//  Register pairs use the FIRST letter of the pair only, per standard
+//  8080 syntax -- B means BC, D means DE, H means HL:
+//
+//     LXI  B,0x1234   INX  D    DAD  H    DCX  SP
+//     PUSH H          POP  D    PUSH PSW  POP  PSW   (PSW = flags:A)
+//
+//  LDAX/STAX only accept B or D (indirect load/store through BC or DE
+//  -- the 8080 has no indirect addressing through HL or SP for these).
+//
+//  Conditions are fused directly into the mnemonic with no separate
+//  operand token, so each of the 8 conditions is its own instruction
+//  (this is the opposite convention from Z80, which writes "JP cc,a"):
+//
+//     JMP/JNZ/JZ/JNC/JC/JPO/JPE/JP/JM   addr
+//     CALL/CNZ/CZ/CNC/CC/CPO/CPE/CP/CM  addr
+//     RET/RNZ/RZ/RNC/RC/RPO/RPE/RP/RM
+//
+//  All jump/call targets and LDA/STA/LHLD/SHLD addresses are 16-bit,
+//  encoded little-endian (low byte first). Immediate operands to
+//  MVI/ADI/ACI/SUI/SBI/ANI/XRI/ORI/CPI, RST, and IN/OUT ports are
+//  range-checked (values are still accepted as either 0..0xff or, for
+//  the byte-wide ones, as a negative two's-complement equivalent,
+//  since only the upper bound is enforced -- matching the 6502.axx/
+//  x86_64.axx idiom for plain immediates).
+//
 
-/* ---------------------------------------------------------------------
-/*  8-bit register group: MOV / MVI / INR / DCR / ADD / ADC / SUB / SBB /
-/*  ANA / XRA / ORA / CMP, plus their M (memory-via-HL) and immediate
-/*  forms, plus the no-operand accumulator/flag instructions.
-/* ---------------------------------------------------------------------
-.setsym ::B::0
-.setsym ::C::1
-.setsym ::D::2
-.setsym ::E::3
-.setsym ::H::4
-.setsym ::L::5
-.setsym ::A::7
-.check::d::B,C,D,E,H,L,A
-.check::s::B,C,D,E,H,L,A
+// ---------------------------------------------------------------------
+//  8-bit register group: MOV / MVI / INR / DCR / ADD / ADC / SUB / SBB /
+//  ANA / XRA / ORA / CMP, plus their M (memory-via-HL) and immediate
+//  forms, plus the no-operand accumulator/flag instructions.
+// ---------------------------------------------------------------------
+.set B = 0
+.set C = 1
+.set D = 2
+.set E = 3
+.set H = 4
+.set L = 5
+.set A = 7
+.check d = B,C,D,E,H,L,A
+.check s = B,C,D,E,H,L,A
 MOV d,s :: 0x40|d<<3|s
 MOV d,M :: 0x46|d<<3
 MOV M,s :: 0x70|s
@@ -73,8 +73,8 @@ ANA s :: 0xa0|s
 XRA s :: 0xa8|s
 ORA s :: 0xb0|s
 CMP s :: 0xb8|s
-.clrcheck::d
-.clrcheck::s
+.clear check d
+.clear check s
 
 MVI M,!i ::i>0xff;3,i<-128;3 :: 0x36,i
 INR M :: 0x34
@@ -108,36 +108,36 @@ STC :: 0x37
 HLT :: 0x76
 NOP :: 0x00
 
-/* ---------------------------------------------------------------------
-/*  Register-pair group. `r` is redefined here (B=0,D=1,H=2,SP=3) --
-/*  note this differs from the 8-bit-register values above for B/D/H,
-/*  which is fine because axx patterns capture the symbol values active
-/*  at the point each line is written, not a single global mapping.
-/* ---------------------------------------------------------------------
-.setsym ::B::0
-.setsym ::D::1
-.setsym ::H::2
-.setsym ::SP::3
-.check::r::B,D,H,SP
+// ---------------------------------------------------------------------
+//  Register-pair group. `r` is redefined here (B=0,D=1,H=2,SP=3) --
+//  note this differs from the 8-bit-register values above for B/D/H,
+//  which is fine because axx patterns capture the symbol values active
+//  at the point each line is written, not a single global mapping.
+// ---------------------------------------------------------------------
+.set B = 0
+.set D = 1
+.set H = 2
+.set SP = 3
+.check r = B,D,H,SP
 LXI r,!n ::n>0xffff;2,n<-0x8000;2 :: 0x01|r<<4,n&0xff,n>>8
 INX r :: 0x03|r<<4
 DCX r :: 0x0b|r<<4
 DAD r :: 0x09|r<<4
-.clrcheck::r
+.clear check r
 
-.check::r::B,D
+.check r = B,D
 LDAX r :: 0x0a|r<<4
 STAX r :: 0x02|r<<4
-.clrcheck::r
+.clear check r
 
-/* PSW (flags:A) shares r=3 with SP -- valid because PUSH/POP and
-/* LXI/INX/DCX/DAD/LDAX/STAX never share a single .check list, so no
+// PSW (flags:A) shares r=3 with SP -- valid because PUSH/POP and
+// LXI/INX/DCX/DAD/LDAX/STAX never share a single .check list, so no
 /* line can ever accept both SP and PSW as if they meant the same thing. */
-.setsym ::PSW::3
-.check::r::B,D,H,PSW
+.set PSW = 3
+.check r = B,D,H,PSW
 PUSH r :: 0xc5|r<<4
 POP r :: 0xc1|r<<4
-.clrcheck::r
+.clear check r
 
 XCHG :: 0xeb
 XTHL :: 0xe3
@@ -149,13 +149,13 @@ STA !n ::n>0xffff;2,n<-0x8000;2 :: 0x32,n&0xff,n>>8
 LHLD !n ::n>0xffff;2,n<-0x8000;2 :: 0x2a,n&0xff,n>>8
 SHLD !n ::n>0xffff;2,n<-0x8000;2 :: 0x22,n&0xff,n>>8
 
-/* ---------------------------------------------------------------------
-/*  Branch group. Every condition is a distinct literal mnemonic (see
-/*  the SYNTAX note above) rather than a parameterised operand, so each
-/*  needs its own line with its own pre-computed opcode:
-/*    Jccc = 0xC2|(ccc<<3)   Cccc = 0xC4|(ccc<<3)   Rccc = 0xC0|(ccc<<3)
-/*    ccc: NZ=0 Z=1 NC=2 C=3 PO=4 PE=5 P=6 M=7
-/* ---------------------------------------------------------------------
+// ---------------------------------------------------------------------
+//  Branch group. Every condition is a distinct literal mnemonic (see
+//  the SYNTAX note above) rather than a parameterised operand, so each
+//  needs its own line with its own pre-computed opcode:
+//    Jccc = 0xC2|(ccc<<3)   Cccc = 0xC4|(ccc<<3)   Rccc = 0xC0|(ccc<<3)
+//    ccc: NZ=0 Z=1 NC=2 C=3 PO=4 PE=5 P=6 M=7
+// ---------------------------------------------------------------------
 JMP !n ::n>0xffff;2,n<-0x8000;2 :: 0xc3,n&0xff,n>>8
 JNZ !n ::n>0xffff;2,n<-0x8000;2 :: 0xc2,n&0xff,n>>8
 JZ  !n ::n>0xffff;2,n<-0x8000;2 :: 0xca,n&0xff,n>>8

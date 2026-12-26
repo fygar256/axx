@@ -1,10 +1,10 @@
-/* vliwmaskerr.axx -- 束のビット数（slots= の形式の bits= が無ければ .vliw の束のビット数）を超えるマスクのビット。
-/* 黙って落とさずにエラーにする（2 行目の束）。番号 0 の形式は 24 ビットの束にマスクが収まる。vliwmaskerr.s で組む。
-.bits::big::8
-.vliw::bits=24 insn=8 template=8
-.vliw::template=0xff slots=0xff00,0xff0000
-.vliw::format=1 template=0xff slots=0xff00,0xff000000
-.epic::{0},{0}::5
-.epic::{1},{1}::6::format=1
+// vliwmaskerr.axx -- 束のビット数（slots= の形式の bits= が無ければ .vliw の束のビット数）を超えるマスクのビット。
+// 黙って落とさずにエラーにする（2 行目の束）。番号 0 の形式は 24 ビットの束にマスクが収まる。vliwmaskerr.s で組む。
+.bits 8 big
+.vliw bits=24 insn=8 template=8
+.vliw template=0xff slots=0xff00,0xff0000
+.vliw format=1 template=0xff slots=0xff00,0xff000000
+.epic {0},{0} => 5
+.epic {1},{1} format=1 => 6
 A !a :: :: 0x10+a :: 0
 B !a :: :: 0x20+a :: 1

@@ -103,8 +103,13 @@ lazy-sb rb
     else rb sb-c  false to inws then
   loop
   rb sb$ ;
-: starts-open? ( a u -- f )
-  lstrip dup 2 >= if drop dup c@ 47 = swap 1+ c@ 42 = and else 2drop false then ;
+: slash-line? ( a u -- f )                        \ 行頭 (空白は飛ばす) の //
+  lstrip dup 2 >= if drop dup c@ 47 = swap 1+ c@ 47 = and else 2drop false then ;
+: pat-strip ( a u inc -- a' u' inc' ) { a u inc } \ コメント /* ... */ (行をまたげる) と // の行を落とす
+  inc 0= if a u slash-line? if a 0 false exit then then
+  a u inc rm-comment ;
+: blank-slashes ( tab n -- ) { tab n }            \ // の行はマクロ層に見せない
+  n 0 ?do tab i tl@ slash-line? if s" " i LTSZ * tab + s! then loop ;
 
 \ ---- 欄の分割 ----
 : next-field ( a u idx -- fa fu idx' ) { a u idx } 0 0 0 0 { st en q f }
@@ -148,42 +153,42 @@ variable nrows
 : raux ( i -- a ) row 15 cells + ;
 
 \ ---- ディレクティブ名 ----
-\ 入れ子の宣言の内部の行の名前 (.vliw::nest=1 〜 .vliw::nest=255) なら段の番号、ほかは 0。名前は elfexp.fs の
+\ 入れ子の宣言の内部の行の名前 (.vliw nest=1 〜 .vliw nest=255) なら段の番号、ほかは 0。名前は elfexp.fs の
 \ xv-nest が作る (axx.py の _VLIW_NEST_NAMES)
 : nest-level ( a u -- n ) { a u }
-  u 13 < if 0 exit then
-  a 12 s" .vliw::nest=" str=cs 0= if 0 exit then
-  0 u 12 ?do 10 * a i + c@ 48 - + loop ;
+  u 12 < if 0 exit then
+  a 11 s" .vliw nest=" str=cs 0= if 0 exit then
+  0 u 11 ?do 10 * a i + c@ 48 - + loop ;
 : dir-id ( a u -- id )
-  2dup s" .setsym" str=cs if 2drop 1 exit then
-  2dup s" .clearsym" str=cs if 2drop 2 exit then
+  2dup s" .set" str=cs if 2drop 1 exit then
+  2dup s" .clear set" str=cs if 2drop 2 exit then
   2dup s" .padding" str=cs if 2drop 3 exit then
   2dup s" .bits" str=cs if 2drop 4 exit then
   2dup s" .symbolc" str=cs if 2drop 5 exit then
   2dup s" .vliw" str=cs if 2drop 6 exit then
-  2dup s" .vliw::slots" str=cs if 2drop 23 exit then
-  2dup s" .vliw::reloc" str=cs if 2drop 32 exit then
+  2dup s" .vliw slots" str=cs if 2drop 23 exit then
+  2dup s" .vliw reloc" str=cs if 2drop 32 exit then
   2dup nest-level ?dup if nip nip 1 = if 24 else 31 then exit then
   2dup s" .check" str=cs if 2drop 7 exit then
-  2dup s" .clrcheck" str=cs if 2drop 8 exit then
+  2dup s" .clear check" str=cs if 2drop 8 exit then
   2dup s" .reloc" str=cs if 2drop 9 exit then
-  2dup s" .clrreloc" str=cs if 2drop 10 exit then
+  2dup s" .clear reloc" str=cs if 2drop 10 exit then
   2dup s" .map" str=cs if 2drop 11 exit then
   2dup s" .free" str=cs if 2drop 12 exit then
   2dup s" .passthru" str=cs if 2drop 13 exit then
   2dup s" .eol" str=cs if 2drop 14 exit then
   2dup s" .textmode" str=cs if 2drop 15 exit then
   2dup s" .enum" str=cs if 2drop 16 exit then
-  2dup s" .clrenum" str=cs if 2drop 17 exit then
+  2dup s" .clear enum" str=cs if 2drop 17 exit then
   2dup s" .error" str=cs if 2drop 18 exit then
   2dup s" .echo" str=cs if 2drop 19 exit then
   2dup s" .unordered" str=cs if 2drop 20 exit then
   2dup s" .as" str=cs if 2drop 22 exit then
   2dup s" .epic" str=cs if 2drop 21 exit then
-  s" .elf .elftype .elf::machine .elf::class .elf::rela .elf::data .elf::extern .elf::dwarf .elf::header .elfsection .elftype::mask .elf::pcguess .elf::relax .elftype::anchor .elftype::resolve .elf::builtin .elftype::extra .elf::diff .elftype::diff .elftype::encode .elf::rinfo .elf::unit .elfsection::link .elfgroup .elfcfi .elfcfi::init .elfcfi::reg .elftype::unaligned"
+  s" .elf|.elftype|.elf machine|.elf class|.elf rela|.elf data|.elf extern|.elf dwarf|.elf header|.elfsection|.elftype mask|.elf pcguess|.elf relax|.elftype anchor|.elftype resolve|.elf builtin|.elftype extra|.elf diff|.elftype diff|.elftype encode|.elf rinfo|.elf unit|.elfsection link|.elfgroup|.elfcfi|.elfcfi init|.elfcfi reg|.elftype unaligned"
   { a u la lu }
   begin lu 0> while
-    la lu 32 find-ch { n }
+    la lu 124 find-ch { n }
     a u la n str=cs if 30 exit then
     la n + 1+ to la  lu n - 1- 0 max to lu
   repeat

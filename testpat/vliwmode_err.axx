@@ -1,16 +1,16 @@
-/* .vliw の組み方と NOP の命令の誤り（vliwmode_err.s で組む）。どの .vliw も誤りなので前の設定が残り、
-/* 最後の正しい行（NOP2 は 2 バイトで 1 スロットの 4 バイトと違う）が効く。
-.setsym::R1::1
-.setsym::R2::2
-.setsym::R3::3
-.setsym::R4::4
-.vliw::bits=256 insn=32 mode=pack nop="nop
-.vliw::bits=256 insn=32 mode=pack nop="  "
-.vliw::bits=256 insn=32 mode=pack nop=".db 0"
-.vliw::bits=256 insn=32 mode=squeeze
-.vliw::bits=256 insn=32 template=5 mode=var
-.vliw::bits=252 insn=32 mode=pack
-.vliw::bits=256 insn=30 mode=var
-.vliw::bits=256 insn=32 mode=pack nop="nop2"
-AD a,b,c::a,b,c,!!#
-NOP2::0x00,!!#
+// .vliw の組み方と NOP の命令の誤り（vliwmode_err.s で組む）。どの .vliw も誤りなので前の設定が残り、
+// 最後の正しい行（NOP2 は 2 バイトで 1 スロットの 4 バイトと違う）が効く。
+.set R1 = 1
+.set R2 = 2
+.set R3 = 3
+.set R4 = 4
+.vliw bits=256 insn=32 mode=pack nop="nop
+.vliw bits=256 insn=32 mode=pack nop="  "
+.vliw bits=256 insn=32 mode=pack nop=".db 0"
+.vliw bits=256 insn=32 mode=squeeze
+.vliw bits=256 insn=32 template=5 mode=var
+.vliw bits=252 insn=32 mode=pack
+.vliw bits=256 insn=30 mode=var
+.vliw bits=256 insn=32 mode=pack nop="nop2"
+AD a,b,c::a,b,c,$slot
+NOP2::0x00,$slot

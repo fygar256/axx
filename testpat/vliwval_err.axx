@@ -1,22 +1,22 @@
-/* vliwval_err.axx -- .vliw と .epic の性質の値の誤り: 要る性質が無い、範囲の外、選べない値、決めていない索引の名前。
+// vliwval_err.axx -- .vliw と .epic の性質の値の誤り: 要る性質が無い、範囲の外、選べない値、決めていない索引の名前。
 .vliw
-.vliw::bits=32
-.vliw::insn=8 mode=var
-.vliw::bits=32 insn=8 side=up
-.vliw::bits=32 insn=8 first=middle
-.vliw::bits=32 insn=8 mode=squeeze
-.vliw::bits=32 insn=8 mode=a,b first=low,x
-.vliw::bits=32 insn=8 mode=var first=low
-.vliw::bits=-32 insn=8
-.vliw::bits=32 insn=-8
-.vliw::bits=32 insn=8 template=-8
-.vliw::bits=32 insn=8 nop="A 1
-.vliw::nest=2 bits=32 insn=8
-.vliw::format=300 slots=0xff
-.vliw::slots=0xff,0xff
-.vliw::reloc=word pc=up
-.vliw::reloc=word reltype=Slot
-.epic::1,2::0x1::order=1,1
-.epic::1,2::0x1::format=256
-.epic::K,1::0x1
+.vliw bits=32
+.vliw insn=8 mode=var
+.vliw bits=32 insn=8 side=up
+.vliw bits=32 insn=8 first=middle
+.vliw bits=32 insn=8 mode=squeeze
+.vliw bits=32 insn=8 mode=a,b first=low,x
+.vliw bits=32 insn=8 mode=var first=low
+.vliw bits=-32 insn=8
+.vliw bits=32 insn=-8
+.vliw bits=32 insn=8 template=-8
+.vliw bits=32 insn=8 nop="A 1
+.vliw nest=2 bits=32 insn=8
+.vliw format=300 slots=0xff
+.vliw slots=0xff,0xff
+.vliw reloc=word pc=up
+.vliw reloc=word reltype=Slot
+.epic 1,2 order=1,1 => 0x1
+.epic 1,2 format=256 => 0x1
+.epic K,1 => 0x1
 A !a :: :: 0xa0|(a&15) :: 1

@@ -45,13 +45,13 @@ caxx パターンファイル ソース -o out.o      # ELF の再配置可能�
 パターンファイルの 1 行は、1 つの命令の形と、その機械語です。
 
 ```
-/* step1.axx -- いちばん小さなパターンファイル
+// step1.axx -- いちばん小さなパターンファイル
 NOP  :: 0x00
 HALT :: 0x76
 ```
 
 - `::` の左が命令の形、右が出すバイトの並び（`binary_list`）です。
-- `/*` から行末まではコメントです。
+- `/*` から `*/` までと、行頭の `//` から行末まではコメントです。
 - 大文字で書いた文字は、ソースの大文字にも小文字にも当たります。
 
 ソース `step1.s`:
@@ -122,21 +122,21 @@ LD A,!n :: n>255;3 :: 0x3e,n
 
 ## 5. レジスタ: シンボルと小文字の変数
 
-レジスタの名前は `.setsym` で番号を決めます。命令の形の中の**小文字の名前**は、その位置に
+レジスタの名前は `.set` で番号を決めます。命令の形の中の**小文字の名前**は、その位置に
 書かれた**シンボルの値**を読む変数です。
 
 ```
-.setsym::A::7
-.setsym::B::0
-.setsym::C::1
-.setsym::D::2
-.check::r::A,B,C,D
-.check::s::A,B,C,D
+.set A = 7
+.set B = 0
+.set C = 1
+.set D = 2
+.check r = A,B,C,D
+.check s = A,B,C,D
 MOV r,s :: :: 0x40|r<<3|s
 ```
 
 - `mov c,a` は、`r` が C（1）、`s` が A（7）を読み、`0x40|1<<3|7` = `0x4f` を出します。
-- `.check::r::A,B,C,D` は、変数 `r` に書けるシンボルを A・B・C・D に限ります。限らないと、
+- `.check r = A,B,C,D` は、変数 `r` に書けるシンボルを A・B・C・D に限ります。限らないと、
   パターンファイルのどのシンボルでも当たってしまうので、レジスタの変数には `.check` を
   付けるのがおすすめです。
 
@@ -147,15 +147,15 @@ MOV r,s :: :: 0x40|r<<3|s
 ここまでの道具で、TOY の命令を一通り書けます。
 
 ```
-/* toy.axx -- チュートリアルの小さな 8 ビット CPU「TOY」
-/* レジスタ
-.setsym::A::7
-.setsym::B::0
-.setsym::C::1
-.setsym::D::2
-.check::r::A,B,C,D
-.check::s::A,B,C,D
-/* 命令
+// toy.axx -- チュートリアルの小さな 8 ビット CPU「TOY」
+// レジスタ
+.set A = 7
+.set B = 0
+.set C = 1
+.set D = 2
+.check r = A,B,C,D
+.check s = A,B,C,D
+// 命令
 NOP           ::                          :: 0x00
 HALT          ::                          :: 0x76
 LD r,!n       :: n>255;3                  :: 0x06|r<<3,n
@@ -183,8 +183,8 @@ TOY では使いませんが、1 行にまとめる書き方もあります。**
 x86 の `rep` のような、付けても付けなくてもよい接頭辞に向いています。
 
 ```
-.setsym::REP::0xf3
-.check::rep::REP
+.set REP = 0xf3
+.check rep = REP
 [[rep]]MOVSB :: :: ;rep,0xa4
 ```
 
@@ -352,7 +352,7 @@ raw: wrote multi3.bin (3 bytes)
 **`.error`** でコードにメッセージを付けられます。
 
 ```
-.error::7::"the bit number must be 0 to 7"
+.error 7 = "the bit number must be 0 to 7"
 BIT !b,(!a) :: b>7;7 :: 0xcb,0x40|b<<3,a
 ```
 
@@ -408,7 +408,7 @@ LD R1,2a
 作ります。
 
 ```
-/* struct.axx -- IF / ENDIF を cmp と条件分岐に落とす最小の翻訳器
+// struct.axx -- IF / ENDIF を cmp と条件分岐に落とす最小の翻訳器
 .textmode
 .let n=0
 .let st=[]
@@ -500,9 +500,9 @@ ld sample.o -o sample && ./sample ; echo $?                    # 163
 ファイルに ELF の機種とリロケーションの型を宣言します。
 
 ```
-/* elf.axx -- ELF の再配置可能オブジェクトを出す最小の宣言（x86-64 の形を借りる）
-.elf::machine=62 name=X86_64 class=64 rela=1 data4=abs32 extern=abs32
-.elftype::abs32::10::4
+// elf.axx -- ELF の再配置可能オブジェクトを出す最小の宣言（x86-64 の形を借りる）
+.elf machine=62 name=X86_64 class=64 rela=1 data4=abs32 extern=abs32
+.elftype abs32 = 10 width=4
 CALL !a :: 0xe8,a,a>>8,a>>16,a>>24
 ```
 
@@ -525,9 +525,9 @@ VLIW の機種では、`!!` で結んだ命令を 1 つの束（バンドル）�
 ビット数（`bits=`）・命令のビット数（`insn=`）・空きを埋める NOP（`nop=`）を名前で並べて書きます。
 
 ```
-/* vliw.axx -- 8 ビットの命令 4 つを 1 つの 32 ビットの束にする VLIW
-.bits::big::8
-.vliw::bits=32 insn=8 nop=0x00
+// vliw.axx -- 8 ビットの命令 4 つを 1 つの 32 ビットの束にする VLIW
+.bits 8 big
+.vliw bits=32 insn=8 nop=0x00
 ADD !a :: 0x10|(a&15)
 SUB !a :: 0x20|(a&15)
 ```
@@ -539,7 +539,7 @@ SUB !a :: 0x20|(a&15)
 
 - `!!` で結んだ 3 命令が 1 つの 32 ビットの束になり、空きのスロットは NOP（0x00）で埋まります。
 - `!!` の無い行は、ふつうの 1 命令として組みます。
-- `.bits::big::8` は出力のバイト順をビッグエンディアンにします（既定はリトルエンディアン）。
+- `.bits 8 big` は出力のバイト順をビッグエンディアンにします（既定はリトルエンディアン）。
 
 ### テンプレートのある束（EPIC）
 
@@ -547,13 +547,13 @@ Itanium のように、命令の種類の並びを「テンプレート」の欄
 ビット数を書き、`.epic` で並びごとのテンプレートの値を決めます。
 
 ```
-/* epic.axx -- 命令 3 つと 8 ビットのテンプレートを 1 つの 32 ビットの束にする EPIC
-.bits::big::8
-.vliw::bits=32 insn=8 template=8 nop=0x00
-.epic::M=1 I=2 Any=M,I
-.epic::M,I::0x01
-.epic::M,M,I::0x02
-.epic::I,Any::0x03::order=1,0
+// epic.axx -- 命令 3 つと 8 ビットのテンプレートを 1 つの 32 ビットの束にする EPIC
+.bits 8 big
+.vliw bits=32 insn=8 template=8 nop=0x00
+.epic M=1 I=2 Any=M,I
+.epic M,I => 0x01
+.epic M,M,I => 0x02
+.epic I,Any order=1,0 => 0x03
 LD !a :: :: 0x10|(a&15) :: 1
 ADD !a :: :: 0x20|(a&15) :: 2
 ```
@@ -565,9 +565,9 @@ ADD !a :: :: 0x20|(a&15) :: 2
 ```
 
 - パターン行の第 4 欄（`1`・`2`）が、その命令の種類の番号（索引）です。
-- `.epic::M=1 I=2 Any=M,I` は索引に名前を付けます。名前は大文字で始めます。`Any` は M か I の
+- `.epic M=1 I=2 Any=M,I` は索引に名前を付けます。名前は大文字で始めます。`Any` は M か I の
   どちらでもよい、の意味になります。
-- `.epic::M,I::0x01` は「M、I の順の束のテンプレートは 0x01」です。束の右端の 1 バイトに入ります。
+- `.epic M,I => 0x01` は「M、I の順の束のテンプレートは 0x01」です。束の右端の 1 バイトに入ります。
 - `order=1,0` は、1 つ目の命令をスロット 1 に、2 つ目をスロット 0 に置きます。3 行目の束では
   `ld` が前に来ています。
 

@@ -501,12 +501,12 @@ variable epc-ix
   then
   epc-ok @ if
     epc-cnt @ 0> if epc-stops @ epc-cnt @ 1- + c@ else 0 then if
-      s"  error - .epic: '!!!!' after the last index code (the stop at the end of the bundle is the value of !!!! in the template)." diag-e
+      s"  error - .epic: '$stop' after the last index code (the stop at the end of the bundle is the value of $stop in the template)." diag-e
       false epc-ok !
     then
   then
   epc-ok @ if oa ou epc-build then
-  \ 第 4 欄: 束の形式の番号 (.vliw::format=。0 か省けば既定の形式)
+  \ 第 4 欄: 束の形式の番号 (.vliw format=。0 か省けば既定の形式)
   0 epc-num !
   epc-ok @ if r 4 rf vliw-trim nip if
     s" .epic" s" the format number" r 4 rf 0 s" " vexpr if 2drop false epc-ok ! else drop epc-lnum then
@@ -578,7 +578,7 @@ create vm-tmp MBQ allot  create vm-seen MBQ allot
 \ マスクの並び (テンプレートと n 個のスロット) の、立っているいちばん上のビットの位置 + 1
 : vm-bitlen ( dt ds n -- hi ) { dt ds n } dt bq-bitlen n 0 ?do ds i MBQ * + bq-bitlen max loop ;
 
-\ `.vliw::slots::<テンプレートのマスク>::<スロットのマスク>,...[::<番号>[::<束のビット数>]]` — fixed の
+\ `.vliw slots::<テンプレートのマスク>::<スロットのマスク>,...[::<番号>[::<束のビット数>]]` — fixed の
 \ バンドルの欄の置き場所。番号 (1〜255) をつければ、その番号を書いた .epic の行に当たった束だけが使う形式
 \ (入れ子の束ではその段の nest= のマスクの代わり)。番号 0 か省けば既定の形式。束のビット数 (1〜8192) を
 \ 書けば、その形式の束はそのビット数 (axx.py の vliw_slots() と同じ)
@@ -586,7 +586,7 @@ create vm-t MBQ allot  VLIW-MAXMASK MBQ * lazy vm-s
 create vm-tq QB allot  VLIW-MAXMASK QB * lazy vm-sq
 create lay-new LAYSZ allot  variable lay-nt  variable lay-put  variable lay-t
 : lay-push ( a -- ) lay-t @ lay-nt @ LAYSZ * + LAYSZ move  1 lay-nt +! ;
-: lay-what ( row -- a u ) 3 rf vliw-trim nip if s" .vliw::format" else s" .vliw::slots" then ;
+: lay-what ( row -- a u ) 3 rf vliw-trim nip if s" .vliw format" else s" .vliw slots" then ;
 : exec-vliw-slots ( row -- ) { r }
   0 { num }  0 { bits }
   r 3 rf vliw-trim nip if
@@ -629,7 +629,7 @@ create lay-new LAYSZ allot  variable lay-nt  variable lay-put  variable lay-t
   a c@ dup 97 >= swap 122 <= and 0= if false exit then
   true u 1 ?do a i + c@ { c } c 97 >= c 122 <= and c 48 >= c 57 <= and or c 95 = or 0= if drop false then loop ;
 
-\ `.vliw::nest=1::<ビット数>::<命令のビット数>::<テンプレートのマスク>::<スロットのマスク>,...[::<関数>]`
+\ `.vliw nest=1::<ビット数>::<命令のビット数>::<テンプレートのマスク>::<スロットのマスク>,...[::<関数>]`
 \ — var・pack のパケットの 1 スロットを `!!&` で結んだ命令の入れ子のバンドルとして組む
 \ (axx.py の vliw_nest() と同じ)
 : vliw-nest-impl ( row a u -- ) { r da du }
@@ -657,15 +657,15 @@ create lay-new LAYSZ allot  variable lay-nt  variable lay-put  variable lay-t
   true VG-HASS vg !  b VG-SBITS vg !  n VG-SN vg !  ns VG-NSM vg !
   fa VG-FN vg fu move  fu VG-FNU vg !
   vm-tq VG-ST vg q!  vm-sq ns vmask-intern VG-SS vg ! ;
-: nest-name ( lv -- a u ) s" .vliw::nest=" rot n>s sconcat ;
+: nest-name ( lv -- a u ) s" .vliw nest=" rot n>s sconcat ;
 : exec-vliw-nest ( row -- ) 1 nest-name vliw-nest-impl ;
 
-\ `reloc=` の行の (位置, PC の基点, 関数) の綴り。欄が 1 つ (`.vliw::reloc::word`) なら第 2 欄に入っている
+\ `reloc=` の行の (位置, PC の基点, 関数) の綴り。欄が 1 つ (`.vliw reloc::word`) なら第 2 欄に入っている
 \ (axx.py の _vliw_reloc_fields())
 : vliw-reloc-fields ( row -- pa pu ba bu fa fu ) { r }
   r 1 rf nip 0= if r 2 rf s" " s" " exit then
   r 1 rf r 2 rf r 3 rf ;
-\ `.vliw::reloc::<位置>[::<PC の基点>[::<関数>]]` — 束の中のリロケーションの決め方。位置は word (欄の本当の
+\ `.vliw reloc::<位置>[::<PC の基点>[::<関数>]]` — 束の中のリロケーションの決め方。位置は word (欄の本当の
 \ ワード位置) か式 (束の番地からのバイト。式の !!@ はスロットの番号)、PC の基点は bundle か offset (省けば
 \ word なら offset、式なら bundle)、関数は (型, スロットの番号) → 型。位置を省けば既定に戻す
 \ (axx.py の vliw_reloc() と同じ)
@@ -676,12 +676,12 @@ create lay-new LAYSZ allot  variable lay-nt  variable lay-put  variable lay-t
   bu 0= if word else
     ba bu s" bundle" str=ci if false else
       ba bu s" offset" str=ci if true else
-        mb-reset s"  error - .vliw::reloc: the PC base must be bundle or offset, got '" mb+ ba bu mb+ s" '." mb+ mb-get diag-e exit
+        mb-reset s"  error - .vliw reloc: the PC base must be bundle or offset, got '" mb+ ba bu mb+ s" '." mb+ mb-get diag-e exit
       then
     then
   then { pcoff }
   fa fu lower-name? 0= if
-    mb-reset s"  error - .vliw::reloc: the function must be a name, got '" mb+ fa fu mb+ s" '." mb+ mb-get diag-e exit
+    mb-reset s"  error - .vliw reloc: the function must be a name, got '" mb+ fa fu mb+ s" '." mb+ mb-get diag-e exit
   then
   true VG-HASR vg !  word VG-RWORD vg !  pcoff VG-RPCOFF vg !
   word if s" " else pa pu intern then VG-RPOS vg cell+ ! VG-RPOS vg !

@@ -54,30 +54,14 @@ variable fh-np  variable fh-name-a  variable fh-name-u  variable fh-err  variabl
     i u = if true else a i + c@ 44 = then if a st + i st - fh-add-param  i 1+ to st then
   loop ;
 
-create hf-a 8 cells allot  create hf-u 8 cells allot
-variable hf-n
-: hdr-fields ( a u -- )                          \ `::` で割る (欄は最大 8)
-  { t n } 0 hf-n !  0 { hi }
-  begin
-    t n hi skip-sp-from to hi
-    hi { st }
-    begin hi n < if t hi + 2 s" ::" str=cs 0= else false then while hi 1+ to hi repeat
-    hf-n @ 8 < if t st + hi st - rstrip-st hf-n @ cells hf-u + ! hf-n @ cells hf-a + ! 1 hf-n +! else 2drop then
-    hi n < if hi 2 + to hi then
-    n hi <=
-  until ;
-
 \ 名前・引数・エラーを fh-* に
-: parse-old-header ( a u -- )
-  hdr-fields
-  hf-n @ 1 > if 1 cells hf-a + @ 1 cells hf-u + @ strip-st else s" " then pstr fh-name-u ! fh-name-a !
-  hf-n @ 2 > if 2 cells hf-a + @ 2 cells hf-u + @ fh-split-params then ;
-
 : parse-func-header ( a u -- ) strip-st { t n }
   0 fh-err !  0 fh-np !  0 fh-name-u !  0 fh-name-a !
   t n 1 hdr-ident-end { i0 }
   t n i0 skip-sp-from { ix }
-  ix 1+ n < if t ix + 2 s" ::" str=cs else false then if t n parse-old-header exit then
+  ix 1+ n < if t ix + 2 s" ::" str=cs else false then if
+    s"  error - '.func::' is the old notation; write '.func NAME(ARG, ...)'." pstr fh-eu ! fh-err ! exit
+  then
   t n ix hdr-ident-end { j }
   t ix + j ix - pstr fh-name-u ! fh-name-a !
   t n j skip-sp-from { k }
@@ -424,7 +408,7 @@ variable fr-fa variable fr-fu variable fr-ln
   ka ku mini-close? if
     -1 cur 9 fnf +!
     cur 9 fnf @ 0< if
-      mb-reset s"  error - '.func::" mb+ cur mf-name mb+ s" ': " mb+ ka ku slower mb+ s"  without a matching block opener." mb+ mb-get diag-e
+      mb-reset s"  error - '.func " mb+ cur mf-name mb+ s" ': " mb+ ka ku slower mb+ s"  without a matching block opener." mb+ mb-get diag-e
       0 cur 9 fnf !
     then
   then then

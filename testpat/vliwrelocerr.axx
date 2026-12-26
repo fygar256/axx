@@ -1,20 +1,20 @@
-/* vliwrelocerr.axx -- .vliw::reloc=word の誤り: テンプレートが下位 3 ビットなので、32 ビットのスロットが
-/* バンドルのワードにそろわない（リロケーションを付けるたびにエラー）。vliwrelpos_err.s で組む（-o）。
-.bits::8
-.elf::machine=164 name=HEXAGON
-.elf::class=32
-.elf::rela=1
-.elftype::abs32::6::4
-.elf::data4=abs32
-.elf::extern=abs32
-.setsym::R1::1
-.setsym::R2::2
-.setsym::R3::3
-.vliw::bits=99 insn=32 template=3 nop=0x7f000000
-.vliw::reloc=word
-.epic::{1,2,3}::1
-.epic::{1,2,3},{1,2,3}::2
-.epic::{1,2,3},{1,2,3},{1,2,3}::3
-AD a,b,c:: :: 0x01,(!!#==!!!-1?0xC0:0x80)|!!#,a<<4|b,c::1
-LDI d,!a:: :: 0x02,(!!#==!!!-1?0xC0:0x80)|!!#,d,0x10,a,a>>8,a>>16,a>>24::2
-LDX d,!a:: :: 0x05,(!!#==!!!-1?0xC0:0x80)|!!#,a,a>>8,a>>16,a>>24,d,0x10::3
+// vliwrelocerr.axx -- .vliw reloc=word の誤り: テンプレートが下位 3 ビットなので、32 ビットのスロットが
+// バンドルのワードにそろわない（リロケーションを付けるたびにエラー）。vliwrelpos_err.s で組む（-o）。
+.bits 8
+.elf machine=164 name=HEXAGON
+.elf class=32
+.elf rela=1
+.elftype abs32 = 6 width=4
+.elf data4=abs32
+.elf extern=abs32
+.set R1 = 1
+.set R2 = 2
+.set R3 = 3
+.vliw bits=99 insn=32 template=3 nop=0x7f000000
+.vliw reloc=word
+.epic {1,2,3} => 1
+.epic {1,2,3},{1,2,3} => 2
+.epic {1,2,3},{1,2,3},{1,2,3} => 3
+AD a,b,c:: :: 0x01,($slot==$count-1?0xC0:0x80)|$slot,a<<4|b,c::1
+LDI d,!a:: :: 0x02,($slot==$count-1?0xC0:0x80)|$slot,d,0x10,a,a>>8,a>>16,a>>24::2
+LDX d,!a:: :: 0x05,($slot==$count-1?0xC0:0x80)|$slot,a,a>>8,a>>16,a>>24,d,0x10::3

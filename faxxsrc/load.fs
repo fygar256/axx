@@ -12,6 +12,7 @@ s" elfexp.fs" included
 s" dirs.fs" included
 s" dirs2.fs" included
 s" dirs3.fs" included
+s" gram.fs" included
 s" match.fs" included
 s" match2.fs" included
 s" match3.fs" included

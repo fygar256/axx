@@ -57,7 +57,7 @@ axx は 11 機種ぶんの組み込みの表を持っていますが、表はパ
 | ラベルの和と差 | 幅 → (足す型, 引く型)、型 → (足す型, 引く型) | `diff=` |
 | `r_info` 関数 | 関数名 | `rinfo=` |
 | 単位 | byte / word | `unit=` |
-| CFI | CIE の欄、初期命令、レジスタ名 | `.elfcfi`、`.elfcfi::init`、`.elfcfi::reg` |
+| CFI | CIE の欄、初期命令、レジスタ名 | `.elfcfi`、`.elfcfi init`、`.elfcfi reg` |
 
 ### 1.2 参照を追跡する
 
@@ -73,7 +73,7 @@ axx は 11 機種ぶんの組み込みの表を持っていますが、表はパ
   ラベルが 1 つでも符号が負なら、`diff=` があれば引く項だけの和と差、無ければ
   曖昧です。
 - `binary_list` の要素を評価するとき、変数が使われたらその出力ワードの位置に
-  ラベルを記録します。`.reloc::<変数>::<型>` の付いた変数なら、型と
+  ラベルを記録します。`.reloc <変数> = <型>` の付いた変数なら、型と
   「オペランドの値 − ラベルの値」も一緒に記録します（命令欄のヒント）。
 - 照合の試行が失敗したら、その試行で記録したものはすべて巻き戻します。
 
@@ -87,7 +87,7 @@ axx は 11 機種ぶんの組み込みの表を持っていますが、表はパ
 | 順位 | 決めるところ | 書き方 |
 |---|---|---|
 | 強 | ソースファイル | `.extern`／`.global`／`.EQU`／取り込み TSV の `::<型名>`、`.reloctype` |
-| 中 | パターンファイル | `.reloc::<変数>::<型名>` |
+| 中 | パターンファイル | `.reloc <変数> = <型名>` |
 | 弱 | 既定 | 欄のバイト幅からの推定（`data=`、実効表） |
 
 - 型名を書かない `.extern ext` の既定の型（`extern=`）は「ソースファイル」に
@@ -156,19 +156,19 @@ ELF の記述は 5 つの宣言で書けます。1 つの型の性質は、そ�
 
 | 宣言 | 書くもの |
 |---|---|
-| `.elf::<名前=値> ...` | 機種全体の設定 |
-| `.elftype::<名前>::<番号>[::<幅>][::<性質> ...]` | リロケーション型と、その性質の全部 |
-| `.elfsection::<名前>::<名前=値> ...` | セクションヘッダの属性 |
-| `.elfgroup::<名前>::<署名>::<フラグ>::<メンバー>[,...]` | セクショングループ |
-| `.elfcfi::<戻り番地の列>::<コード整列>::<データ整列>[::<詰め>]`、`.elfcfi::init::<命令>`、`.elfcfi::reg::<レジスタ=番号> ...` | CFI の CIE の欄、初期命令、レジスタ名 |
+| `.elf <名前=値> ...` | 機種全体の設定 |
+| `.elftype <名前> = <番号> [width=<幅>] [<性質> ...]` | リロケーション型と、その性質の全部 |
+| `.elfsection <名前> <名前=値> ...` | セクションヘッダの属性 |
+| `.elfgroup <名前> sig=<署名> flags=<フラグ> members=<メンバー>[,...]` | セクショングループ |
+| `.elfcfi ra=<戻り番地の列> code=<コード整列> data=<データ整列> [pad=<詰め>]`、`.elfcfi init <命令>`、`.elfcfi reg <レジスタ=番号> ...` | CFI の CIE の欄、初期命令、レジスタ名 |
 
 ```
-.elf::machine=21 name=PowerPC64 class=64 pcguess=1 data=,addr16,addr32,addr64
-.elftype::addr16::3::2::mask=0xffff offset=2
-.elftype::addr32::1::4
-.elftype::addr64::38::8
-.elftype::rel24::10::4::pc mask=0x03fffffc shift=2 resolve
-.elfsection::.text::flags=6 type=1 align=64
+.elf machine=21 name=PowerPC64 class=64 pcguess=1 data=,addr16,addr32,addr64
+.elftype addr16 = 3 width=2 mask=0xffff offset=2
+.elftype addr32 = 1 width=4
+.elftype addr64 = 38 width=8
+.elftype rel24 = 10 width=4 pc mask=0x03fffffc shift=2 resolve
+.elfsection .text flags=6 type=1 align=64
 ```
 
 **`.elf` の名前。** 1 行にいくつ並べても、何行に分けても構いません。
@@ -191,7 +191,7 @@ ELF の記述は 5 つの宣言で書けます。1 つの型の性質は、そ�
 
 | 性質 | 書くもの | 前の名前（エラー） |
 |---|---|---|
-| `pc` | PC 相対の型 | `.elftype` の第 5 欄の 1 |
+| `pc` | PC 相対の型 | — |
 | `mask=` `offset=` `shift=` `bias=` | 命令語の中の欄（後の 3 つは `mask=` と一緒に書く。省略時 0） | `.elffield` |
 | `resolve` | 同じセクションの局所ラベルへの参照を axx が解決する | `.elfresolve` |
 | `anchor` | 行の最初のリロケーションの位置の局所シンボルを指す | `.elfanchor` |
@@ -200,8 +200,8 @@ ELF の記述は 5 つの宣言で書けます。1 つの型の性質は、そ�
 | `diff=<足す型>,<引く型>` | この型の欄のラベルの和と差 | `.elfdiff` |
 | `unaligned=<型>` | 境界に合わない位置で代わりに使う型 | `.elfunaligned` |
 
-番号を書かずに `.elftype::<型>::<性質> ...` とすると、組み込みの表や前の行にある型へ性質だけを
-足します（`.elftype::call26::mask=0x3ffffff shift=2 resolve`。`pc` は番号のある行にだけ書けます）。
+番号を書かずに `.elftype <型> <性質> ...` とすると、組み込みの表や前の行にある型へ性質だけを
+足します（`.elftype call26 mask=0x3ffffff shift=2 resolve`。`pc` は番号のある行にだけ書けます）。
 
 **`.elfsection` の名前**は `flags=` `type=` `align=` `entsize=` `link=` `info=` です（前の `.elflink` は `link=` `info=`）。
 
@@ -209,12 +209,12 @@ ELF の記述は 5 つの宣言で書けます。1 つの型の性質は、そ�
 `name="My CPU"` のように `"` で囲みます。名前の大小は区別しません。知らない名前や置き場所の違う
 性質は誤りです（*.elftype: unknown or misplaced attribute 'frob'.*）。同じ項目は後に書いた方が勝ちます。
 
-**前の名前。** 上の表の右の欄の名前と `.elfcfiinit` / `.elfcfireg`（いまは `.elfcfi::init` /
-`.elfcfi::reg`）は、知らない宣言としてエラーになります。`.elftype` の幅の後ろと `.elfsection` の
-名前の後ろに書けるのは性質だけで、数だけの欄（`::1`）は知らない性質と同じエラーです。
+**前の名前。** 上の表の右の欄の名前と `.elfcfiinit` / `.elfcfireg`（いまは `.elfcfi init` /
+`.elfcfi reg`）は、知らない宣言としてエラーになります。`.elftype` の幅の後ろと `.elfsection` の
+名前の後ろに書けるのは性質だけで、裸の数（`1`）は知らない性質と同じエラーです。
 
 ```
- error - .elfmachine: unknown directive.
+ error - my.axx:4: '.elfmachine' is the old notation.
  error - .elftype: unknown or misplaced attribute '1'.
 ```
 
@@ -232,8 +232,8 @@ ELF の記述は 5 つの宣言で書けます。1 つの型の性質は、そ�
 ### 2.1 `.elftype` — リロケーション型
 
 ```
-.elftype::abs16::2::2          /* 型番号 2、欄は 2 バイト          */
-.elftype::pcrel16::4::2::pc  /* 型番号 4、2 バイト、PC 相対 */
+.elftype abs16 = 2 width=2          /* 型番号 2、欄は 2 バイト          */
+.elftype pcrel16 = 4 width=2 pc  /* 型番号 4、2 バイト、PC 相対 */
 ```
 
 番号の次の欄がその型が書き換える欄のバイト幅（1〜8）で、`pc` を付けると PC 相対の
@@ -244,8 +244,8 @@ ELF の記述は 5 つの宣言で書けます。1 つの型の性質は、そ�
 ### 2.2 `data=` / `extern=` / `dwarf=`
 
 ```
-.elf::data=abs8,abs16,abs32 extern=abs16 dwarf=abs32
-.elf::data3=abs24              /* 3 バイトの欄 */
+.elf data=abs8,abs16,abs32 extern=abs16 dwarf=abs32
+.elf data3=abs24              /* 3 バイトの欄 */
 ```
 
 `data<n>=` の幅は 1〜8 のどれでも書けます。1 ワードが 8 ビットでない機種
@@ -256,7 +256,7 @@ ELF の記述は 5 つの宣言で書けます。1 つの型の性質は、そ�
 ### 2.3 ELF ヘッダの欄
 
 ```
-.elf::flags=0x2a abiversion=1
+.elf flags=0x2a abiversion=1
 ```
 
 | `.elf` の名前 | ELF ヘッダの欄 | 既定値 | 範囲 |
@@ -274,11 +274,11 @@ ELF の記述は 5 つの宣言で書けます。1 つの型の性質は、そ�
 ### 2.4 `.elfsection` — セクションヘッダの属性
 
 ```
-.elfsection::.vectors::flags=0x6                  /* ALLOC+EXECINSTR、型は既定のまま */
-.elfsection::.noinit::flags=0x3 type=8            /* ALLOC+WRITE、SHT_NOBITS */
-.elfsection::.note.axx::flags=0 type=7            /* 欄なし、SHT_NOTE、整列は 4 */
-.elfsection::.vectors2::flags=0x6 type=1 align=2  /* 整列を明示して 2 */
-.elfsection::.rodata.str1.1::flags=0x32 type=1 align=1 entsize=1
+.elfsection .vectors flags=0x6                  /* ALLOC+EXECINSTR、型は既定のまま */
+.elfsection .noinit flags=0x3 type=8            /* ALLOC+WRITE、SHT_NOBITS */
+.elfsection .note.axx flags=0 type=7            /* 欄なし、SHT_NOTE、整列は 4 */
+.elfsection .vectors2 flags=0x6 type=1 align=2  /* 整列を明示して 2 */
+.elfsection .rodata.str1.1 flags=0x32 type=1 align=1 entsize=1
                                      /* ALLOC+MERGE+STRINGS、要素長 1   */
 ```
 
@@ -294,7 +294,7 @@ ELF の記述は 5 つの宣言で書けます。1 つの型の性質は、そ�
 ### 2.5 `link=` / `info=` — `sh_link` と `sh_info`
 
 ```
-.elfsection::.meta::flags=0x82 link=.text  /* ALLOC+LINK_ORDER、sh_link -> .text */
+.elfsection .meta flags=0x82 link=.text  /* ALLOC+LINK_ORDER、sh_link -> .text */
 ```
 
 値はセクション名（出力するセクション、`.rela.*` / `.rel.*`、`.symtab`、`.strtab`、
@@ -305,8 +305,8 @@ ELF の記述は 5 つの宣言で書けます。1 つの型の性質は、そ�
 ### 2.6 `.elfgroup` — セクショングループ
 
 ```
-.elfsection::.text.foo::flags=0x6
-.elfgroup::.group::foo::1::.text.foo   /* COMDAT、署名 foo */
+.elfsection .text.foo flags=0x6
+.elfgroup .group sig=foo flags=1 members=.text.foo   /* COMDAT、署名 foo */
 ```
 
 - `<名前>` はグループのセクション名、`<署名>` は署名のシンボル名です。シンボル表に
@@ -321,11 +321,11 @@ ELF の記述は 5 つの宣言で書けます。1 つの型の性質は、そ�
 ### 2.7 `mask=` — 命令フィールド型
 
 ```
-.elftype::<型>::mask=<マスク> [offset=<オフセット>] [shift=<シフト>] [bias=<補正>]
+.elftype <型> mask=<マスク> [offset=<オフセット>] [shift=<シフト>] [bias=<補正>]
 ```
 
 値を素の連続バイトではなく命令語のビット欄に詰める型を宣言します。この型を
-`.reloc::<変数>::<型>` で付けた行は、
+`.reloc <変数> = <型>` で付けた行は、
 
 - 加数が「オペランドの値 − ラベルの値 ＋ 補正」になります（`bl ext+8` なら 8）。
 - RELA では命令語の欄は 0 で出力され、リンカが埋めます（GNU as と同じ形）。
@@ -348,11 +348,11 @@ ELF の記述は 5 つの宣言で書けます。1 つの型の性質は、そ�
   `encode=`（2.8 節）を使います。
 
 ```
-.elftype::rel24::10::4::pc mask=0x03fffffc  /* PowerPC64 bl の LI 欄 */
+.elftype rel24 = 10 width=4 pc mask=0x03fffffc  /* PowerPC64 bl の LI 欄 */
 
-.reloc::t::rel24
+.reloc t = rel24
 BL !t :: .call w4(0x48000001|((t-$$)&0x3fffffc))
-.clrreloc::t
+.clear reloc t
 ```
 
 AArch64 の組み込みの表は、`call26`、`adrp`、`:lo12:` の型などをこの形で持って
@@ -361,7 +361,7 @@ AArch64 の組み込みの表は、`call26`、`adrp`、`:lo12:` の型などを�
 ### 2.8 `encode=` — 書き戻し関数
 
 ```
-.elftype::<型>::encode=<関数>
+.elftype <型> encode=<関数>
 ```
 
 REL のとき、その型の加数をミニ言語の関数で欄へ書き戻します。関数は
@@ -371,7 +371,7 @@ REL のとき、その型の加数をミニ言語の関数で欄へ書き戻し�
 `mask=` があってもこちらが書き戻しを受け持ちます。RELA では呼ばれません。
 
 ```
-.elftype::hi16::5::4::mask=0xffff encode=hi16enc
+.elftype hi16 = 5 width=4 mask=0xffff encode=hi16enc
 .func hi16enc(f, a)
 .return (f & 0xffff0000) | (((a + 0x8000) >> 16) & 0xffff)
 .endfunc
@@ -380,7 +380,7 @@ REL のとき、その型の加数をミニ言語の関数で欄へ書き戻し�
 ### 2.9 `extra=` — 添えるリロケーション
 
 ```
-.elftype::<型>::extra=<添える型>[,<シンボル>]
+.elftype <型> extra=<添える型>[,<シンボル>]
 ```
 
 `<型>` のリロケーションの後ろに、同じ位置で `<添える型>` を加数 0 で出します。
@@ -390,8 +390,8 @@ RISC-V の `R_RISCV_RELAX` がこれです。
 ### 2.10 `diff=` — ラベルの和と差
 
 ```
-.elf::diff<幅>=<足す型>,<引く型>
-.elftype::<型>::diff=<足す型>,<引く型>
+.elf diff<幅>=<足す型>,<引く型>
+.elftype <型> diff=<足す型>,<引く型>
 ```
 
 値がラベルの足し引き（`a-b`、`a-b+c-d+4`、`-(a-b)`、`a-(b-c)` など）の欄に、
@@ -410,7 +410,7 @@ RISC-V の `R_RISCV_RELAX` がこれです。
 
 ### 2.11 `unit=` — 単位
 
-| `.elf::unit=` の値 | 加数 | `st_value` / `st_size` |
+| `.elf unit=` の値 | 加数 | `st_value` / `st_size` |
 |---|---|---|
 | `byte`（既定） | バイト | バイト |
 | `word` | ワード | ワード |
@@ -421,14 +421,14 @@ RISC-V の `R_RISCV_RELAX` がこれです。
 ### 2.12 `rinfo=` — `r_info` の形
 
 ```
-.elf::rinfo=<関数>
+.elf rinfo=<関数>
 ```
 
 関数は (シンボル番号, 型番号) を受け取り、`r_info` を返します。`-g` の DWARF の
 リロケーションにも使われます。MIPS64 は型を最上位バイトに置きます。
 
 ```
-.elf::rinfo=rinfo64
+.elf rinfo=rinfo64
 .func rinfo64(sym, t)
 .return sym | (((t >> 16) & 0xff) << 40) | (((t >> 8) & 0xff) << 48) | ((t & 0xff) << 56)
 .endfunc
@@ -453,10 +453,10 @@ m68k のための特別な処理はありません（`pcguess=0` と書けば止
 依存する部分はパターンファイルで宣言します。
 
 ```
-.elfcfi::16::1::-8                     /* RA の列、コード整列、データ整列 */
-.elfcfi::init::def_cfa rsp, 8  /* CIE の初期命令（書いた順） */
-.elfcfi::init::offset rip, -8
-.elfcfi::reg::rsp=7 rip=16     /* レジスタ名 → DWARF 番号 */
+.elfcfi ra=16 code=1 data=-8                     /* RA の列、コード整列、データ整列 */
+.elfcfi init def_cfa rsp, 8  /* CIE の初期命令（書いた順） */
+.elfcfi init offset rip, -8
+.elfcfi reg rsp=7 rip=16     /* レジスタ名 → DWARF 番号 */
 ```
 
 - `.elfcfi` の 4 つ目の値（省略可）は CIE と FDE を詰める単位（省略時はポインタの大きさ）です。
@@ -479,7 +479,7 @@ m68k のための特別な処理はありません（`pcguess=0` と書けば止
 ### 2.15 `relax=` — リンカがコードを縮めるか
 
 ```
-.elf::relax=<0> / <1>
+.elf relax=<0> / <1>
 ```
 
 1（`diff=` を宣言したときの既定）なら、リンカがコードを緩和しうるので、ラベル差は
@@ -491,7 +491,7 @@ m68k のための特別な処理はありません（`pcguess=0` と書けば止
 それでも対になります。
 
 ```
-.elf::diff4=add32,sub32 relax=0
+.elf diff4=add32,sub32 relax=0
 ```
 
 ```
@@ -506,7 +506,7 @@ dword ext-dat      ->  R_RISCV_ADD32 ext   R_RISCV_SUB32 dat
 ### 2.16 `resolve` — その場で解決する分岐
 
 ```
-.elftype::<型>::resolve
+.elftype <型> resolve
 ```
 
 `<型>`（`mask=` を持つ PC 相対の命令欄の型、2.7 節）の欄が、いまアセンブルして
@@ -525,7 +525,7 @@ dword ext-dat      ->  R_RISCV_ADD32 ext   R_RISCV_SUB32 dat
 報告されます）。緩和する機種（`relax=1`、2.15 節）では何も解決しません。
 
 ```
-.elftype::wdisp22::8::4::pc mask=0x3fffff shift=2 resolve
+.elftype wdisp22 = 8 width=4 pc mask=0x3fffff shift=2 resolve
 ```
 
 ```
@@ -545,7 +545,7 @@ REL24・REL14、`mips_isa.axx` は PC16・PC21_S2・PC26_S2・PC19_S2、`riscv64
 ### 2.17 `anchor` — 命令そのものを指すリロケーション
 
 ```
-.elftype::<型>::anchor
+.elftype <型> anchor
 ```
 
 `.reloc` の追加の再配置（`<型>@<オフセット>` の並び）のうち、ここで宣言した型の
@@ -554,10 +554,10 @@ REL24・REL14、`mips_isa.axx` は PC16・PC21_S2・PC26_S2・PC19_S2、`riscv64
 命令の `%pcrel_lo` は `%pcrel_hi` を持つ `auipc` を指します。
 
 ```
-.elftype::pcrel_lo12_i::anchor
-.reloc::v::pcrel_hi20::::pcrel_lo12_i@4
+.elftype pcrel_lo12_i anchor
+.reloc v = pcrel_hi20 also=pcrel_lo12_i@4
 LA d,!v :: .call pair_i(v-$$,d,0x13|(d<<15)|(d<<7))
-.clrreloc::v
+.clear reloc v
 ```
 
 ```
@@ -574,7 +574,7 @@ la a0,ext   ->  auipc a0,0    R_RISCV_PCREL_HI20    ext + 0
 ### 2.18 `unaligned=` — 境界に合わないデータの型
 
 ```
-.elftype::<型>::unaligned=<代わりの型>
+.elftype <型> unaligned=<代わりの型>
 ```
 
 `.reloc` が型を付けていない欄（データ）で、決まった型が `<型>` で、欄のセクションの
@@ -584,7 +584,7 @@ la a0,ext   ->  auipc a0,0    R_RISCV_PCREL_HI20    ext + 0
 `pcguess=` の取り替え（2.13 節）のあとに見ます。
 
 ```
-.elftype::r64::32::8::unaligned=ua64
+.elftype r64 = 32 width=8 unaligned=ua64
         .section .data
         WORD    ext             ; .data+0  -> R_SPARC_32
         XWORD   ext+8           ; .data+4  -> R_SPARC_UA64（4 は 8 の倍数でない）
@@ -673,19 +673,19 @@ RISC-V(243) です。表の項目は 1.1 節の実効表の項目そのもので
 持っています（2.13 節）。どちらも、ほかの機種の宣言に書けるものと同じです。
 
 `--elfdesc` は、いま有効な記述（`-m` の機種の表に宣言を重ねた実効表）を、
-`.elf::builtin=0` で始まる 2 節の宣言として標準出力へ書き出して終わります。
+`.elf builtin=0` で始まる 2 節の宣言として標準出力へ書き出して終わります。
 
 ```
 $ axx test.axx -m 4 --elfdesc
-.elf::builtin=0 machine=4 name=m68k class=32 rela=1 pcguess=1 unit=byte
-.elf::data1=abs8 data2=abs16 data4=pc32 extern=pc32 dwarf=abs32
-.elftype::abs32::1::4
-.elftype::abs16::2::2
-.elftype::abs8::3::1
-.elftype::pc32::4::4::pc
-.elftype::rel32::4::4::pc
-.elftype::pc16::5::2::pc
-.elftype::pc8::6::1::pc
+.elf builtin=0 machine=4 name=m68k class=32 rela=1 pcguess=1 unit=byte
+.elf data1=abs8 data2=abs16 data4=pc32 extern=pc32 dwarf=abs32
+.elftype abs32 = 1 width=4
+.elftype abs16 = 2 width=2
+.elftype abs8 = 3 width=1
+.elftype pc32 = 4 width=4 pc
+.elftype rel32 = 4 width=4 pc
+.elftype pc16 = 5 width=2 pc
+.elftype pc8 = 6 width=1 pc
 ```
 
 この出力をパターンファイルに貼れば（あるいは include すれば）、組み込みの表なしで
@@ -734,18 +734,18 @@ axx が出すのは再配置可能オブジェクト（`ET_REL`）です。`bina
 ### 8.1 EM_MSP430 (105) — 表の無い機種
 
 ```
-.bits::8
-.elf::machine=105 name=MSP430 class=32 rela=1 data=abs8,abs16,abs32 extern=abs16
-.elf::flags=0x2a abiversion=1
-.elftype::abs32::1::4
-.elftype::abs16::2::2
-.elftype::pcrel16::4::2::pc
-.elftype::abs8::3::1
+.bits 8
+.elf machine=105 name=MSP430 class=32 rela=1 data=abs8,abs16,abs32 extern=abs16
+.elf flags=0x2a abiversion=1
+.elftype abs32 = 1 width=4
+.elftype abs16 = 2 width=2
+.elftype pcrel16 = 4 width=2 pc
+.elftype abs8 = 3 width=1
 
 CALL !t :: 0xb0,0x12,t,t>>8
-.reloc::t::pcrel16
+.reloc t = pcrel16
 JMP !t :: 0x00,0x3c,t,t>>8
-.clrreloc::t
+.clear reloc t
 DB !t :: t
 DW !t :: t,t>>8
 DD !t :: t,t>>8,t>>16,t>>24
@@ -775,12 +775,12 @@ ELFv2）はバイト順と ELF の記述だけを持つラッパーで、命令�
 リトルエンディアンで 0 です。`.text` は `.elfsection` で 64 バイト整列です。`ppc64.axx` から抜き出すと次のとおりです。
 
 ```
-.elf::machine=21 name=PowerPC64 class=64 pcguess=1 data=,addr16,addr32,addr64
-.elftype::rel24::10::4::pc mask=0x03fffffc shift=2 resolve
-.elftype::addr16_ha::6::2::mask=0xffff offset=2
-.elftype::addr16_lo_ds::57::2::mask=0xfffc offset=2
-.elftype::pcrel34::132::8::pc mask=0x0003ffff0000ffff
-.elfsection::.text::flags=6 type=1 align=64
+.elf machine=21 name=PowerPC64 class=64 pcguess=1 data=,addr16,addr32,addr64
+.elftype rel24 = 10 width=4 pc mask=0x03fffffc shift=2 resolve
+.elftype addr16_ha = 6 width=2 mask=0xffff offset=2
+.elftype addr16_lo_ds = 57 width=2 mask=0xfffc offset=2
+.elftype pcrel34 = 132 width=8 pc mask=0x0003ffff0000ffff
+.elfsection .text flags=6 type=1 align=64
 ```
 
 ```
@@ -800,13 +800,13 @@ GNU as 2.42 とリロケーション・リンク結果が一致します。
 書き戻します。`extern=` と `dwarf=` は `class=32` の幅の型 `abs32` になります。
 
 ```
-.elf::builtin=0 machine=40 name=ARM class=32 rela=0 flags=0x05000000 data=,,abs32
-.elftype::abs32::2::4
-.elftype::rel32::3::4::pc
-.elftype::call::28::4::pc mask=0x00ffffff shift=2 bias=-8     /* imm24、語単位、PC+8 */
-.elftype::jump24::29::4::pc mask=0x00ffffff shift=2 bias=-8
-.elftype::movw_abs_nc::43::4::mask=0x000f0fff                 /* imm4:imm12 */
-.elftype::movt_abs::44::4::mask=0x000f0fff
+.elf builtin=0 machine=40 name=ARM class=32 rela=0 flags=0x05000000 data=,,abs32
+.elftype abs32 = 2 width=4
+.elftype rel32 = 3 width=4 pc
+.elftype call = 28 width=4 pc mask=0x00ffffff shift=2 bias=-8     /* imm24、語単位、PC+8 */
+.elftype jump24 = 29 width=4 pc mask=0x00ffffff shift=2 bias=-8
+.elftype movw_abs_nc = 43 width=4 mask=0x000f0fff                 /* imm4:imm12 */
+.elftype movt_abs = 44 width=4 mask=0x000f0fff
 ```
 
 ```
@@ -829,20 +829,20 @@ movw r1,%lo16(dat+0x12345) ->  e302 1345   R_ARM_MOVW_ABS_NC
 `elfpair.axx` はこれを取り込み、リンカ緩和に要るものを足します。
 
 ```
-.elf::relax=1 diff4=add32,sub32 diff8=add64,sub64
-.elftype::relax::51
-.elftype::call::extra=relax
-.elftype::set6::53::1::mask=0x3f diff=set6,sub6
-.elftype::sub6::52::1
-.elftype::set_uleb128::60::diff=set_uleb128,sub_uleb128
-.elftype::sub_uleb128::61
-.elftype::pcrel32::57::4::pc
-.elfcfi::1::1::-8
-.elfcfi::init::def_cfa sp, 0
-.elfcfi::reg::ra=1 sp=2
-.elfsection::.text.foo::flags=6
-.elfgroup::.group::foo::1::.text.foo
-.elfsection::.meta::flags=0x82 link=.text
+.elf relax=1 diff4=add32,sub32 diff8=add64,sub64
+.elftype relax = 51
+.elftype call extra=relax
+.elftype set6 = 53 width=1 mask=0x3f diff=set6,sub6
+.elftype sub6 = 52 width=1
+.elftype set_uleb128 = 60 diff=set_uleb128,sub_uleb128
+.elftype sub_uleb128 = 61
+.elftype pcrel32 = 57 width=4 pc
+.elfcfi ra=1 code=1 data=-8
+.elfcfi init def_cfa sp, 0
+.elfcfi reg ra=1 sp=2
+.elfsection .text.foo flags=6
+.elfgroup .group sig=foo flags=1 members=.text.foo
+.elfsection .meta flags=0x82 link=.text
 ```
 
 ```
@@ -860,7 +860,7 @@ adv6  lend-_start        ->  R_RISCV_SET6 lend + 0,    R_RISCV_SUB6 _start
 一致します。`ld.lld` のリンカ緩和で `call` が `jal` に縮んだ後も、どの差の値も
 正しくなります（ULEB128 は長さを保ち、6 ビットの欄は上位ビットを保ちます）。
 
-同じファイルは CFI も宣言していて（`.elfcfi::1::1::-8`、`R_RISCV_32_PCREL`）、
+同じファイルは CFI も宣言していて（`.elfcfi ra=1 code=1 data=-8`、`R_RISCV_32_PCREL`）、
 `diff4=` があるので、関数の長さと位置の進みは `.Lcfi<n>` に対する
 ADD32/SUB32 で書かれます。リンク後の表は、llvm-mc の出力をリンクしたものと同じ
 位置になります。
@@ -871,11 +871,11 @@ ADD32/SUB32 で書かれます。リンク後の表は、llvm-mc の出力をリ
 `R_MIPS_HI16` を `encode=` の関数（`(加数 + 0x8000) >> 16`）で書き戻します。
 
 ```
-.elf::builtin=0 machine=8 name=MIPS class=32 rela=0 flags=0x50001001 data=,,r32
-.elftype::r32::2::4
-.elftype::r26::4::4::mask=0x03ffffff shift=2
-.elftype::hi16::5::4::mask=0xffff encode=hi16enc
-.elftype::lo16::6::4::mask=0xffff
+.elf builtin=0 machine=8 name=MIPS class=32 rela=0 flags=0x50001001 data=,,r32
+.elftype r32 = 2 width=4
+.elftype r26 = 4 width=4 mask=0x03ffffff shift=2
+.elftype hi16 = 5 width=4 mask=0xffff encode=hi16enc
+.elftype lo16 = 6 width=4 mask=0xffff
 ```
 
 ```
@@ -892,11 +892,11 @@ jal   ext+8                 ->  0c00 0002   R_MIPS_26
 のように llvm-mc の出力と同じに読みます。
 
 ```
-.elf::builtin=0 machine=8 name=MIPS class=64 rela=1 flags=0x60000001 data=,,r32,r64 rinfo=rinfo64
-.elftype::r32::2::4
-.elftype::hi16::5::4::mask=0xffff
-.elftype::lo16::6::4::mask=0xffff
-.elftype::r64::18::8
+.elf builtin=0 machine=8 name=MIPS class=64 rela=1 flags=0x60000001 data=,,r32,r64 rinfo=rinfo64
+.elftype r32 = 2 width=4
+.elftype hi16 = 5 width=4 mask=0xffff
+.elftype lo16 = 6 width=4 mask=0xffff
+.elftype r64 = 18 width=8
 ```
 
 ### 8.6 x86-64 — CFI
@@ -904,11 +904,11 @@ jal   ext+8                 ->  0c00 0002   R_MIPS_26
 `elfcfi.axx` は x86-64 の命令をいくつかだけ持ち、CFI を宣言します。
 
 ```
-.elfcfi::16::1::-8
-.elfcfi::init::def_cfa rsp, 8
-.elfcfi::init::offset rip, -8
-.elfcfi::reg::rax=0 rdx=1 rcx=2 rbx=3 rsi=4 rdi=5 rbp=6 rsp=7 rip=16
-.elfsection::.eh_frame::flags=0x2 type=0x70000001
+.elfcfi ra=16 code=1 data=-8
+.elfcfi init def_cfa rsp, 8
+.elfcfi init offset rip, -8
+.elfcfi reg rax=0 rdx=1 rcx=2 rbx=3 rsi=4 rdi=5 rbp=6 rsp=7 rip=16
+.elfsection .eh_frame flags=0x2 type=0x70000001
 ```
 
 ```
@@ -930,14 +930,14 @@ f:
 
 ### 8.7 1 ワード 16 ビットの機種 — 単位
 
-`elfword.axx` は `.bits::16` の架空の機種で、`unit=word` により加数と
+`elfword.axx` は `.bits 16` の架空の機種で、`unit=word` により加数と
 シンボル値をワードで書きます。
 
 ```
-.elf::builtin=0 machine=0x5757 name=W16 class=32 rela=1 unit=word data=,abs16,abs32
-.elftype::abs32::1::4
-.elftype::abs16::2::2
-.elftype::jmp12::3::2::mask=0x0fff
+.elf builtin=0 machine=0x5757 name=W16 class=32 rela=1 unit=word data=,abs16,abs32
+.elftype abs32 = 1 width=4
+.elftype abs16 = 2 width=2
+.elftype jmp12 = 3 width=2 mask=0x0fff
 ```
 
 ```

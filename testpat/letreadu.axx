@@ -1,5 +1,5 @@
-/* letread.axx と同じ中身を .unordered で書いたもの。ディレクティブをパターンの後ろに、.setsym と .let を
-/* 逆の順に置いても同じ結果になる。letread.s で組む。
+// letread.axx と同じ中身を .unordered で書いたもの。ディレクティブをパターンの後ろに、.set と .let を
+// 逆の順に置いても同じ結果になる。letread.s で組む。
 .unordered
 .func cnt()
 .global n, w
@@ -11,5 +11,5 @@ W !e :: #n>2;7 :: #w[e],#w[9],#k
 .let k=99
 .let w=[10,20,30]
 .let n=0
-.setsym::X::#n*16
-.setsym::K::5
+.set X = #n*16
+.set K = 5

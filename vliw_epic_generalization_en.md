@@ -45,9 +45,9 @@ relocations and look-ahead, read "Advanced use" (chapters 6 to 11).
 ## 1. The smallest example
 
 ```
-.vliw::bits=32 insn=8 template=8 nop=0x00
-.epic::M=1 I=2
-.epic::M,I::0x01
+.vliw bits=32 insn=8 template=8 nop=0x00
+.epic M=1 I=2
+.epic M,I => 0x01
 LD !a :: :: 0x10|(a&15) :: 1
 ADD !a :: :: 0x20|(a&15) :: 2
 ```
@@ -57,8 +57,8 @@ ADD !a :: :: 0x20|(a&15) :: 2
 ```
 
 A 32-bit bundle holds three 8-bit instructions and an 8-bit template.
-`.epic::M=1 I=2` names the numbers of the instruction kinds (the **index**, the
-fourth field of a pattern line), and `.epic::M,I::0x01` says that a bundle of M
+`.epic M=1 I=2` names the numbers of the instruction kinds (the **index**, the
+fourth field of a pattern line), and `.epic M,I => 0x01` says that a bundle of M
 then I has the template 0x01. The empty third slot is filled with the NOP. A
 machine without templates needs no `template=`, no `.epic` and no fourth field.
 
@@ -67,13 +67,13 @@ The source is written like this.
 | Notation | Meaning |
 |---|---|
 | `a !! b !! c` | put instructions a, b and c in one bundle |
-| `a !! b !!!!` | the stop at the end of the bundle (Itanium's `;;`); it is the value of `!!!!` in the template expression |
+| `a !! b !!!!` | the stop at the end of the bundle (Itanium's `;;`); it is the value of `$stop` in the template expression |
 | `a !!!! b !! c` | a stop inside the bundle (after a); used to match `.epic` |
 | `!!` at the end or the start of a line | continue the bundle on the next line |
 
-In pattern expressions, `!!!` is the number of instructions in the bundle, `!!#`
+In pattern expressions, `$count` is the number of instructions in the bundle, `$slot`
 the slot number of the instruction being assembled (in the written order), and
-`!!!!` the stop at the end of the bundle (0 or 1).
+`$stop` the stop at the end of the bundle (0 or 1).
 
 The instruction in every slot (and every nested instruction) is matched, like a
 line, from the directive state at the start of a line (`.check`, `.reloc`,
@@ -98,9 +98,9 @@ value with spaces in it goes in `"..."`.
 | `side=` | the side of the template: `right` (the low end) or `left` (the high end) | `right` |
 
 ```
-.vliw::bits=128 insn=41 template=5 nop=00  /* slots 0, 1, 2 from the top, the template at the right (bottom)
-.vliw::bits=128 insn=41 first=low template=5 nop=00  /* from the bottom (slot 0 just above the template); IA-64
-.vliw::bits=128 insn=41 template=5 side=left nop=00  /* the template at the left (top)
+.vliw bits=128 insn=41 template=5 nop=00  /* slots 0, 1, 2 from the top, the template at the right (bottom) */
+.vliw bits=128 insn=41 first=low template=5 nop=00  /* from the bottom (slot 0 just above the template); IA-64 */
+.vliw bits=128 insn=41 template=5 side=left nop=00  /* the template at the left (top) */
 ```
 
 The number of slots is
@@ -108,7 +108,7 @@ The number of slots is
 
 Sizes are counted in words (the bits of `.bits`). A one-slot instruction takes
 the instruction bits rounded up to words, and the bundle its bits rounded up to
-words: 16-bit words with `.bits::16`. The bundle is built from the
+words: 16-bit words with `.bits 16`. The bundle is built from the
 instructions' words as a list of bits, so it can be wider than an
 expression's 256 bits (up to 8192). Masks and template values are expressions
 and stay within 256 bits. Stops in the middle of a bundle are kept as a list
@@ -134,7 +134,7 @@ axx builds it in this order.
    used, and the bundle is built with template 0 in the written order. No
    matching line is the error "No vliw instruction-set defined."
 3. **Evaluate the template expression.** The matching line's expression is
-   evaluated with `!!#` = 0 and `!!!!` = the stop at the end of the bundle, and
+   evaluated with `$slot` = 0 and `$stop` = the stop at the end of the bundle, and
    cut to the template width.
 4. **Reorder.** If the matching line has an order, it decides which
    instruction goes to slot k (section 4.3).
@@ -152,20 +152,20 @@ axx builds it in this order.
 ### 4.1 Index lists
 
 ```
-.epic::1,2::0x8|!!!!
-.epic::1,2!!!!,2::0x02|!!!!
+.epic 1,2 => 0x8|$stop
+.epic 1,2$stop,2 => 0x02|$stop
 ```
 
-Indexes are separated by `,`. A `!!!!` after an index means "there is a stop
+Indexes are separated by `,`. A `$stop` after an index means "there is a stop
 inside the bundle after that instruction"; a line matches only when both the
 index list and the positions of the inner stops are the same. The stop at the
-end of the bundle is not matched; it is the value of `!!!!` in the template
+end of the bundle is not matched; it is the value of `$stop` in the template
 expression.
 
 ### 4.2 Index sets and names
 
 ```
-.epic::{1,5},2::0x10
+.epic {1,5},2 => 0x10
 ```
 
 `{a,b,...}` is an **index set**: it matches when the instruction's index at
@@ -177,9 +177,9 @@ lines; with sets they are 30 (chapter 5).
 A set can be given a name.
 
 ```
-.epic::M=1,5 I=2,5 F=3
-.epic::M,I,I::0x0|!!!!          /* the same as {1,5},{2,5},{2,5}
-.epic::M,F,{I,9}::0xc|!!!!      /* inside { }, a set together with other indices
+.epic M=1,5 I=2,5 F=3
+.epic M,I,I => 0x0|$stop          /* the same as {1,5},{2,5},{2,5} */
+.epic M,F,{I,9} => 0xc|$stop      /* inside { }, a set together with other indices */
 ```
 
 - A line with only one field after the `::` declares names, as many as you like
@@ -192,8 +192,8 @@ A set can be given a name.
 ### 4.3 Order: `order=`
 
 ```
-.epic::{1,2},{1,2}::0x11::order=sort
-.epic::3,{1,2}::0x33::order=1,0
+.epic {1,2},{1,2} order=sort => 0x11
+.epic 3,{1,2} order=1,0 => 0x33
 ```
 
 `order=` is the **order**.
@@ -221,14 +221,14 @@ reordered instruction go to the slot it moved to (chapter 10).
 ## 5. Example: Intel Itanium (`itanium.axx`)
 
 ```
-.vliw::bits=128 insn=41 first=low template=5 nop=0x8000000
-.epic::X=6 Bs=10 Mh=11 Ms=12
-.epic::M2=1,5,7,8 M=M2,Mh M1s=M,Ms
-.epic::I=2,5,7,8 F=3,7,8
-.epic::M,I,I::0x0|!!!!            /* MII
-.epic::M,I!!!!,I::0x2|!!!!        /* MI;;I
-.epic::M1s!!!!,M,I::0xa|!!!!  /* M;;MI
-.epic::M,I,Bs::0x10|1                     /* MIB (the B ends the group)
+.vliw bits=128 insn=41 first=low template=5 nop=0x8000000
+.epic X=6 Bs=10 Mh=11 Ms=12
+.epic M2=1,5,7,8 M=M2,Mh M1s=M,Ms
+.epic I=2,5,7,8 F=3,7,8
+.epic M,I,I => 0x0|$stop            /* MII */
+.epic M,I$stop,I => 0x2|$stop        /* MI;;I */
+.epic M1s$stop,M,I => 0xa|$stop  /* M;;MI */
+.epic M,I,Bs => 0x10|1                     /* MIB (the B ends the group) */
 ...
 ```
 
@@ -269,8 +269,8 @@ in address order. The template is a word of (`template=` ÷ 8) bytes, placed
 (the default).
 
 ```
-.vliw::bits=256 insn=32 template=16 side=left mode=var  /* address -> [template 2 bytes][insn][insn]
-.vliw::bits=256 insn=32 template=32 mode=pack nop="nop"  /* address -> [insn][insn][template 4 bytes]
+.vliw bits=256 insn=32 template=16 side=left mode=var  /* address -> [template 2 bytes][insn][insn] */
+.vliw bits=256 insn=32 template=32 mode=pack nop="nop"  /* address -> [insn][insn][template 4 bytes] */
 ```
 
 - The template bits are a multiple of 8 and of the word bits (`.bits`). The words follow `.bits`.
@@ -289,8 +289,8 @@ in address order. The template is a word of (`template=` ÷ 8) bytes, placed
 ### 7.1 Scattered fields: `slots=`
 
 ```
-.vliw::bits=32 insn=8 template=8 nop=0x00
-.vliw::template=0xf000000f slots=0x0ff00000,0x000ff000,0x00000ff0
+.vliw bits=32 insn=8 template=8 nop=0x00
+.vliw template=0xf000000f slots=0x0ff00000,0x000ff000,0x00000ff0
 ```
 
 This declaration is for machines whose template or slots are not contiguous
@@ -342,12 +342,12 @@ a form numbered with `format=` (1 to 255) may be written many times, and
 `format=` of `.epic` chooses one.
 
 ```
-.vliw::format=1 template=0xf slots=0xfffffff0,0xffffffff00000000  /* format 1: two slots
-.vliw::format=2 template=0xf slots=0xff0,0xff000,0xff00000,0xffffffff00000000
-.vliw::format=3 bits=32 template=0xff slots=0xffffff00      /* format 3: a 32-bit bundle
-.epic::0,0::0x1::format=1
-.epic::0,0,0,0::0x2::format=2
-.epic::0::0x33::format=3
+.vliw format=1 template=0xf slots=0xfffffff0,0xffffffff00000000  /* format 1: two slots */
+.vliw format=2 template=0xf slots=0xff0,0xff000,0xff00000,0xffffffff00000000
+.vliw format=3 bits=32 template=0xff slots=0xffffff00      /* format 3: a 32-bit bundle */
+.epic 0,0 format=1 => 0x1
+.epic 0,0,0,0 format=2 => 0x2
+.epic 0 format=3 => 0x33
 ```
 
 - The fields are deposited through the masks of the format whose number the
@@ -373,7 +373,7 @@ a form numbered with `format=` (1 to 255) may be written many times, and
 ### 8.1 Notation
 
 ```
-.vliw::nest=1 bits=32 insn=13 template=0xe0002000 slots=0x1fff0000,0x1fff func=dxw
+.vliw nest=1 bits=32 insn=13 template=0xe0002000 slots=0x1fff0000,0x1fff func=dxw
 ```
 
 ```
@@ -396,7 +396,7 @@ slot.
 3. The reordered instructions are deposited into the `nest=` slot masks and
    the template into the template mask, giving a value w of `<bits>` bits.
 4. Without a function, w is emitted as `(bits + 7) ÷ 8` bytes in the `.bits`
-   byte order. With one, `function(w, !!#, !!!)` is called and the words of
+   byte order. With one, `function(w, $slot, $count)` is called and the words of
    `.emit` and the return value become the slot's words. The function is
    written in the mini language (`.func`) and can keep state across packets in
    globals (`.global`).
@@ -412,8 +412,8 @@ slot.
 - It works in the `fixed`, `var` and `pack` modes.
 - The VLIW declarations (`.vliw` and `.epic`) apply to the whole pattern file wherever they are written
   (axx processes them in file order before assembling a line and skips them
-  while matching; when a field is not constant, a `.setsym` name for one, they
-  are processed in file order with `.setsym`, `.clearsym` and `.free` and
+  while matching; when a field is not constant, a `.set` name for one, they
+  are processed in file order with `.set`, `.clear set` and `.free` and
   evaluated with the symbols' values at their position). A
   `.check` that narrows the sub-instruction variables goes after the ordinary
   instruction lines (`.check` applies by position).
@@ -421,12 +421,12 @@ slot.
 ### 8.4 Nested bundles of two levels or more
 
 ```
-.vliw::nest=1 bits=32 insn=14 template=0xf0000000 slots=0x0fffc000,0x00003fff
-.vliw::nest=2 bits=14 insn=6 template=0x3000 slots=0x0fc0,0x003f
+.vliw nest=1 bits=32 insn=14 template=0xf0000000 slots=0x0fffc000,0x00003fff
+.vliw nest=2 bits=14 insn=6 template=0x3000 slots=0x0fc0,0x003f
 ```
 
 ```
-w 1 !! p 5 !!& q 3 !!&(2) r 9      /* [w] [ level 1 {p, level 2 {q, r}} ]
+w 1 !! p 5 !!& q 3 !!&(2) r 9      /* [w] [ level 1 {p, level 2 {q, r}} ] */
 ```
 
 - `!!&(2)` separates the second level, `!!&(3)` the third, and so on (the
@@ -445,22 +445,22 @@ w 1 !! p 5 !!& q 3 !!&(2) r 9      /* [w] [ level 1 {p, level 2 {q, r}} ]
 - A field-type relocation is deposited into the slot masks level by level,
   which gives its mask in the outermost word (chapter 10).
 
-### 8.5 Count, number and position of each level: `!!!(n)`, `!!#(n)`, `!!@(n)`
+### 8.5 Count, number and position of each level: `$count(n)`, `$slot(n)`, `$order(n)`
 
 In the expressions of an instruction inside a nested bundle and in a template
-expression, `!!!` and `!!#` are the outer bundle's. The values of level n are
+expression, `$count` and `$slot` are the outer bundle's. The values of level n are
 read with the level's number in parentheses; level 0 is the outermost bundle
 and level n the `!!&(n)` nesting.
 
 ```
-R !a :: :: (!!!(2)<<4)|!!#(2),(!!@(2)<<4)|!!@(1) :: 3
+R !a :: :: ($count(2)<<4)|$slot(2),($order(2)<<4)|$order(1) :: 3
 ```
 
-- `!!!(n)` is the number of instructions of level n, `!!#(n)` the
-  written-order number, and `!!@(n)` the position after reordering. A level
+- `$count(n)` is the number of instructions of level n, `$slot(n)` the
+  written-order number, and `$order(n)` the position after reordering. A level
   not being assembled reads 0, and in the template expression of level n,
-  `!!#(n)` and `!!@(n)` are 0.
-- When `!!@(n)` reads an outer level's position and that level's order moves
+  `$slot(n)` and `$order(n)` are 0.
+- When `$order(n)` reads an outer level's position and that level's order moves
   the instructions, the level is assembled again at the reordered positions.
 
 ### 8.6 Example: Qualcomm Hexagon duplexes (`hexagon.axx`)
@@ -471,11 +471,11 @@ Which one goes to the upper half (bits 28-16) and which to the lower half
 and 13) depends on the pair of classes.
 
 ```
-.vliw::nest=1 bits=32 insn=13 template=0xe0002000 slots=0x1fff0000,0x1fff func=dxw
-.epic::A=0,1,2,...,23
-.epic::L1=64,65
-.epic::A,A::0x3::order=sort
-.epic::A,L1::0x4::order=sort
+.vliw nest=1 bits=32 insn=13 template=0xe0002000 slots=0x1fff0000,0x1fff func=dxw
+.epic A=0,1,2,...,23
+.epic L1=64,65
+.epic A,A order=sort => 0x3
+.epic A,L1 order=sort => 0x4
 ...
 ```
 
@@ -493,7 +493,7 @@ and 13) depends on the pair of classes.
   extended with `##` (or a label after `#`), as ordinary instructions are.
   The sub-instruction's function `dxs` leaves the value and `dxw` puts the
   extender word just before the duplex. With `-o`, the same
-  `.reloc::ii::6_x::0x3f0::32_6_x@0` as for an ordinary instruction gives
+  `.reloc ii = 6_x mask=0x3f0 also=32_6_x@0` as for an ordinary instruction gives
   `R_HEX_6_X` on the duplex word and `R_HEX_32_6_X` on the extender word. Only
   the upper sub-instruction can be extended, as in llvm-mc.
 
@@ -504,22 +504,22 @@ Every pair (4,932 packets) has been checked byte by byte against llvm-mc 19
 
 ## 9. Reading positions and operands
 
-### 9.1 The position after reordering, `!!@`
+### 9.1 The position after reordering, `$order`
 
-`!!#` is the number in the written order. An encoding expression reads the
-position (from 0) **after** an order reorders the bundle with `!!@`.
+`$slot` is the number in the written order. An encoding expression reads the
+position (from 0) **after** an order reorders the bundle with `$order`.
 
 ```
-A !r :: :: (!!@<<4)|r,(!!#<<4)|0xa :: 2
-.epic::{1,2},{1,2}::0xa000|!!!::order=sort
+A !r :: :: ($order<<4)|r,($slot<<4)|0xa :: 2
+.epic {1,2},{1,2} order=sort => 0xa000|$count
 ```
 
 - The order is known only once the indices of the bundle are in, so when an
-  instruction reads `!!@` and the order changes the sequence, the bundle is
+  instruction reads `$order` and the order changes the sequence, the bundle is
   assembled again from its start with the positions after reordering (the
   mini-language globals and the `-o` references go back to the start of the
-  line). Write the indices so that they do not depend on `!!@`.
-- When the sequence does not change, `!!@` equals `!!#`. Inside a nested
+  line). Write the indices so that they do not depend on `$order`.
+- When the sequence does not change, `$order` equals `$slot`. Inside a nested
   bundle it is the position after reordering within that nested bundle.
 - In a bundle with an instruction of two slots or more it is the
   instruction's place in the new order. It is 0 in a template expression.
@@ -528,13 +528,13 @@ A !r :: :: (!!@<<4)|r,(!!#<<4)|0xa :: 2
 
 In a template expression, `variable[k]` reads the value the variable had just
 after the k-th instruction of the bundle **in the written order** (the same
-number as that instruction's `!!#`) was assembled. An order that reorders the
+number as that instruction's `$slot`) was assembled. An order that reorders the
 instructions does not change k.
 
 ```
-.epic::{1,2},{1,2}::(r[0]<<4)|r[1]::order=sort
-LD r,!v :: :: 0x10|r,v,;;w:=v>>4 :: 2       /* w is computed, not emitted, for the template
-.epic::{1,2},{1,2},{1,2}::0xb000|(w[!!!-1]<<8)
+.epic {1,2},{1,2} order=sort => (r[0]<<4)|r[1]
+LD r,!v :: :: 0x10|r,v,;;w:=v>>4 :: 2       /* w is computed, not emitted, for the template */
+.epic {1,2},{1,2},{1,2} => 0xb000|(w[$count-1]<<8)
 ```
 
 - The value is the variable after the `binary_list` was evaluated; a variable
@@ -564,16 +564,16 @@ machines whose slots lie on bytes, such as Hexagon and C6000, put it on the
 field's bytes. axx declares this with `reloc=`.
 
 ```
-.vliw::reloc=<position> [pc=<PC base>] [reltype=<function>]
+.vliw reloc=<position> [pc=<PC base>] [reltype=<function>]
 ```
 
 - **Position, `reloc=`** — `word` is the field's real byte (word) position (the slot
   must sit on whole words of the bundle; then bundles with a template or with
   a slot order opposite to the byte order can use it too). Anything else is an
   expression, and the position is "the bundle's address + the expression's
-  value (in bytes)". In the expression `!!@` (and `!!#`) is the number of the
+  value (in bytes)". In the expression `$order` (and `$slot`) is the number of the
   slot holding the field (in `var` and `pack`, the instruction's number after
-  reordering). IA-64 is `!!@`, FLIX `0`.
+  reordering). IA-64 is `$order`, FLIX `0`.
 - **PC base, `pc=`** — `bundle` (the start of the bundle; the addend is the value the
   pattern counted from `$$`) or `offset` (the relocation's position; the addend
   gains "position − start of the bundle"). Omitted, it is `offset` for `word`
@@ -589,10 +589,10 @@ Without the declaration the defaults stay as they were:
   by byte in source order (no template, instruction bits a multiple of the
   word bits, no spare bits, and the position of slot 0 matching the byte
   order), use the field's word position, as an ordinary line does (the same
-  as `.vliw::reloc=word pc=offset`).
+  as `.vliw reloc=word pc=offset`).
 - Any other `fixed` bundle (a `slots=` bundle too) follows the IA-64
   psABI: the bundle's address plus the slot number, with a PC-relative field
-  counted from the start of the bundle (the same as `.vliw::reloc=!!@ pc=bundle`).
+  counted from the start of the bundle (the same as `.vliw reloc=$order pc=bundle`).
 
 RELA clears a field within the bytes the pattern emitted for its slot under
 any rule. In a bundle whose position is an expression, REL writes the addend
@@ -659,8 +659,8 @@ lines ahead) is assembled.
 .global fmt
 fmt = n
 .endfunc
-.epic::0,0::(#>fmt<<4)|2          /* the high 4 bits: the count of the next bundle
-A !a :: .call setfmt(!!!),a
+.epic 0,0 => (#>fmt<<4)|2          /* the high 4 bits: the count of the next bundle */
+A !a :: .call setfmt($count),a
 ```
 
 - Lines are the source lines not empty after their labels. With no such line
@@ -693,8 +693,8 @@ bundle) can now be written as declarations.
 | `vliwdir_err.axx` | `vliwgen_err.s` | errors in the `.epic`, `slots=` and `nest=` declarations |
 | `vliwsub.axx`, `vliwsubn.axx` | `vliwsub.s`, `vliwsub_err.s` | nested bundles (with and without a function) and their errors |
 | `vliwrelocr.axx` | `vliwrelocr.s` | relocations in a reordered bundle, with a two-slot instruction (`-o`) |
-| `vliwpos.axx` | `vliwpos.s` | the position after reordering, `!!@` (assembling again, a list of numbers, a line with no order) |
-| `vliwsub2.axx` | `vliwsub2.s`, `vliwsub2_err.s` | two-level nested bundles (`!!&(2)` and `nest=2`), `!!@` inside a nested bundle, relocations through two levels (`-o`), and their errors |
+| `vliwpos.axx` | `vliwpos.s` | the position after reordering, `$order` (assembling again, a list of numbers, a line with no order) |
+| `vliwsub2.axx` | `vliwsub2.s`, `vliwsub2_err.s` | two-level nested bundles (`!!&(2)` and `nest=2`), `$order` inside a nested bundle, relocations through two levels (`-o`), and their errors |
 | `vliwtplop.axx`, `vliwtplopn.axx` | `vliwtplop.s`, `vliwtplop_err.s`, `vliwtplopn.s` | templates that read operands (fixed, var, nested) and their errors |
 | `vliwvart.axx`, `vliwpackt.axx` | `vliwvart.s`, `vliwmode.s` | templates in `var` and `pack` (before and after the instructions) with their order, and `-o` relocations past a template in front |
 | `vliwsubr.axx`, `vliwsubrf.axx` | `vliwsubr.s`, `vliwsubr_err.s` | relocations inside a nested bundle (`-o`; without and with a function) and their errors |
@@ -714,7 +714,7 @@ bundle) can now be written as declarations.
 | `vliwsubwq.axx` | `vliwsubw.s` | REL write-back of nested-word fields in a bundle whose position is an expression |
 | `vliwslotdir.axx` | `vliwslotdir.s` | the directive state reset at the start of each slot and nested instruction (`-b`, `-o`) |
 | `vliwrelocerr.axx` to `vliwrelocerr4.axx` | `vliwrelpos_err.s` | `reloc=` errors (slots off whole words, declaration errors, a field crossing slots) and REL in a bundle over 256 bits (now written back) |
-| `vliwlevel.axx`, `vliwlevelerr.axx` | `vliwlevel.s`, `vliwlevel_err.s` | `!!!(n)`, `!!#(n)` and `!!@(n)` of each level, and their errors |
+| `vliwlevel.axx`, `vliwlevelerr.axx` | `vliwlevel.s`, `vliwlevel_err.s` | `$count(n)`, `$slot(n)` and `$order(n)` of each level, and their errors |
 | `vliwlongn.axx`, `vliwlonge.axx`, `vliwlongl.axx` | `vliwlongn.s`, `vliwlongl.s` | a 128-bit NOP (number and expression), `slots=` masks over 256 bits |
 | `vliwfmt.axx`, `vliwfmto.axx`, `vliwfmterr.axx` to `vliwfmterr3.axx` | `vliwfmt.s`, `vliwfmto.s`, `vliwfmt_err.s`, `vliwfmt_err2.s` | formats per bundle (outer and nested, `-o`), and their errors |
 | `vliwrelbig.axx`, `vliwrelbigl.axx` | `vliwrelbig.s` | REL in a 512-bit bundle (scattered masks too) |
@@ -749,7 +749,7 @@ explicit errors.
 
 | Due to the limited expressiveness of ELF | Details |
 |---|---|
-| Slots not on whole words | `.vliw::reloc=word` cannot put a relocation on a field of a slot that does not lie on whole words of the bundle (`r_offset` is a byte address, so it cannot point to a slot starting in the middle of a word) |
+| Slots not on whole words | `.vliw reloc=word` cannot put a relocation on a field of a slot that does not lie on whole words of the bundle (`r_offset` is a byte address, so it cannot point to a slot starting in the middle of a word) |
 | REL on a field crossing slots | With an expression position, REL cannot write back the addend of a field that starts in the first slot of a two-slot instruction |
 | Destinations of bits of a field repacked by a function | When probing, every bit of the field must move to exactly one bit of the output (writing it to two places or mixing it with other bits cannot be expressed by an ELF type) |
 | Untyped references | They can be attached only when the field lies on bytes of the word and those bytes stay within one word of the output |

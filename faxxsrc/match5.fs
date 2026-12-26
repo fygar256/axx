@@ -48,13 +48,13 @@ decimal
   to vu to va to nu to na to end to st
   na nu subs om-find dup 0= na nu supper freed-subs om-find 0<> or if
     drop
-    mb-reset s"  error - !S{{" mb+ na nu mb+ s" }}: no sub table named '" mb+ na nu mb+
-    s" ' (define it with '.sub::" mb+ na nu mb+ s"  ... .return')." mb+ mb-get diag-e
+    mb-reset s"  error - !S[" mb+ na nu mb+ s" ]: no sub table named '" mb+ na nu mb+
+    s" ' (define it with '.sub " mb+ na nu mb+ s"  ... .endsub')." mb+ mb-get diag-e
     false exit
   then
   @ { arr }
   depth 8 >= if
-    s"  error - !S{{...}}: sub table expansion exceeds maximum depth 8." diag-e false exit
+    s"  error - !S[...]: sub table expansion exceeds maximum depth 8." diag-e false exit
   then
   arr arr-n 2 / 0 ?do
     ar-mark { mk }
@@ -77,9 +77,9 @@ decimal
   begin ta tu from sub-find-ref while
     { st end na nu va vu }
     na nu subs om-find 0= if
-      mb-reset s"  error - !S{{" mb+ na nu mb+ s" }} in " mb+ wa wu mb+
-      s" : no sub table named '" mb+ na nu mb+ s" ' (define it with '.sub::" mb+ na nu mb+
-      s"  ... .return')." mb+ mb-get diag-e
+      mb-reset s"  error - !S[" mb+ na nu mb+ s" ] in " mb+ wa wu mb+
+      s" : no sub table named '" mb+ na nu mb+ s" ' (define it with '.sub " mb+ na nu mb+
+      s"  ... .endsub')." mb+ mb-get diag-e
     then
     end to from
   repeat ;

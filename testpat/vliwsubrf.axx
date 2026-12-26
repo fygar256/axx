@@ -1,22 +1,22 @@
-/* vliwsubrf.axx -- vliwsubr.axx の語を関数 sf が出すもの。sf は語の前に 1 ワード（0xee）を足し、語の
-/* 下位のバイトに !!# を混ぜる（欄のビットは変えない）。外のパケットの命令が 3 つのときだけ、語の
-/* 上下を入れ替えて欄を動かす。入れ替えた欄のビットに !!# が混ざるので、リロケーションがあればエラー（欄のビットが
-/* 出力の 1 ビットへ移らない）。vliwsubr.s・vliwsubr_err.s で組む。
-.bits::8
-.elf::machine=164 name=HEXAGON
-.elf::class=32
-.elf::rela=1
-.elftype::abs32::6::4
-.elftype::abs8::8::1
-.elftype::f6::30::1
-.elftype::f6::mask=0x3f
-.elf::data4=abs32
-.elf::data1=abs8
-.elf::extern=abs32
-.vliw::bits=128 insn=32 mode=var
-.vliw::nest=1 bits=32 insn=8 template=0x0f000000 slots=0x00ff0000,0x00007f80 func=sf
-.epic::{1,2,3},{1,2,3}::0xe::order=sort
-.reloc::f::f6
+// vliwsubrf.axx -- vliwsubr.axx の語を関数 sf が出すもの。sf は語の前に 1 ワード（0xee）を足し、語の
+// 下位のバイトに $slot を混ぜる（欄のビットは変えない）。外のパケットの命令が 3 つのときだけ、語の
+// 上下を入れ替えて欄を動かす。入れ替えた欄のビットに $slot が混ざるので、リロケーションがあればエラー（欄のビットが
+// 出力の 1 ビットへ移らない）。vliwsubr.s・vliwsubr_err.s で組む。
+.bits 8
+.elf machine=164 name=HEXAGON
+.elf class=32
+.elf rela=1
+.elftype abs32 = 6 width=4
+.elftype abs8 = 8 width=1
+.elftype f6 = 30 width=1
+.elftype f6 mask=0x3f
+.elf data4=abs32
+.elf data1=abs8
+.elf extern=abs32
+.vliw bits=128 insn=32 mode=var
+.vliw nest=1 bits=32 insn=8 template=0x0f000000 slots=0x00ff0000,0x00007f80 func=sf
+.epic {1,2,3},{1,2,3} order=sort => 0xe
+.reloc f = f6
 P !a :: :: a :: 1
 F !f :: :: 0xc0|(f&0x3f) :: 2
 X !a :: :: 0x10|(a&15) :: 3

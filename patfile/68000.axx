@@ -1,87 +1,87 @@
-.bits::big::8
-/* ============================================================
-/* m68k.axx -- Motorola MC68000 full pattern file for axx
-/*
-/* Syntax : Motorola standard.  Case insensitive.
-/* Endian : big endian (all words emitted high byte first).
-/*
-/* Addressing modes and their notation
-/*   Dn                 data register direct
-/*   An / SP            address register direct
-/*   (An)               address register indirect
-/*   (An)+              postincrement
-/*   -(An)              predecrement
-/*   d16(An)            displacement
-/*   d8(An,Dn.W/.L)     indexed, data register index
-/*   d8(An,An.W/.L)     indexed, address register index
-/*   (xxx).W            absolute short
-/*   (xxx).L            absolute long
-/*   d16(PC)            program counter with displacement
-/*   d8(PC,Rn.W/.L)     program counter with index
-/*   #<data>            immediate
-/*
-/* Absolute addressing must be written with the parentheses and the
-/* explicit .W / .L suffix, so that it can never be confused with a
-/* displacement or with immediate data.
-/* ============================================================
+.bits 8 big
+// ============================================================
+// m68k.axx -- Motorola MC68000 full pattern file for axx
+//
+// Syntax : Motorola standard.  Case insensitive.
+// Endian : big endian (all words emitted high byte first).
+//
+// Addressing modes and their notation
+//   Dn                 data register direct
+//   An / SP            address register direct
+//   (An)               address register indirect
+//   (An)+              postincrement
+//   -(An)              predecrement
+//   d16(An)            displacement
+//   d8(An,Dn.W/.L)     indexed, data register index
+//   d8(An,An.W/.L)     indexed, address register index
+//   (xxx).W            absolute short
+//   (xxx).L            absolute long
+//   d16(PC)            program counter with displacement
+//   d8(PC,Rn.W/.L)     program counter with index
+//   #<data>            immediate
+//
+// Absolute addressing must be written with the parentheses and the
+// explicit .W / .L suffix, so that it can never be confused with a
+// displacement or with immediate data.
+// ============================================================
 
-/* ---------------- ELF ----------------
-/* -o writes an M68K object (e_machine 4, ELF32, big endian, RELA) without
-/* needing -m 4.  An .extern written without a type is an absolute 32 bit
-/* reference (R_68K_32): JSR ext, MOVE.L #ext,D0 and .long ext all hold the
-/* address itself.  The 68000 has no 32 bit PC relative field, and the 16
-/* and 8 bit PC relative fields are recognised by their value
-/* (pcguess=1, which the built-in M68K table turns on).  A 16 or 8 bit PC
-/* relative reference to a label of the same section is resolved here, as
+// ---------------- ELF ----------------
+// -o writes an M68K object (e_machine 4, ELF32, big endian, RELA) without
+// needing -m 4.  An .extern written without a type is an absolute 32 bit
+// reference (R_68K_32): JSR ext, MOVE.L #ext,D0 and .long ext all hold the
+// address itself.  The 68000 has no 32 bit PC relative field, and the 16
+// and 8 bit PC relative fields are recognised by their value
+// (pcguess=1, which the built-in M68K table turns on).  A 16 or 8 bit PC
+// relative reference to a label of the same section is resolved here, as
 /* GNU as does, and leaves no relocation. */
-.elf::machine=4 extern=abs32
-.elftype::pc16::resolve
-.elftype::pc8::resolve
+.elf machine=4 extern=abs32
+.elftype pc16 resolve
+.elftype pc8 resolve
 
 /* ---------------- registers ---------------- */
-.setsym::D0::0
-.setsym::D1::1
-.setsym::D2::2
-.setsym::D3::3
-.setsym::D4::4
-.setsym::D5::5
-.setsym::D6::6
-.setsym::D7::7
-.setsym::A0::0
-.setsym::A1::1
-.setsym::A2::2
-.setsym::A3::3
-.setsym::A4::4
-.setsym::A5::5
-.setsym::A6::6
-.setsym::A7::7
-.setsym::SP::7
+.set D0 = 0
+.set D1 = 1
+.set D2 = 2
+.set D3 = 3
+.set D4 = 4
+.set D5 = 5
+.set D6 = 6
+.set D7 = 7
+.set A0 = 0
+.set A1 = 1
+.set A2 = 2
+.set A3 = 3
+.set A4 = 4
+.set A5 = 5
+.set A6 = 6
+.set A7 = 7
+.set SP = 7
 
-/* Variable roles
-/*   a,b = An     d,s = Dn
-/*   i = index Dn (source EA)     j = index An (source EA)
-/*   k = index Dn (dest EA)       l = index An (dest EA)
-/*   f = source displacement/address     g = dest displacement/address
+// Variable roles
+//   a,b = An     d,s = Dn
+//   i = index Dn (source EA)     j = index An (source EA)
+//   k = index Dn (dest EA)       l = index An (dest EA)
+//   f = source displacement/address     g = dest displacement/address
 /*   e = immediate / branch target       n = quick value, vector, bit no. */
-.check::a::A0,A1,A2,A3,A4,A5,A6,A7,SP
-.check::b::A0,A1,A2,A3,A4,A5,A6,A7,SP
-.check::d::D0,D1,D2,D3,D4,D5,D6,D7
-.check::s::D0,D1,D2,D3,D4,D5,D6,D7
-.check::i::D0,D1,D2,D3,D4,D5,D6,D7
-.check::j::A0,A1,A2,A3,A4,A5,A6,A7,SP
-.check::k::D0,D1,D2,D3,D4,D5,D6,D7
-.check::l::A0,A1,A2,A3,A4,A5,A6,A7,SP
+.check a = A0,A1,A2,A3,A4,A5,A6,A7,SP
+.check b = A0,A1,A2,A3,A4,A5,A6,A7,SP
+.check d = D0,D1,D2,D3,D4,D5,D6,D7
+.check s = D0,D1,D2,D3,D4,D5,D6,D7
+.check i = D0,D1,D2,D3,D4,D5,D6,D7
+.check j = A0,A1,A2,A3,A4,A5,A6,A7,SP
+.check k = D0,D1,D2,D3,D4,D5,D6,D7
+.check l = A0,A1,A2,A3,A4,A5,A6,A7,SP
 
-/* ============================================================
-/* Effective address emitters.
-/*   H  : text before the <ea>  (mnemonic and any leading operand)
-/*   T  : text after  the <ea>  (trailing operand)
-/*   OP : base opword with the EA field zero, as an expression
-/*   IM : bytes emitted directly after the opword (immediate data)
-/*   TB : bytes emitted after the EA extension (a second EA's extension)
-/* Order is the one the 68000 uses: opword, immediate, extension.
-/*
-/* Variables: a=An  d=Dn  f=displacement/address  i=index Dn  j=index An
+// ============================================================
+// Effective address emitters.
+//   H  : text before the <ea>  (mnemonic and any leading operand)
+//   T  : text after  the <ea>  (trailing operand)
+//   OP : base opword with the EA field zero, as an expression
+//   IM : bytes emitted directly after the opword (immediate data)
+//   TB : bytes emitted after the EA extension (a second EA's extension)
+// Order is the one the 68000 uses: opword, immediate, extension.
+//
+// Variables: a=An  d=Dn  f=displacement/address  i=index Dn  j=index An
 /* ============================================================ */
 
 !def EA_DALT(H, T, OP, IM, TB = "", CK = "") {
@@ -111,7 +111,7 @@
 !{H} (!f).L!{T} :: !{CK}f>4294967295;3,f<-2147483648;3 :: (!{OP}|0x39)>>8,(!{OP}|0x39)!{IM},f>>24,f>>16,f>>8,f!{TB}
 !{H} !f!{T} :: !{CK}f>4294967295;3,f<-2147483648;3 :: (!{OP}|0x39)>>8,(!{OP}|0x39)!{IM},f>>24,f>>16,f>>8,f!{TB}
 }
-/* control alterable + -(An): the <ea> set MOVEM accepts when it stores
+// control alterable + -(An): the <ea> set MOVEM accepts when it stores
 /* registers to memory.  (An)+ is not one of them. */
 !def EA_CAPD(H, T, OP, IM, TB = "", CK = "") {
 !{H} (a)!{T} :: !{CK} :: (!{OP}|0x10|a)>>8,(!{OP}|0x10|a)!{IM}!{TB}
@@ -166,10 +166,10 @@
 !{H} #!f!{T} :: !{CK}f>65535;3,f<-32768;3 :: (!{OP}|0x3C)>>8,(!{OP}|0x3C)!{IM},f>>8,f!{TB}
 !{H} !f!{T} :: !{CK}f>4294967295;3,f<-2147483648;3 :: (!{OP}|0x39)>>8,(!{OP}|0x39)!{IM},f>>24,f>>16,f>>8,f!{TB}
 }
-/* BTST's two forms use different <ea> sets even though both are "Data": the
-/* register form (BTST Dn,<ea>) accepts an immediate <ea>, but the immediate
-/* form (BTST #n,<ea>) does not -- the manual's own table lists "#<data>"
-/* as "-- --" (not encodable) for the static-bit-number instruction word,
+// BTST's two forms use different <ea> sets even though both are "Data": the
+// register form (BTST Dn,<ea>) accepts an immediate <ea>, but the immediate
+// form (BTST #n,<ea>) does not -- the manual's own table lists "#<data>"
+// as "-- --" (not encodable) for the static-bit-number instruction word,
 /* while it lists PC-relative and everything else the same as EA_DATAW. */
 !def EA_DATAW_NOIMM(H, T, OP, IM, TB = "", IMLEN = "0", CK = "") {
 !{H} d!{T} :: !{CK} :: (!{OP}|0x00|d)>>8,(!{OP}|0x00|d)!{IM}!{TB}
@@ -287,39 +287,39 @@
 !{H} !f!{T} :: !{CK}f>4294967295;3,f<-2147483648;3 :: (!{OP}|0x39)>>8,(!{OP}|0x39)!{IM},f>>24,f>>16,f>>8,f!{TB}
 }
 
-/* ------------------------------------------------------------
-/* Notes on notation
-/*
-/*  absolute       (xxx).W / (xxx).L must carry the parentheses and the
-/*                 explicit size, so it can never be mistaken for a
-/*                 displacement.  A bare label or expression is taken as
-/*                 absolute long:      JSR  routine
-/*  PC relative    the operand is the TARGET, not the displacement; the
-/*                 assembler works the displacement out:
-/*                                     MOVE.W table(PC),D0
-/*  branches       .S selects the 8 bit form and .W the 16 bit form; an
-/*                 out of range .S is reported.  The bare mnemonic picks
-/*                 the size itself (see the branches section below).
-/*  ranges         every displacement, absolute address and immediate is
-/*                 checked against its field, so a value that does not fit
-/*                 is reported instead of being cut down.
-/*  MOVEM          the register list is written the way the manual writes
-/*                 it, `-` for a range and `/` between entries:
-/*                     MOVEM.L D0-D7/A0-A6,-(SP)
-/*                     MOVEM.L (SP)+,D0-D7/A0-A6
-/*                 A 16 bit mask may still be given directly instead:
-/*                     MOVEM.L #0x3F00,-(SP)   saves D2-D7
-/*                     MOVEM.L (SP)+,#0x00FC   restores them
-/*                 The mask runs the other way round for -(An); with the
-/*                 list form the assembler takes care of that, with the
-/*                 numeric form you write the mask yourself.
-/*  ADDQ/SUBQ      #1..#8 ; #8 is encoded as 0 by the assembler.
-/*  sizes          .B .W .L as usual.  Instructions with only one legal
-/*                 size (ABCD, TAS, Scc, EXG, SWAP ...) accept the bare
-/*                 mnemonic and, where it is customary, the sized form.
-/*                 The shifts and rotates take the bare mnemonic as .W for
-/*                 the register form as well as the memory form:
-/*                     ASR #1,D0   ASR D1,D0   ASR (A0)
+// ------------------------------------------------------------
+// Notes on notation
+//
+//  absolute       (xxx).W / (xxx).L must carry the parentheses and the
+//                 explicit size, so it can never be mistaken for a
+//                 displacement.  A bare label or expression is taken as
+//                 absolute long:      JSR  routine
+//  PC relative    the operand is the TARGET, not the displacement; the
+//                 assembler works the displacement out:
+//                                     MOVE.W table(PC),D0
+//  branches       .S selects the 8 bit form and .W the 16 bit form; an
+//                 out of range .S is reported.  The bare mnemonic picks
+//                 the size itself (see the branches section below).
+//  ranges         every displacement, absolute address and immediate is
+//                 checked against its field, so a value that does not fit
+//                 is reported instead of being cut down.
+//  MOVEM          the register list is written the way the manual writes
+//                 it, `-` for a range and `/` between entries:
+//                     MOVEM.L D0-D7/A0-A6,-(SP)
+//                     MOVEM.L (SP)+,D0-D7/A0-A6
+//                 A 16 bit mask may still be given directly instead:
+//                     MOVEM.L #0x3F00,-(SP)   saves D2-D7
+//                     MOVEM.L (SP)+,#0x00FC   restores them
+//                 The mask runs the other way round for -(An); with the
+//                 list form the assembler takes care of that, with the
+//                 numeric form you write the mask yourself.
+//  ADDQ/SUBQ      #1..#8 ; #8 is encoded as 0 by the assembler.
+//  sizes          .B .W .L as usual.  Instructions with only one legal
+//                 size (ABCD, TAS, Scc, EXG, SWAP ...) accept the bare
+//                 mnemonic and, where it is customary, the sized form.
+//                 The shifts and rotates take the bare mnemonic as .W for
+//                 the register form as well as the memory form:
+//                     ASR #1,D0   ASR D1,D0   ASR (A0)
 /* ------------------------------------------------------------ */
 
 
@@ -583,35 +583,35 @@ ROL s,d :: :: (0xE158|(s<<9)|0x20|d)>>8,(0xE158|(s<<9)|0x20|d)
 !EA_DATAW("CHK.W", ",s", "(0x4180|(s<<9))", "", "")
 !EA_DATAW("CHK", ",s", "(0x4180|(s<<9))", "", "")
 
-/* ================= branches =================
-/* The bare mnemonic is relaxed automatically: p is the displacement and q is
-/* 1 when the 8 bit form is usable (in range, and non zero -- a zero
-/* displacement byte is what selects the extension word).  @@[0,..] emits
-/* nothing, so the two extension bytes vanish when the short form wins, while
-/* a legitimate 0x00 byte is still emitted.  axx re-runs its relaxation passes
-/* until the sizes settle.  .S and .W force a size.
-/*
-/* The displacement bytes read e themselves, (e-($$+2)), and not the copy in
-/* p: the reference to a label is tied to the output bytes whose expression
-/* reads it, so this is what puts the R_68K_PC8 / R_68K_PC16 relocation on
-/* the field with -o.  Through p the label would be lost and a branch to an
-/* external symbol would come out with no relocation at all.  With -o a
-/* branch to an external symbol is sized like any other (its value is 0
-/* until the link), so it may take the 8 bit form; the linker reports it if
-/* the target turns out to be too far.  Write .W for such a branch to be
-/* sure of the 16 bit reach.
-/*
-/* One case has no fixed point and must be written with an explicit .W:
-/* a bare branch whose target is the instruction that immediately follows it.
-/*     BRA next
-/*     next:
-/* As a 2 byte branch the displacement is 0, which the 68000 reads as `a
-/* displacement word follows', so the short form is impossible; as a 4 byte
-/* branch the displacement is 2, which fits in a byte again, so the two sizes
-/* keep swapping and axx stops with `relaxation is oscillating'.  Write
-/* BRA.W / BSR.W / Bcc.W there.  (The hole at displacement 0 is the reason:
-/* no rule that looks only at the displacement can be stable, because
-/* distance 0 must reject the byte form and distance 2 must accept it, and
+// ================= branches =================
+// The bare mnemonic is relaxed automatically: p is the displacement and q is
+// 1 when the 8 bit form is usable (in range, and non zero -- a zero
+// displacement byte is what selects the extension word).  @@[0,..] emits
+// nothing, so the two extension bytes vanish when the short form wins, while
+// a legitimate 0x00 byte is still emitted.  axx re-runs its relaxation passes
+// until the sizes settle.  .S and .W force a size.
+//
+// The displacement bytes read e themselves, (e-($$+2)), and not the copy in
+// p: the reference to a label is tied to the output bytes whose expression
+// reads it, so this is what puts the R_68K_PC8 / R_68K_PC16 relocation on
+// the field with -o.  Through p the label would be lost and a branch to an
+// external symbol would come out with no relocation at all.  With -o a
+// branch to an external symbol is sized like any other (its value is 0
+// until the link), so it may take the 8 bit form; the linker reports it if
+// the target turns out to be too far.  Write .W for such a branch to be
+// sure of the 16 bit reach.
+//
+// One case has no fixed point and must be written with an explicit .W:
+// a bare branch whose target is the instruction that immediately follows it.
+//     BRA next
+//     next:
+// As a 2 byte branch the displacement is 0, which the 68000 reads as `a
+// displacement word follows', so the short form is impossible; as a 4 byte
+// branch the displacement is 2, which fits in a byte again, so the two sizes
+// keep swapping and axx stops with `relaxation is oscillating'.  Write
+// BRA.W / BSR.W / Bcc.W there.  (The hole at displacement 0 is the reason:
+// no rule that looks only at the displacement can be stable, because
+// distance 0 must reject the byte form and distance 2 must accept it, and
 /* the two are the same instruction seen at its two sizes.) */
 BRA.S !e :: (e-($$+2))>127;2,(e-($$+2))<-128;2,(e-($$+2))==0;2 :: 0x60,(e-($$+2))
 BRA.W !e :: (e-($$+2))>32767;2,(e-($$+2))<-32768;2 :: 0x60,0x00,(e-($$+2))>>8,(e-($$+2))
@@ -764,53 +764,53 @@ EXG a,b :: :: (0xC148|(a<<9)|b)>>8,(0xC148|(a<<9)|b)
 EXG s,b :: :: (0xC188|(s<<9)|b)>>8,(0xC188|(s<<9)|b)
 EXG a,d :: :: (0xC188|(d<<9)|a)>>8,(0xC188|(d<<9)|a)
 
-/* ================= MOVEM with a register list =================
-/* The list is captured with !Ex from the .enum below.  The elements are
-/* the 16 registers in D0..D7,A0..A7 order (SP is the usual alias for A7)
-/* and the value of a list is the OR of the mask bits of the registers in
-/* it, so one pattern per <ea> covers every list.
-/*
-/* The source syntax is the manual's: `-` is a range over that order and
-/* `/` separates entries.
-/*     MOVEM.L D0-D7/A0-A6,-(SP)
-/*     MOVEM.L (SP)+,D0-D7/A0-A6
-/* `,` separates entries too, but a `,` is only taken into the list when a
-/* register follows it, so `!Ex,-(a)` still splits the list from the <ea>.
-/*
-/* The manual gives two mask orders and ties them to the addressing mode:
-/*     control modes and (An)+   bit0=D0..bit7=D7, bit8=A0..bit15=A7
-/*     -(An) only                bit0=A7..bit7=A0, bit8=D7..bit15=D0
-/* One .enum yields both, because an element is worth its .setsym value at
-/* the point the pattern sits: the -(An) patterns are placed after a second
-/* .setsym block that reverses the 16 values.  Base An comes back out of
-/* the mask bit with @: (@a-9) normal, (8-@a) reversed.
-/*
-/* d8(An,Xn) and d8(PC,Xn) are here too.  The index register is named in
-/* this section as well, so it carries the mask bit value and not the
-/* register number; @ turns it back, (@i-1) for a Dn index and (@j-9) for
-/* an An index, the same way (@a-9) does for the base register.
+// ================= MOVEM with a register list =================
+// The list is captured with !Ex from the .enum below.  The elements are
+// the 16 registers in D0..D7,A0..A7 order (SP is the usual alias for A7)
+// and the value of a list is the OR of the mask bits of the registers in
+// it, so one pattern per <ea> covers every list.
+//
+// The source syntax is the manual's: `-` is a range over that order and
+// `/` separates entries.
+//     MOVEM.L D0-D7/A0-A6,-(SP)
+//     MOVEM.L (SP)+,D0-D7/A0-A6
+// `,` separates entries too, but a `,` is only taken into the list when a
+// register follows it, so `!Ex,-(a)` still splits the list from the <ea>.
+//
+// The manual gives two mask orders and ties them to the addressing mode:
+//     control modes and (An)+   bit0=D0..bit7=D7, bit8=A0..bit15=A7
+//     -(An) only                bit0=A7..bit7=A0, bit8=D7..bit15=D0
+// One .enum yields both, because an element is worth its .set value at
+// the point the pattern sits: the -(An) patterns are placed after a second
+// .set block that reverses the 16 values.  Base An comes back out of
+// the mask bit with @: (@a-9) normal, (8-@a) reversed.
+//
+// d8(An,Xn) and d8(PC,Xn) are here too.  The index register is named in
+// this section as well, so it carries the mask bit value and not the
+// register number; @ turns it back, (@i-1) for a Dn index and (@j-9) for
+// an An index, the same way (@a-9) does for the base register.
 /* ============================================================ */
 
 /* --- normal mask: every load <ea>, and every store <ea> except -(An) --- */
-.setsym::D0::0x0001
-.setsym::D1::0x0002
-.setsym::D2::0x0004
-.setsym::D3::0x0008
-.setsym::D4::0x0010
-.setsym::D5::0x0020
-.setsym::D6::0x0040
-.setsym::D7::0x0080
-.setsym::A0::0x0100
-.setsym::A1::0x0200
-.setsym::A2::0x0400
-.setsym::A3::0x0800
-.setsym::A4::0x1000
-.setsym::A5::0x2000
-.setsym::A6::0x4000
-.setsym::A7::0x8000
-.setsym::SP::0x8000
-.enum::x::D0,D1,D2,D3,D4,D5,D6,D7,A0,A1,A2,A3,A4,A5,A6,A7,SP::D0|D1|D2|D3|D4|D5|D6|D7|A0|A1|A2|A3|A4|A5|A6|A7|SP
-.check::a::A0,A1,A2,A3,A4,A5,A6,A7,SP
+.set D0 = 0x0001
+.set D1 = 0x0002
+.set D2 = 0x0004
+.set D3 = 0x0008
+.set D4 = 0x0010
+.set D5 = 0x0020
+.set D6 = 0x0040
+.set D7 = 0x0080
+.set A0 = 0x0100
+.set A1 = 0x0200
+.set A2 = 0x0400
+.set A3 = 0x0800
+.set A4 = 0x1000
+.set A5 = 0x2000
+.set A6 = 0x4000
+.set A7 = 0x8000
+.set SP = 0x8000
+.enum x = D0,D1,D2,D3,D4,D5,D6,D7,A0,A1,A2,A3,A4,A5,A6,A7,SP => D0|D1|D2|D3|D4|D5|D6|D7|A0|A1|A2|A3|A4|A5|A6|A7|SP
+.check a = A0,A1,A2,A3,A4,A5,A6,A7,SP
 
 /* load: mem -> regs */
 !def MOVEM_LD(SZ, OP) {
@@ -833,7 +833,7 @@ MOVEM.!{SZ} !f(PC,j.L),!Ex :: (f-($$+4))>127;2,(f-($$+4))<-128;2 :: (!{OP}|0x3B)
 !MOVEM_LD("W", "0x4C80")
 !MOVEM_LD("L", "0x4CC0")
 
-/* store: regs -> mem, control modes.  The manual keeps the normal mask
+// store: regs -> mem, control modes.  The manual keeps the normal mask
 /* order for these; only -(An) below reverses it. */
 !def MOVEM_ST(SZ, OP) {
 MOVEM.!{SZ} !Ex,(a) :: :: (!{OP}|(0x10|(@a-9)))>>8,(!{OP}|(0x10|(@a-9))),x>>8,x
@@ -850,23 +850,23 @@ MOVEM.!{SZ} !Ex,(!f).L :: f>4294967295;3,f<-2147483648;3 :: (!{OP}|0x39)>>8,(!{O
 !MOVEM_ST("L", "0x48C0")
 
 /* --- reversed mask: -(An) only --- */
-.setsym::D0::0x8000
-.setsym::D1::0x4000
-.setsym::D2::0x2000
-.setsym::D3::0x1000
-.setsym::D4::0x0800
-.setsym::D5::0x0400
-.setsym::D6::0x0200
-.setsym::D7::0x0100
-.setsym::A0::0x0080
-.setsym::A1::0x0040
-.setsym::A2::0x0020
-.setsym::A3::0x0010
-.setsym::A4::0x0008
-.setsym::A5::0x0004
-.setsym::A6::0x0002
-.setsym::A7::0x0001
-.setsym::SP::0x0001
+.set D0 = 0x8000
+.set D1 = 0x4000
+.set D2 = 0x2000
+.set D3 = 0x1000
+.set D4 = 0x0800
+.set D5 = 0x0400
+.set D6 = 0x0200
+.set D7 = 0x0100
+.set A0 = 0x0080
+.set A1 = 0x0040
+.set A2 = 0x0020
+.set A3 = 0x0010
+.set A4 = 0x0008
+.set A5 = 0x0004
+.set A6 = 0x0002
+.set A7 = 0x0001
+.set SP = 0x0001
 
 !def MOVEM_ST_PD(SZ, OP) {
 MOVEM.!{SZ} !Ex,-(a) :: :: (!{OP}|(0x20|(8-@a)))>>8,(!{OP}|(0x20|(8-@a))),x>>8,x

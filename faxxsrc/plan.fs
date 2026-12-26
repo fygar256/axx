@@ -9,19 +9,19 @@ decimal
 : is-banned-kind? ( kind -- f ) dup 2 = over 8 = or over 17 = or over 10 = or swap 12 = or ;
 : kind-name ( kind -- a u )
   case
-    1 of s" .setsym" endof   2 of s" .clearsym" endof  3 of s" .padding" endof  4 of s" .bits" endof
-    5 of s" .symbolc" endof  6 of s" .vliw" endof      7 of s" .check" endof    8 of s" .clrcheck" endof
-    9 of s" .reloc" endof    10 of s" .clrreloc" endof 11 of s" .map" endof     12 of s" .free" endof
+    1 of s" .set" endof   2 of s" .clear set" endof  3 of s" .padding" endof  4 of s" .bits" endof
+    5 of s" .symbolc" endof  6 of s" .vliw" endof      7 of s" .check" endof    8 of s" .clear check" endof
+    9 of s" .reloc" endof    10 of s" .clear reloc" endof 11 of s" .map" endof     12 of s" .free" endof
     13 of s" .passthru" endof 14 of s" .eol" endof     15 of s" .textmode" endof 16 of s" .enum" endof
-    17 of s" .clrenum" endof 18 of s" .error" endof    19 of s" .echo" endof    20 of s" .unordered" endof
+    17 of s" .clear enum" endof 18 of s" .error" endof    19 of s" .echo" endof    20 of s" .unordered" endof
     21 of s" .epic" endof     22 of s" .as" endof
-    23 of s" .vliw::slots" endof  24 of s" .vliw::nest=1" endof
-    31 of s" .vliw::nest=2" endof  32 of s" .vliw::reloc" endof
+    23 of s" .vliw slots" endof  24 of s" .vliw nest=1" endof
+    31 of s" .vliw nest=2" endof  32 of s" .vliw reloc" endof
     drop s" " 0
   endcase ;
 
 lazy-sb uk-b
-\ .vliw::slots の行の番号の欄の、比べるための綴り (10 進 18 桁・16 進 15 桁までの数なら 10 進の値、ほかはそのまま。
+\ .vliw slots の行の番号の欄の、比べるための綴り (10 進 18 桁・16 進 15 桁までの数なら 10 進の値、ほかはそのまま。
 \ axx.py の _format_num_text())
 variable lnt-v  variable lnt-ok  variable lnt-c
 : fmt-num-text ( a u -- a' u' ) { a u }
@@ -52,7 +52,7 @@ lazy-sb ul-b
   r rkind @ { k }
   k 1 = if
     r setsym-name supper { ua uu }
-    s" .setsym " ua uu sconcat
+    s" .set " ua uu sconcat
     ul-b sb-clear s" symbol '" ul-b sb+ ua uu ul-b sb+ s" '" ul-b sb+  ul-b sb$ sdup true exit
   then
   k 7 = k 11 = or k 16 = or k 9 = or if
@@ -69,11 +69,11 @@ lazy-sb ul-b
     ul-b sb-clear s" error code " ul-b sb+ ca cu ul-b sb+  ul-b sb$ sdup true exit
   then
   k 23 = if
-    \ .vliw::format= は番号ごとに別の定義 (数で書いた番号は値で比べる)
+    \ .vliw format= は番号ごとに別の定義 (数で書いた番号は値で比べる)
     r 3 rf trim fmt-num-text { ta tu }
     tu 0> if ta tu s" 0" str=cs 0= else false then if
-      s" .vliw::format=" ta tu sconcat
-      ul-b sb-clear s" '.vliw::format=" ul-b sb+ ta tu ul-b sb+ s" '" ul-b sb+  ul-b sb$ sdup true exit
+      s" .vliw format=" ta tu sconcat
+      ul-b sb-clear s" '.vliw format=" ul-b sb+ ta tu ul-b sb+ s" '" ul-b sb+  ul-b sb$ sdup true exit
     then
   then
   k is-first-kind? k 20 <> and if
@@ -256,7 +256,7 @@ variable u-depmiss
       then
     then
   loop
-  \ .setsym の並べ替え (値が別の .setsym の名前を読むなら、その定義を先に)
+  \ .set の並べ替え (値が別の .set の名前を読むなら、その定義を先に)
   nu-syms @ 0 ?do
     i cells u-symv + @ setsym-name supper { na nu }
     na nu u-definer om-find 0= if na nu u-definer om-put i cells u-symv + @ swap ! then
@@ -275,7 +275,7 @@ variable u-depmiss
         i if s" , " uk-b sb+ then
         s" '" uk-b sb+ i cells u-symv + @ setsym-name supper uk-b sb+ s" '" uk-b sb+
       loop
-      mb-reset s"  error - .unordered: the .setsym definitions of " mb+ uk-b sb$ mb+
+      mb-reset s"  error - .unordered: the .set definitions of " mb+ uk-b sb$ mb+
       s"  refer to each other in a cycle." mb+ mb-get diag-e
       npend 0 ?do i cells u-symv + @ nu-ord @ cells u-ordv + ! 1 nu-ord +! loop
       0 to npend
@@ -288,7 +288,7 @@ variable u-depmiss
     then
   repeat
   u-as-cross
-  \ first + 並べ替えた .setsym + その他 + 並べ替えた .as
+  \ first + 並べ替えた .set + その他 + 並べ替えた .as
   0 dirorder-n !
   nu-first @ 0 ?do i cells u-firstv + @ dirorder dirorder-n @ cells + ! 1 dirorder-n +! loop
   nu-ord @ 0 ?do i cells u-ordv + @ dirorder dirorder-n @ cells + ! 1 dirorder-n +! loop

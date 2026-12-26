@@ -1,5 +1,5 @@
-/* P_M for M = binary increment, reading the whole source file through $$
-/* each line "D v" (v = 0..2) appends one symbol; the last line "END" runs M
+// P_M for M = binary increment, reading the whole source file through $$
+// each line "D v" (v = 0..2) appends one symbol; the last line "END" runs M
 D !v :: v<0;1,v>2;1 :: .call acc($$,v)
 END :: .call fin($$)
 

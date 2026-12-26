@@ -1,55 +1,55 @@
-/* ===================================================================
-/* elfmips.axx -- pattern file for a REL field that a mask cannot
-/*                describe, written back by a function (manual 3.7.10)
-/*
-/* The machine is MIPS32 (EM_MIPS, 8), big-endian, o32: REL, so every
-/* addend lives in the instruction itself. Two of its fields are plain
-/* bit fields and `mask=` alone puts the addend back:
-/*
-/*   R_MIPS_26    jal       the addend >> 2 in bits 0-25
-/*   R_MIPS_LO16  addiu/lw  the low 16 bits of the addend
-/*
-/* R_MIPS_HI16 is not: the linker pairs it with the following LO16 and
-/* adds the sign-extended low half back, so the field must hold
-/* (addend + 0x8000) >> 16, rounded. A mask cannot say "add 0x8000
-/* first", so the write-back is a mini-language function:
-/*
-/*   .elftype::<type>::encode=<function>
-/*        under REL, the function gets (the field as it stands, the
-/*        addend) and returns the new field. Any encoding can be
-/*        written this way -- rounding, scrambled bits, or bits that
-/*        are a function of other bits (Thumb's J1/J2).
-/*
-/* The words and relocations match llvm-mc's for the same code (see
-/* elfmips.s).
-/*
-/* Assemble with:
-/*   axx elfmips.axx elfmips.s -o out.o
+// ===================================================================
+// elfmips.axx -- pattern file for a REL field that a mask cannot
+//                describe, written back by a function (manual 3.7.10)
+//
+// The machine is MIPS32 (EM_MIPS, 8), big-endian, o32: REL, so every
+// addend lives in the instruction itself. Two of its fields are plain
+// bit fields and `mask=` alone puts the addend back:
+//
+//   R_MIPS_26    jal       the addend >> 2 in bits 0-25
+//   R_MIPS_LO16  addiu/lw  the low 16 bits of the addend
+//
+// R_MIPS_HI16 is not: the linker pairs it with the following LO16 and
+// adds the sign-extended low half back, so the field must hold
+// (addend + 0x8000) >> 16, rounded. A mask cannot say "add 0x8000
+// first", so the write-back is a mini-language function:
+//
+//   .elftype <type> encode=<function>
+//        under REL, the function gets (the field as it stands, the
+//        addend) and returns the new field. Any encoding can be
+//        written this way -- rounding, scrambled bits, or bits that
+//        are a function of other bits (Thumb's J1/J2).
+//
+// The words and relocations match llvm-mc's for the same code (see
+// elfmips.s).
+//
+// Assemble with:
+//   axx elfmips.axx elfmips.s -o out.o
 /* =================================================================== */
 
-.bits::big::8
+.bits 8 big
 
 /* --- what kind of ELF object to write ------------------------------ */
-.elf::builtin=0
-.elf::machine=8 name=MIPS
-.elf::class=32
-.elf::rela=0                   /* REL                                 */
-.elf::flags=0x50001001         /* mips32, o32, noreorder              */
+.elf builtin=0
+.elf machine=8 name=MIPS
+.elf class=32
+.elf rela=0                   /* REL                                 */
+.elf flags=0x50001001         /* mips32, o32, noreorder              */
 
 /* --- relocation types of the MIPS ABI ------------------------------ */
-.elftype::r32::2::4            /* R_MIPS_32                           */
-.elftype::r26::4::4            /* R_MIPS_26                           */
-.elftype::hi16::5::4           /* R_MIPS_HI16 (r_offset = the word)   */
-.elftype::lo16::6::4           /* R_MIPS_LO16                         */
+.elftype r32 = 2 width=4            /* R_MIPS_32                           */
+.elftype r26 = 4 width=4            /* R_MIPS_26                           */
+.elftype hi16 = 5 width=4           /* R_MIPS_HI16 (r_offset = the word)   */
+.elftype lo16 = 6 width=4           /* R_MIPS_LO16                         */
 
-.elftype::r26::mask=0x03ffffff shift=2 /* instr_index, in words       */
-.elftype::hi16::mask=0xffff        /* the immediate half              */
-.elftype::lo16::mask=0xffff
-.elftype::hi16::encode=hi16enc     /* (addend + 0x8000) >> 16         */
+.elftype r26 mask=0x03ffffff shift=2 /* instr_index, in words       */
+.elftype hi16 mask=0xffff        /* the immediate half              */
+.elftype lo16 mask=0xffff
+.elftype hi16 encode=hi16enc     /* (addend + 0x8000) >> 16         */
 
-.elf::data4=r32
-.elf::extern=r32
-.elf::dwarf=r32
+.elf data4=r32
+.elf extern=r32
+.elf dwarf=r32
 
 /* --- the write-back of R_MIPS_HI16 --------------------------------- */
 .func hi16enc(f, a)
@@ -62,16 +62,16 @@
 .endfunc
 
 /* --- instructions -------------------------------------------------- */
-.reloc::v::hi16
+.reloc v = hi16
 LUI !t,%HI(!v) :: .call w4(0x3c000000 | (t << 16) | (((v + 0x8000) >> 16) & 0xffff))
-.clrreloc::v
-.reloc::v::lo16
+.clear reloc v
+.reloc v = lo16
 ADDIU !t,!s,%LO(!v) :: .call w4(0x24000000 | (s << 21) | (t << 16) | (v & 0xffff))
 LW !t,%LO(!v)(!s) :: .call w4(0x8c000000 | (s << 21) | (t << 16) | (v & 0xffff))
-.clrreloc::v
-.reloc::v::r26
+.clear reloc v
+.reloc v = r26
 JAL !v :: .call w4(0x0c000000 | ((v >> 2) & 0x3ffffff))
-.clrreloc::v
+.clear reloc v
 JR !s :: .call w4(0x00000008 | (s << 21))
 NOP :: .call w4(0)
 WORD !v :: v>>24,v>>16,v>>8,v

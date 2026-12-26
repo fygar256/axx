@@ -1,124 +1,124 @@
-/* itanium.axx -- Intel Itanium（IA-64）
-/*
-/* 命令の構文と符号は GNU binutils 2.43.1 の opcodes/ia64-opc-*.c（gas が引く順）と
-/* bfd/cpu-ia64-opc.c（オペランドの欄）から機械的に作り、全行を ia64-linux-gnu-as 2.43.1 と
-/* 照合している。記法は gas に合わせる。
-/*
-/* バンドル: 1 つの束の命令を !! で結ぶ（gas の { .mii ... } の代わりに a !! b !! c）。テンプレートは
-/* 命令の単位の並びから決まる（gas のように書く必要はない）。停止（gas の ;;）は束の最後なら
-/* !!!!、束の途中なら !!!! の後ろに次の命令を続ける（a !!!! b !! c は M;;MI などの形）。行末の
-/* !! で次の行へ続き、途中の停止で行を分けるときは行末に !!!! !! と書く。
-/* 命令が 3 つに足りなければ、後ろのスロットを nop.m・nop.i・nop.f と同じ符号で埋める（埋める
-/* スロットが B のテンプレートは選ばない。B を空けるときは nop.b を書く）。A 型（add など）は
-/* M か I のどちらにも置け、同じ並びに当たるテンプレートが複数あれば MII・MMI・MFI・MMF・MIB・
-/* MMB・MFB・MBB・BBB・MLX の順に選ぶ。単位の無い nop・hint は M・I・F、break は M・I・F・B に
-/* 置ける。単位の無い chk.s と、M と I の両方にある AR の mov は、スロット 0 なら M、ほかは I。
-/* alloc・flushrs・loadrs は束の頭か停止の後ろ（停止の無い MMI の 2 つ目なら M;;MI にする。gas
-/* と同じ）。cover・clrrrb・rfi・bsw は束の最後に置き、停止を付ける（gas と同じ）。br.ctop などの
-/* スロット 2 だけの分岐は束の最後のスロット。
-/* 述語: (p6) add r1 = r2, r3。レジスタ: r0-r127・gp・sp・tp・ret0-ret3、in0-in95・loc0-loc95・
-/* out0-out95（直前の alloc の大きさから決める。gas と同じ）、f0-f127・farg0-7・fret0-7、
-/* p0-p63、b0-b7・rp、ar0-ar127・ar.lc などの名前、cr0-cr127・cr.ifa などの名前、dahr0-7。
-/* 分岐の的に書いた数は番地（gas は数を IP からの距離として読む。ラベルを書けば同じ）。
-/* 定数: mux1 の @rev など、fclass の @nat、hint の @pause、tf の @clz などは 1 つなら名前で書ける。
-/* 組み合わせは数か #nat|#qnan のように # を付けて書く。
-/* データ: data1・data2・data4・data8（.ua も）。束の外に 1 行に 1 つ。
-/* -o: gas と同じ型を出す（@gprel・@ltoff・@ltoffx・@pltoff・@fptr・@pcrel・@tprel・@dtprel・
-/* @dtpmod・@segrel・@secrel・@ltv と @ltoff(@fptr(..)) などの入れ子、ld8.mov の LDXMOV、分岐の
-/* PCREL21B・21M・21F・60B）。再配置の位置は束の番地＋スロットの番号。セクションの中の局所
-/* ラベルへの分岐は gas と同じくその場で解決する。@fptr() に加数は書けない（gas と同じ）。
-/* gas と違うところ: 束は自分で組む（gas の自動の束詰め・.explicit・.auto・{ .mii } は無い）。
-/* hint.b を組む（gas は既定で誤り）。同じセクションのラベルを読む movl と、大域のラベルへの
-/* brl は、X スロットの欄に値の一部が残る（リンカがその欄を消してから書くのでリンク後は同じ）。
-/* .regstk・.rotr・巻き戻しの指令（.proc・.prologue・.save・.body・.endp）・.pred.rel・.xdata・
-/* data16 @iplt・real4 などは無い。
+// itanium.axx -- Intel Itanium（IA-64）
+//
+// 命令の構文と符号は GNU binutils 2.43.1 の opcodes/ia64-opc-*.c（gas が引く順）と
+// bfd/cpu-ia64-opc.c（オペランドの欄）から機械的に作り、全行を ia64-linux-gnu-as 2.43.1 と
+// 照合している。記法は gas に合わせる。
+//
+// バンドル: 1 つの束の命令を !! で結ぶ（gas の { .mii ... } の代わりに a !! b !! c）。テンプレートは
+// 命令の単位の並びから決まる（gas のように書く必要はない）。停止（gas の ;;）は束の最後なら
+// !!!!、束の途中なら !!!! の後ろに次の命令を続ける（a !!!! b !! c は M;;MI などの形）。行末の
+// !! で次の行へ続き、途中の停止で行を分けるときは行末に !!!! !! と書く。
+// 命令が 3 つに足りなければ、後ろのスロットを nop.m・nop.i・nop.f と同じ符号で埋める（埋める
+// スロットが B のテンプレートは選ばない。B を空けるときは nop.b を書く）。A 型（add など）は
+// M か I のどちらにも置け、同じ並びに当たるテンプレートが複数あれば MII・MMI・MFI・MMF・MIB・
+// MMB・MFB・MBB・BBB・MLX の順に選ぶ。単位の無い nop・hint は M・I・F、break は M・I・F・B に
+// 置ける。単位の無い chk.s と、M と I の両方にある AR の mov は、スロット 0 なら M、ほかは I。
+// alloc・flushrs・loadrs は束の頭か停止の後ろ（停止の無い MMI の 2 つ目なら M;;MI にする。gas
+// と同じ）。cover・clrrrb・rfi・bsw は束の最後に置き、停止を付ける（gas と同じ）。br.ctop などの
+// スロット 2 だけの分岐は束の最後のスロット。
+// 述語: (p6) add r1 = r2, r3。レジスタ: r0-r127・gp・sp・tp・ret0-ret3、in0-in95・loc0-loc95・
+// out0-out95（直前の alloc の大きさから決める。gas と同じ）、f0-f127・farg0-7・fret0-7、
+// p0-p63、b0-b7・rp、ar0-ar127・ar.lc などの名前、cr0-cr127・cr.ifa などの名前、dahr0-7。
+// 分岐の的に書いた数は番地（gas は数を IP からの距離として読む。ラベルを書けば同じ）。
+// 定数: mux1 の @rev など、fclass の @nat、hint の @pause、tf の @clz などは 1 つなら名前で書ける。
+// 組み合わせは数か #nat|#qnan のように # を付けて書く。
+// データ: data1・data2・data4・data8（.ua も）。束の外に 1 行に 1 つ。
+// -o: gas と同じ型を出す（@gprel・@ltoff・@ltoffx・@pltoff・@fptr・@pcrel・@tprel・@dtprel・
+// @dtpmod・@segrel・@secrel・@ltv と @ltoff(@fptr(..)) などの入れ子、ld8.mov の LDXMOV、分岐の
+// PCREL21B・21M・21F・60B）。再配置の位置は束の番地＋スロットの番号。セクションの中の局所
+// ラベルへの分岐は gas と同じくその場で解決する。@fptr() に加数は書けない（gas と同じ）。
+// gas と違うところ: 束は自分で組む（gas の自動の束詰め・.explicit・.auto・{ .mii } は無い）。
+// hint.b を組む（gas は既定で誤り）。同じセクションのラベルを読む movl と、大域のラベルへの
+// brl は、X スロットの欄に値の一部が残る（リンカがその欄を消してから書くのでリンク後は同じ）。
+// .regstk・.rotr・巻き戻しの指令（.proc・.prologue・.save・.body・.endp）・.pred.rel・.xdata・
+// data16 @iplt・real4 などは無い。
 
-.vliw::bits=128 insn=41 first=low template=5 nop=0x8000000
-.error::7::"Operand value out of range."
-.error::8::"Register must be r0."
-.error::9::"Register must be r0-r3."
-.error::10::"Wrong application register."
-.error::11::"No current frame (in/loc/out need a preceding alloc)."
-.error::12::"Stacked register number out of range for the current frame."
-.error::13::"This application register cannot be accessed by this unit."
-.error::14::"Branch target is not 16-byte aligned."
-.error::15::"Value is not a multiple of the required size."
-.error::16::"Size of frame out of range (at most 96 registers; rotating at most the frame)."
-.error::17::"No addend allowed in @fptr() relocation."
+.vliw bits=128 insn=41 first=low template=5 nop=0x8000000
+.error 7 = "Operand value out of range."
+.error 8 = "Register must be r0."
+.error 9 = "Register must be r0-r3."
+.error 10 = "Wrong application register."
+.error 11 = "No current frame (in/loc/out need a preceding alloc)."
+.error 12 = "Stacked register number out of range for the current frame."
+.error 13 = "This application register cannot be accessed by this unit."
+.error 14 = "Branch target is not 16-byte aligned."
+.error 15 = "Value is not a multiple of the required size."
+.error 16 = "Size of frame out of range (at most 96 registers; rotating at most the frame)."
+.error 17 = "No addend allowed in @fptr() relocation."
 
-/* gas の定数（mux1 の型、fclass の分類）。式の中では #rev のように書ける。
-.setsym::BRCST::0x0
-.setsym::MIX::0x8
-.setsym::SHUF::0x9
-.setsym::ALT::0xa
-.setsym::REV::0xb
-.setsym::NAT::0x100
-.setsym::NATVAL::0x100
-.setsym::QNAN::0x80
-.setsym::SNAN::0x40
-.setsym::POS::0x1
-.setsym::NEG::0x2
-.setsym::ZERO::0x4
-.setsym::UNORM::0x8
-.setsym::NORM::0x10
-.setsym::INF::0x20
+// gas の定数（mux1 の型、fclass の分類）。式の中では #rev のように書ける。
+.set BRCST = 0x0
+.set MIX = 0x8
+.set SHUF = 0x9
+.set ALT = 0xa
+.set REV = 0xb
+.set NAT = 0x100
+.set NATVAL = 0x100
+.set QNAN = 0x80
+.set SNAN = 0x40
+.set POS = 0x1
+.set NEG = 0x2
+.set ZERO = 0x4
+.set UNORM = 0x8
+.set NORM = 0x10
+.set INF = 0x20
 
-/* ---- -o の ELF（ELF64、RELA、EM_IA_64 = 50、e_flags の EF_IA_64_ABI64）。型の番号は include/elf/ia64.h。
-/* 命令の欄の型はスロット（6 バイトの写し、41 ビット）の中のマスク。位置は束の番地＋スロットの番号
-/* （本体がバイト単位で並ばない fixed の束でそうする）。PC 相対の欄は束の頭から数える。
-.elf::machine=50 name=IA_64 class=64 rela=1 flags=0x10 data=,,dir32lsb,dir64lsb
-/* セクションの中の局所ラベルへの分岐は gas と同じくその場で解決する（brl の X の欄はパターンが組む）。
-/* brl の L の欄は「的 − 束の頭」のビット 24〜62（X の欄はパターンが組む）。範囲は 60 ビット。
-.elftype::dir32lsb::0x25::4
-.elftype::dir64lsb::0x27::8
-.elftype::gprel32lsb::0x2d::4
-.elftype::gprel64lsb::0x2f::8
-.elftype::pltoff64lsb::0x3f::8
-.elftype::fptr32lsb::0x45::4
-.elftype::fptr64lsb::0x47::8
-.elftype::pcrel32lsb::0x4d::4::pc
-.elftype::pcrel64lsb::0x4f::8::pc
-.elftype::ltoff_fptr32lsb::0x55::4
-.elftype::ltoff_fptr64lsb::0x57::8
-.elftype::segrel32lsb::0x5d::4
-.elftype::segrel64lsb::0x5f::8
-.elftype::secrel32lsb::0x65::4
-.elftype::secrel64lsb::0x67::8
-.elftype::ltv32lsb::0x75::4
-.elftype::ltv64lsb::0x77::8
-.elftype::tprel64lsb::0x97::8
-.elftype::dtpmod64lsb::0xa7::8
-.elftype::dtprel32lsb::0xb5::4
-.elftype::dtprel64lsb::0xb7::8
-.elftype::imm14::0x21::6::mask=0x11f80fe000
-.elftype::imm22::0x22::6::mask=0x1fffcfe000
-.elftype::imm64::0x23::6::mask=0x1ffffffffff
-.elftype::gprel22::0x2a::6::mask=0x1fffcfe000
-.elftype::gprel64i::0x2b::6::mask=0x1ffffffffff
-.elftype::ltoff22::0x32::6::mask=0x1fffcfe000
-.elftype::ltoff64i::0x33::6::mask=0x1ffffffffff
-.elftype::pltoff22::0x3a::6::mask=0x1fffcfe000
-.elftype::pltoff64i::0x3b::6::mask=0x1ffffffffff
-.elftype::fptr64i::0x43::6::mask=0x1ffffffffff
-.elftype::pcrel60b::0x48::6::pc mask=0x1fffffffffc shift=24 resolve encode=pce60,1
-.elftype::pcrel21b::0x49::6::pc mask=0x11ffffe000 shift=4 resolve
-.elftype::pcrel21m::0x4a::6::pc mask=0x11fff01fc0 shift=4 resolve
-.elftype::pcrel21f::0x4b::6::pc mask=0x1003ffffc0 shift=4 resolve
-.elftype::ltoff_fptr22::0x52::6::mask=0x1fffcfe000
-.elftype::ltoff_fptr64i::0x53::6::mask=0x1ffffffffff
-.elftype::pcrel22::0x7a::6::pc mask=0x1fffcfe000
-.elftype::pcrel64i::0x7b::6::pc mask=0x1ffffffffff
-.elftype::ltoff22x::0x86::6::mask=0x1fffcfe000
-.elftype::ldxmov::0x87::6::mask=0x800000000000
-.elftype::tprel14::0x91::6::mask=0x11f80fe000
-.elftype::tprel22::0x92::6::mask=0x1fffcfe000
-.elftype::tprel64i::0x93::6::mask=0x1ffffffffff
-.elftype::ltoff_tprel22::0x9a::6::mask=0x1fffcfe000
-.elftype::ltoff_dtpmod22::0xaa::6::mask=0x1fffcfe000
-.elftype::dtprel14::0xb1::6::mask=0x11f80fe000
-.elftype::dtprel22::0xb2::6::mask=0x1fffcfe000
-.elftype::dtprel64i::0xb3::6::mask=0x1ffffffffff
-.elftype::ltoff_dtprel22::0xba::6::mask=0x1fffcfe000
+// ---- -o の ELF（ELF64、RELA、EM_IA_64 = 50、e_flags の EF_IA_64_ABI64）。型の番号は include/elf/ia64.h。
+// 命令の欄の型はスロット（6 バイトの写し、41 ビット）の中のマスク。位置は束の番地＋スロットの番号
+// （本体がバイト単位で並ばない fixed の束でそうする）。PC 相対の欄は束の頭から数える。
+.elf machine=50 name=IA_64 class=64 rela=1 flags=0x10 data=,,dir32lsb,dir64lsb
+// セクションの中の局所ラベルへの分岐は gas と同じくその場で解決する（brl の X の欄はパターンが組む）。
+// brl の L の欄は「的 − 束の頭」のビット 24〜62（X の欄はパターンが組む）。範囲は 60 ビット。
+.elftype dir32lsb = 0x25 width=4
+.elftype dir64lsb = 0x27 width=8
+.elftype gprel32lsb = 0x2d width=4
+.elftype gprel64lsb = 0x2f width=8
+.elftype pltoff64lsb = 0x3f width=8
+.elftype fptr32lsb = 0x45 width=4
+.elftype fptr64lsb = 0x47 width=8
+.elftype pcrel32lsb = 0x4d width=4 pc
+.elftype pcrel64lsb = 0x4f width=8 pc
+.elftype ltoff_fptr32lsb = 0x55 width=4
+.elftype ltoff_fptr64lsb = 0x57 width=8
+.elftype segrel32lsb = 0x5d width=4
+.elftype segrel64lsb = 0x5f width=8
+.elftype secrel32lsb = 0x65 width=4
+.elftype secrel64lsb = 0x67 width=8
+.elftype ltv32lsb = 0x75 width=4
+.elftype ltv64lsb = 0x77 width=8
+.elftype tprel64lsb = 0x97 width=8
+.elftype dtpmod64lsb = 0xa7 width=8
+.elftype dtprel32lsb = 0xb5 width=4
+.elftype dtprel64lsb = 0xb7 width=8
+.elftype imm14 = 0x21 width=6 mask=0x11f80fe000
+.elftype imm22 = 0x22 width=6 mask=0x1fffcfe000
+.elftype imm64 = 0x23 width=6 mask=0x1ffffffffff
+.elftype gprel22 = 0x2a width=6 mask=0x1fffcfe000
+.elftype gprel64i = 0x2b width=6 mask=0x1ffffffffff
+.elftype ltoff22 = 0x32 width=6 mask=0x1fffcfe000
+.elftype ltoff64i = 0x33 width=6 mask=0x1ffffffffff
+.elftype pltoff22 = 0x3a width=6 mask=0x1fffcfe000
+.elftype pltoff64i = 0x3b width=6 mask=0x1ffffffffff
+.elftype fptr64i = 0x43 width=6 mask=0x1ffffffffff
+.elftype pcrel60b = 0x48 width=6 pc mask=0x1fffffffffc shift=24 resolve encode=pce60,1
+.elftype pcrel21b = 0x49 width=6 pc mask=0x11ffffe000 shift=4 resolve
+.elftype pcrel21m = 0x4a width=6 pc mask=0x11fff01fc0 shift=4 resolve
+.elftype pcrel21f = 0x4b width=6 pc mask=0x1003ffffc0 shift=4 resolve
+.elftype ltoff_fptr22 = 0x52 width=6 mask=0x1fffcfe000
+.elftype ltoff_fptr64i = 0x53 width=6 mask=0x1ffffffffff
+.elftype pcrel22 = 0x7a width=6 pc mask=0x1fffcfe000
+.elftype pcrel64i = 0x7b width=6 pc mask=0x1ffffffffff
+.elftype ltoff22x = 0x86 width=6 mask=0x1fffcfe000
+.elftype ldxmov = 0x87 width=6 mask=0x800000000000
+.elftype tprel14 = 0x91 width=6 mask=0x11f80fe000
+.elftype tprel22 = 0x92 width=6 mask=0x1fffcfe000
+.elftype tprel64i = 0x93 width=6 mask=0x1ffffffffff
+.elftype ltoff_tprel22 = 0x9a width=6 mask=0x1fffcfe000
+.elftype ltoff_dtpmod22 = 0xaa width=6 mask=0x1fffcfe000
+.elftype dtprel14 = 0xb1 width=6 mask=0x11f80fe000
+.elftype dtprel22 = 0xb2 width=6 mask=0x1fffcfe000
+.elftype dtprel64i = 0xb3 width=6 mask=0x1ffffffffff
+.elftype ltoff_dtprel22 = 0xba width=6 mask=0x1fffcfe000
 .func pce60(f, a)
 .if a < -0x800000000000000 || a > 0x7fffffffffffff0 .then
 .raise 7
@@ -126,1033 +126,1033 @@
 .return (f & ~0x1fffffffffc) | (((a >> 24) & 0x7fffffffff) << 2)
 .endfunc
 
-.symbolc::_.
-.setsym::R0::0
-.setsym::R1::1
-.setsym::R2::2
-.setsym::R3::3
-.setsym::R4::4
-.setsym::R5::5
-.setsym::R6::6
-.setsym::R7::7
-.setsym::R8::8
-.setsym::R9::9
-.setsym::R10::10
-.setsym::R11::11
-.setsym::R12::12
-.setsym::R13::13
-.setsym::R14::14
-.setsym::R15::15
-.setsym::R16::16
-.setsym::R17::17
-.setsym::R18::18
-.setsym::R19::19
-.setsym::R20::20
-.setsym::R21::21
-.setsym::R22::22
-.setsym::R23::23
-.setsym::R24::24
-.setsym::R25::25
-.setsym::R26::26
-.setsym::R27::27
-.setsym::R28::28
-.setsym::R29::29
-.setsym::R30::30
-.setsym::R31::31
-.setsym::R32::32
-.setsym::R33::33
-.setsym::R34::34
-.setsym::R35::35
-.setsym::R36::36
-.setsym::R37::37
-.setsym::R38::38
-.setsym::R39::39
-.setsym::R40::40
-.setsym::R41::41
-.setsym::R42::42
-.setsym::R43::43
-.setsym::R44::44
-.setsym::R45::45
-.setsym::R46::46
-.setsym::R47::47
-.setsym::R48::48
-.setsym::R49::49
-.setsym::R50::50
-.setsym::R51::51
-.setsym::R52::52
-.setsym::R53::53
-.setsym::R54::54
-.setsym::R55::55
-.setsym::R56::56
-.setsym::R57::57
-.setsym::R58::58
-.setsym::R59::59
-.setsym::R60::60
-.setsym::R61::61
-.setsym::R62::62
-.setsym::R63::63
-.setsym::R64::64
-.setsym::R65::65
-.setsym::R66::66
-.setsym::R67::67
-.setsym::R68::68
-.setsym::R69::69
-.setsym::R70::70
-.setsym::R71::71
-.setsym::R72::72
-.setsym::R73::73
-.setsym::R74::74
-.setsym::R75::75
-.setsym::R76::76
-.setsym::R77::77
-.setsym::R78::78
-.setsym::R79::79
-.setsym::R80::80
-.setsym::R81::81
-.setsym::R82::82
-.setsym::R83::83
-.setsym::R84::84
-.setsym::R85::85
-.setsym::R86::86
-.setsym::R87::87
-.setsym::R88::88
-.setsym::R89::89
-.setsym::R90::90
-.setsym::R91::91
-.setsym::R92::92
-.setsym::R93::93
-.setsym::R94::94
-.setsym::R95::95
-.setsym::R96::96
-.setsym::R97::97
-.setsym::R98::98
-.setsym::R99::99
-.setsym::R100::100
-.setsym::R101::101
-.setsym::R102::102
-.setsym::R103::103
-.setsym::R104::104
-.setsym::R105::105
-.setsym::R106::106
-.setsym::R107::107
-.setsym::R108::108
-.setsym::R109::109
-.setsym::R110::110
-.setsym::R111::111
-.setsym::R112::112
-.setsym::R113::113
-.setsym::R114::114
-.setsym::R115::115
-.setsym::R116::116
-.setsym::R117::117
-.setsym::R118::118
-.setsym::R119::119
-.setsym::R120::120
-.setsym::R121::121
-.setsym::R122::122
-.setsym::R123::123
-.setsym::R124::124
-.setsym::R125::125
-.setsym::R126::126
-.setsym::R127::127
-.setsym::GP::1
-.setsym::SP::12
-.setsym::TP::13
-.setsym::RET0::8
-.setsym::RET1::9
-.setsym::RET2::10
-.setsym::RET3::11
-.setsym::IN0::0x100
-.setsym::IN1::0x101
-.setsym::IN2::0x102
-.setsym::IN3::0x103
-.setsym::IN4::0x104
-.setsym::IN5::0x105
-.setsym::IN6::0x106
-.setsym::IN7::0x107
-.setsym::IN8::0x108
-.setsym::IN9::0x109
-.setsym::IN10::0x10a
-.setsym::IN11::0x10b
-.setsym::IN12::0x10c
-.setsym::IN13::0x10d
-.setsym::IN14::0x10e
-.setsym::IN15::0x10f
-.setsym::IN16::0x110
-.setsym::IN17::0x111
-.setsym::IN18::0x112
-.setsym::IN19::0x113
-.setsym::IN20::0x114
-.setsym::IN21::0x115
-.setsym::IN22::0x116
-.setsym::IN23::0x117
-.setsym::IN24::0x118
-.setsym::IN25::0x119
-.setsym::IN26::0x11a
-.setsym::IN27::0x11b
-.setsym::IN28::0x11c
-.setsym::IN29::0x11d
-.setsym::IN30::0x11e
-.setsym::IN31::0x11f
-.setsym::IN32::0x120
-.setsym::IN33::0x121
-.setsym::IN34::0x122
-.setsym::IN35::0x123
-.setsym::IN36::0x124
-.setsym::IN37::0x125
-.setsym::IN38::0x126
-.setsym::IN39::0x127
-.setsym::IN40::0x128
-.setsym::IN41::0x129
-.setsym::IN42::0x12a
-.setsym::IN43::0x12b
-.setsym::IN44::0x12c
-.setsym::IN45::0x12d
-.setsym::IN46::0x12e
-.setsym::IN47::0x12f
-.setsym::IN48::0x130
-.setsym::IN49::0x131
-.setsym::IN50::0x132
-.setsym::IN51::0x133
-.setsym::IN52::0x134
-.setsym::IN53::0x135
-.setsym::IN54::0x136
-.setsym::IN55::0x137
-.setsym::IN56::0x138
-.setsym::IN57::0x139
-.setsym::IN58::0x13a
-.setsym::IN59::0x13b
-.setsym::IN60::0x13c
-.setsym::IN61::0x13d
-.setsym::IN62::0x13e
-.setsym::IN63::0x13f
-.setsym::IN64::0x140
-.setsym::IN65::0x141
-.setsym::IN66::0x142
-.setsym::IN67::0x143
-.setsym::IN68::0x144
-.setsym::IN69::0x145
-.setsym::IN70::0x146
-.setsym::IN71::0x147
-.setsym::IN72::0x148
-.setsym::IN73::0x149
-.setsym::IN74::0x14a
-.setsym::IN75::0x14b
-.setsym::IN76::0x14c
-.setsym::IN77::0x14d
-.setsym::IN78::0x14e
-.setsym::IN79::0x14f
-.setsym::IN80::0x150
-.setsym::IN81::0x151
-.setsym::IN82::0x152
-.setsym::IN83::0x153
-.setsym::IN84::0x154
-.setsym::IN85::0x155
-.setsym::IN86::0x156
-.setsym::IN87::0x157
-.setsym::IN88::0x158
-.setsym::IN89::0x159
-.setsym::IN90::0x15a
-.setsym::IN91::0x15b
-.setsym::IN92::0x15c
-.setsym::IN93::0x15d
-.setsym::IN94::0x15e
-.setsym::IN95::0x15f
-.setsym::LOC0::0x200
-.setsym::LOC1::0x201
-.setsym::LOC2::0x202
-.setsym::LOC3::0x203
-.setsym::LOC4::0x204
-.setsym::LOC5::0x205
-.setsym::LOC6::0x206
-.setsym::LOC7::0x207
-.setsym::LOC8::0x208
-.setsym::LOC9::0x209
-.setsym::LOC10::0x20a
-.setsym::LOC11::0x20b
-.setsym::LOC12::0x20c
-.setsym::LOC13::0x20d
-.setsym::LOC14::0x20e
-.setsym::LOC15::0x20f
-.setsym::LOC16::0x210
-.setsym::LOC17::0x211
-.setsym::LOC18::0x212
-.setsym::LOC19::0x213
-.setsym::LOC20::0x214
-.setsym::LOC21::0x215
-.setsym::LOC22::0x216
-.setsym::LOC23::0x217
-.setsym::LOC24::0x218
-.setsym::LOC25::0x219
-.setsym::LOC26::0x21a
-.setsym::LOC27::0x21b
-.setsym::LOC28::0x21c
-.setsym::LOC29::0x21d
-.setsym::LOC30::0x21e
-.setsym::LOC31::0x21f
-.setsym::LOC32::0x220
-.setsym::LOC33::0x221
-.setsym::LOC34::0x222
-.setsym::LOC35::0x223
-.setsym::LOC36::0x224
-.setsym::LOC37::0x225
-.setsym::LOC38::0x226
-.setsym::LOC39::0x227
-.setsym::LOC40::0x228
-.setsym::LOC41::0x229
-.setsym::LOC42::0x22a
-.setsym::LOC43::0x22b
-.setsym::LOC44::0x22c
-.setsym::LOC45::0x22d
-.setsym::LOC46::0x22e
-.setsym::LOC47::0x22f
-.setsym::LOC48::0x230
-.setsym::LOC49::0x231
-.setsym::LOC50::0x232
-.setsym::LOC51::0x233
-.setsym::LOC52::0x234
-.setsym::LOC53::0x235
-.setsym::LOC54::0x236
-.setsym::LOC55::0x237
-.setsym::LOC56::0x238
-.setsym::LOC57::0x239
-.setsym::LOC58::0x23a
-.setsym::LOC59::0x23b
-.setsym::LOC60::0x23c
-.setsym::LOC61::0x23d
-.setsym::LOC62::0x23e
-.setsym::LOC63::0x23f
-.setsym::LOC64::0x240
-.setsym::LOC65::0x241
-.setsym::LOC66::0x242
-.setsym::LOC67::0x243
-.setsym::LOC68::0x244
-.setsym::LOC69::0x245
-.setsym::LOC70::0x246
-.setsym::LOC71::0x247
-.setsym::LOC72::0x248
-.setsym::LOC73::0x249
-.setsym::LOC74::0x24a
-.setsym::LOC75::0x24b
-.setsym::LOC76::0x24c
-.setsym::LOC77::0x24d
-.setsym::LOC78::0x24e
-.setsym::LOC79::0x24f
-.setsym::LOC80::0x250
-.setsym::LOC81::0x251
-.setsym::LOC82::0x252
-.setsym::LOC83::0x253
-.setsym::LOC84::0x254
-.setsym::LOC85::0x255
-.setsym::LOC86::0x256
-.setsym::LOC87::0x257
-.setsym::LOC88::0x258
-.setsym::LOC89::0x259
-.setsym::LOC90::0x25a
-.setsym::LOC91::0x25b
-.setsym::LOC92::0x25c
-.setsym::LOC93::0x25d
-.setsym::LOC94::0x25e
-.setsym::LOC95::0x25f
-.setsym::OUT0::0x300
-.setsym::OUT1::0x301
-.setsym::OUT2::0x302
-.setsym::OUT3::0x303
-.setsym::OUT4::0x304
-.setsym::OUT5::0x305
-.setsym::OUT6::0x306
-.setsym::OUT7::0x307
-.setsym::OUT8::0x308
-.setsym::OUT9::0x309
-.setsym::OUT10::0x30a
-.setsym::OUT11::0x30b
-.setsym::OUT12::0x30c
-.setsym::OUT13::0x30d
-.setsym::OUT14::0x30e
-.setsym::OUT15::0x30f
-.setsym::OUT16::0x310
-.setsym::OUT17::0x311
-.setsym::OUT18::0x312
-.setsym::OUT19::0x313
-.setsym::OUT20::0x314
-.setsym::OUT21::0x315
-.setsym::OUT22::0x316
-.setsym::OUT23::0x317
-.setsym::OUT24::0x318
-.setsym::OUT25::0x319
-.setsym::OUT26::0x31a
-.setsym::OUT27::0x31b
-.setsym::OUT28::0x31c
-.setsym::OUT29::0x31d
-.setsym::OUT30::0x31e
-.setsym::OUT31::0x31f
-.setsym::OUT32::0x320
-.setsym::OUT33::0x321
-.setsym::OUT34::0x322
-.setsym::OUT35::0x323
-.setsym::OUT36::0x324
-.setsym::OUT37::0x325
-.setsym::OUT38::0x326
-.setsym::OUT39::0x327
-.setsym::OUT40::0x328
-.setsym::OUT41::0x329
-.setsym::OUT42::0x32a
-.setsym::OUT43::0x32b
-.setsym::OUT44::0x32c
-.setsym::OUT45::0x32d
-.setsym::OUT46::0x32e
-.setsym::OUT47::0x32f
-.setsym::OUT48::0x330
-.setsym::OUT49::0x331
-.setsym::OUT50::0x332
-.setsym::OUT51::0x333
-.setsym::OUT52::0x334
-.setsym::OUT53::0x335
-.setsym::OUT54::0x336
-.setsym::OUT55::0x337
-.setsym::OUT56::0x338
-.setsym::OUT57::0x339
-.setsym::OUT58::0x33a
-.setsym::OUT59::0x33b
-.setsym::OUT60::0x33c
-.setsym::OUT61::0x33d
-.setsym::OUT62::0x33e
-.setsym::OUT63::0x33f
-.setsym::OUT64::0x340
-.setsym::OUT65::0x341
-.setsym::OUT66::0x342
-.setsym::OUT67::0x343
-.setsym::OUT68::0x344
-.setsym::OUT69::0x345
-.setsym::OUT70::0x346
-.setsym::OUT71::0x347
-.setsym::OUT72::0x348
-.setsym::OUT73::0x349
-.setsym::OUT74::0x34a
-.setsym::OUT75::0x34b
-.setsym::OUT76::0x34c
-.setsym::OUT77::0x34d
-.setsym::OUT78::0x34e
-.setsym::OUT79::0x34f
-.setsym::OUT80::0x350
-.setsym::OUT81::0x351
-.setsym::OUT82::0x352
-.setsym::OUT83::0x353
-.setsym::OUT84::0x354
-.setsym::OUT85::0x355
-.setsym::OUT86::0x356
-.setsym::OUT87::0x357
-.setsym::OUT88::0x358
-.setsym::OUT89::0x359
-.setsym::OUT90::0x35a
-.setsym::OUT91::0x35b
-.setsym::OUT92::0x35c
-.setsym::OUT93::0x35d
-.setsym::OUT94::0x35e
-.setsym::OUT95::0x35f
-.setsym::F0::0
-.setsym::F1::1
-.setsym::F2::2
-.setsym::F3::3
-.setsym::F4::4
-.setsym::F5::5
-.setsym::F6::6
-.setsym::F7::7
-.setsym::F8::8
-.setsym::F9::9
-.setsym::F10::10
-.setsym::F11::11
-.setsym::F12::12
-.setsym::F13::13
-.setsym::F14::14
-.setsym::F15::15
-.setsym::F16::16
-.setsym::F17::17
-.setsym::F18::18
-.setsym::F19::19
-.setsym::F20::20
-.setsym::F21::21
-.setsym::F22::22
-.setsym::F23::23
-.setsym::F24::24
-.setsym::F25::25
-.setsym::F26::26
-.setsym::F27::27
-.setsym::F28::28
-.setsym::F29::29
-.setsym::F30::30
-.setsym::F31::31
-.setsym::F32::32
-.setsym::F33::33
-.setsym::F34::34
-.setsym::F35::35
-.setsym::F36::36
-.setsym::F37::37
-.setsym::F38::38
-.setsym::F39::39
-.setsym::F40::40
-.setsym::F41::41
-.setsym::F42::42
-.setsym::F43::43
-.setsym::F44::44
-.setsym::F45::45
-.setsym::F46::46
-.setsym::F47::47
-.setsym::F48::48
-.setsym::F49::49
-.setsym::F50::50
-.setsym::F51::51
-.setsym::F52::52
-.setsym::F53::53
-.setsym::F54::54
-.setsym::F55::55
-.setsym::F56::56
-.setsym::F57::57
-.setsym::F58::58
-.setsym::F59::59
-.setsym::F60::60
-.setsym::F61::61
-.setsym::F62::62
-.setsym::F63::63
-.setsym::F64::64
-.setsym::F65::65
-.setsym::F66::66
-.setsym::F67::67
-.setsym::F68::68
-.setsym::F69::69
-.setsym::F70::70
-.setsym::F71::71
-.setsym::F72::72
-.setsym::F73::73
-.setsym::F74::74
-.setsym::F75::75
-.setsym::F76::76
-.setsym::F77::77
-.setsym::F78::78
-.setsym::F79::79
-.setsym::F80::80
-.setsym::F81::81
-.setsym::F82::82
-.setsym::F83::83
-.setsym::F84::84
-.setsym::F85::85
-.setsym::F86::86
-.setsym::F87::87
-.setsym::F88::88
-.setsym::F89::89
-.setsym::F90::90
-.setsym::F91::91
-.setsym::F92::92
-.setsym::F93::93
-.setsym::F94::94
-.setsym::F95::95
-.setsym::F96::96
-.setsym::F97::97
-.setsym::F98::98
-.setsym::F99::99
-.setsym::F100::100
-.setsym::F101::101
-.setsym::F102::102
-.setsym::F103::103
-.setsym::F104::104
-.setsym::F105::105
-.setsym::F106::106
-.setsym::F107::107
-.setsym::F108::108
-.setsym::F109::109
-.setsym::F110::110
-.setsym::F111::111
-.setsym::F112::112
-.setsym::F113::113
-.setsym::F114::114
-.setsym::F115::115
-.setsym::F116::116
-.setsym::F117::117
-.setsym::F118::118
-.setsym::F119::119
-.setsym::F120::120
-.setsym::F121::121
-.setsym::F122::122
-.setsym::F123::123
-.setsym::F124::124
-.setsym::F125::125
-.setsym::F126::126
-.setsym::F127::127
-.setsym::FARG0::8
-.setsym::FARG1::9
-.setsym::FARG2::10
-.setsym::FARG3::11
-.setsym::FARG4::12
-.setsym::FARG5::13
-.setsym::FARG6::14
-.setsym::FARG7::15
-.setsym::FRET0::8
-.setsym::FRET1::9
-.setsym::FRET2::10
-.setsym::FRET3::11
-.setsym::FRET4::12
-.setsym::FRET5::13
-.setsym::FRET6::14
-.setsym::FRET7::15
-.setsym::P0::0
-.setsym::P1::1
-.setsym::P2::2
-.setsym::P3::3
-.setsym::P4::4
-.setsym::P5::5
-.setsym::P6::6
-.setsym::P7::7
-.setsym::P8::8
-.setsym::P9::9
-.setsym::P10::10
-.setsym::P11::11
-.setsym::P12::12
-.setsym::P13::13
-.setsym::P14::14
-.setsym::P15::15
-.setsym::P16::16
-.setsym::P17::17
-.setsym::P18::18
-.setsym::P19::19
-.setsym::P20::20
-.setsym::P21::21
-.setsym::P22::22
-.setsym::P23::23
-.setsym::P24::24
-.setsym::P25::25
-.setsym::P26::26
-.setsym::P27::27
-.setsym::P28::28
-.setsym::P29::29
-.setsym::P30::30
-.setsym::P31::31
-.setsym::P32::32
-.setsym::P33::33
-.setsym::P34::34
-.setsym::P35::35
-.setsym::P36::36
-.setsym::P37::37
-.setsym::P38::38
-.setsym::P39::39
-.setsym::P40::40
-.setsym::P41::41
-.setsym::P42::42
-.setsym::P43::43
-.setsym::P44::44
-.setsym::P45::45
-.setsym::P46::46
-.setsym::P47::47
-.setsym::P48::48
-.setsym::P49::49
-.setsym::P50::50
-.setsym::P51::51
-.setsym::P52::52
-.setsym::P53::53
-.setsym::P54::54
-.setsym::P55::55
-.setsym::P56::56
-.setsym::P57::57
-.setsym::P58::58
-.setsym::P59::59
-.setsym::P60::60
-.setsym::P61::61
-.setsym::P62::62
-.setsym::P63::63
-.setsym::B0::0
-.setsym::B1::1
-.setsym::B2::2
-.setsym::B3::3
-.setsym::B4::4
-.setsym::B5::5
-.setsym::B6::6
-.setsym::B7::7
-.setsym::RP::0
-.setsym::DAHR0::0
-.setsym::DAHR1::1
-.setsym::DAHR2::2
-.setsym::DAHR3::3
-.setsym::DAHR4::4
-.setsym::DAHR5::5
-.setsym::DAHR6::6
-.setsym::DAHR7::7
-.check::g1::R0,R1,R2,R3,R4,R5,R6,R7,R8,R9,R10,R11,R12,R13,R14,R15,R16,R17,R18,R19,R20,R21,R22,R23,R24,R25,R26,R27,R28,R29,R30,R31,R32,R33,R34,R35,R36,R37,R38,R39,R40,R41,R42,R43,R44,R45,R46,R47,R48,R49,R50,R51,R52,R53,R54,R55,R56,R57,R58,R59,R60,R61,R62,R63,R64,R65,R66,R67,R68,R69,R70,R71,R72,R73,R74,R75,R76,R77,R78,R79,R80,R81,R82,R83,R84,R85,R86,R87,R88,R89,R90,R91,R92,R93,R94,R95,R96,R97,R98,R99,R100,R101,R102,R103,R104,R105,R106,R107,R108,R109,R110,R111,R112,R113,R114,R115,R116,R117,R118,R119,R120,R121,R122,R123,R124,R125,R126,R127,GP,SP,TP,RET0,RET1,RET2,RET3,IN0,IN1,IN2,IN3,IN4,IN5,IN6,IN7,IN8,IN9,IN10,IN11,IN12,IN13,IN14,IN15,IN16,IN17,IN18,IN19,IN20,IN21,IN22,IN23,IN24,IN25,IN26,IN27,IN28,IN29,IN30,IN31,IN32,IN33,IN34,IN35,IN36,IN37,IN38,IN39,IN40,IN41,IN42,IN43,IN44,IN45,IN46,IN47,IN48,IN49,IN50,IN51,IN52,IN53,IN54,IN55,IN56,IN57,IN58,IN59,IN60,IN61,IN62,IN63,IN64,IN65,IN66,IN67,IN68,IN69,IN70,IN71,IN72,IN73,IN74,IN75,IN76,IN77,IN78,IN79,IN80,IN81,IN82,IN83,IN84,IN85,IN86,IN87,IN88,IN89,IN90,IN91,IN92,IN93,IN94,IN95,LOC0,LOC1,LOC2,LOC3,LOC4,LOC5,LOC6,LOC7,LOC8,LOC9,LOC10,LOC11,LOC12,LOC13,LOC14,LOC15,LOC16,LOC17,LOC18,LOC19,LOC20,LOC21,LOC22,LOC23,LOC24,LOC25,LOC26,LOC27,LOC28,LOC29,LOC30,LOC31,LOC32,LOC33,LOC34,LOC35,LOC36,LOC37,LOC38,LOC39,LOC40,LOC41,LOC42,LOC43,LOC44,LOC45,LOC46,LOC47,LOC48,LOC49,LOC50,LOC51,LOC52,LOC53,LOC54,LOC55,LOC56,LOC57,LOC58,LOC59,LOC60,LOC61,LOC62,LOC63,LOC64,LOC65,LOC66,LOC67,LOC68,LOC69,LOC70,LOC71,LOC72,LOC73,LOC74,LOC75,LOC76,LOC77,LOC78,LOC79,LOC80,LOC81,LOC82,LOC83,LOC84,LOC85,LOC86,LOC87,LOC88,LOC89,LOC90,LOC91,LOC92,LOC93,LOC94,LOC95,OUT0,OUT1,OUT2,OUT3,OUT4,OUT5,OUT6,OUT7,OUT8,OUT9,OUT10,OUT11,OUT12,OUT13,OUT14,OUT15,OUT16,OUT17,OUT18,OUT19,OUT20,OUT21,OUT22,OUT23,OUT24,OUT25,OUT26,OUT27,OUT28,OUT29,OUT30,OUT31,OUT32,OUT33,OUT34,OUT35,OUT36,OUT37,OUT38,OUT39,OUT40,OUT41,OUT42,OUT43,OUT44,OUT45,OUT46,OUT47,OUT48,OUT49,OUT50,OUT51,OUT52,OUT53,OUT54,OUT55,OUT56,OUT57,OUT58,OUT59,OUT60,OUT61,OUT62,OUT63,OUT64,OUT65,OUT66,OUT67,OUT68,OUT69,OUT70,OUT71,OUT72,OUT73,OUT74,OUT75,OUT76,OUT77,OUT78,OUT79,OUT80,OUT81,OUT82,OUT83,OUT84,OUT85,OUT86,OUT87,OUT88,OUT89,OUT90,OUT91,OUT92,OUT93,OUT94,OUT95
-.check::g2::R0,R1,R2,R3,R4,R5,R6,R7,R8,R9,R10,R11,R12,R13,R14,R15,R16,R17,R18,R19,R20,R21,R22,R23,R24,R25,R26,R27,R28,R29,R30,R31,R32,R33,R34,R35,R36,R37,R38,R39,R40,R41,R42,R43,R44,R45,R46,R47,R48,R49,R50,R51,R52,R53,R54,R55,R56,R57,R58,R59,R60,R61,R62,R63,R64,R65,R66,R67,R68,R69,R70,R71,R72,R73,R74,R75,R76,R77,R78,R79,R80,R81,R82,R83,R84,R85,R86,R87,R88,R89,R90,R91,R92,R93,R94,R95,R96,R97,R98,R99,R100,R101,R102,R103,R104,R105,R106,R107,R108,R109,R110,R111,R112,R113,R114,R115,R116,R117,R118,R119,R120,R121,R122,R123,R124,R125,R126,R127,GP,SP,TP,RET0,RET1,RET2,RET3,IN0,IN1,IN2,IN3,IN4,IN5,IN6,IN7,IN8,IN9,IN10,IN11,IN12,IN13,IN14,IN15,IN16,IN17,IN18,IN19,IN20,IN21,IN22,IN23,IN24,IN25,IN26,IN27,IN28,IN29,IN30,IN31,IN32,IN33,IN34,IN35,IN36,IN37,IN38,IN39,IN40,IN41,IN42,IN43,IN44,IN45,IN46,IN47,IN48,IN49,IN50,IN51,IN52,IN53,IN54,IN55,IN56,IN57,IN58,IN59,IN60,IN61,IN62,IN63,IN64,IN65,IN66,IN67,IN68,IN69,IN70,IN71,IN72,IN73,IN74,IN75,IN76,IN77,IN78,IN79,IN80,IN81,IN82,IN83,IN84,IN85,IN86,IN87,IN88,IN89,IN90,IN91,IN92,IN93,IN94,IN95,LOC0,LOC1,LOC2,LOC3,LOC4,LOC5,LOC6,LOC7,LOC8,LOC9,LOC10,LOC11,LOC12,LOC13,LOC14,LOC15,LOC16,LOC17,LOC18,LOC19,LOC20,LOC21,LOC22,LOC23,LOC24,LOC25,LOC26,LOC27,LOC28,LOC29,LOC30,LOC31,LOC32,LOC33,LOC34,LOC35,LOC36,LOC37,LOC38,LOC39,LOC40,LOC41,LOC42,LOC43,LOC44,LOC45,LOC46,LOC47,LOC48,LOC49,LOC50,LOC51,LOC52,LOC53,LOC54,LOC55,LOC56,LOC57,LOC58,LOC59,LOC60,LOC61,LOC62,LOC63,LOC64,LOC65,LOC66,LOC67,LOC68,LOC69,LOC70,LOC71,LOC72,LOC73,LOC74,LOC75,LOC76,LOC77,LOC78,LOC79,LOC80,LOC81,LOC82,LOC83,LOC84,LOC85,LOC86,LOC87,LOC88,LOC89,LOC90,LOC91,LOC92,LOC93,LOC94,LOC95,OUT0,OUT1,OUT2,OUT3,OUT4,OUT5,OUT6,OUT7,OUT8,OUT9,OUT10,OUT11,OUT12,OUT13,OUT14,OUT15,OUT16,OUT17,OUT18,OUT19,OUT20,OUT21,OUT22,OUT23,OUT24,OUT25,OUT26,OUT27,OUT28,OUT29,OUT30,OUT31,OUT32,OUT33,OUT34,OUT35,OUT36,OUT37,OUT38,OUT39,OUT40,OUT41,OUT42,OUT43,OUT44,OUT45,OUT46,OUT47,OUT48,OUT49,OUT50,OUT51,OUT52,OUT53,OUT54,OUT55,OUT56,OUT57,OUT58,OUT59,OUT60,OUT61,OUT62,OUT63,OUT64,OUT65,OUT66,OUT67,OUT68,OUT69,OUT70,OUT71,OUT72,OUT73,OUT74,OUT75,OUT76,OUT77,OUT78,OUT79,OUT80,OUT81,OUT82,OUT83,OUT84,OUT85,OUT86,OUT87,OUT88,OUT89,OUT90,OUT91,OUT92,OUT93,OUT94,OUT95
-.check::g3::R0,R1,R2,R3,R4,R5,R6,R7,R8,R9,R10,R11,R12,R13,R14,R15,R16,R17,R18,R19,R20,R21,R22,R23,R24,R25,R26,R27,R28,R29,R30,R31,R32,R33,R34,R35,R36,R37,R38,R39,R40,R41,R42,R43,R44,R45,R46,R47,R48,R49,R50,R51,R52,R53,R54,R55,R56,R57,R58,R59,R60,R61,R62,R63,R64,R65,R66,R67,R68,R69,R70,R71,R72,R73,R74,R75,R76,R77,R78,R79,R80,R81,R82,R83,R84,R85,R86,R87,R88,R89,R90,R91,R92,R93,R94,R95,R96,R97,R98,R99,R100,R101,R102,R103,R104,R105,R106,R107,R108,R109,R110,R111,R112,R113,R114,R115,R116,R117,R118,R119,R120,R121,R122,R123,R124,R125,R126,R127,GP,SP,TP,RET0,RET1,RET2,RET3,IN0,IN1,IN2,IN3,IN4,IN5,IN6,IN7,IN8,IN9,IN10,IN11,IN12,IN13,IN14,IN15,IN16,IN17,IN18,IN19,IN20,IN21,IN22,IN23,IN24,IN25,IN26,IN27,IN28,IN29,IN30,IN31,IN32,IN33,IN34,IN35,IN36,IN37,IN38,IN39,IN40,IN41,IN42,IN43,IN44,IN45,IN46,IN47,IN48,IN49,IN50,IN51,IN52,IN53,IN54,IN55,IN56,IN57,IN58,IN59,IN60,IN61,IN62,IN63,IN64,IN65,IN66,IN67,IN68,IN69,IN70,IN71,IN72,IN73,IN74,IN75,IN76,IN77,IN78,IN79,IN80,IN81,IN82,IN83,IN84,IN85,IN86,IN87,IN88,IN89,IN90,IN91,IN92,IN93,IN94,IN95,LOC0,LOC1,LOC2,LOC3,LOC4,LOC5,LOC6,LOC7,LOC8,LOC9,LOC10,LOC11,LOC12,LOC13,LOC14,LOC15,LOC16,LOC17,LOC18,LOC19,LOC20,LOC21,LOC22,LOC23,LOC24,LOC25,LOC26,LOC27,LOC28,LOC29,LOC30,LOC31,LOC32,LOC33,LOC34,LOC35,LOC36,LOC37,LOC38,LOC39,LOC40,LOC41,LOC42,LOC43,LOC44,LOC45,LOC46,LOC47,LOC48,LOC49,LOC50,LOC51,LOC52,LOC53,LOC54,LOC55,LOC56,LOC57,LOC58,LOC59,LOC60,LOC61,LOC62,LOC63,LOC64,LOC65,LOC66,LOC67,LOC68,LOC69,LOC70,LOC71,LOC72,LOC73,LOC74,LOC75,LOC76,LOC77,LOC78,LOC79,LOC80,LOC81,LOC82,LOC83,LOC84,LOC85,LOC86,LOC87,LOC88,LOC89,LOC90,LOC91,LOC92,LOC93,LOC94,LOC95,OUT0,OUT1,OUT2,OUT3,OUT4,OUT5,OUT6,OUT7,OUT8,OUT9,OUT10,OUT11,OUT12,OUT13,OUT14,OUT15,OUT16,OUT17,OUT18,OUT19,OUT20,OUT21,OUT22,OUT23,OUT24,OUT25,OUT26,OUT27,OUT28,OUT29,OUT30,OUT31,OUT32,OUT33,OUT34,OUT35,OUT36,OUT37,OUT38,OUT39,OUT40,OUT41,OUT42,OUT43,OUT44,OUT45,OUT46,OUT47,OUT48,OUT49,OUT50,OUT51,OUT52,OUT53,OUT54,OUT55,OUT56,OUT57,OUT58,OUT59,OUT60,OUT61,OUT62,OUT63,OUT64,OUT65,OUT66,OUT67,OUT68,OUT69,OUT70,OUT71,OUT72,OUT73,OUT74,OUT75,OUT76,OUT77,OUT78,OUT79,OUT80,OUT81,OUT82,OUT83,OUT84,OUT85,OUT86,OUT87,OUT88,OUT89,OUT90,OUT91,OUT92,OUT93,OUT94,OUT95
-.check::g4::R0,R1,R2,R3,R4,R5,R6,R7,R8,R9,R10,R11,R12,R13,R14,R15,R16,R17,R18,R19,R20,R21,R22,R23,R24,R25,R26,R27,R28,R29,R30,R31,R32,R33,R34,R35,R36,R37,R38,R39,R40,R41,R42,R43,R44,R45,R46,R47,R48,R49,R50,R51,R52,R53,R54,R55,R56,R57,R58,R59,R60,R61,R62,R63,R64,R65,R66,R67,R68,R69,R70,R71,R72,R73,R74,R75,R76,R77,R78,R79,R80,R81,R82,R83,R84,R85,R86,R87,R88,R89,R90,R91,R92,R93,R94,R95,R96,R97,R98,R99,R100,R101,R102,R103,R104,R105,R106,R107,R108,R109,R110,R111,R112,R113,R114,R115,R116,R117,R118,R119,R120,R121,R122,R123,R124,R125,R126,R127,GP,SP,TP,RET0,RET1,RET2,RET3,IN0,IN1,IN2,IN3,IN4,IN5,IN6,IN7,IN8,IN9,IN10,IN11,IN12,IN13,IN14,IN15,IN16,IN17,IN18,IN19,IN20,IN21,IN22,IN23,IN24,IN25,IN26,IN27,IN28,IN29,IN30,IN31,IN32,IN33,IN34,IN35,IN36,IN37,IN38,IN39,IN40,IN41,IN42,IN43,IN44,IN45,IN46,IN47,IN48,IN49,IN50,IN51,IN52,IN53,IN54,IN55,IN56,IN57,IN58,IN59,IN60,IN61,IN62,IN63,IN64,IN65,IN66,IN67,IN68,IN69,IN70,IN71,IN72,IN73,IN74,IN75,IN76,IN77,IN78,IN79,IN80,IN81,IN82,IN83,IN84,IN85,IN86,IN87,IN88,IN89,IN90,IN91,IN92,IN93,IN94,IN95,LOC0,LOC1,LOC2,LOC3,LOC4,LOC5,LOC6,LOC7,LOC8,LOC9,LOC10,LOC11,LOC12,LOC13,LOC14,LOC15,LOC16,LOC17,LOC18,LOC19,LOC20,LOC21,LOC22,LOC23,LOC24,LOC25,LOC26,LOC27,LOC28,LOC29,LOC30,LOC31,LOC32,LOC33,LOC34,LOC35,LOC36,LOC37,LOC38,LOC39,LOC40,LOC41,LOC42,LOC43,LOC44,LOC45,LOC46,LOC47,LOC48,LOC49,LOC50,LOC51,LOC52,LOC53,LOC54,LOC55,LOC56,LOC57,LOC58,LOC59,LOC60,LOC61,LOC62,LOC63,LOC64,LOC65,LOC66,LOC67,LOC68,LOC69,LOC70,LOC71,LOC72,LOC73,LOC74,LOC75,LOC76,LOC77,LOC78,LOC79,LOC80,LOC81,LOC82,LOC83,LOC84,LOC85,LOC86,LOC87,LOC88,LOC89,LOC90,LOC91,LOC92,LOC93,LOC94,LOC95,OUT0,OUT1,OUT2,OUT3,OUT4,OUT5,OUT6,OUT7,OUT8,OUT9,OUT10,OUT11,OUT12,OUT13,OUT14,OUT15,OUT16,OUT17,OUT18,OUT19,OUT20,OUT21,OUT22,OUT23,OUT24,OUT25,OUT26,OUT27,OUT28,OUT29,OUT30,OUT31,OUT32,OUT33,OUT34,OUT35,OUT36,OUT37,OUT38,OUT39,OUT40,OUT41,OUT42,OUT43,OUT44,OUT45,OUT46,OUT47,OUT48,OUT49,OUT50,OUT51,OUT52,OUT53,OUT54,OUT55,OUT56,OUT57,OUT58,OUT59,OUT60,OUT61,OUT62,OUT63,OUT64,OUT65,OUT66,OUT67,OUT68,OUT69,OUT70,OUT71,OUT72,OUT73,OUT74,OUT75,OUT76,OUT77,OUT78,OUT79,OUT80,OUT81,OUT82,OUT83,OUT84,OUT85,OUT86,OUT87,OUT88,OUT89,OUT90,OUT91,OUT92,OUT93,OUT94,OUT95
-.check::k1::R0,R1,R2,R3,GP
-.check::j1::R4,R5,R6,R7,R8,R9,R10,R11,R12,R13,R14,R15,R16,R17,R18,R19,R20,R21,R22,R23,R24,R25,R26,R27,R28,R29,R30,R31,R32,R33,R34,R35,R36,R37,R38,R39,R40,R41,R42,R43,R44,R45,R46,R47,R48,R49,R50,R51,R52,R53,R54,R55,R56,R57,R58,R59,R60,R61,R62,R63,R64,R65,R66,R67,R68,R69,R70,R71,R72,R73,R74,R75,R76,R77,R78,R79,R80,R81,R82,R83,R84,R85,R86,R87,R88,R89,R90,R91,R92,R93,R94,R95,R96,R97,R98,R99,R100,R101,R102,R103,R104,R105,R106,R107,R108,R109,R110,R111,R112,R113,R114,R115,R116,R117,R118,R119,R120,R121,R122,R123,R124,R125,R126,R127,SP,TP,RET0,RET1,RET2,RET3,IN0,IN1,IN2,IN3,IN4,IN5,IN6,IN7,IN8,IN9,IN10,IN11,IN12,IN13,IN14,IN15,IN16,IN17,IN18,IN19,IN20,IN21,IN22,IN23,IN24,IN25,IN26,IN27,IN28,IN29,IN30,IN31,IN32,IN33,IN34,IN35,IN36,IN37,IN38,IN39,IN40,IN41,IN42,IN43,IN44,IN45,IN46,IN47,IN48,IN49,IN50,IN51,IN52,IN53,IN54,IN55,IN56,IN57,IN58,IN59,IN60,IN61,IN62,IN63,IN64,IN65,IN66,IN67,IN68,IN69,IN70,IN71,IN72,IN73,IN74,IN75,IN76,IN77,IN78,IN79,IN80,IN81,IN82,IN83,IN84,IN85,IN86,IN87,IN88,IN89,IN90,IN91,IN92,IN93,IN94,IN95,LOC0,LOC1,LOC2,LOC3,LOC4,LOC5,LOC6,LOC7,LOC8,LOC9,LOC10,LOC11,LOC12,LOC13,LOC14,LOC15,LOC16,LOC17,LOC18,LOC19,LOC20,LOC21,LOC22,LOC23,LOC24,LOC25,LOC26,LOC27,LOC28,LOC29,LOC30,LOC31,LOC32,LOC33,LOC34,LOC35,LOC36,LOC37,LOC38,LOC39,LOC40,LOC41,LOC42,LOC43,LOC44,LOC45,LOC46,LOC47,LOC48,LOC49,LOC50,LOC51,LOC52,LOC53,LOC54,LOC55,LOC56,LOC57,LOC58,LOC59,LOC60,LOC61,LOC62,LOC63,LOC64,LOC65,LOC66,LOC67,LOC68,LOC69,LOC70,LOC71,LOC72,LOC73,LOC74,LOC75,LOC76,LOC77,LOC78,LOC79,LOC80,LOC81,LOC82,LOC83,LOC84,LOC85,LOC86,LOC87,LOC88,LOC89,LOC90,LOC91,LOC92,LOC93,LOC94,LOC95,OUT0,OUT1,OUT2,OUT3,OUT4,OUT5,OUT6,OUT7,OUT8,OUT9,OUT10,OUT11,OUT12,OUT13,OUT14,OUT15,OUT16,OUT17,OUT18,OUT19,OUT20,OUT21,OUT22,OUT23,OUT24,OUT25,OUT26,OUT27,OUT28,OUT29,OUT30,OUT31,OUT32,OUT33,OUT34,OUT35,OUT36,OUT37,OUT38,OUT39,OUT40,OUT41,OUT42,OUT43,OUT44,OUT45,OUT46,OUT47,OUT48,OUT49,OUT50,OUT51,OUT52,OUT53,OUT54,OUT55,OUT56,OUT57,OUT58,OUT59,OUT60,OUT61,OUT62,OUT63,OUT64,OUT65,OUT66,OUT67,OUT68,OUT69,OUT70,OUT71,OUT72,OUT73,OUT74,OUT75,OUT76,OUT77,OUT78,OUT79,OUT80,OUT81,OUT82,OUT83,OUT84,OUT85,OUT86,OUT87,OUT88,OUT89,OUT90,OUT91,OUT92,OUT93,OUT94,OUT95
-.check::f1::F0,F1,F2,F3,F4,F5,F6,F7,F8,F9,F10,F11,F12,F13,F14,F15,F16,F17,F18,F19,F20,F21,F22,F23,F24,F25,F26,F27,F28,F29,F30,F31,F32,F33,F34,F35,F36,F37,F38,F39,F40,F41,F42,F43,F44,F45,F46,F47,F48,F49,F50,F51,F52,F53,F54,F55,F56,F57,F58,F59,F60,F61,F62,F63,F64,F65,F66,F67,F68,F69,F70,F71,F72,F73,F74,F75,F76,F77,F78,F79,F80,F81,F82,F83,F84,F85,F86,F87,F88,F89,F90,F91,F92,F93,F94,F95,F96,F97,F98,F99,F100,F101,F102,F103,F104,F105,F106,F107,F108,F109,F110,F111,F112,F113,F114,F115,F116,F117,F118,F119,F120,F121,F122,F123,F124,F125,F126,F127,FARG0,FARG1,FARG2,FARG3,FARG4,FARG5,FARG6,FARG7,FRET0,FRET1,FRET2,FRET3,FRET4,FRET5,FRET6,FRET7
-.check::f2::F0,F1,F2,F3,F4,F5,F6,F7,F8,F9,F10,F11,F12,F13,F14,F15,F16,F17,F18,F19,F20,F21,F22,F23,F24,F25,F26,F27,F28,F29,F30,F31,F32,F33,F34,F35,F36,F37,F38,F39,F40,F41,F42,F43,F44,F45,F46,F47,F48,F49,F50,F51,F52,F53,F54,F55,F56,F57,F58,F59,F60,F61,F62,F63,F64,F65,F66,F67,F68,F69,F70,F71,F72,F73,F74,F75,F76,F77,F78,F79,F80,F81,F82,F83,F84,F85,F86,F87,F88,F89,F90,F91,F92,F93,F94,F95,F96,F97,F98,F99,F100,F101,F102,F103,F104,F105,F106,F107,F108,F109,F110,F111,F112,F113,F114,F115,F116,F117,F118,F119,F120,F121,F122,F123,F124,F125,F126,F127,FARG0,FARG1,FARG2,FARG3,FARG4,FARG5,FARG6,FARG7,FRET0,FRET1,FRET2,FRET3,FRET4,FRET5,FRET6,FRET7
-.check::f3::F0,F1,F2,F3,F4,F5,F6,F7,F8,F9,F10,F11,F12,F13,F14,F15,F16,F17,F18,F19,F20,F21,F22,F23,F24,F25,F26,F27,F28,F29,F30,F31,F32,F33,F34,F35,F36,F37,F38,F39,F40,F41,F42,F43,F44,F45,F46,F47,F48,F49,F50,F51,F52,F53,F54,F55,F56,F57,F58,F59,F60,F61,F62,F63,F64,F65,F66,F67,F68,F69,F70,F71,F72,F73,F74,F75,F76,F77,F78,F79,F80,F81,F82,F83,F84,F85,F86,F87,F88,F89,F90,F91,F92,F93,F94,F95,F96,F97,F98,F99,F100,F101,F102,F103,F104,F105,F106,F107,F108,F109,F110,F111,F112,F113,F114,F115,F116,F117,F118,F119,F120,F121,F122,F123,F124,F125,F126,F127,FARG0,FARG1,FARG2,FARG3,FARG4,FARG5,FARG6,FARG7,FRET0,FRET1,FRET2,FRET3,FRET4,FRET5,FRET6,FRET7
-.check::f4::F0,F1,F2,F3,F4,F5,F6,F7,F8,F9,F10,F11,F12,F13,F14,F15,F16,F17,F18,F19,F20,F21,F22,F23,F24,F25,F26,F27,F28,F29,F30,F31,F32,F33,F34,F35,F36,F37,F38,F39,F40,F41,F42,F43,F44,F45,F46,F47,F48,F49,F50,F51,F52,F53,F54,F55,F56,F57,F58,F59,F60,F61,F62,F63,F64,F65,F66,F67,F68,F69,F70,F71,F72,F73,F74,F75,F76,F77,F78,F79,F80,F81,F82,F83,F84,F85,F86,F87,F88,F89,F90,F91,F92,F93,F94,F95,F96,F97,F98,F99,F100,F101,F102,F103,F104,F105,F106,F107,F108,F109,F110,F111,F112,F113,F114,F115,F116,F117,F118,F119,F120,F121,F122,F123,F124,F125,F126,F127,FARG0,FARG1,FARG2,FARG3,FARG4,FARG5,FARG6,FARG7,FRET0,FRET1,FRET2,FRET3,FRET4,FRET5,FRET6,FRET7
-.check::p1::P0,P1,P2,P3,P4,P5,P6,P7,P8,P9,P10,P11,P12,P13,P14,P15,P16,P17,P18,P19,P20,P21,P22,P23,P24,P25,P26,P27,P28,P29,P30,P31,P32,P33,P34,P35,P36,P37,P38,P39,P40,P41,P42,P43,P44,P45,P46,P47,P48,P49,P50,P51,P52,P53,P54,P55,P56,P57,P58,P59,P60,P61,P62,P63
-.check::p2::P0,P1,P2,P3,P4,P5,P6,P7,P8,P9,P10,P11,P12,P13,P14,P15,P16,P17,P18,P19,P20,P21,P22,P23,P24,P25,P26,P27,P28,P29,P30,P31,P32,P33,P34,P35,P36,P37,P38,P39,P40,P41,P42,P43,P44,P45,P46,P47,P48,P49,P50,P51,P52,P53,P54,P55,P56,P57,P58,P59,P60,P61,P62,P63
-.check::q::P0,P1,P2,P3,P4,P5,P6,P7,P8,P9,P10,P11,P12,P13,P14,P15,P16,P17,P18,P19,P20,P21,P22,P23,P24,P25,P26,P27,P28,P29,P30,P31,P32,P33,P34,P35,P36,P37,P38,P39,P40,P41,P42,P43,P44,P45,P46,P47,P48,P49,P50,P51,P52,P53,P54,P55,P56,P57,P58,P59,P60,P61,P62,P63
-.check::b1::B0,B1,B2,B3,B4,B5,B6,B7,RP
-.check::b2::B0,B1,B2,B3,B4,B5,B6,B7,RP
-.check::h1::DAHR0,DAHR1,DAHR2,DAHR3,DAHR4,DAHR5,DAHR6,DAHR7
+.symbolc "_."
+.set R0 = 0
+.set R1 = 1
+.set R2 = 2
+.set R3 = 3
+.set R4 = 4
+.set R5 = 5
+.set R6 = 6
+.set R7 = 7
+.set R8 = 8
+.set R9 = 9
+.set R10 = 10
+.set R11 = 11
+.set R12 = 12
+.set R13 = 13
+.set R14 = 14
+.set R15 = 15
+.set R16 = 16
+.set R17 = 17
+.set R18 = 18
+.set R19 = 19
+.set R20 = 20
+.set R21 = 21
+.set R22 = 22
+.set R23 = 23
+.set R24 = 24
+.set R25 = 25
+.set R26 = 26
+.set R27 = 27
+.set R28 = 28
+.set R29 = 29
+.set R30 = 30
+.set R31 = 31
+.set R32 = 32
+.set R33 = 33
+.set R34 = 34
+.set R35 = 35
+.set R36 = 36
+.set R37 = 37
+.set R38 = 38
+.set R39 = 39
+.set R40 = 40
+.set R41 = 41
+.set R42 = 42
+.set R43 = 43
+.set R44 = 44
+.set R45 = 45
+.set R46 = 46
+.set R47 = 47
+.set R48 = 48
+.set R49 = 49
+.set R50 = 50
+.set R51 = 51
+.set R52 = 52
+.set R53 = 53
+.set R54 = 54
+.set R55 = 55
+.set R56 = 56
+.set R57 = 57
+.set R58 = 58
+.set R59 = 59
+.set R60 = 60
+.set R61 = 61
+.set R62 = 62
+.set R63 = 63
+.set R64 = 64
+.set R65 = 65
+.set R66 = 66
+.set R67 = 67
+.set R68 = 68
+.set R69 = 69
+.set R70 = 70
+.set R71 = 71
+.set R72 = 72
+.set R73 = 73
+.set R74 = 74
+.set R75 = 75
+.set R76 = 76
+.set R77 = 77
+.set R78 = 78
+.set R79 = 79
+.set R80 = 80
+.set R81 = 81
+.set R82 = 82
+.set R83 = 83
+.set R84 = 84
+.set R85 = 85
+.set R86 = 86
+.set R87 = 87
+.set R88 = 88
+.set R89 = 89
+.set R90 = 90
+.set R91 = 91
+.set R92 = 92
+.set R93 = 93
+.set R94 = 94
+.set R95 = 95
+.set R96 = 96
+.set R97 = 97
+.set R98 = 98
+.set R99 = 99
+.set R100 = 100
+.set R101 = 101
+.set R102 = 102
+.set R103 = 103
+.set R104 = 104
+.set R105 = 105
+.set R106 = 106
+.set R107 = 107
+.set R108 = 108
+.set R109 = 109
+.set R110 = 110
+.set R111 = 111
+.set R112 = 112
+.set R113 = 113
+.set R114 = 114
+.set R115 = 115
+.set R116 = 116
+.set R117 = 117
+.set R118 = 118
+.set R119 = 119
+.set R120 = 120
+.set R121 = 121
+.set R122 = 122
+.set R123 = 123
+.set R124 = 124
+.set R125 = 125
+.set R126 = 126
+.set R127 = 127
+.set GP = 1
+.set SP = 12
+.set TP = 13
+.set RET0 = 8
+.set RET1 = 9
+.set RET2 = 10
+.set RET3 = 11
+.set IN0 = 0x100
+.set IN1 = 0x101
+.set IN2 = 0x102
+.set IN3 = 0x103
+.set IN4 = 0x104
+.set IN5 = 0x105
+.set IN6 = 0x106
+.set IN7 = 0x107
+.set IN8 = 0x108
+.set IN9 = 0x109
+.set IN10 = 0x10a
+.set IN11 = 0x10b
+.set IN12 = 0x10c
+.set IN13 = 0x10d
+.set IN14 = 0x10e
+.set IN15 = 0x10f
+.set IN16 = 0x110
+.set IN17 = 0x111
+.set IN18 = 0x112
+.set IN19 = 0x113
+.set IN20 = 0x114
+.set IN21 = 0x115
+.set IN22 = 0x116
+.set IN23 = 0x117
+.set IN24 = 0x118
+.set IN25 = 0x119
+.set IN26 = 0x11a
+.set IN27 = 0x11b
+.set IN28 = 0x11c
+.set IN29 = 0x11d
+.set IN30 = 0x11e
+.set IN31 = 0x11f
+.set IN32 = 0x120
+.set IN33 = 0x121
+.set IN34 = 0x122
+.set IN35 = 0x123
+.set IN36 = 0x124
+.set IN37 = 0x125
+.set IN38 = 0x126
+.set IN39 = 0x127
+.set IN40 = 0x128
+.set IN41 = 0x129
+.set IN42 = 0x12a
+.set IN43 = 0x12b
+.set IN44 = 0x12c
+.set IN45 = 0x12d
+.set IN46 = 0x12e
+.set IN47 = 0x12f
+.set IN48 = 0x130
+.set IN49 = 0x131
+.set IN50 = 0x132
+.set IN51 = 0x133
+.set IN52 = 0x134
+.set IN53 = 0x135
+.set IN54 = 0x136
+.set IN55 = 0x137
+.set IN56 = 0x138
+.set IN57 = 0x139
+.set IN58 = 0x13a
+.set IN59 = 0x13b
+.set IN60 = 0x13c
+.set IN61 = 0x13d
+.set IN62 = 0x13e
+.set IN63 = 0x13f
+.set IN64 = 0x140
+.set IN65 = 0x141
+.set IN66 = 0x142
+.set IN67 = 0x143
+.set IN68 = 0x144
+.set IN69 = 0x145
+.set IN70 = 0x146
+.set IN71 = 0x147
+.set IN72 = 0x148
+.set IN73 = 0x149
+.set IN74 = 0x14a
+.set IN75 = 0x14b
+.set IN76 = 0x14c
+.set IN77 = 0x14d
+.set IN78 = 0x14e
+.set IN79 = 0x14f
+.set IN80 = 0x150
+.set IN81 = 0x151
+.set IN82 = 0x152
+.set IN83 = 0x153
+.set IN84 = 0x154
+.set IN85 = 0x155
+.set IN86 = 0x156
+.set IN87 = 0x157
+.set IN88 = 0x158
+.set IN89 = 0x159
+.set IN90 = 0x15a
+.set IN91 = 0x15b
+.set IN92 = 0x15c
+.set IN93 = 0x15d
+.set IN94 = 0x15e
+.set IN95 = 0x15f
+.set LOC0 = 0x200
+.set LOC1 = 0x201
+.set LOC2 = 0x202
+.set LOC3 = 0x203
+.set LOC4 = 0x204
+.set LOC5 = 0x205
+.set LOC6 = 0x206
+.set LOC7 = 0x207
+.set LOC8 = 0x208
+.set LOC9 = 0x209
+.set LOC10 = 0x20a
+.set LOC11 = 0x20b
+.set LOC12 = 0x20c
+.set LOC13 = 0x20d
+.set LOC14 = 0x20e
+.set LOC15 = 0x20f
+.set LOC16 = 0x210
+.set LOC17 = 0x211
+.set LOC18 = 0x212
+.set LOC19 = 0x213
+.set LOC20 = 0x214
+.set LOC21 = 0x215
+.set LOC22 = 0x216
+.set LOC23 = 0x217
+.set LOC24 = 0x218
+.set LOC25 = 0x219
+.set LOC26 = 0x21a
+.set LOC27 = 0x21b
+.set LOC28 = 0x21c
+.set LOC29 = 0x21d
+.set LOC30 = 0x21e
+.set LOC31 = 0x21f
+.set LOC32 = 0x220
+.set LOC33 = 0x221
+.set LOC34 = 0x222
+.set LOC35 = 0x223
+.set LOC36 = 0x224
+.set LOC37 = 0x225
+.set LOC38 = 0x226
+.set LOC39 = 0x227
+.set LOC40 = 0x228
+.set LOC41 = 0x229
+.set LOC42 = 0x22a
+.set LOC43 = 0x22b
+.set LOC44 = 0x22c
+.set LOC45 = 0x22d
+.set LOC46 = 0x22e
+.set LOC47 = 0x22f
+.set LOC48 = 0x230
+.set LOC49 = 0x231
+.set LOC50 = 0x232
+.set LOC51 = 0x233
+.set LOC52 = 0x234
+.set LOC53 = 0x235
+.set LOC54 = 0x236
+.set LOC55 = 0x237
+.set LOC56 = 0x238
+.set LOC57 = 0x239
+.set LOC58 = 0x23a
+.set LOC59 = 0x23b
+.set LOC60 = 0x23c
+.set LOC61 = 0x23d
+.set LOC62 = 0x23e
+.set LOC63 = 0x23f
+.set LOC64 = 0x240
+.set LOC65 = 0x241
+.set LOC66 = 0x242
+.set LOC67 = 0x243
+.set LOC68 = 0x244
+.set LOC69 = 0x245
+.set LOC70 = 0x246
+.set LOC71 = 0x247
+.set LOC72 = 0x248
+.set LOC73 = 0x249
+.set LOC74 = 0x24a
+.set LOC75 = 0x24b
+.set LOC76 = 0x24c
+.set LOC77 = 0x24d
+.set LOC78 = 0x24e
+.set LOC79 = 0x24f
+.set LOC80 = 0x250
+.set LOC81 = 0x251
+.set LOC82 = 0x252
+.set LOC83 = 0x253
+.set LOC84 = 0x254
+.set LOC85 = 0x255
+.set LOC86 = 0x256
+.set LOC87 = 0x257
+.set LOC88 = 0x258
+.set LOC89 = 0x259
+.set LOC90 = 0x25a
+.set LOC91 = 0x25b
+.set LOC92 = 0x25c
+.set LOC93 = 0x25d
+.set LOC94 = 0x25e
+.set LOC95 = 0x25f
+.set OUT0 = 0x300
+.set OUT1 = 0x301
+.set OUT2 = 0x302
+.set OUT3 = 0x303
+.set OUT4 = 0x304
+.set OUT5 = 0x305
+.set OUT6 = 0x306
+.set OUT7 = 0x307
+.set OUT8 = 0x308
+.set OUT9 = 0x309
+.set OUT10 = 0x30a
+.set OUT11 = 0x30b
+.set OUT12 = 0x30c
+.set OUT13 = 0x30d
+.set OUT14 = 0x30e
+.set OUT15 = 0x30f
+.set OUT16 = 0x310
+.set OUT17 = 0x311
+.set OUT18 = 0x312
+.set OUT19 = 0x313
+.set OUT20 = 0x314
+.set OUT21 = 0x315
+.set OUT22 = 0x316
+.set OUT23 = 0x317
+.set OUT24 = 0x318
+.set OUT25 = 0x319
+.set OUT26 = 0x31a
+.set OUT27 = 0x31b
+.set OUT28 = 0x31c
+.set OUT29 = 0x31d
+.set OUT30 = 0x31e
+.set OUT31 = 0x31f
+.set OUT32 = 0x320
+.set OUT33 = 0x321
+.set OUT34 = 0x322
+.set OUT35 = 0x323
+.set OUT36 = 0x324
+.set OUT37 = 0x325
+.set OUT38 = 0x326
+.set OUT39 = 0x327
+.set OUT40 = 0x328
+.set OUT41 = 0x329
+.set OUT42 = 0x32a
+.set OUT43 = 0x32b
+.set OUT44 = 0x32c
+.set OUT45 = 0x32d
+.set OUT46 = 0x32e
+.set OUT47 = 0x32f
+.set OUT48 = 0x330
+.set OUT49 = 0x331
+.set OUT50 = 0x332
+.set OUT51 = 0x333
+.set OUT52 = 0x334
+.set OUT53 = 0x335
+.set OUT54 = 0x336
+.set OUT55 = 0x337
+.set OUT56 = 0x338
+.set OUT57 = 0x339
+.set OUT58 = 0x33a
+.set OUT59 = 0x33b
+.set OUT60 = 0x33c
+.set OUT61 = 0x33d
+.set OUT62 = 0x33e
+.set OUT63 = 0x33f
+.set OUT64 = 0x340
+.set OUT65 = 0x341
+.set OUT66 = 0x342
+.set OUT67 = 0x343
+.set OUT68 = 0x344
+.set OUT69 = 0x345
+.set OUT70 = 0x346
+.set OUT71 = 0x347
+.set OUT72 = 0x348
+.set OUT73 = 0x349
+.set OUT74 = 0x34a
+.set OUT75 = 0x34b
+.set OUT76 = 0x34c
+.set OUT77 = 0x34d
+.set OUT78 = 0x34e
+.set OUT79 = 0x34f
+.set OUT80 = 0x350
+.set OUT81 = 0x351
+.set OUT82 = 0x352
+.set OUT83 = 0x353
+.set OUT84 = 0x354
+.set OUT85 = 0x355
+.set OUT86 = 0x356
+.set OUT87 = 0x357
+.set OUT88 = 0x358
+.set OUT89 = 0x359
+.set OUT90 = 0x35a
+.set OUT91 = 0x35b
+.set OUT92 = 0x35c
+.set OUT93 = 0x35d
+.set OUT94 = 0x35e
+.set OUT95 = 0x35f
+.set F0 = 0
+.set F1 = 1
+.set F2 = 2
+.set F3 = 3
+.set F4 = 4
+.set F5 = 5
+.set F6 = 6
+.set F7 = 7
+.set F8 = 8
+.set F9 = 9
+.set F10 = 10
+.set F11 = 11
+.set F12 = 12
+.set F13 = 13
+.set F14 = 14
+.set F15 = 15
+.set F16 = 16
+.set F17 = 17
+.set F18 = 18
+.set F19 = 19
+.set F20 = 20
+.set F21 = 21
+.set F22 = 22
+.set F23 = 23
+.set F24 = 24
+.set F25 = 25
+.set F26 = 26
+.set F27 = 27
+.set F28 = 28
+.set F29 = 29
+.set F30 = 30
+.set F31 = 31
+.set F32 = 32
+.set F33 = 33
+.set F34 = 34
+.set F35 = 35
+.set F36 = 36
+.set F37 = 37
+.set F38 = 38
+.set F39 = 39
+.set F40 = 40
+.set F41 = 41
+.set F42 = 42
+.set F43 = 43
+.set F44 = 44
+.set F45 = 45
+.set F46 = 46
+.set F47 = 47
+.set F48 = 48
+.set F49 = 49
+.set F50 = 50
+.set F51 = 51
+.set F52 = 52
+.set F53 = 53
+.set F54 = 54
+.set F55 = 55
+.set F56 = 56
+.set F57 = 57
+.set F58 = 58
+.set F59 = 59
+.set F60 = 60
+.set F61 = 61
+.set F62 = 62
+.set F63 = 63
+.set F64 = 64
+.set F65 = 65
+.set F66 = 66
+.set F67 = 67
+.set F68 = 68
+.set F69 = 69
+.set F70 = 70
+.set F71 = 71
+.set F72 = 72
+.set F73 = 73
+.set F74 = 74
+.set F75 = 75
+.set F76 = 76
+.set F77 = 77
+.set F78 = 78
+.set F79 = 79
+.set F80 = 80
+.set F81 = 81
+.set F82 = 82
+.set F83 = 83
+.set F84 = 84
+.set F85 = 85
+.set F86 = 86
+.set F87 = 87
+.set F88 = 88
+.set F89 = 89
+.set F90 = 90
+.set F91 = 91
+.set F92 = 92
+.set F93 = 93
+.set F94 = 94
+.set F95 = 95
+.set F96 = 96
+.set F97 = 97
+.set F98 = 98
+.set F99 = 99
+.set F100 = 100
+.set F101 = 101
+.set F102 = 102
+.set F103 = 103
+.set F104 = 104
+.set F105 = 105
+.set F106 = 106
+.set F107 = 107
+.set F108 = 108
+.set F109 = 109
+.set F110 = 110
+.set F111 = 111
+.set F112 = 112
+.set F113 = 113
+.set F114 = 114
+.set F115 = 115
+.set F116 = 116
+.set F117 = 117
+.set F118 = 118
+.set F119 = 119
+.set F120 = 120
+.set F121 = 121
+.set F122 = 122
+.set F123 = 123
+.set F124 = 124
+.set F125 = 125
+.set F126 = 126
+.set F127 = 127
+.set FARG0 = 8
+.set FARG1 = 9
+.set FARG2 = 10
+.set FARG3 = 11
+.set FARG4 = 12
+.set FARG5 = 13
+.set FARG6 = 14
+.set FARG7 = 15
+.set FRET0 = 8
+.set FRET1 = 9
+.set FRET2 = 10
+.set FRET3 = 11
+.set FRET4 = 12
+.set FRET5 = 13
+.set FRET6 = 14
+.set FRET7 = 15
+.set P0 = 0
+.set P1 = 1
+.set P2 = 2
+.set P3 = 3
+.set P4 = 4
+.set P5 = 5
+.set P6 = 6
+.set P7 = 7
+.set P8 = 8
+.set P9 = 9
+.set P10 = 10
+.set P11 = 11
+.set P12 = 12
+.set P13 = 13
+.set P14 = 14
+.set P15 = 15
+.set P16 = 16
+.set P17 = 17
+.set P18 = 18
+.set P19 = 19
+.set P20 = 20
+.set P21 = 21
+.set P22 = 22
+.set P23 = 23
+.set P24 = 24
+.set P25 = 25
+.set P26 = 26
+.set P27 = 27
+.set P28 = 28
+.set P29 = 29
+.set P30 = 30
+.set P31 = 31
+.set P32 = 32
+.set P33 = 33
+.set P34 = 34
+.set P35 = 35
+.set P36 = 36
+.set P37 = 37
+.set P38 = 38
+.set P39 = 39
+.set P40 = 40
+.set P41 = 41
+.set P42 = 42
+.set P43 = 43
+.set P44 = 44
+.set P45 = 45
+.set P46 = 46
+.set P47 = 47
+.set P48 = 48
+.set P49 = 49
+.set P50 = 50
+.set P51 = 51
+.set P52 = 52
+.set P53 = 53
+.set P54 = 54
+.set P55 = 55
+.set P56 = 56
+.set P57 = 57
+.set P58 = 58
+.set P59 = 59
+.set P60 = 60
+.set P61 = 61
+.set P62 = 62
+.set P63 = 63
+.set B0 = 0
+.set B1 = 1
+.set B2 = 2
+.set B3 = 3
+.set B4 = 4
+.set B5 = 5
+.set B6 = 6
+.set B7 = 7
+.set RP = 0
+.set DAHR0 = 0
+.set DAHR1 = 1
+.set DAHR2 = 2
+.set DAHR3 = 3
+.set DAHR4 = 4
+.set DAHR5 = 5
+.set DAHR6 = 6
+.set DAHR7 = 7
+.check g1 = R0,R1,R2,R3,R4,R5,R6,R7,R8,R9,R10,R11,R12,R13,R14,R15,R16,R17,R18,R19,R20,R21,R22,R23,R24,R25,R26,R27,R28,R29,R30,R31,R32,R33,R34,R35,R36,R37,R38,R39,R40,R41,R42,R43,R44,R45,R46,R47,R48,R49,R50,R51,R52,R53,R54,R55,R56,R57,R58,R59,R60,R61,R62,R63,R64,R65,R66,R67,R68,R69,R70,R71,R72,R73,R74,R75,R76,R77,R78,R79,R80,R81,R82,R83,R84,R85,R86,R87,R88,R89,R90,R91,R92,R93,R94,R95,R96,R97,R98,R99,R100,R101,R102,R103,R104,R105,R106,R107,R108,R109,R110,R111,R112,R113,R114,R115,R116,R117,R118,R119,R120,R121,R122,R123,R124,R125,R126,R127,GP,SP,TP,RET0,RET1,RET2,RET3,IN0,IN1,IN2,IN3,IN4,IN5,IN6,IN7,IN8,IN9,IN10,IN11,IN12,IN13,IN14,IN15,IN16,IN17,IN18,IN19,IN20,IN21,IN22,IN23,IN24,IN25,IN26,IN27,IN28,IN29,IN30,IN31,IN32,IN33,IN34,IN35,IN36,IN37,IN38,IN39,IN40,IN41,IN42,IN43,IN44,IN45,IN46,IN47,IN48,IN49,IN50,IN51,IN52,IN53,IN54,IN55,IN56,IN57,IN58,IN59,IN60,IN61,IN62,IN63,IN64,IN65,IN66,IN67,IN68,IN69,IN70,IN71,IN72,IN73,IN74,IN75,IN76,IN77,IN78,IN79,IN80,IN81,IN82,IN83,IN84,IN85,IN86,IN87,IN88,IN89,IN90,IN91,IN92,IN93,IN94,IN95,LOC0,LOC1,LOC2,LOC3,LOC4,LOC5,LOC6,LOC7,LOC8,LOC9,LOC10,LOC11,LOC12,LOC13,LOC14,LOC15,LOC16,LOC17,LOC18,LOC19,LOC20,LOC21,LOC22,LOC23,LOC24,LOC25,LOC26,LOC27,LOC28,LOC29,LOC30,LOC31,LOC32,LOC33,LOC34,LOC35,LOC36,LOC37,LOC38,LOC39,LOC40,LOC41,LOC42,LOC43,LOC44,LOC45,LOC46,LOC47,LOC48,LOC49,LOC50,LOC51,LOC52,LOC53,LOC54,LOC55,LOC56,LOC57,LOC58,LOC59,LOC60,LOC61,LOC62,LOC63,LOC64,LOC65,LOC66,LOC67,LOC68,LOC69,LOC70,LOC71,LOC72,LOC73,LOC74,LOC75,LOC76,LOC77,LOC78,LOC79,LOC80,LOC81,LOC82,LOC83,LOC84,LOC85,LOC86,LOC87,LOC88,LOC89,LOC90,LOC91,LOC92,LOC93,LOC94,LOC95,OUT0,OUT1,OUT2,OUT3,OUT4,OUT5,OUT6,OUT7,OUT8,OUT9,OUT10,OUT11,OUT12,OUT13,OUT14,OUT15,OUT16,OUT17,OUT18,OUT19,OUT20,OUT21,OUT22,OUT23,OUT24,OUT25,OUT26,OUT27,OUT28,OUT29,OUT30,OUT31,OUT32,OUT33,OUT34,OUT35,OUT36,OUT37,OUT38,OUT39,OUT40,OUT41,OUT42,OUT43,OUT44,OUT45,OUT46,OUT47,OUT48,OUT49,OUT50,OUT51,OUT52,OUT53,OUT54,OUT55,OUT56,OUT57,OUT58,OUT59,OUT60,OUT61,OUT62,OUT63,OUT64,OUT65,OUT66,OUT67,OUT68,OUT69,OUT70,OUT71,OUT72,OUT73,OUT74,OUT75,OUT76,OUT77,OUT78,OUT79,OUT80,OUT81,OUT82,OUT83,OUT84,OUT85,OUT86,OUT87,OUT88,OUT89,OUT90,OUT91,OUT92,OUT93,OUT94,OUT95
+.check g2 = R0,R1,R2,R3,R4,R5,R6,R7,R8,R9,R10,R11,R12,R13,R14,R15,R16,R17,R18,R19,R20,R21,R22,R23,R24,R25,R26,R27,R28,R29,R30,R31,R32,R33,R34,R35,R36,R37,R38,R39,R40,R41,R42,R43,R44,R45,R46,R47,R48,R49,R50,R51,R52,R53,R54,R55,R56,R57,R58,R59,R60,R61,R62,R63,R64,R65,R66,R67,R68,R69,R70,R71,R72,R73,R74,R75,R76,R77,R78,R79,R80,R81,R82,R83,R84,R85,R86,R87,R88,R89,R90,R91,R92,R93,R94,R95,R96,R97,R98,R99,R100,R101,R102,R103,R104,R105,R106,R107,R108,R109,R110,R111,R112,R113,R114,R115,R116,R117,R118,R119,R120,R121,R122,R123,R124,R125,R126,R127,GP,SP,TP,RET0,RET1,RET2,RET3,IN0,IN1,IN2,IN3,IN4,IN5,IN6,IN7,IN8,IN9,IN10,IN11,IN12,IN13,IN14,IN15,IN16,IN17,IN18,IN19,IN20,IN21,IN22,IN23,IN24,IN25,IN26,IN27,IN28,IN29,IN30,IN31,IN32,IN33,IN34,IN35,IN36,IN37,IN38,IN39,IN40,IN41,IN42,IN43,IN44,IN45,IN46,IN47,IN48,IN49,IN50,IN51,IN52,IN53,IN54,IN55,IN56,IN57,IN58,IN59,IN60,IN61,IN62,IN63,IN64,IN65,IN66,IN67,IN68,IN69,IN70,IN71,IN72,IN73,IN74,IN75,IN76,IN77,IN78,IN79,IN80,IN81,IN82,IN83,IN84,IN85,IN86,IN87,IN88,IN89,IN90,IN91,IN92,IN93,IN94,IN95,LOC0,LOC1,LOC2,LOC3,LOC4,LOC5,LOC6,LOC7,LOC8,LOC9,LOC10,LOC11,LOC12,LOC13,LOC14,LOC15,LOC16,LOC17,LOC18,LOC19,LOC20,LOC21,LOC22,LOC23,LOC24,LOC25,LOC26,LOC27,LOC28,LOC29,LOC30,LOC31,LOC32,LOC33,LOC34,LOC35,LOC36,LOC37,LOC38,LOC39,LOC40,LOC41,LOC42,LOC43,LOC44,LOC45,LOC46,LOC47,LOC48,LOC49,LOC50,LOC51,LOC52,LOC53,LOC54,LOC55,LOC56,LOC57,LOC58,LOC59,LOC60,LOC61,LOC62,LOC63,LOC64,LOC65,LOC66,LOC67,LOC68,LOC69,LOC70,LOC71,LOC72,LOC73,LOC74,LOC75,LOC76,LOC77,LOC78,LOC79,LOC80,LOC81,LOC82,LOC83,LOC84,LOC85,LOC86,LOC87,LOC88,LOC89,LOC90,LOC91,LOC92,LOC93,LOC94,LOC95,OUT0,OUT1,OUT2,OUT3,OUT4,OUT5,OUT6,OUT7,OUT8,OUT9,OUT10,OUT11,OUT12,OUT13,OUT14,OUT15,OUT16,OUT17,OUT18,OUT19,OUT20,OUT21,OUT22,OUT23,OUT24,OUT25,OUT26,OUT27,OUT28,OUT29,OUT30,OUT31,OUT32,OUT33,OUT34,OUT35,OUT36,OUT37,OUT38,OUT39,OUT40,OUT41,OUT42,OUT43,OUT44,OUT45,OUT46,OUT47,OUT48,OUT49,OUT50,OUT51,OUT52,OUT53,OUT54,OUT55,OUT56,OUT57,OUT58,OUT59,OUT60,OUT61,OUT62,OUT63,OUT64,OUT65,OUT66,OUT67,OUT68,OUT69,OUT70,OUT71,OUT72,OUT73,OUT74,OUT75,OUT76,OUT77,OUT78,OUT79,OUT80,OUT81,OUT82,OUT83,OUT84,OUT85,OUT86,OUT87,OUT88,OUT89,OUT90,OUT91,OUT92,OUT93,OUT94,OUT95
+.check g3 = R0,R1,R2,R3,R4,R5,R6,R7,R8,R9,R10,R11,R12,R13,R14,R15,R16,R17,R18,R19,R20,R21,R22,R23,R24,R25,R26,R27,R28,R29,R30,R31,R32,R33,R34,R35,R36,R37,R38,R39,R40,R41,R42,R43,R44,R45,R46,R47,R48,R49,R50,R51,R52,R53,R54,R55,R56,R57,R58,R59,R60,R61,R62,R63,R64,R65,R66,R67,R68,R69,R70,R71,R72,R73,R74,R75,R76,R77,R78,R79,R80,R81,R82,R83,R84,R85,R86,R87,R88,R89,R90,R91,R92,R93,R94,R95,R96,R97,R98,R99,R100,R101,R102,R103,R104,R105,R106,R107,R108,R109,R110,R111,R112,R113,R114,R115,R116,R117,R118,R119,R120,R121,R122,R123,R124,R125,R126,R127,GP,SP,TP,RET0,RET1,RET2,RET3,IN0,IN1,IN2,IN3,IN4,IN5,IN6,IN7,IN8,IN9,IN10,IN11,IN12,IN13,IN14,IN15,IN16,IN17,IN18,IN19,IN20,IN21,IN22,IN23,IN24,IN25,IN26,IN27,IN28,IN29,IN30,IN31,IN32,IN33,IN34,IN35,IN36,IN37,IN38,IN39,IN40,IN41,IN42,IN43,IN44,IN45,IN46,IN47,IN48,IN49,IN50,IN51,IN52,IN53,IN54,IN55,IN56,IN57,IN58,IN59,IN60,IN61,IN62,IN63,IN64,IN65,IN66,IN67,IN68,IN69,IN70,IN71,IN72,IN73,IN74,IN75,IN76,IN77,IN78,IN79,IN80,IN81,IN82,IN83,IN84,IN85,IN86,IN87,IN88,IN89,IN90,IN91,IN92,IN93,IN94,IN95,LOC0,LOC1,LOC2,LOC3,LOC4,LOC5,LOC6,LOC7,LOC8,LOC9,LOC10,LOC11,LOC12,LOC13,LOC14,LOC15,LOC16,LOC17,LOC18,LOC19,LOC20,LOC21,LOC22,LOC23,LOC24,LOC25,LOC26,LOC27,LOC28,LOC29,LOC30,LOC31,LOC32,LOC33,LOC34,LOC35,LOC36,LOC37,LOC38,LOC39,LOC40,LOC41,LOC42,LOC43,LOC44,LOC45,LOC46,LOC47,LOC48,LOC49,LOC50,LOC51,LOC52,LOC53,LOC54,LOC55,LOC56,LOC57,LOC58,LOC59,LOC60,LOC61,LOC62,LOC63,LOC64,LOC65,LOC66,LOC67,LOC68,LOC69,LOC70,LOC71,LOC72,LOC73,LOC74,LOC75,LOC76,LOC77,LOC78,LOC79,LOC80,LOC81,LOC82,LOC83,LOC84,LOC85,LOC86,LOC87,LOC88,LOC89,LOC90,LOC91,LOC92,LOC93,LOC94,LOC95,OUT0,OUT1,OUT2,OUT3,OUT4,OUT5,OUT6,OUT7,OUT8,OUT9,OUT10,OUT11,OUT12,OUT13,OUT14,OUT15,OUT16,OUT17,OUT18,OUT19,OUT20,OUT21,OUT22,OUT23,OUT24,OUT25,OUT26,OUT27,OUT28,OUT29,OUT30,OUT31,OUT32,OUT33,OUT34,OUT35,OUT36,OUT37,OUT38,OUT39,OUT40,OUT41,OUT42,OUT43,OUT44,OUT45,OUT46,OUT47,OUT48,OUT49,OUT50,OUT51,OUT52,OUT53,OUT54,OUT55,OUT56,OUT57,OUT58,OUT59,OUT60,OUT61,OUT62,OUT63,OUT64,OUT65,OUT66,OUT67,OUT68,OUT69,OUT70,OUT71,OUT72,OUT73,OUT74,OUT75,OUT76,OUT77,OUT78,OUT79,OUT80,OUT81,OUT82,OUT83,OUT84,OUT85,OUT86,OUT87,OUT88,OUT89,OUT90,OUT91,OUT92,OUT93,OUT94,OUT95
+.check g4 = R0,R1,R2,R3,R4,R5,R6,R7,R8,R9,R10,R11,R12,R13,R14,R15,R16,R17,R18,R19,R20,R21,R22,R23,R24,R25,R26,R27,R28,R29,R30,R31,R32,R33,R34,R35,R36,R37,R38,R39,R40,R41,R42,R43,R44,R45,R46,R47,R48,R49,R50,R51,R52,R53,R54,R55,R56,R57,R58,R59,R60,R61,R62,R63,R64,R65,R66,R67,R68,R69,R70,R71,R72,R73,R74,R75,R76,R77,R78,R79,R80,R81,R82,R83,R84,R85,R86,R87,R88,R89,R90,R91,R92,R93,R94,R95,R96,R97,R98,R99,R100,R101,R102,R103,R104,R105,R106,R107,R108,R109,R110,R111,R112,R113,R114,R115,R116,R117,R118,R119,R120,R121,R122,R123,R124,R125,R126,R127,GP,SP,TP,RET0,RET1,RET2,RET3,IN0,IN1,IN2,IN3,IN4,IN5,IN6,IN7,IN8,IN9,IN10,IN11,IN12,IN13,IN14,IN15,IN16,IN17,IN18,IN19,IN20,IN21,IN22,IN23,IN24,IN25,IN26,IN27,IN28,IN29,IN30,IN31,IN32,IN33,IN34,IN35,IN36,IN37,IN38,IN39,IN40,IN41,IN42,IN43,IN44,IN45,IN46,IN47,IN48,IN49,IN50,IN51,IN52,IN53,IN54,IN55,IN56,IN57,IN58,IN59,IN60,IN61,IN62,IN63,IN64,IN65,IN66,IN67,IN68,IN69,IN70,IN71,IN72,IN73,IN74,IN75,IN76,IN77,IN78,IN79,IN80,IN81,IN82,IN83,IN84,IN85,IN86,IN87,IN88,IN89,IN90,IN91,IN92,IN93,IN94,IN95,LOC0,LOC1,LOC2,LOC3,LOC4,LOC5,LOC6,LOC7,LOC8,LOC9,LOC10,LOC11,LOC12,LOC13,LOC14,LOC15,LOC16,LOC17,LOC18,LOC19,LOC20,LOC21,LOC22,LOC23,LOC24,LOC25,LOC26,LOC27,LOC28,LOC29,LOC30,LOC31,LOC32,LOC33,LOC34,LOC35,LOC36,LOC37,LOC38,LOC39,LOC40,LOC41,LOC42,LOC43,LOC44,LOC45,LOC46,LOC47,LOC48,LOC49,LOC50,LOC51,LOC52,LOC53,LOC54,LOC55,LOC56,LOC57,LOC58,LOC59,LOC60,LOC61,LOC62,LOC63,LOC64,LOC65,LOC66,LOC67,LOC68,LOC69,LOC70,LOC71,LOC72,LOC73,LOC74,LOC75,LOC76,LOC77,LOC78,LOC79,LOC80,LOC81,LOC82,LOC83,LOC84,LOC85,LOC86,LOC87,LOC88,LOC89,LOC90,LOC91,LOC92,LOC93,LOC94,LOC95,OUT0,OUT1,OUT2,OUT3,OUT4,OUT5,OUT6,OUT7,OUT8,OUT9,OUT10,OUT11,OUT12,OUT13,OUT14,OUT15,OUT16,OUT17,OUT18,OUT19,OUT20,OUT21,OUT22,OUT23,OUT24,OUT25,OUT26,OUT27,OUT28,OUT29,OUT30,OUT31,OUT32,OUT33,OUT34,OUT35,OUT36,OUT37,OUT38,OUT39,OUT40,OUT41,OUT42,OUT43,OUT44,OUT45,OUT46,OUT47,OUT48,OUT49,OUT50,OUT51,OUT52,OUT53,OUT54,OUT55,OUT56,OUT57,OUT58,OUT59,OUT60,OUT61,OUT62,OUT63,OUT64,OUT65,OUT66,OUT67,OUT68,OUT69,OUT70,OUT71,OUT72,OUT73,OUT74,OUT75,OUT76,OUT77,OUT78,OUT79,OUT80,OUT81,OUT82,OUT83,OUT84,OUT85,OUT86,OUT87,OUT88,OUT89,OUT90,OUT91,OUT92,OUT93,OUT94,OUT95
+.check k1 = R0,R1,R2,R3,GP
+.check j1 = R4,R5,R6,R7,R8,R9,R10,R11,R12,R13,R14,R15,R16,R17,R18,R19,R20,R21,R22,R23,R24,R25,R26,R27,R28,R29,R30,R31,R32,R33,R34,R35,R36,R37,R38,R39,R40,R41,R42,R43,R44,R45,R46,R47,R48,R49,R50,R51,R52,R53,R54,R55,R56,R57,R58,R59,R60,R61,R62,R63,R64,R65,R66,R67,R68,R69,R70,R71,R72,R73,R74,R75,R76,R77,R78,R79,R80,R81,R82,R83,R84,R85,R86,R87,R88,R89,R90,R91,R92,R93,R94,R95,R96,R97,R98,R99,R100,R101,R102,R103,R104,R105,R106,R107,R108,R109,R110,R111,R112,R113,R114,R115,R116,R117,R118,R119,R120,R121,R122,R123,R124,R125,R126,R127,SP,TP,RET0,RET1,RET2,RET3,IN0,IN1,IN2,IN3,IN4,IN5,IN6,IN7,IN8,IN9,IN10,IN11,IN12,IN13,IN14,IN15,IN16,IN17,IN18,IN19,IN20,IN21,IN22,IN23,IN24,IN25,IN26,IN27,IN28,IN29,IN30,IN31,IN32,IN33,IN34,IN35,IN36,IN37,IN38,IN39,IN40,IN41,IN42,IN43,IN44,IN45,IN46,IN47,IN48,IN49,IN50,IN51,IN52,IN53,IN54,IN55,IN56,IN57,IN58,IN59,IN60,IN61,IN62,IN63,IN64,IN65,IN66,IN67,IN68,IN69,IN70,IN71,IN72,IN73,IN74,IN75,IN76,IN77,IN78,IN79,IN80,IN81,IN82,IN83,IN84,IN85,IN86,IN87,IN88,IN89,IN90,IN91,IN92,IN93,IN94,IN95,LOC0,LOC1,LOC2,LOC3,LOC4,LOC5,LOC6,LOC7,LOC8,LOC9,LOC10,LOC11,LOC12,LOC13,LOC14,LOC15,LOC16,LOC17,LOC18,LOC19,LOC20,LOC21,LOC22,LOC23,LOC24,LOC25,LOC26,LOC27,LOC28,LOC29,LOC30,LOC31,LOC32,LOC33,LOC34,LOC35,LOC36,LOC37,LOC38,LOC39,LOC40,LOC41,LOC42,LOC43,LOC44,LOC45,LOC46,LOC47,LOC48,LOC49,LOC50,LOC51,LOC52,LOC53,LOC54,LOC55,LOC56,LOC57,LOC58,LOC59,LOC60,LOC61,LOC62,LOC63,LOC64,LOC65,LOC66,LOC67,LOC68,LOC69,LOC70,LOC71,LOC72,LOC73,LOC74,LOC75,LOC76,LOC77,LOC78,LOC79,LOC80,LOC81,LOC82,LOC83,LOC84,LOC85,LOC86,LOC87,LOC88,LOC89,LOC90,LOC91,LOC92,LOC93,LOC94,LOC95,OUT0,OUT1,OUT2,OUT3,OUT4,OUT5,OUT6,OUT7,OUT8,OUT9,OUT10,OUT11,OUT12,OUT13,OUT14,OUT15,OUT16,OUT17,OUT18,OUT19,OUT20,OUT21,OUT22,OUT23,OUT24,OUT25,OUT26,OUT27,OUT28,OUT29,OUT30,OUT31,OUT32,OUT33,OUT34,OUT35,OUT36,OUT37,OUT38,OUT39,OUT40,OUT41,OUT42,OUT43,OUT44,OUT45,OUT46,OUT47,OUT48,OUT49,OUT50,OUT51,OUT52,OUT53,OUT54,OUT55,OUT56,OUT57,OUT58,OUT59,OUT60,OUT61,OUT62,OUT63,OUT64,OUT65,OUT66,OUT67,OUT68,OUT69,OUT70,OUT71,OUT72,OUT73,OUT74,OUT75,OUT76,OUT77,OUT78,OUT79,OUT80,OUT81,OUT82,OUT83,OUT84,OUT85,OUT86,OUT87,OUT88,OUT89,OUT90,OUT91,OUT92,OUT93,OUT94,OUT95
+.check f1 = F0,F1,F2,F3,F4,F5,F6,F7,F8,F9,F10,F11,F12,F13,F14,F15,F16,F17,F18,F19,F20,F21,F22,F23,F24,F25,F26,F27,F28,F29,F30,F31,F32,F33,F34,F35,F36,F37,F38,F39,F40,F41,F42,F43,F44,F45,F46,F47,F48,F49,F50,F51,F52,F53,F54,F55,F56,F57,F58,F59,F60,F61,F62,F63,F64,F65,F66,F67,F68,F69,F70,F71,F72,F73,F74,F75,F76,F77,F78,F79,F80,F81,F82,F83,F84,F85,F86,F87,F88,F89,F90,F91,F92,F93,F94,F95,F96,F97,F98,F99,F100,F101,F102,F103,F104,F105,F106,F107,F108,F109,F110,F111,F112,F113,F114,F115,F116,F117,F118,F119,F120,F121,F122,F123,F124,F125,F126,F127,FARG0,FARG1,FARG2,FARG3,FARG4,FARG5,FARG6,FARG7,FRET0,FRET1,FRET2,FRET3,FRET4,FRET5,FRET6,FRET7
+.check f2 = F0,F1,F2,F3,F4,F5,F6,F7,F8,F9,F10,F11,F12,F13,F14,F15,F16,F17,F18,F19,F20,F21,F22,F23,F24,F25,F26,F27,F28,F29,F30,F31,F32,F33,F34,F35,F36,F37,F38,F39,F40,F41,F42,F43,F44,F45,F46,F47,F48,F49,F50,F51,F52,F53,F54,F55,F56,F57,F58,F59,F60,F61,F62,F63,F64,F65,F66,F67,F68,F69,F70,F71,F72,F73,F74,F75,F76,F77,F78,F79,F80,F81,F82,F83,F84,F85,F86,F87,F88,F89,F90,F91,F92,F93,F94,F95,F96,F97,F98,F99,F100,F101,F102,F103,F104,F105,F106,F107,F108,F109,F110,F111,F112,F113,F114,F115,F116,F117,F118,F119,F120,F121,F122,F123,F124,F125,F126,F127,FARG0,FARG1,FARG2,FARG3,FARG4,FARG5,FARG6,FARG7,FRET0,FRET1,FRET2,FRET3,FRET4,FRET5,FRET6,FRET7
+.check f3 = F0,F1,F2,F3,F4,F5,F6,F7,F8,F9,F10,F11,F12,F13,F14,F15,F16,F17,F18,F19,F20,F21,F22,F23,F24,F25,F26,F27,F28,F29,F30,F31,F32,F33,F34,F35,F36,F37,F38,F39,F40,F41,F42,F43,F44,F45,F46,F47,F48,F49,F50,F51,F52,F53,F54,F55,F56,F57,F58,F59,F60,F61,F62,F63,F64,F65,F66,F67,F68,F69,F70,F71,F72,F73,F74,F75,F76,F77,F78,F79,F80,F81,F82,F83,F84,F85,F86,F87,F88,F89,F90,F91,F92,F93,F94,F95,F96,F97,F98,F99,F100,F101,F102,F103,F104,F105,F106,F107,F108,F109,F110,F111,F112,F113,F114,F115,F116,F117,F118,F119,F120,F121,F122,F123,F124,F125,F126,F127,FARG0,FARG1,FARG2,FARG3,FARG4,FARG5,FARG6,FARG7,FRET0,FRET1,FRET2,FRET3,FRET4,FRET5,FRET6,FRET7
+.check f4 = F0,F1,F2,F3,F4,F5,F6,F7,F8,F9,F10,F11,F12,F13,F14,F15,F16,F17,F18,F19,F20,F21,F22,F23,F24,F25,F26,F27,F28,F29,F30,F31,F32,F33,F34,F35,F36,F37,F38,F39,F40,F41,F42,F43,F44,F45,F46,F47,F48,F49,F50,F51,F52,F53,F54,F55,F56,F57,F58,F59,F60,F61,F62,F63,F64,F65,F66,F67,F68,F69,F70,F71,F72,F73,F74,F75,F76,F77,F78,F79,F80,F81,F82,F83,F84,F85,F86,F87,F88,F89,F90,F91,F92,F93,F94,F95,F96,F97,F98,F99,F100,F101,F102,F103,F104,F105,F106,F107,F108,F109,F110,F111,F112,F113,F114,F115,F116,F117,F118,F119,F120,F121,F122,F123,F124,F125,F126,F127,FARG0,FARG1,FARG2,FARG3,FARG4,FARG5,FARG6,FARG7,FRET0,FRET1,FRET2,FRET3,FRET4,FRET5,FRET6,FRET7
+.check p1 = P0,P1,P2,P3,P4,P5,P6,P7,P8,P9,P10,P11,P12,P13,P14,P15,P16,P17,P18,P19,P20,P21,P22,P23,P24,P25,P26,P27,P28,P29,P30,P31,P32,P33,P34,P35,P36,P37,P38,P39,P40,P41,P42,P43,P44,P45,P46,P47,P48,P49,P50,P51,P52,P53,P54,P55,P56,P57,P58,P59,P60,P61,P62,P63
+.check p2 = P0,P1,P2,P3,P4,P5,P6,P7,P8,P9,P10,P11,P12,P13,P14,P15,P16,P17,P18,P19,P20,P21,P22,P23,P24,P25,P26,P27,P28,P29,P30,P31,P32,P33,P34,P35,P36,P37,P38,P39,P40,P41,P42,P43,P44,P45,P46,P47,P48,P49,P50,P51,P52,P53,P54,P55,P56,P57,P58,P59,P60,P61,P62,P63
+.check q = P0,P1,P2,P3,P4,P5,P6,P7,P8,P9,P10,P11,P12,P13,P14,P15,P16,P17,P18,P19,P20,P21,P22,P23,P24,P25,P26,P27,P28,P29,P30,P31,P32,P33,P34,P35,P36,P37,P38,P39,P40,P41,P42,P43,P44,P45,P46,P47,P48,P49,P50,P51,P52,P53,P54,P55,P56,P57,P58,P59,P60,P61,P62,P63
+.check b1 = B0,B1,B2,B3,B4,B5,B6,B7,RP
+.check b2 = B0,B1,B2,B3,B4,B5,B6,B7,RP
+.check h1 = DAHR0,DAHR1,DAHR2,DAHR3,DAHR4,DAHR5,DAHR6,DAHR7
 
-/* アプリケーションレジスタ（ar0〜ar127 と名前）と制御レジスタ（cr0〜cr127 と名前）
-.setsym::AR0::0
-.setsym::AR1::1
-.setsym::AR2::2
-.setsym::AR3::3
-.setsym::AR4::4
-.setsym::AR5::5
-.setsym::AR6::6
-.setsym::AR7::7
-.setsym::AR8::8
-.setsym::AR9::9
-.setsym::AR10::10
-.setsym::AR11::11
-.setsym::AR12::12
-.setsym::AR13::13
-.setsym::AR14::14
-.setsym::AR15::15
-.setsym::AR16::16
-.setsym::AR17::17
-.setsym::AR18::18
-.setsym::AR19::19
-.setsym::AR20::20
-.setsym::AR21::21
-.setsym::AR22::22
-.setsym::AR23::23
-.setsym::AR24::24
-.setsym::AR25::25
-.setsym::AR26::26
-.setsym::AR27::27
-.setsym::AR28::28
-.setsym::AR29::29
-.setsym::AR30::30
-.setsym::AR31::31
-.setsym::AR32::32
-.setsym::AR33::33
-.setsym::AR34::34
-.setsym::AR35::35
-.setsym::AR36::36
-.setsym::AR37::37
-.setsym::AR38::38
-.setsym::AR39::39
-.setsym::AR40::40
-.setsym::AR41::41
-.setsym::AR42::42
-.setsym::AR43::43
-.setsym::AR44::44
-.setsym::AR45::45
-.setsym::AR46::46
-.setsym::AR47::47
-.setsym::AR48::48
-.setsym::AR49::49
-.setsym::AR50::50
-.setsym::AR51::51
-.setsym::AR52::52
-.setsym::AR53::53
-.setsym::AR54::54
-.setsym::AR55::55
-.setsym::AR56::56
-.setsym::AR57::57
-.setsym::AR58::58
-.setsym::AR59::59
-.setsym::AR60::60
-.setsym::AR61::61
-.setsym::AR62::62
-.setsym::AR63::63
-.setsym::AR64::64
-.setsym::AR65::65
-.setsym::AR66::66
-.setsym::AR67::67
-.setsym::AR68::68
-.setsym::AR69::69
-.setsym::AR70::70
-.setsym::AR71::71
-.setsym::AR72::72
-.setsym::AR73::73
-.setsym::AR74::74
-.setsym::AR75::75
-.setsym::AR76::76
-.setsym::AR77::77
-.setsym::AR78::78
-.setsym::AR79::79
-.setsym::AR80::80
-.setsym::AR81::81
-.setsym::AR82::82
-.setsym::AR83::83
-.setsym::AR84::84
-.setsym::AR85::85
-.setsym::AR86::86
-.setsym::AR87::87
-.setsym::AR88::88
-.setsym::AR89::89
-.setsym::AR90::90
-.setsym::AR91::91
-.setsym::AR92::92
-.setsym::AR93::93
-.setsym::AR94::94
-.setsym::AR95::95
-.setsym::AR96::96
-.setsym::AR97::97
-.setsym::AR98::98
-.setsym::AR99::99
-.setsym::AR100::100
-.setsym::AR101::101
-.setsym::AR102::102
-.setsym::AR103::103
-.setsym::AR104::104
-.setsym::AR105::105
-.setsym::AR106::106
-.setsym::AR107::107
-.setsym::AR108::108
-.setsym::AR109::109
-.setsym::AR110::110
-.setsym::AR111::111
-.setsym::AR112::112
-.setsym::AR113::113
-.setsym::AR114::114
-.setsym::AR115::115
-.setsym::AR116::116
-.setsym::AR117::117
-.setsym::AR118::118
-.setsym::AR119::119
-.setsym::AR120::120
-.setsym::AR121::121
-.setsym::AR122::122
-.setsym::AR123::123
-.setsym::AR124::124
-.setsym::AR125::125
-.setsym::AR126::126
-.setsym::AR127::127
-.setsym::AR.K0::0
-.setsym::AR.K1::1
-.setsym::AR.K2::2
-.setsym::AR.K3::3
-.setsym::AR.K4::4
-.setsym::AR.K5::5
-.setsym::AR.K6::6
-.setsym::AR.K7::7
-.setsym::AR.RSC::16
-.setsym::AR.BSP::17
-.setsym::AR.BSPSTORE::18
-.setsym::AR.RNAT::19
-.setsym::AR.FCR::21
-.setsym::AR.EFLAG::24
-.setsym::AR.CSD::25
-.setsym::AR.SSD::26
-.setsym::AR.CFLG::27
-.setsym::AR.FSR::28
-.setsym::AR.FIR::29
-.setsym::AR.FDR::30
-.setsym::AR.CCV::32
-.setsym::AR.UNAT::36
-.setsym::AR.FPSR::40
-.setsym::AR.ITC::44
-.setsym::AR.RUC::45
-.setsym::AR.PFS::64
-.setsym::AR.LC::65
-.setsym::AR.EC::66
-.setsym::CR0::0
-.setsym::CR1::1
-.setsym::CR2::2
-.setsym::CR3::3
-.setsym::CR4::4
-.setsym::CR5::5
-.setsym::CR6::6
-.setsym::CR7::7
-.setsym::CR8::8
-.setsym::CR9::9
-.setsym::CR10::10
-.setsym::CR11::11
-.setsym::CR12::12
-.setsym::CR13::13
-.setsym::CR14::14
-.setsym::CR15::15
-.setsym::CR16::16
-.setsym::CR17::17
-.setsym::CR18::18
-.setsym::CR19::19
-.setsym::CR20::20
-.setsym::CR21::21
-.setsym::CR22::22
-.setsym::CR23::23
-.setsym::CR24::24
-.setsym::CR25::25
-.setsym::CR26::26
-.setsym::CR27::27
-.setsym::CR28::28
-.setsym::CR29::29
-.setsym::CR30::30
-.setsym::CR31::31
-.setsym::CR32::32
-.setsym::CR33::33
-.setsym::CR34::34
-.setsym::CR35::35
-.setsym::CR36::36
-.setsym::CR37::37
-.setsym::CR38::38
-.setsym::CR39::39
-.setsym::CR40::40
-.setsym::CR41::41
-.setsym::CR42::42
-.setsym::CR43::43
-.setsym::CR44::44
-.setsym::CR45::45
-.setsym::CR46::46
-.setsym::CR47::47
-.setsym::CR48::48
-.setsym::CR49::49
-.setsym::CR50::50
-.setsym::CR51::51
-.setsym::CR52::52
-.setsym::CR53::53
-.setsym::CR54::54
-.setsym::CR55::55
-.setsym::CR56::56
-.setsym::CR57::57
-.setsym::CR58::58
-.setsym::CR59::59
-.setsym::CR60::60
-.setsym::CR61::61
-.setsym::CR62::62
-.setsym::CR63::63
-.setsym::CR64::64
-.setsym::CR65::65
-.setsym::CR66::66
-.setsym::CR67::67
-.setsym::CR68::68
-.setsym::CR69::69
-.setsym::CR70::70
-.setsym::CR71::71
-.setsym::CR72::72
-.setsym::CR73::73
-.setsym::CR74::74
-.setsym::CR75::75
-.setsym::CR76::76
-.setsym::CR77::77
-.setsym::CR78::78
-.setsym::CR79::79
-.setsym::CR80::80
-.setsym::CR81::81
-.setsym::CR82::82
-.setsym::CR83::83
-.setsym::CR84::84
-.setsym::CR85::85
-.setsym::CR86::86
-.setsym::CR87::87
-.setsym::CR88::88
-.setsym::CR89::89
-.setsym::CR90::90
-.setsym::CR91::91
-.setsym::CR92::92
-.setsym::CR93::93
-.setsym::CR94::94
-.setsym::CR95::95
-.setsym::CR96::96
-.setsym::CR97::97
-.setsym::CR98::98
-.setsym::CR99::99
-.setsym::CR100::100
-.setsym::CR101::101
-.setsym::CR102::102
-.setsym::CR103::103
-.setsym::CR104::104
-.setsym::CR105::105
-.setsym::CR106::106
-.setsym::CR107::107
-.setsym::CR108::108
-.setsym::CR109::109
-.setsym::CR110::110
-.setsym::CR111::111
-.setsym::CR112::112
-.setsym::CR113::113
-.setsym::CR114::114
-.setsym::CR115::115
-.setsym::CR116::116
-.setsym::CR117::117
-.setsym::CR118::118
-.setsym::CR119::119
-.setsym::CR120::120
-.setsym::CR121::121
-.setsym::CR122::122
-.setsym::CR123::123
-.setsym::CR124::124
-.setsym::CR125::125
-.setsym::CR126::126
-.setsym::CR127::127
-.setsym::CR.DCR::0
-.setsym::CR.ITM::1
-.setsym::CR.IVA::2
-.setsym::CR.PTA::8
-.setsym::CR.GPTA::9
-.setsym::CR.IPSR::16
-.setsym::CR.ISR::17
-.setsym::CR.IIP::19
-.setsym::CR.IFA::20
-.setsym::CR.ITIR::21
-.setsym::CR.IIPA::22
-.setsym::CR.IFS::23
-.setsym::CR.IIM::24
-.setsym::CR.IHA::25
-.setsym::CR.IIB0::26
-.setsym::CR.IIB1::27
-.setsym::CR.LID::64
-.setsym::CR.IVR::65
-.setsym::CR.TPR::66
-.setsym::CR.EOI::67
-.setsym::CR.IRR0::68
-.setsym::CR.IRR1::69
-.setsym::CR.IRR2::70
-.setsym::CR.IRR3::71
-.setsym::CR.ITV::72
-.setsym::CR.PMV::73
-.setsym::CR.CMCV::74
-.setsym::CR.LRR0::80
-.setsym::CR.LRR1::81
-.check::a1::AR0,AR1,AR2,AR3,AR4,AR5,AR6,AR7,AR8,AR9,AR10,AR11,AR12,AR13,AR14,AR15,AR16,AR17,AR18,AR19,AR20,AR21,AR22,AR23,AR24,AR25,AR26,AR27,AR28,AR29,AR30,AR31,AR32,AR33,AR34,AR35,AR36,AR37,AR38,AR39,AR40,AR41,AR42,AR43,AR44,AR45,AR46,AR47,AR48,AR49,AR50,AR51,AR52,AR53,AR54,AR55,AR56,AR57,AR58,AR59,AR60,AR61,AR62,AR63,AR64,AR65,AR66,AR67,AR68,AR69,AR70,AR71,AR72,AR73,AR74,AR75,AR76,AR77,AR78,AR79,AR80,AR81,AR82,AR83,AR84,AR85,AR86,AR87,AR88,AR89,AR90,AR91,AR92,AR93,AR94,AR95,AR96,AR97,AR98,AR99,AR100,AR101,AR102,AR103,AR104,AR105,AR106,AR107,AR108,AR109,AR110,AR111,AR112,AR113,AR114,AR115,AR116,AR117,AR118,AR119,AR120,AR121,AR122,AR123,AR124,AR125,AR126,AR127,AR.K0,AR.K1,AR.K2,AR.K3,AR.K4,AR.K5,AR.K6,AR.K7,AR.RSC,AR.BSP,AR.BSPSTORE,AR.RNAT,AR.FCR,AR.EFLAG,AR.CSD,AR.SSD,AR.CFLG,AR.FSR,AR.FIR,AR.FDR,AR.CCV,AR.UNAT,AR.FPSR,AR.ITC,AR.RUC,AR.PFS,AR.LC,AR.EC
-.check::c1::CR0,CR1,CR2,CR3,CR4,CR5,CR6,CR7,CR8,CR9,CR10,CR11,CR12,CR13,CR14,CR15,CR16,CR17,CR18,CR19,CR20,CR21,CR22,CR23,CR24,CR25,CR26,CR27,CR28,CR29,CR30,CR31,CR32,CR33,CR34,CR35,CR36,CR37,CR38,CR39,CR40,CR41,CR42,CR43,CR44,CR45,CR46,CR47,CR48,CR49,CR50,CR51,CR52,CR53,CR54,CR55,CR56,CR57,CR58,CR59,CR60,CR61,CR62,CR63,CR64,CR65,CR66,CR67,CR68,CR69,CR70,CR71,CR72,CR73,CR74,CR75,CR76,CR77,CR78,CR79,CR80,CR81,CR82,CR83,CR84,CR85,CR86,CR87,CR88,CR89,CR90,CR91,CR92,CR93,CR94,CR95,CR96,CR97,CR98,CR99,CR100,CR101,CR102,CR103,CR104,CR105,CR106,CR107,CR108,CR109,CR110,CR111,CR112,CR113,CR114,CR115,CR116,CR117,CR118,CR119,CR120,CR121,CR122,CR123,CR124,CR125,CR126,CR127,CR.DCR,CR.ITM,CR.IVA,CR.PTA,CR.GPTA,CR.IPSR,CR.ISR,CR.IIP,CR.IFA,CR.ITIR,CR.IIPA,CR.IFS,CR.IIM,CR.IHA,CR.IIB0,CR.IIB1,CR.LID,CR.IVR,CR.TPR,CR.EOI,CR.IRR0,CR.IRR1,CR.IRR2,CR.IRR3,CR.ITV,CR.PMV,CR.CMCV,CR.LRR0,CR.LRR1
+// アプリケーションレジスタ（ar0〜ar127 と名前）と制御レジスタ（cr0〜cr127 と名前）
+.set AR0 = 0
+.set AR1 = 1
+.set AR2 = 2
+.set AR3 = 3
+.set AR4 = 4
+.set AR5 = 5
+.set AR6 = 6
+.set AR7 = 7
+.set AR8 = 8
+.set AR9 = 9
+.set AR10 = 10
+.set AR11 = 11
+.set AR12 = 12
+.set AR13 = 13
+.set AR14 = 14
+.set AR15 = 15
+.set AR16 = 16
+.set AR17 = 17
+.set AR18 = 18
+.set AR19 = 19
+.set AR20 = 20
+.set AR21 = 21
+.set AR22 = 22
+.set AR23 = 23
+.set AR24 = 24
+.set AR25 = 25
+.set AR26 = 26
+.set AR27 = 27
+.set AR28 = 28
+.set AR29 = 29
+.set AR30 = 30
+.set AR31 = 31
+.set AR32 = 32
+.set AR33 = 33
+.set AR34 = 34
+.set AR35 = 35
+.set AR36 = 36
+.set AR37 = 37
+.set AR38 = 38
+.set AR39 = 39
+.set AR40 = 40
+.set AR41 = 41
+.set AR42 = 42
+.set AR43 = 43
+.set AR44 = 44
+.set AR45 = 45
+.set AR46 = 46
+.set AR47 = 47
+.set AR48 = 48
+.set AR49 = 49
+.set AR50 = 50
+.set AR51 = 51
+.set AR52 = 52
+.set AR53 = 53
+.set AR54 = 54
+.set AR55 = 55
+.set AR56 = 56
+.set AR57 = 57
+.set AR58 = 58
+.set AR59 = 59
+.set AR60 = 60
+.set AR61 = 61
+.set AR62 = 62
+.set AR63 = 63
+.set AR64 = 64
+.set AR65 = 65
+.set AR66 = 66
+.set AR67 = 67
+.set AR68 = 68
+.set AR69 = 69
+.set AR70 = 70
+.set AR71 = 71
+.set AR72 = 72
+.set AR73 = 73
+.set AR74 = 74
+.set AR75 = 75
+.set AR76 = 76
+.set AR77 = 77
+.set AR78 = 78
+.set AR79 = 79
+.set AR80 = 80
+.set AR81 = 81
+.set AR82 = 82
+.set AR83 = 83
+.set AR84 = 84
+.set AR85 = 85
+.set AR86 = 86
+.set AR87 = 87
+.set AR88 = 88
+.set AR89 = 89
+.set AR90 = 90
+.set AR91 = 91
+.set AR92 = 92
+.set AR93 = 93
+.set AR94 = 94
+.set AR95 = 95
+.set AR96 = 96
+.set AR97 = 97
+.set AR98 = 98
+.set AR99 = 99
+.set AR100 = 100
+.set AR101 = 101
+.set AR102 = 102
+.set AR103 = 103
+.set AR104 = 104
+.set AR105 = 105
+.set AR106 = 106
+.set AR107 = 107
+.set AR108 = 108
+.set AR109 = 109
+.set AR110 = 110
+.set AR111 = 111
+.set AR112 = 112
+.set AR113 = 113
+.set AR114 = 114
+.set AR115 = 115
+.set AR116 = 116
+.set AR117 = 117
+.set AR118 = 118
+.set AR119 = 119
+.set AR120 = 120
+.set AR121 = 121
+.set AR122 = 122
+.set AR123 = 123
+.set AR124 = 124
+.set AR125 = 125
+.set AR126 = 126
+.set AR127 = 127
+.set AR.K0 = 0
+.set AR.K1 = 1
+.set AR.K2 = 2
+.set AR.K3 = 3
+.set AR.K4 = 4
+.set AR.K5 = 5
+.set AR.K6 = 6
+.set AR.K7 = 7
+.set AR.RSC = 16
+.set AR.BSP = 17
+.set AR.BSPSTORE = 18
+.set AR.RNAT = 19
+.set AR.FCR = 21
+.set AR.EFLAG = 24
+.set AR.CSD = 25
+.set AR.SSD = 26
+.set AR.CFLG = 27
+.set AR.FSR = 28
+.set AR.FIR = 29
+.set AR.FDR = 30
+.set AR.CCV = 32
+.set AR.UNAT = 36
+.set AR.FPSR = 40
+.set AR.ITC = 44
+.set AR.RUC = 45
+.set AR.PFS = 64
+.set AR.LC = 65
+.set AR.EC = 66
+.set CR0 = 0
+.set CR1 = 1
+.set CR2 = 2
+.set CR3 = 3
+.set CR4 = 4
+.set CR5 = 5
+.set CR6 = 6
+.set CR7 = 7
+.set CR8 = 8
+.set CR9 = 9
+.set CR10 = 10
+.set CR11 = 11
+.set CR12 = 12
+.set CR13 = 13
+.set CR14 = 14
+.set CR15 = 15
+.set CR16 = 16
+.set CR17 = 17
+.set CR18 = 18
+.set CR19 = 19
+.set CR20 = 20
+.set CR21 = 21
+.set CR22 = 22
+.set CR23 = 23
+.set CR24 = 24
+.set CR25 = 25
+.set CR26 = 26
+.set CR27 = 27
+.set CR28 = 28
+.set CR29 = 29
+.set CR30 = 30
+.set CR31 = 31
+.set CR32 = 32
+.set CR33 = 33
+.set CR34 = 34
+.set CR35 = 35
+.set CR36 = 36
+.set CR37 = 37
+.set CR38 = 38
+.set CR39 = 39
+.set CR40 = 40
+.set CR41 = 41
+.set CR42 = 42
+.set CR43 = 43
+.set CR44 = 44
+.set CR45 = 45
+.set CR46 = 46
+.set CR47 = 47
+.set CR48 = 48
+.set CR49 = 49
+.set CR50 = 50
+.set CR51 = 51
+.set CR52 = 52
+.set CR53 = 53
+.set CR54 = 54
+.set CR55 = 55
+.set CR56 = 56
+.set CR57 = 57
+.set CR58 = 58
+.set CR59 = 59
+.set CR60 = 60
+.set CR61 = 61
+.set CR62 = 62
+.set CR63 = 63
+.set CR64 = 64
+.set CR65 = 65
+.set CR66 = 66
+.set CR67 = 67
+.set CR68 = 68
+.set CR69 = 69
+.set CR70 = 70
+.set CR71 = 71
+.set CR72 = 72
+.set CR73 = 73
+.set CR74 = 74
+.set CR75 = 75
+.set CR76 = 76
+.set CR77 = 77
+.set CR78 = 78
+.set CR79 = 79
+.set CR80 = 80
+.set CR81 = 81
+.set CR82 = 82
+.set CR83 = 83
+.set CR84 = 84
+.set CR85 = 85
+.set CR86 = 86
+.set CR87 = 87
+.set CR88 = 88
+.set CR89 = 89
+.set CR90 = 90
+.set CR91 = 91
+.set CR92 = 92
+.set CR93 = 93
+.set CR94 = 94
+.set CR95 = 95
+.set CR96 = 96
+.set CR97 = 97
+.set CR98 = 98
+.set CR99 = 99
+.set CR100 = 100
+.set CR101 = 101
+.set CR102 = 102
+.set CR103 = 103
+.set CR104 = 104
+.set CR105 = 105
+.set CR106 = 106
+.set CR107 = 107
+.set CR108 = 108
+.set CR109 = 109
+.set CR110 = 110
+.set CR111 = 111
+.set CR112 = 112
+.set CR113 = 113
+.set CR114 = 114
+.set CR115 = 115
+.set CR116 = 116
+.set CR117 = 117
+.set CR118 = 118
+.set CR119 = 119
+.set CR120 = 120
+.set CR121 = 121
+.set CR122 = 122
+.set CR123 = 123
+.set CR124 = 124
+.set CR125 = 125
+.set CR126 = 126
+.set CR127 = 127
+.set CR.DCR = 0
+.set CR.ITM = 1
+.set CR.IVA = 2
+.set CR.PTA = 8
+.set CR.GPTA = 9
+.set CR.IPSR = 16
+.set CR.ISR = 17
+.set CR.IIP = 19
+.set CR.IFA = 20
+.set CR.ITIR = 21
+.set CR.IIPA = 22
+.set CR.IFS = 23
+.set CR.IIM = 24
+.set CR.IHA = 25
+.set CR.IIB0 = 26
+.set CR.IIB1 = 27
+.set CR.LID = 64
+.set CR.IVR = 65
+.set CR.TPR = 66
+.set CR.EOI = 67
+.set CR.IRR0 = 68
+.set CR.IRR1 = 69
+.set CR.IRR2 = 70
+.set CR.IRR3 = 71
+.set CR.ITV = 72
+.set CR.PMV = 73
+.set CR.CMCV = 74
+.set CR.LRR0 = 80
+.set CR.LRR1 = 81
+.check a1 = AR0,AR1,AR2,AR3,AR4,AR5,AR6,AR7,AR8,AR9,AR10,AR11,AR12,AR13,AR14,AR15,AR16,AR17,AR18,AR19,AR20,AR21,AR22,AR23,AR24,AR25,AR26,AR27,AR28,AR29,AR30,AR31,AR32,AR33,AR34,AR35,AR36,AR37,AR38,AR39,AR40,AR41,AR42,AR43,AR44,AR45,AR46,AR47,AR48,AR49,AR50,AR51,AR52,AR53,AR54,AR55,AR56,AR57,AR58,AR59,AR60,AR61,AR62,AR63,AR64,AR65,AR66,AR67,AR68,AR69,AR70,AR71,AR72,AR73,AR74,AR75,AR76,AR77,AR78,AR79,AR80,AR81,AR82,AR83,AR84,AR85,AR86,AR87,AR88,AR89,AR90,AR91,AR92,AR93,AR94,AR95,AR96,AR97,AR98,AR99,AR100,AR101,AR102,AR103,AR104,AR105,AR106,AR107,AR108,AR109,AR110,AR111,AR112,AR113,AR114,AR115,AR116,AR117,AR118,AR119,AR120,AR121,AR122,AR123,AR124,AR125,AR126,AR127,AR.K0,AR.K1,AR.K2,AR.K3,AR.K4,AR.K5,AR.K6,AR.K7,AR.RSC,AR.BSP,AR.BSPSTORE,AR.RNAT,AR.FCR,AR.EFLAG,AR.CSD,AR.SSD,AR.CFLG,AR.FSR,AR.FIR,AR.FDR,AR.CCV,AR.UNAT,AR.FPSR,AR.ITC,AR.RUC,AR.PFS,AR.LC,AR.EC
+.check c1 = CR0,CR1,CR2,CR3,CR4,CR5,CR6,CR7,CR8,CR9,CR10,CR11,CR12,CR13,CR14,CR15,CR16,CR17,CR18,CR19,CR20,CR21,CR22,CR23,CR24,CR25,CR26,CR27,CR28,CR29,CR30,CR31,CR32,CR33,CR34,CR35,CR36,CR37,CR38,CR39,CR40,CR41,CR42,CR43,CR44,CR45,CR46,CR47,CR48,CR49,CR50,CR51,CR52,CR53,CR54,CR55,CR56,CR57,CR58,CR59,CR60,CR61,CR62,CR63,CR64,CR65,CR66,CR67,CR68,CR69,CR70,CR71,CR72,CR73,CR74,CR75,CR76,CR77,CR78,CR79,CR80,CR81,CR82,CR83,CR84,CR85,CR86,CR87,CR88,CR89,CR90,CR91,CR92,CR93,CR94,CR95,CR96,CR97,CR98,CR99,CR100,CR101,CR102,CR103,CR104,CR105,CR106,CR107,CR108,CR109,CR110,CR111,CR112,CR113,CR114,CR115,CR116,CR117,CR118,CR119,CR120,CR121,CR122,CR123,CR124,CR125,CR126,CR127,CR.DCR,CR.ITM,CR.IVA,CR.PTA,CR.GPTA,CR.IPSR,CR.ISR,CR.IIP,CR.IFA,CR.ITIR,CR.IIPA,CR.IFS,CR.IIM,CR.IHA,CR.IIB0,CR.IIB1,CR.LID,CR.IVR,CR.TPR,CR.EOI,CR.IRR0,CR.IRR1,CR.IRR2,CR.IRR3,CR.ITV,CR.PMV,CR.CMCV,CR.LRR0,CR.LRR1
 
-/* 索引の名前: 命令の索引 1=M・2=I・3=F・4=B・5=A（add など。M か I）・6=X（長い即値）・7=単位の無い nop・hint
-/* （M・I・F）・8=単位の無い break（M・I・F・B）・9=スロット 2 だけの分岐・10=停止で終わる命令（cover・rfi など）・
-/* 11=束の頭か停止の後ろだけの M（alloc など）・12=後ろに停止の要る M（itc など）
-.epic::X=6 Bs=10 Mh=11 Ms=12
-.epic::M2=1,5,7,8 M=M2,Mh M1s=M,Ms
-.epic::I=2,5,7,8 F=3,7,8
-.epic::B1=4,8 B=B1,9
-/* .epic: 索引の名前の並び（!!!! はその命令の後ろの停止）→ テンプレート
-.epic::M::0x0|!!!!
-.epic::M,I::0x0|!!!!
-.epic::M,I,I::0x0|!!!!
-.epic::M::0x8|!!!!
-.epic::M,M2::0x8|!!!!
-.epic::M,M2,I::0x8|!!!!
-.epic::M::0xc|!!!!
-.epic::M,F::0xc|!!!!
-.epic::M,F,I::0xc|!!!!
-.epic::M::0xe|!!!!
-.epic::M,M2::0xe|!!!!
-.epic::M,M2,F::0xe|!!!!
-.epic::M,I,B::0x10|!!!!
-.epic::M,I,Bs::0x10|1
-.epic::M,M2,B::0x18|!!!!
-.epic::M,M2,Bs::0x18|1
-.epic::M,F,B::0x1c|!!!!
-.epic::M,F,Bs::0x1c|1
-.epic::M,B1,B::0x12|!!!!
-.epic::M,B1,Bs::0x12|1
-.epic::B1,B1,B::0x16|!!!!
-.epic::B1,B1,Bs::0x16|1
-.epic::M,X::0x4|!!!!
-.epic::M,I!!!!,I::0x2|!!!!
-.epic::M1s!!!!,M::0xa|!!!!
-.epic::M1s,Mh::0xa|!!!!
-.epic::Ms,M::0xa|!!!!
-.epic::M1s!!!!,M,I::0xa|!!!!
-.epic::M1s,Mh,I::0xa|!!!!
-.epic::Ms,M,I::0xa|!!!!
-/* 積み上げのレジスタ（in・loc・out）の大きさ。alloc が決める（gas の set_regstack）。
+// 索引の名前: 命令の索引 1=M・2=I・3=F・4=B・5=A（add など。M か I）・6=X（長い即値）・7=単位の無い nop・hint
+// （M・I・F）・8=単位の無い break（M・I・F・B）・9=スロット 2 だけの分岐・10=停止で終わる命令（cover・rfi など）・
+// 11=束の頭か停止の後ろだけの M（alloc など）・12=後ろに停止の要る M（itc など）
+.epic X=6 Bs=10 Mh=11 Ms=12
+.epic M2=1,5,7,8 M=M2,Mh M1s=M,Ms
+.epic I=2,5,7,8 F=3,7,8
+.epic B1=4,8 B=B1,9
+// .epic: 索引の名前の並び（$stop はその命令の後ろの停止）→ テンプレート
+.epic M => 0x0|$stop
+.epic M,I => 0x0|$stop
+.epic M,I,I => 0x0|$stop
+.epic M => 0x8|$stop
+.epic M,M2 => 0x8|$stop
+.epic M,M2,I => 0x8|$stop
+.epic M => 0xc|$stop
+.epic M,F => 0xc|$stop
+.epic M,F,I => 0xc|$stop
+.epic M => 0xe|$stop
+.epic M,M2 => 0xe|$stop
+.epic M,M2,F => 0xe|$stop
+.epic M,I,B => 0x10|$stop
+.epic M,I,Bs => 0x10|1
+.epic M,M2,B => 0x18|$stop
+.epic M,M2,Bs => 0x18|1
+.epic M,F,B => 0x1c|$stop
+.epic M,F,Bs => 0x1c|1
+.epic M,B1,B => 0x12|$stop
+.epic M,B1,Bs => 0x12|1
+.epic B1,B1,B => 0x16|$stop
+.epic B1,B1,Bs => 0x16|1
+.epic M,X => 0x4|$stop
+.epic M,I$stop,I => 0x2|$stop
+.epic M1s$stop,M => 0xa|$stop
+.epic M1s,Mh => 0xa|$stop
+.epic Ms,M => 0xa|$stop
+.epic M1s$stop,M,I => 0xa|$stop
+.epic M1s,Mh,I => 0xa|$stop
+.epic Ms,M,I => 0xa|$stop
+// 積み上げのレジスタ（in・loc・out）の大きさ。alloc が決める（gas の set_regstack）。
 .let iai=0
 .let ial=0
 .let iao=0
 
-/* gr(r): レジスタの記号の値を番号に。in・loc・out は 0x100・0x200・0x300 に番号を足した値。
+// gr(r): レジスタの記号の値を番号に。in・loc・out は 0x100・0x200・0x300 に番号を足した値。
 .func gr(r)
 .global iai, ial, iao
 .if r < 0x100 .then
@@ -1177,7 +1177,7 @@ b = 32 + iai + ial
 .return b + n
 .endfunc
 
-/* s(命令の値, [GR], [欄の位置]): GR を欄に入れて 41 ビットの命令を 6 バイト（リトルエンディアン）で出す。
+// s(命令の値, [GR], [欄の位置]): GR を欄に入れて 41 ビットの命令を 6 バイト（リトルエンディアン）で出す。
 .func s(v, gs, sh)
 .for j in range(.len(gs))
 r = .call gr(gs[j])
@@ -1186,8 +1186,8 @@ v = v | (r << sh[j])
 .return [v & 0xff, (v >> 8) & 0xff, (v >> 16) & 0xff, (v >> 24) & 0xff, (v >> 32) & 0xff, (v >> 40) & 0xff]
 .endfunc
 
-/* x(L の値, X の値, [GR], [欄の位置], ラベルから来る X のビット, リンカが決めるラベルか): L+X の
-/* 2 スロットの命令（movl・brl・nop.x など）。リンカが決めるラベルなら X のラベルの欄は 0（gas と同じ）。
+// x(L の値, X の値, [GR], [欄の位置], ラベルから来る X のビット, リンカが決めるラベルか): L+X の
+// 2 スロットの命令（movl・brl・nop.x など）。リンカが決めるラベルなら X のラベルの欄は 0（gas と同じ）。
 .func x(l, v, gs, sh, xb, lk)
 .if lk == 0 .then
 v = v | xb
@@ -1199,7 +1199,7 @@ v = v | (r << sh[j])
 .return [l & 0xff, (l >> 8) & 0xff, (l >> 16) & 0xff, (l >> 24) & 0xff, (l >> 32) & 0xff, (l >> 40) & 0xff, v & 0xff, (v >> 8) & 0xff, (v >> 16) & 0xff, (v >> 24) & 0xff, (v >> 32) & 0xff, (v >> 40) & 0xff]
 .endfunc
 
-/* al(i, l, o): alloc の大きさを覚える。
+// al(i, l, o): alloc の大きさを覚える。
 .func al(i, l, o)
 .global iai, ial, iao
 iai = i
@@ -1207,7 +1207,7 @@ ial = l
 iao = o
 .endfunc
 
-/* fpn(綴り): @fptr() には加数を書けない（gas と同じ）。綴りが記号の名前 1 つでなければ誤り。
+// fpn(綴り): @fptr() には加数を書けない（gas と同じ）。綴りが記号の名前 1 つでなければ誤り。
 .func fpn(t)
 .for k in range(.len(t))
 c = t[k]
@@ -6811,12 +6811,12 @@ MOV g1 = CPUID[ g2 ] ::  :: .call s(0x20b8000000,[g1,g2],[6,20]) :: 1
 (q) MOV g1 = CPUID[ g2 ] ::  :: .call s(0x20b8000000|q,[g1,g2],[6,20]) :: 1
 MOV g1 = DAHR[ g2 ] ::  :: .call s(0x2100000000,[g1,g2],[6,20]) :: 1
 (q) MOV g1 = DAHR[ g2 ] ::  :: .call s(0x2100000000|q,[g1,g2],[6,20]) :: 1
-MOV g1 = a1 :: a1<0||a1>127;7 :: .call s((0x190000000|(a1<<20))^(((a1>=64&&a1<=111)||(a1>47&&!!#!=0))?0:0x2080000000),[g1],[6]) :: ((a1>=64&&a1<=111)||(a1>47&&!!#!=0))?2:1
-(q) MOV g1 = a1 :: a1<0||a1>127;7 :: .call s((0x190000000|(a1<<20))^(((a1>=64&&a1<=111)||(a1>47&&!!#!=0))?0:0x2080000000)|q,[g1],[6]) :: ((a1>=64&&a1<=111)||(a1>47&&!!#!=0))?2:1
-MOV a1 = !e1 :: a1<0||a1>127;7,(((e1)+0x8000000000000000)&0xffffffffffffffff)-0x8000000000000000<-128||(((e1)+0x8000000000000000)&0xffffffffffffffff)-0x8000000000000000>127;7 :: .call s((0x50000000|(a1<<20)|(((e1)&0x7f)<<13)|((((e1)>>7)&0x1)<<36))^(((a1>=64&&a1<=111)||(a1>47&&!!#!=0))?0:0x110000000),[],[]) :: ((a1>=64&&a1<=111)||(a1>47&&!!#!=0))?2:1
-(q) MOV a1 = !e1 :: a1<0||a1>127;7,(((e1)+0x8000000000000000)&0xffffffffffffffff)-0x8000000000000000<-128||(((e1)+0x8000000000000000)&0xffffffffffffffff)-0x8000000000000000>127;7 :: .call s((0x50000000|(a1<<20)|(((e1)&0x7f)<<13)|((((e1)>>7)&0x1)<<36))^(((a1>=64&&a1<=111)||(a1>47&&!!#!=0))?0:0x110000000)|q,[],[]) :: ((a1>=64&&a1<=111)||(a1>47&&!!#!=0))?2:1
-MOV a1 = g1 :: a1<0||a1>127;7 :: .call s((0x150000000|(a1<<20))^(((a1>=64&&a1<=111)||(a1>47&&!!#!=0))?0:0x2000000000),[g1],[13]) :: ((a1>=64&&a1<=111)||(a1>47&&!!#!=0))?2:1
-(q) MOV a1 = g1 :: a1<0||a1>127;7 :: .call s((0x150000000|(a1<<20))^(((a1>=64&&a1<=111)||(a1>47&&!!#!=0))?0:0x2000000000)|q,[g1],[13]) :: ((a1>=64&&a1<=111)||(a1>47&&!!#!=0))?2:1
+MOV g1 = a1 :: a1<0||a1>127;7 :: .call s((0x190000000|(a1<<20))^(((a1>=64&&a1<=111)||(a1>47&&$slot!=0))?0:0x2080000000),[g1],[6]) :: ((a1>=64&&a1<=111)||(a1>47&&$slot!=0))?2:1
+(q) MOV g1 = a1 :: a1<0||a1>127;7 :: .call s((0x190000000|(a1<<20))^(((a1>=64&&a1<=111)||(a1>47&&$slot!=0))?0:0x2080000000)|q,[g1],[6]) :: ((a1>=64&&a1<=111)||(a1>47&&$slot!=0))?2:1
+MOV a1 = !e1 :: a1<0||a1>127;7,(((e1)+0x8000000000000000)&0xffffffffffffffff)-0x8000000000000000<-128||(((e1)+0x8000000000000000)&0xffffffffffffffff)-0x8000000000000000>127;7 :: .call s((0x50000000|(a1<<20)|(((e1)&0x7f)<<13)|((((e1)>>7)&0x1)<<36))^(((a1>=64&&a1<=111)||(a1>47&&$slot!=0))?0:0x110000000),[],[]) :: ((a1>=64&&a1<=111)||(a1>47&&$slot!=0))?2:1
+(q) MOV a1 = !e1 :: a1<0||a1>127;7,(((e1)+0x8000000000000000)&0xffffffffffffffff)-0x8000000000000000<-128||(((e1)+0x8000000000000000)&0xffffffffffffffff)-0x8000000000000000>127;7 :: .call s((0x50000000|(a1<<20)|(((e1)&0x7f)<<13)|((((e1)>>7)&0x1)<<36))^(((a1>=64&&a1<=111)||(a1>47&&$slot!=0))?0:0x110000000)|q,[],[]) :: ((a1>=64&&a1<=111)||(a1>47&&$slot!=0))?2:1
+MOV a1 = g1 :: a1<0||a1>127;7 :: .call s((0x150000000|(a1<<20))^(((a1>=64&&a1<=111)||(a1>47&&$slot!=0))?0:0x2000000000),[g1],[13]) :: ((a1>=64&&a1<=111)||(a1>47&&$slot!=0))?2:1
+(q) MOV a1 = g1 :: a1<0||a1>127;7 :: .call s((0x150000000|(a1<<20))^(((a1>=64&&a1<=111)||(a1>47&&$slot!=0))?0:0x2000000000)|q,[g1],[13]) :: ((a1>=64&&a1<=111)||(a1>47&&$slot!=0))?2:1
 MOV.DPTK b1 = g1, !e1 :: (((((e1)-$$))+0x8000000000000000)&0xffffffffffffffff)-0x8000000000000000<-4096||(((((e1)-$$))+0x8000000000000000)&0xffffffffffffffff)-0x8000000000000000>4080;7,(((e1)-$$)&15)!=0;14,(tg:=((((((e1)-$$)>>4))&0x1ff)<<24))*0;7 :: .call s(0xe00200000|(b1<<6)|tg,[g1],[13]) :: 2
 (q) MOV.DPTK b1 = g1, !e1 :: (((((e1)-$$))+0x8000000000000000)&0xffffffffffffffff)-0x8000000000000000<-4096||(((((e1)-$$))+0x8000000000000000)&0xffffffffffffffff)-0x8000000000000000>4080;7,(((e1)-$$)&15)!=0;14,(tg:=((((((e1)-$$)>>4))&0x1ff)<<24))*0;7 :: .call s(0xe00200000|(b1<<6)|tg|q,[g1],[13]) :: 2
 MOV.DPTK.IMP b1 = g1, !e1 :: (((((e1)-$$))+0x8000000000000000)&0xffffffffffffffff)-0x8000000000000000<-4096||(((((e1)-$$))+0x8000000000000000)&0xffffffffffffffff)-0x8000000000000000>4080;7,(((e1)-$$)&15)!=0;14,(tg:=((((((e1)-$$)>>4))&0x1ff)<<24))*0;7 :: .call s(0xe00a00000|(b1<<6)|tg,[g1],[13]) :: 2
@@ -7986,8 +7986,8 @@ ZXT2 g1 = g2 ::  :: .call s(0x88000000,[g1,g2],[6,20]) :: 2
 (q) ZXT2 g1 = g2 ::  :: .call s(0x88000000|q,[g1,g2],[6,20]) :: 2
 ZXT4 g1 = g2 ::  :: .call s(0x90000000,[g1,g2],[6,20]) :: 2
 (q) ZXT4 g1 = g2 ::  :: .call s(0x90000000|q,[g1,g2],[6,20]) :: 2
-/* データ（gas の data1〜data8）。.ua の無いものは gas と同じく大きさの倍数の番地に揃える
-/* （詰め物は 0。同じ行のラベルは詰め物の前に残る。gas と同じ）。
+// データ（gas の data1〜data8）。.ua の無いものは gas と同じく大きさの倍数の番地に揃える
+// （詰め物は 0。同じ行のラベルは詰め物の前に残る。gas と同じ）。
 DATA1 !e1 :: :: @@[1,*(e1,%%)]
 DATA1.UA !e1 :: :: @@[1,*(e1,%%)]
 DATA2 !e1 :: :: @@[((2-($$&1))&1),0],@@[2,*(e1,%%)]
@@ -7996,199 +7996,199 @@ DATA4 !e1 :: :: @@[((4-($$&3))&3),0],@@[4,*(e1,%%)]
 DATA4.UA !e1 :: :: @@[4,*(e1,%%)]
 DATA8 !e1 :: :: @@[((8-($$&7))&7),0],@@[8,*(e1,%%)]
 DATA8.UA !e1 :: :: @@[8,*(e1,%%)]
-.reloc::e1::gprel32lsb
+.reloc e1 = gprel32lsb
 DATA4 @GPREL(!e1) :: :: @@[((4-($$&3))&3),0],@@[4,*(e1,%%)]
 DATA4.UA @GPREL(!e1) :: :: @@[4,*(e1,%%)]
-.clrreloc::e1
-.reloc::e1::fptr32lsb
+.clear reloc e1
+.reloc e1 = fptr32lsb
 DATA4 @FPTR(!e1) :: :: .call fpn(.exp(e1)),@@[((4-($$&3))&3),0],@@[4,*(e1,%%)]
 DATA4.UA @FPTR(!e1) :: :: .call fpn(.exp(e1)),@@[4,*(e1,%%)]
-.clrreloc::e1
-.reloc::e1::pcrel32lsb
+.clear reloc e1
+.reloc e1 = pcrel32lsb
 DATA4 @PCREL(!e1) :: :: @@[((4-($$&3))&3),0],@@[4,*((e1-$$),%%)]
 DATA4.UA @PCREL(!e1) :: :: @@[4,*((e1-$$),%%)]
-.clrreloc::e1
-.reloc::e1::ltoff_fptr32lsb
+.clear reloc e1
+.reloc e1 = ltoff_fptr32lsb
 DATA4 @LTOFF(@FPTR(!e1)) :: :: .call fpn(.exp(e1)),@@[((4-($$&3))&3),0],@@[4,*(e1,%%)]
 DATA4.UA @LTOFF(@FPTR(!e1)) :: :: .call fpn(.exp(e1)),@@[4,*(e1,%%)]
-.clrreloc::e1
-.reloc::e1::segrel32lsb
+.clear reloc e1
+.reloc e1 = segrel32lsb
 DATA4 @SEGREL(!e1) :: :: @@[((4-($$&3))&3),0],@@[4,*(e1,%%)]
 DATA4.UA @SEGREL(!e1) :: :: @@[4,*(e1,%%)]
-.clrreloc::e1
-.reloc::e1::secrel32lsb
+.clear reloc e1
+.reloc e1 = secrel32lsb
 DATA4 @SECREL(!e1) :: :: @@[((4-($$&3))&3),0],@@[4,*(e1,%%)]
 DATA4.UA @SECREL(!e1) :: :: @@[4,*(e1,%%)]
-.clrreloc::e1
-.reloc::e1::ltv32lsb
+.clear reloc e1
+.reloc e1 = ltv32lsb
 DATA4 @LTV(!e1) :: :: @@[((4-($$&3))&3),0],@@[4,*(e1,%%)]
 DATA4.UA @LTV(!e1) :: :: @@[4,*(e1,%%)]
-.clrreloc::e1
-.reloc::e1::dtprel32lsb
+.clear reloc e1
+.reloc e1 = dtprel32lsb
 DATA4 @DTPREL(!e1) :: :: @@[((4-($$&3))&3),0],@@[4,*(e1,%%)]
 DATA4.UA @DTPREL(!e1) :: :: @@[4,*(e1,%%)]
-.clrreloc::e1
-.reloc::e1::gprel64lsb
+.clear reloc e1
+.reloc e1 = gprel64lsb
 DATA8 @GPREL(!e1) :: :: @@[((8-($$&7))&7),0],@@[8,*(e1,%%)]
 DATA8.UA @GPREL(!e1) :: :: @@[8,*(e1,%%)]
-.clrreloc::e1
-.reloc::e1::pltoff64lsb
+.clear reloc e1
+.reloc e1 = pltoff64lsb
 DATA8 @PLTOFF(!e1) :: :: @@[((8-($$&7))&7),0],@@[8,*(e1,%%)]
 DATA8.UA @PLTOFF(!e1) :: :: @@[8,*(e1,%%)]
-.clrreloc::e1
-.reloc::e1::fptr64lsb
+.clear reloc e1
+.reloc e1 = fptr64lsb
 DATA8 @FPTR(!e1) :: :: .call fpn(.exp(e1)),@@[((8-($$&7))&7),0],@@[8,*(e1,%%)]
 DATA8.UA @FPTR(!e1) :: :: .call fpn(.exp(e1)),@@[8,*(e1,%%)]
-.clrreloc::e1
-.reloc::e1::pcrel64lsb
+.clear reloc e1
+.reloc e1 = pcrel64lsb
 DATA8 @PCREL(!e1) :: :: @@[((8-($$&7))&7),0],@@[8,*((e1-$$),%%)]
 DATA8.UA @PCREL(!e1) :: :: @@[8,*((e1-$$),%%)]
-.clrreloc::e1
-.reloc::e1::ltoff_fptr64lsb
+.clear reloc e1
+.reloc e1 = ltoff_fptr64lsb
 DATA8 @LTOFF(@FPTR(!e1)) :: :: .call fpn(.exp(e1)),@@[((8-($$&7))&7),0],@@[8,*(e1,%%)]
 DATA8.UA @LTOFF(@FPTR(!e1)) :: :: .call fpn(.exp(e1)),@@[8,*(e1,%%)]
-.clrreloc::e1
-.reloc::e1::segrel64lsb
+.clear reloc e1
+.reloc e1 = segrel64lsb
 DATA8 @SEGREL(!e1) :: :: @@[((8-($$&7))&7),0],@@[8,*(e1,%%)]
 DATA8.UA @SEGREL(!e1) :: :: @@[8,*(e1,%%)]
-.clrreloc::e1
-.reloc::e1::secrel64lsb
+.clear reloc e1
+.reloc e1 = secrel64lsb
 DATA8 @SECREL(!e1) :: :: @@[((8-($$&7))&7),0],@@[8,*(e1,%%)]
 DATA8.UA @SECREL(!e1) :: :: @@[8,*(e1,%%)]
-.clrreloc::e1
-.reloc::e1::ltv64lsb
+.clear reloc e1
+.reloc e1 = ltv64lsb
 DATA8 @LTV(!e1) :: :: @@[((8-($$&7))&7),0],@@[8,*(e1,%%)]
 DATA8.UA @LTV(!e1) :: :: @@[8,*(e1,%%)]
-.clrreloc::e1
-.reloc::e1::tprel64lsb
+.clear reloc e1
+.reloc e1 = tprel64lsb
 DATA8 @TPREL(!e1) :: :: @@[((8-($$&7))&7),0],@@[8,*(e1,%%)]
 DATA8.UA @TPREL(!e1) :: :: @@[8,*(e1,%%)]
-.clrreloc::e1
-.reloc::e1::dtpmod64lsb
+.clear reloc e1
+.reloc e1 = dtpmod64lsb
 DATA8 @DTPMOD(!e1) :: :: @@[((8-($$&7))&7),0],@@[8,*(e1,%%)]
 DATA8.UA @DTPMOD(!e1) :: :: @@[8,*(e1,%%)]
-.clrreloc::e1
-.reloc::e1::dtprel64lsb
+.clear reloc e1
+.reloc e1 = dtprel64lsb
 DATA8 @DTPREL(!e1) :: :: @@[((8-($$&7))&7),0],@@[8,*(e1,%%)]
 DATA8.UA @DTPREL(!e1) :: :: @@[8,*(e1,%%)]
-.clrreloc::e1
-.reloc::e1::dtprel14
+.clear reloc e1
+.reloc e1 = dtprel14
 ADD g1 = @DTPREL(!e1), j1 ::  :: .call s(0x10800000000|(((((e1)*0))&0x7f)<<13)|((((((e1)*0))>>7)&0x3f)<<27)|((((((e1)*0))>>13)&0x1)<<36),[g1,j1],[6,20]) :: 5
 (q) ADD g1 = @DTPREL(!e1), j1 ::  :: .call s(0x10800000000|(((((e1)*0))&0x7f)<<13)|((((((e1)*0))>>7)&0x3f)<<27)|((((((e1)*0))>>13)&0x1)<<36)|q,[g1,j1],[6,20]) :: 5
 ADDP4 g1 = @DTPREL(!e1), g2 ::  :: .call s(0x10c00000000|(((((e1)*0))&0x7f)<<13)|((((((e1)*0))>>7)&0x3f)<<27)|((((((e1)*0))>>13)&0x1)<<36),[g1,g2],[6,20]) :: 5
 (q) ADDP4 g1 = @DTPREL(!e1), g2 ::  :: .call s(0x10c00000000|(((((e1)*0))&0x7f)<<13)|((((((e1)*0))>>7)&0x3f)<<27)|((((((e1)*0))>>13)&0x1)<<36)|q,[g1,g2],[6,20]) :: 5
 ADDS g1 = @DTPREL(!e1), g2 ::  :: .call s(0x10800000000|(((((e1)*0))&0x7f)<<13)|((((((e1)*0))>>7)&0x3f)<<27)|((((((e1)*0))>>13)&0x1)<<36),[g1,g2],[6,20]) :: 5
 (q) ADDS g1 = @DTPREL(!e1), g2 ::  :: .call s(0x10800000000|(((((e1)*0))&0x7f)<<13)|((((((e1)*0))>>7)&0x3f)<<27)|((((((e1)*0))>>13)&0x1)<<36)|q,[g1,g2],[6,20]) :: 5
-.clrreloc::e1
-.reloc::e1::dtprel22
+.clear reloc e1
+.reloc e1 = dtprel22
 ADD g1 = @DTPREL(!e1), k1 ::  :: .call s(0x12000000000|(((((e1)*0))&0x7f)<<13)|((((((e1)*0))>>7)&0x1ff)<<27)|((((((e1)*0))>>16)&0x1f)<<22)|((((((e1)*0))>>21)&0x1)<<36),[g1,k1],[6,20]) :: 5
 (q) ADD g1 = @DTPREL(!e1), k1 ::  :: .call s(0x12000000000|(((((e1)*0))&0x7f)<<13)|((((((e1)*0))>>7)&0x1ff)<<27)|((((((e1)*0))>>16)&0x1f)<<22)|((((((e1)*0))>>21)&0x1)<<36)|q,[g1,k1],[6,20]) :: 5
 ADDL g1 = @DTPREL(!e1), k1 ::  :: .call s(0x12000000000|(((((e1)*0))&0x7f)<<13)|((((((e1)*0))>>7)&0x1ff)<<27)|((((((e1)*0))>>16)&0x1f)<<22)|((((((e1)*0))>>21)&0x1)<<36),[g1,k1],[6,20]) :: 5
 (q) ADDL g1 = @DTPREL(!e1), k1 ::  :: .call s(0x12000000000|(((((e1)*0))&0x7f)<<13)|((((((e1)*0))>>7)&0x1ff)<<27)|((((((e1)*0))>>16)&0x1f)<<22)|((((((e1)*0))>>21)&0x1)<<36)|q,[g1,k1],[6,20]) :: 5
 MOV g1 = @DTPREL(!e1) ::  :: .call s(0x12000000000|(((((e1)*0))&0x7f)<<13)|((((((e1)*0))>>7)&0x1ff)<<27)|((((((e1)*0))>>16)&0x1f)<<22)|((((((e1)*0))>>21)&0x1)<<36),[g1],[6]) :: 5
 (q) MOV g1 = @DTPREL(!e1) ::  :: .call s(0x12000000000|(((((e1)*0))&0x7f)<<13)|((((((e1)*0))>>7)&0x1ff)<<27)|((((((e1)*0))>>16)&0x1f)<<22)|((((((e1)*0))>>21)&0x1)<<36)|q,[g1],[6]) :: 5
-.clrreloc::e1
-.reloc::e1::dtprel64i
+.clear reloc e1
+.reloc e1 = dtprel64i
 MOVL g1 = @DTPREL(!e1) ::  :: .call x((((((e1)*0))>>22)&0x1ffffffffff),0xc000000000,[g1],[6],((((((e1)*0))&0x7f)<<13)|((((((e1)*0))>>7)&0x1ff)<<27)|((((((e1)*0))>>16)&0x1f)<<22)|((((((e1)*0))>>21)&1)<<21)|((((((e1)*0))>>63)&1)<<36)),.islinked(e1)) :: 6
 (q) MOVL g1 = @DTPREL(!e1) ::  :: .call x((((((e1)*0))>>22)&0x1ffffffffff),0xc000000000|q,[g1],[6],((((((e1)*0))&0x7f)<<13)|((((((e1)*0))>>7)&0x1ff)<<27)|((((((e1)*0))>>16)&0x1f)<<22)|((((((e1)*0))>>21)&1)<<21)|((((((e1)*0))>>63)&1)<<36)),.islinked(e1)) :: 6
-.clrreloc::e1
-.reloc::e1::fptr64i
+.clear reloc e1
+.reloc e1 = fptr64i
 MOVL g1 = @FPTR(!e1) ::  :: .call fpn(.exp(e1)),.call x((((((e1)*0))>>22)&0x1ffffffffff),0xc000000000,[g1],[6],((((((e1)*0))&0x7f)<<13)|((((((e1)*0))>>7)&0x1ff)<<27)|((((((e1)*0))>>16)&0x1f)<<22)|((((((e1)*0))>>21)&1)<<21)|((((((e1)*0))>>63)&1)<<36)),.islinked(e1)) :: 6
 (q) MOVL g1 = @FPTR(!e1) ::  :: .call fpn(.exp(e1)),.call x((((((e1)*0))>>22)&0x1ffffffffff),0xc000000000|q,[g1],[6],((((((e1)*0))&0x7f)<<13)|((((((e1)*0))>>7)&0x1ff)<<27)|((((((e1)*0))>>16)&0x1f)<<22)|((((((e1)*0))>>21)&1)<<21)|((((((e1)*0))>>63)&1)<<36)),.islinked(e1)) :: 6
-.clrreloc::e1
-.reloc::e1::gprel22
+.clear reloc e1
+.reloc e1 = gprel22
 ADD g1 = @GPREL(!e1), k1 ::  :: .call s(0x12000000000|(((((e1)*0))&0x7f)<<13)|((((((e1)*0))>>7)&0x1ff)<<27)|((((((e1)*0))>>16)&0x1f)<<22)|((((((e1)*0))>>21)&0x1)<<36),[g1,k1],[6,20]) :: 5
 (q) ADD g1 = @GPREL(!e1), k1 ::  :: .call s(0x12000000000|(((((e1)*0))&0x7f)<<13)|((((((e1)*0))>>7)&0x1ff)<<27)|((((((e1)*0))>>16)&0x1f)<<22)|((((((e1)*0))>>21)&0x1)<<36)|q,[g1,k1],[6,20]) :: 5
 ADDL g1 = @GPREL(!e1), k1 ::  :: .call s(0x12000000000|(((((e1)*0))&0x7f)<<13)|((((((e1)*0))>>7)&0x1ff)<<27)|((((((e1)*0))>>16)&0x1f)<<22)|((((((e1)*0))>>21)&0x1)<<36),[g1,k1],[6,20]) :: 5
 (q) ADDL g1 = @GPREL(!e1), k1 ::  :: .call s(0x12000000000|(((((e1)*0))&0x7f)<<13)|((((((e1)*0))>>7)&0x1ff)<<27)|((((((e1)*0))>>16)&0x1f)<<22)|((((((e1)*0))>>21)&0x1)<<36)|q,[g1,k1],[6,20]) :: 5
 MOV g1 = @GPREL(!e1) ::  :: .call s(0x12000000000|(((((e1)*0))&0x7f)<<13)|((((((e1)*0))>>7)&0x1ff)<<27)|((((((e1)*0))>>16)&0x1f)<<22)|((((((e1)*0))>>21)&0x1)<<36),[g1],[6]) :: 5
 (q) MOV g1 = @GPREL(!e1) ::  :: .call s(0x12000000000|(((((e1)*0))&0x7f)<<13)|((((((e1)*0))>>7)&0x1ff)<<27)|((((((e1)*0))>>16)&0x1f)<<22)|((((((e1)*0))>>21)&0x1)<<36)|q,[g1],[6]) :: 5
-.clrreloc::e1
-.reloc::e1::gprel64i
+.clear reloc e1
+.reloc e1 = gprel64i
 MOVL g1 = @GPREL(!e1) ::  :: .call x((((((e1)*0))>>22)&0x1ffffffffff),0xc000000000,[g1],[6],((((((e1)*0))&0x7f)<<13)|((((((e1)*0))>>7)&0x1ff)<<27)|((((((e1)*0))>>16)&0x1f)<<22)|((((((e1)*0))>>21)&1)<<21)|((((((e1)*0))>>63)&1)<<36)),.islinked(e1)) :: 6
 (q) MOVL g1 = @GPREL(!e1) ::  :: .call x((((((e1)*0))>>22)&0x1ffffffffff),0xc000000000|q,[g1],[6],((((((e1)*0))&0x7f)<<13)|((((((e1)*0))>>7)&0x1ff)<<27)|((((((e1)*0))>>16)&0x1f)<<22)|((((((e1)*0))>>21)&1)<<21)|((((((e1)*0))>>63)&1)<<36)),.islinked(e1)) :: 6
-.clrreloc::e1
-.reloc::e1::imm14
+.clear reloc e1
+.reloc e1 = imm14
 ADD g1 = !e1, j1 :: (((e1)+0x8000000000000000)&0xffffffffffffffff)-0x8000000000000000<-8192||(((e1)+0x8000000000000000)&0xffffffffffffffff)-0x8000000000000000>8191;7 :: .call s(0x10800000000|(((e1)&0x7f)<<13)|((((e1)>>7)&0x3f)<<27)|((((e1)>>13)&0x1)<<36),[g1,j1],[6,20]) :: 5
 (q) ADD g1 = !e1, j1 :: (((e1)+0x8000000000000000)&0xffffffffffffffff)-0x8000000000000000<-8192||(((e1)+0x8000000000000000)&0xffffffffffffffff)-0x8000000000000000>8191;7 :: .call s(0x10800000000|(((e1)&0x7f)<<13)|((((e1)>>7)&0x3f)<<27)|((((e1)>>13)&0x1)<<36)|q,[g1,j1],[6,20]) :: 5
 ADDP4 g1 = !e1, g2 :: (((e1)+0x8000000000000000)&0xffffffffffffffff)-0x8000000000000000<-8192||(((e1)+0x8000000000000000)&0xffffffffffffffff)-0x8000000000000000>8191;7 :: .call s(0x10c00000000|(((e1)&0x7f)<<13)|((((e1)>>7)&0x3f)<<27)|((((e1)>>13)&0x1)<<36),[g1,g2],[6,20]) :: 5
 (q) ADDP4 g1 = !e1, g2 :: (((e1)+0x8000000000000000)&0xffffffffffffffff)-0x8000000000000000<-8192||(((e1)+0x8000000000000000)&0xffffffffffffffff)-0x8000000000000000>8191;7 :: .call s(0x10c00000000|(((e1)&0x7f)<<13)|((((e1)>>7)&0x3f)<<27)|((((e1)>>13)&0x1)<<36)|q,[g1,g2],[6,20]) :: 5
 ADDS g1 = !e1, g2 :: (((e1)+0x8000000000000000)&0xffffffffffffffff)-0x8000000000000000<-8192||(((e1)+0x8000000000000000)&0xffffffffffffffff)-0x8000000000000000>8191;7 :: .call s(0x10800000000|(((e1)&0x7f)<<13)|((((e1)>>7)&0x3f)<<27)|((((e1)>>13)&0x1)<<36),[g1,g2],[6,20]) :: 5
 (q) ADDS g1 = !e1, g2 :: (((e1)+0x8000000000000000)&0xffffffffffffffff)-0x8000000000000000<-8192||(((e1)+0x8000000000000000)&0xffffffffffffffff)-0x8000000000000000>8191;7 :: .call s(0x10800000000|(((e1)&0x7f)<<13)|((((e1)>>7)&0x3f)<<27)|((((e1)>>13)&0x1)<<36)|q,[g1,g2],[6,20]) :: 5
-.clrreloc::e1
-.reloc::e1::imm22
+.clear reloc e1
+.reloc e1 = imm22
 ADD g1 = !e1, k1 :: (((e1)+0x8000000000000000)&0xffffffffffffffff)-0x8000000000000000<-2097152||(((e1)+0x8000000000000000)&0xffffffffffffffff)-0x8000000000000000>2097151;7 :: .call s(0x12000000000|(((e1)&0x7f)<<13)|((((e1)>>7)&0x1ff)<<27)|((((e1)>>16)&0x1f)<<22)|((((e1)>>21)&0x1)<<36),[g1,k1],[6,20]) :: 5
 (q) ADD g1 = !e1, k1 :: (((e1)+0x8000000000000000)&0xffffffffffffffff)-0x8000000000000000<-2097152||(((e1)+0x8000000000000000)&0xffffffffffffffff)-0x8000000000000000>2097151;7 :: .call s(0x12000000000|(((e1)&0x7f)<<13)|((((e1)>>7)&0x1ff)<<27)|((((e1)>>16)&0x1f)<<22)|((((e1)>>21)&0x1)<<36)|q,[g1,k1],[6,20]) :: 5
 ADDL g1 = !e1, k1 :: (((e1)+0x8000000000000000)&0xffffffffffffffff)-0x8000000000000000<-2097152||(((e1)+0x8000000000000000)&0xffffffffffffffff)-0x8000000000000000>2097151;7 :: .call s(0x12000000000|(((e1)&0x7f)<<13)|((((e1)>>7)&0x1ff)<<27)|((((e1)>>16)&0x1f)<<22)|((((e1)>>21)&0x1)<<36),[g1,k1],[6,20]) :: 5
 (q) ADDL g1 = !e1, k1 :: (((e1)+0x8000000000000000)&0xffffffffffffffff)-0x8000000000000000<-2097152||(((e1)+0x8000000000000000)&0xffffffffffffffff)-0x8000000000000000>2097151;7 :: .call s(0x12000000000|(((e1)&0x7f)<<13)|((((e1)>>7)&0x1ff)<<27)|((((e1)>>16)&0x1f)<<22)|((((e1)>>21)&0x1)<<36)|q,[g1,k1],[6,20]) :: 5
 MOV g1 = !e1 :: (((e1)+0x8000000000000000)&0xffffffffffffffff)-0x8000000000000000<-2097152||(((e1)+0x8000000000000000)&0xffffffffffffffff)-0x8000000000000000>2097151;7 :: .call s(0x12000000000|(((e1)&0x7f)<<13)|((((e1)>>7)&0x1ff)<<27)|((((e1)>>16)&0x1f)<<22)|((((e1)>>21)&0x1)<<36),[g1],[6]) :: 5
 (q) MOV g1 = !e1 :: (((e1)+0x8000000000000000)&0xffffffffffffffff)-0x8000000000000000<-2097152||(((e1)+0x8000000000000000)&0xffffffffffffffff)-0x8000000000000000>2097151;7 :: .call s(0x12000000000|(((e1)&0x7f)<<13)|((((e1)>>7)&0x1ff)<<27)|((((e1)>>16)&0x1f)<<22)|((((e1)>>21)&0x1)<<36)|q,[g1],[6]) :: 5
-.clrreloc::e1
-.reloc::e1::imm64
+.clear reloc e1
+.reloc e1 = imm64
 MOVL g1 = !e1 ::  :: .call x((((e1)>>22)&0x1ffffffffff),0xc000000000,[g1],[6],((((e1)&0x7f)<<13)|((((e1)>>7)&0x1ff)<<27)|((((e1)>>16)&0x1f)<<22)|((((e1)>>21)&1)<<21)|((((e1)>>63)&1)<<36)),.islinked(e1)) :: 6
 (q) MOVL g1 = !e1 ::  :: .call x((((e1)>>22)&0x1ffffffffff),0xc000000000|q,[g1],[6],((((e1)&0x7f)<<13)|((((e1)>>7)&0x1ff)<<27)|((((e1)>>16)&0x1f)<<22)|((((e1)>>21)&1)<<21)|((((e1)>>63)&1)<<36)),.islinked(e1)) :: 6
-.clrreloc::e1
-.reloc::e1::ldxmov
+.clear reloc e1
+.reloc e1 = ldxmov
 LD8.MOV g1 = [ g2 ], !e1 ::  :: .call s(0x80c0000000|(((e1)*0)<<47),[g1,g2],[6,20]) :: 1
 (q) LD8.MOV g1 = [ g2 ], !e1 ::  :: .call s(0x80c0000000|(((e1)*0)<<47)|q,[g1,g2],[6,20]) :: 1
-.clrreloc::e1
-.reloc::e1::ltoff22
+.clear reloc e1
+.reloc e1 = ltoff22
 ADD g1 = @LTOFF(!e1), k1 ::  :: .call s(0x12000000000|(((((e1)*0))&0x7f)<<13)|((((((e1)*0))>>7)&0x1ff)<<27)|((((((e1)*0))>>16)&0x1f)<<22)|((((((e1)*0))>>21)&0x1)<<36),[g1,k1],[6,20]) :: 5
 (q) ADD g1 = @LTOFF(!e1), k1 ::  :: .call s(0x12000000000|(((((e1)*0))&0x7f)<<13)|((((((e1)*0))>>7)&0x1ff)<<27)|((((((e1)*0))>>16)&0x1f)<<22)|((((((e1)*0))>>21)&0x1)<<36)|q,[g1,k1],[6,20]) :: 5
 ADDL g1 = @LTOFF(!e1), k1 ::  :: .call s(0x12000000000|(((((e1)*0))&0x7f)<<13)|((((((e1)*0))>>7)&0x1ff)<<27)|((((((e1)*0))>>16)&0x1f)<<22)|((((((e1)*0))>>21)&0x1)<<36),[g1,k1],[6,20]) :: 5
 (q) ADDL g1 = @LTOFF(!e1), k1 ::  :: .call s(0x12000000000|(((((e1)*0))&0x7f)<<13)|((((((e1)*0))>>7)&0x1ff)<<27)|((((((e1)*0))>>16)&0x1f)<<22)|((((((e1)*0))>>21)&0x1)<<36)|q,[g1,k1],[6,20]) :: 5
 MOV g1 = @LTOFF(!e1) ::  :: .call s(0x12000000000|(((((e1)*0))&0x7f)<<13)|((((((e1)*0))>>7)&0x1ff)<<27)|((((((e1)*0))>>16)&0x1f)<<22)|((((((e1)*0))>>21)&0x1)<<36),[g1],[6]) :: 5
 (q) MOV g1 = @LTOFF(!e1) ::  :: .call s(0x12000000000|(((((e1)*0))&0x7f)<<13)|((((((e1)*0))>>7)&0x1ff)<<27)|((((((e1)*0))>>16)&0x1f)<<22)|((((((e1)*0))>>21)&0x1)<<36)|q,[g1],[6]) :: 5
-.clrreloc::e1
-.reloc::e1::ltoff22x
+.clear reloc e1
+.reloc e1 = ltoff22x
 ADD g1 = @LTOFFX(!e1), k1 ::  :: .call s(0x12000000000|(((((e1)*0))&0x7f)<<13)|((((((e1)*0))>>7)&0x1ff)<<27)|((((((e1)*0))>>16)&0x1f)<<22)|((((((e1)*0))>>21)&0x1)<<36),[g1,k1],[6,20]) :: 5
 (q) ADD g1 = @LTOFFX(!e1), k1 ::  :: .call s(0x12000000000|(((((e1)*0))&0x7f)<<13)|((((((e1)*0))>>7)&0x1ff)<<27)|((((((e1)*0))>>16)&0x1f)<<22)|((((((e1)*0))>>21)&0x1)<<36)|q,[g1,k1],[6,20]) :: 5
 ADDL g1 = @LTOFFX(!e1), k1 ::  :: .call s(0x12000000000|(((((e1)*0))&0x7f)<<13)|((((((e1)*0))>>7)&0x1ff)<<27)|((((((e1)*0))>>16)&0x1f)<<22)|((((((e1)*0))>>21)&0x1)<<36),[g1,k1],[6,20]) :: 5
 (q) ADDL g1 = @LTOFFX(!e1), k1 ::  :: .call s(0x12000000000|(((((e1)*0))&0x7f)<<13)|((((((e1)*0))>>7)&0x1ff)<<27)|((((((e1)*0))>>16)&0x1f)<<22)|((((((e1)*0))>>21)&0x1)<<36)|q,[g1,k1],[6,20]) :: 5
 MOV g1 = @LTOFFX(!e1) ::  :: .call s(0x12000000000|(((((e1)*0))&0x7f)<<13)|((((((e1)*0))>>7)&0x1ff)<<27)|((((((e1)*0))>>16)&0x1f)<<22)|((((((e1)*0))>>21)&0x1)<<36),[g1],[6]) :: 5
 (q) MOV g1 = @LTOFFX(!e1) ::  :: .call s(0x12000000000|(((((e1)*0))&0x7f)<<13)|((((((e1)*0))>>7)&0x1ff)<<27)|((((((e1)*0))>>16)&0x1f)<<22)|((((((e1)*0))>>21)&0x1)<<36)|q,[g1],[6]) :: 5
-.clrreloc::e1
-.reloc::e1::ltoff64i
+.clear reloc e1
+.reloc e1 = ltoff64i
 MOVL g1 = @LTOFF(!e1) ::  :: .call x((((((e1)*0))>>22)&0x1ffffffffff),0xc000000000,[g1],[6],((((((e1)*0))&0x7f)<<13)|((((((e1)*0))>>7)&0x1ff)<<27)|((((((e1)*0))>>16)&0x1f)<<22)|((((((e1)*0))>>21)&1)<<21)|((((((e1)*0))>>63)&1)<<36)),.islinked(e1)) :: 6
 (q) MOVL g1 = @LTOFF(!e1) ::  :: .call x((((((e1)*0))>>22)&0x1ffffffffff),0xc000000000|q,[g1],[6],((((((e1)*0))&0x7f)<<13)|((((((e1)*0))>>7)&0x1ff)<<27)|((((((e1)*0))>>16)&0x1f)<<22)|((((((e1)*0))>>21)&1)<<21)|((((((e1)*0))>>63)&1)<<36)),.islinked(e1)) :: 6
-.clrreloc::e1
-.reloc::e1::ltoff_dtpmod22
+.clear reloc e1
+.reloc e1 = ltoff_dtpmod22
 ADD g1 = @LTOFF(@DTPMOD(!e1)), k1 ::  :: .call s(0x12000000000|(((((e1)*0))&0x7f)<<13)|((((((e1)*0))>>7)&0x1ff)<<27)|((((((e1)*0))>>16)&0x1f)<<22)|((((((e1)*0))>>21)&0x1)<<36),[g1,k1],[6,20]) :: 5
 (q) ADD g1 = @LTOFF(@DTPMOD(!e1)), k1 ::  :: .call s(0x12000000000|(((((e1)*0))&0x7f)<<13)|((((((e1)*0))>>7)&0x1ff)<<27)|((((((e1)*0))>>16)&0x1f)<<22)|((((((e1)*0))>>21)&0x1)<<36)|q,[g1,k1],[6,20]) :: 5
 ADDL g1 = @LTOFF(@DTPMOD(!e1)), k1 ::  :: .call s(0x12000000000|(((((e1)*0))&0x7f)<<13)|((((((e1)*0))>>7)&0x1ff)<<27)|((((((e1)*0))>>16)&0x1f)<<22)|((((((e1)*0))>>21)&0x1)<<36),[g1,k1],[6,20]) :: 5
 (q) ADDL g1 = @LTOFF(@DTPMOD(!e1)), k1 ::  :: .call s(0x12000000000|(((((e1)*0))&0x7f)<<13)|((((((e1)*0))>>7)&0x1ff)<<27)|((((((e1)*0))>>16)&0x1f)<<22)|((((((e1)*0))>>21)&0x1)<<36)|q,[g1,k1],[6,20]) :: 5
 MOV g1 = @LTOFF(@DTPMOD(!e1)) ::  :: .call s(0x12000000000|(((((e1)*0))&0x7f)<<13)|((((((e1)*0))>>7)&0x1ff)<<27)|((((((e1)*0))>>16)&0x1f)<<22)|((((((e1)*0))>>21)&0x1)<<36),[g1],[6]) :: 5
 (q) MOV g1 = @LTOFF(@DTPMOD(!e1)) ::  :: .call s(0x12000000000|(((((e1)*0))&0x7f)<<13)|((((((e1)*0))>>7)&0x1ff)<<27)|((((((e1)*0))>>16)&0x1f)<<22)|((((((e1)*0))>>21)&0x1)<<36)|q,[g1],[6]) :: 5
-.clrreloc::e1
-.reloc::e1::ltoff_dtprel22
+.clear reloc e1
+.reloc e1 = ltoff_dtprel22
 ADD g1 = @LTOFF(@DTPREL(!e1)), k1 ::  :: .call s(0x12000000000|(((((e1)*0))&0x7f)<<13)|((((((e1)*0))>>7)&0x1ff)<<27)|((((((e1)*0))>>16)&0x1f)<<22)|((((((e1)*0))>>21)&0x1)<<36),[g1,k1],[6,20]) :: 5
 (q) ADD g1 = @LTOFF(@DTPREL(!e1)), k1 ::  :: .call s(0x12000000000|(((((e1)*0))&0x7f)<<13)|((((((e1)*0))>>7)&0x1ff)<<27)|((((((e1)*0))>>16)&0x1f)<<22)|((((((e1)*0))>>21)&0x1)<<36)|q,[g1,k1],[6,20]) :: 5
 ADDL g1 = @LTOFF(@DTPREL(!e1)), k1 ::  :: .call s(0x12000000000|(((((e1)*0))&0x7f)<<13)|((((((e1)*0))>>7)&0x1ff)<<27)|((((((e1)*0))>>16)&0x1f)<<22)|((((((e1)*0))>>21)&0x1)<<36),[g1,k1],[6,20]) :: 5
 (q) ADDL g1 = @LTOFF(@DTPREL(!e1)), k1 ::  :: .call s(0x12000000000|(((((e1)*0))&0x7f)<<13)|((((((e1)*0))>>7)&0x1ff)<<27)|((((((e1)*0))>>16)&0x1f)<<22)|((((((e1)*0))>>21)&0x1)<<36)|q,[g1,k1],[6,20]) :: 5
 MOV g1 = @LTOFF(@DTPREL(!e1)) ::  :: .call s(0x12000000000|(((((e1)*0))&0x7f)<<13)|((((((e1)*0))>>7)&0x1ff)<<27)|((((((e1)*0))>>16)&0x1f)<<22)|((((((e1)*0))>>21)&0x1)<<36),[g1],[6]) :: 5
 (q) MOV g1 = @LTOFF(@DTPREL(!e1)) ::  :: .call s(0x12000000000|(((((e1)*0))&0x7f)<<13)|((((((e1)*0))>>7)&0x1ff)<<27)|((((((e1)*0))>>16)&0x1f)<<22)|((((((e1)*0))>>21)&0x1)<<36)|q,[g1],[6]) :: 5
-.clrreloc::e1
-.reloc::e1::ltoff_fptr22
+.clear reloc e1
+.reloc e1 = ltoff_fptr22
 ADD g1 = @LTOFF(@FPTR(!e1)), k1 ::  :: .call fpn(.exp(e1)),.call s(0x12000000000|(((((e1)*0))&0x7f)<<13)|((((((e1)*0))>>7)&0x1ff)<<27)|((((((e1)*0))>>16)&0x1f)<<22)|((((((e1)*0))>>21)&0x1)<<36),[g1,k1],[6,20]) :: 5
 (q) ADD g1 = @LTOFF(@FPTR(!e1)), k1 ::  :: .call fpn(.exp(e1)),.call s(0x12000000000|(((((e1)*0))&0x7f)<<13)|((((((e1)*0))>>7)&0x1ff)<<27)|((((((e1)*0))>>16)&0x1f)<<22)|((((((e1)*0))>>21)&0x1)<<36)|q,[g1,k1],[6,20]) :: 5
 ADDL g1 = @LTOFF(@FPTR(!e1)), k1 ::  :: .call fpn(.exp(e1)),.call s(0x12000000000|(((((e1)*0))&0x7f)<<13)|((((((e1)*0))>>7)&0x1ff)<<27)|((((((e1)*0))>>16)&0x1f)<<22)|((((((e1)*0))>>21)&0x1)<<36),[g1,k1],[6,20]) :: 5
 (q) ADDL g1 = @LTOFF(@FPTR(!e1)), k1 ::  :: .call fpn(.exp(e1)),.call s(0x12000000000|(((((e1)*0))&0x7f)<<13)|((((((e1)*0))>>7)&0x1ff)<<27)|((((((e1)*0))>>16)&0x1f)<<22)|((((((e1)*0))>>21)&0x1)<<36)|q,[g1,k1],[6,20]) :: 5
 MOV g1 = @LTOFF(@FPTR(!e1)) ::  :: .call fpn(.exp(e1)),.call s(0x12000000000|(((((e1)*0))&0x7f)<<13)|((((((e1)*0))>>7)&0x1ff)<<27)|((((((e1)*0))>>16)&0x1f)<<22)|((((((e1)*0))>>21)&0x1)<<36),[g1],[6]) :: 5
 (q) MOV g1 = @LTOFF(@FPTR(!e1)) ::  :: .call fpn(.exp(e1)),.call s(0x12000000000|(((((e1)*0))&0x7f)<<13)|((((((e1)*0))>>7)&0x1ff)<<27)|((((((e1)*0))>>16)&0x1f)<<22)|((((((e1)*0))>>21)&0x1)<<36)|q,[g1],[6]) :: 5
-.clrreloc::e1
-.reloc::e1::ltoff_fptr64i
+.clear reloc e1
+.reloc e1 = ltoff_fptr64i
 MOVL g1 = @LTOFF(@FPTR(!e1)) ::  :: .call fpn(.exp(e1)),.call x((((((e1)*0))>>22)&0x1ffffffffff),0xc000000000,[g1],[6],((((((e1)*0))&0x7f)<<13)|((((((e1)*0))>>7)&0x1ff)<<27)|((((((e1)*0))>>16)&0x1f)<<22)|((((((e1)*0))>>21)&1)<<21)|((((((e1)*0))>>63)&1)<<36)),.islinked(e1)) :: 6
 (q) MOVL g1 = @LTOFF(@FPTR(!e1)) ::  :: .call fpn(.exp(e1)),.call x((((((e1)*0))>>22)&0x1ffffffffff),0xc000000000|q,[g1],[6],((((((e1)*0))&0x7f)<<13)|((((((e1)*0))>>7)&0x1ff)<<27)|((((((e1)*0))>>16)&0x1f)<<22)|((((((e1)*0))>>21)&1)<<21)|((((((e1)*0))>>63)&1)<<36)),.islinked(e1)) :: 6
-.clrreloc::e1
-.reloc::e1::ltoff_tprel22
+.clear reloc e1
+.reloc e1 = ltoff_tprel22
 ADD g1 = @LTOFF(@TPREL(!e1)), k1 ::  :: .call s(0x12000000000|(((((e1)*0))&0x7f)<<13)|((((((e1)*0))>>7)&0x1ff)<<27)|((((((e1)*0))>>16)&0x1f)<<22)|((((((e1)*0))>>21)&0x1)<<36),[g1,k1],[6,20]) :: 5
 (q) ADD g1 = @LTOFF(@TPREL(!e1)), k1 ::  :: .call s(0x12000000000|(((((e1)*0))&0x7f)<<13)|((((((e1)*0))>>7)&0x1ff)<<27)|((((((e1)*0))>>16)&0x1f)<<22)|((((((e1)*0))>>21)&0x1)<<36)|q,[g1,k1],[6,20]) :: 5
 ADDL g1 = @LTOFF(@TPREL(!e1)), k1 ::  :: .call s(0x12000000000|(((((e1)*0))&0x7f)<<13)|((((((e1)*0))>>7)&0x1ff)<<27)|((((((e1)*0))>>16)&0x1f)<<22)|((((((e1)*0))>>21)&0x1)<<36),[g1,k1],[6,20]) :: 5
 (q) ADDL g1 = @LTOFF(@TPREL(!e1)), k1 ::  :: .call s(0x12000000000|(((((e1)*0))&0x7f)<<13)|((((((e1)*0))>>7)&0x1ff)<<27)|((((((e1)*0))>>16)&0x1f)<<22)|((((((e1)*0))>>21)&0x1)<<36)|q,[g1,k1],[6,20]) :: 5
 MOV g1 = @LTOFF(@TPREL(!e1)) ::  :: .call s(0x12000000000|(((((e1)*0))&0x7f)<<13)|((((((e1)*0))>>7)&0x1ff)<<27)|((((((e1)*0))>>16)&0x1f)<<22)|((((((e1)*0))>>21)&0x1)<<36),[g1],[6]) :: 5
 (q) MOV g1 = @LTOFF(@TPREL(!e1)) ::  :: .call s(0x12000000000|(((((e1)*0))&0x7f)<<13)|((((((e1)*0))>>7)&0x1ff)<<27)|((((((e1)*0))>>16)&0x1f)<<22)|((((((e1)*0))>>21)&0x1)<<36)|q,[g1],[6]) :: 5
-.clrreloc::e1
-.reloc::e1::pcrel21b
+.clear reloc e1
+.reloc e1 = pcrel21b
 BR !e1 :: (((((e1)-$$))+0x8000000000000000)&0xffffffffffffffff)-0x8000000000000000<-16777216||(((((e1)-$$))+0x8000000000000000)&0xffffffffffffffff)-0x8000000000000000>16777200;7,(((e1)-$$)&15)!=0;14 :: .call s(0x8000000000|((((((e1)-$$)>>4))&0xfffff)<<13)|(((((((e1)-$$)>>4))>>20)&0x1)<<36),[],[]) :: 4
 (q) BR !e1 :: (((((e1)-$$))+0x8000000000000000)&0xffffffffffffffff)-0x8000000000000000<-16777216||(((((e1)-$$))+0x8000000000000000)&0xffffffffffffffff)-0x8000000000000000>16777200;7,(((e1)-$$)&15)!=0;14 :: .call s(0x8000000000|((((((e1)-$$)>>4))&0xfffff)<<13)|(((((((e1)-$$)>>4))>>20)&0x1)<<36)|q,[],[]) :: 4
 BR.CALL.DPNT b1 = !e1 :: (((((e1)-$$))+0x8000000000000000)&0xffffffffffffffff)-0x8000000000000000<-16777216||(((((e1)-$$))+0x8000000000000000)&0xffffffffffffffff)-0x8000000000000000>16777200;7,(((e1)-$$)&15)!=0;14 :: .call s(0xa600000000|(b1<<6)|((((((e1)-$$)>>4))&0xfffff)<<13)|(((((((e1)-$$)>>4))>>20)&0x1)<<36),[],[]) :: 4
@@ -8529,8 +8529,8 @@ CHK.A.NC g1, !e1 :: (((((e1)-$$))+0x8000000000000000)&0xffffffffffffffff)-0x8000
 (q) CHK.A.NC g1, !e1 :: (((((e1)-$$))+0x8000000000000000)&0xffffffffffffffff)-0x8000000000000000<-16777216||(((((e1)-$$))+0x8000000000000000)&0xffffffffffffffff)-0x8000000000000000>16777200;7,(((e1)-$$)&15)!=0;14 :: .call s(0x800000000|((((((e1)-$$)>>4))&0xfffff)<<13)|(((((((e1)-$$)>>4))>>20)&0x1)<<36)|q,[g1],[6]) :: 1
 CHK.A.NC f1, !e1 :: (((((e1)-$$))+0x8000000000000000)&0xffffffffffffffff)-0x8000000000000000<-16777216||(((((e1)-$$))+0x8000000000000000)&0xffffffffffffffff)-0x8000000000000000>16777200;7,(((e1)-$$)&15)!=0;14 :: .call s(0xc00000000|(f1<<6)|((((((e1)-$$)>>4))&0xfffff)<<13)|(((((((e1)-$$)>>4))>>20)&0x1)<<36),[],[]) :: 1
 (q) CHK.A.NC f1, !e1 :: (((((e1)-$$))+0x8000000000000000)&0xffffffffffffffff)-0x8000000000000000<-16777216||(((((e1)-$$))+0x8000000000000000)&0xffffffffffffffff)-0x8000000000000000>16777200;7,(((e1)-$$)&15)!=0;14 :: .call s(0xc00000000|(f1<<6)|((((((e1)-$$)>>4))&0xfffff)<<13)|(((((((e1)-$$)>>4))>>20)&0x1)<<36)|q,[],[]) :: 1
-.clrreloc::e1
-.reloc::e1::pcrel21f
+.clear reloc e1
+.reloc e1 = pcrel21f
 FCHKF !e1 :: (((((e1)-$$))+0x8000000000000000)&0xffffffffffffffff)-0x8000000000000000<-16777216||(((((e1)-$$))+0x8000000000000000)&0xffffffffffffffff)-0x8000000000000000>16777200;7,(((e1)-$$)&15)!=0;14 :: .call s(0x40000000|((((((e1)-$$)>>4))&0xfffff)<<6)|(((((((e1)-$$)>>4))>>20)&0x1)<<36),[],[]) :: 3
 (q) FCHKF !e1 :: (((((e1)-$$))+0x8000000000000000)&0xffffffffffffffff)-0x8000000000000000<-16777216||(((((e1)-$$))+0x8000000000000000)&0xffffffffffffffff)-0x8000000000000000>16777200;7,(((e1)-$$)&15)!=0;14 :: .call s(0x40000000|((((((e1)-$$)>>4))&0xfffff)<<6)|(((((((e1)-$$)>>4))>>20)&0x1)<<36)|q,[],[]) :: 3
 FCHKF.S0 !e1 :: (((((e1)-$$))+0x8000000000000000)&0xffffffffffffffff)-0x8000000000000000<-16777216||(((((e1)-$$))+0x8000000000000000)&0xffffffffffffffff)-0x8000000000000000>16777200;7,(((e1)-$$)&15)!=0;14 :: .call s(0x40000000|((((((e1)-$$)>>4))&0xfffff)<<6)|(((((((e1)-$$)>>4))>>20)&0x1)<<36),[],[]) :: 3
@@ -8541,26 +8541,26 @@ FCHKF.S2 !e1 :: (((((e1)-$$))+0x8000000000000000)&0xffffffffffffffff)-0x80000000
 (q) FCHKF.S2 !e1 :: (((((e1)-$$))+0x8000000000000000)&0xffffffffffffffff)-0x8000000000000000<-16777216||(((((e1)-$$))+0x8000000000000000)&0xffffffffffffffff)-0x8000000000000000>16777200;7,(((e1)-$$)&15)!=0;14 :: .call s(0x840000000|((((((e1)-$$)>>4))&0xfffff)<<6)|(((((((e1)-$$)>>4))>>20)&0x1)<<36)|q,[],[]) :: 3
 FCHKF.S3 !e1 :: (((((e1)-$$))+0x8000000000000000)&0xffffffffffffffff)-0x8000000000000000<-16777216||(((((e1)-$$))+0x8000000000000000)&0xffffffffffffffff)-0x8000000000000000>16777200;7,(((e1)-$$)&15)!=0;14 :: .call s(0xc40000000|((((((e1)-$$)>>4))&0xfffff)<<6)|(((((((e1)-$$)>>4))>>20)&0x1)<<36),[],[]) :: 3
 (q) FCHKF.S3 !e1 :: (((((e1)-$$))+0x8000000000000000)&0xffffffffffffffff)-0x8000000000000000<-16777216||(((((e1)-$$))+0x8000000000000000)&0xffffffffffffffff)-0x8000000000000000>16777200;7,(((e1)-$$)&15)!=0;14 :: .call s(0xc40000000|((((((e1)-$$)>>4))&0xfffff)<<6)|(((((((e1)-$$)>>4))>>20)&0x1)<<36)|q,[],[]) :: 3
-.clrreloc::e1
-.reloc::e1::pcrel21m
+.clear reloc e1
+.reloc e1 = pcrel21m
 CHK.S f1, !e1 :: (((((e1)-$$))+0x8000000000000000)&0xffffffffffffffff)-0x8000000000000000<-16777216||(((((e1)-$$))+0x8000000000000000)&0xffffffffffffffff)-0x8000000000000000>16777200;7,(((e1)-$$)&15)!=0;14 :: .call s(0x2600000000|(f1<<13)|((((((e1)-$$)>>4))&0x7f)<<6)|(((((((e1)-$$)>>4))>>7)&0x1fff)<<20)|(((((((e1)-$$)>>4))>>20)&0x1)<<36),[],[]) :: 1
 (q) CHK.S f1, !e1 :: (((((e1)-$$))+0x8000000000000000)&0xffffffffffffffff)-0x8000000000000000<-16777216||(((((e1)-$$))+0x8000000000000000)&0xffffffffffffffff)-0x8000000000000000>16777200;7,(((e1)-$$)&15)!=0;14 :: .call s(0x2600000000|(f1<<13)|((((((e1)-$$)>>4))&0x7f)<<6)|(((((((e1)-$$)>>4))>>7)&0x1fff)<<20)|(((((((e1)-$$)>>4))>>20)&0x1)<<36)|q,[],[]) :: 1
-CHK.S g1, !e1 :: (((((e1)-$$))+0x8000000000000000)&0xffffffffffffffff)-0x8000000000000000<-16777216||(((((e1)-$$))+0x8000000000000000)&0xffffffffffffffff)-0x8000000000000000>16777200;7,(((e1)-$$)&15)!=0;14 :: .call s((0x200000000|((((((e1)-$$)>>4))&0x7f)<<6)|(((((((e1)-$$)>>4))>>7)&0x1fff)<<20)|(((((((e1)-$$)>>4))>>20)&0x1)<<36))^(!!#==0?0x2000000000:0),[g1],[13]) :: !!#==0?1:2
-(q) CHK.S g1, !e1 :: (((((e1)-$$))+0x8000000000000000)&0xffffffffffffffff)-0x8000000000000000<-16777216||(((((e1)-$$))+0x8000000000000000)&0xffffffffffffffff)-0x8000000000000000>16777200;7,(((e1)-$$)&15)!=0;14 :: .call s((0x200000000|((((((e1)-$$)>>4))&0x7f)<<6)|(((((((e1)-$$)>>4))>>7)&0x1fff)<<20)|(((((((e1)-$$)>>4))>>20)&0x1)<<36))^(!!#==0?0x2000000000:0)|q,[g1],[13]) :: !!#==0?1:2
+CHK.S g1, !e1 :: (((((e1)-$$))+0x8000000000000000)&0xffffffffffffffff)-0x8000000000000000<-16777216||(((((e1)-$$))+0x8000000000000000)&0xffffffffffffffff)-0x8000000000000000>16777200;7,(((e1)-$$)&15)!=0;14 :: .call s((0x200000000|((((((e1)-$$)>>4))&0x7f)<<6)|(((((((e1)-$$)>>4))>>7)&0x1fff)<<20)|(((((((e1)-$$)>>4))>>20)&0x1)<<36))^($slot==0?0x2000000000:0),[g1],[13]) :: $slot==0?1:2
+(q) CHK.S g1, !e1 :: (((((e1)-$$))+0x8000000000000000)&0xffffffffffffffff)-0x8000000000000000<-16777216||(((((e1)-$$))+0x8000000000000000)&0xffffffffffffffff)-0x8000000000000000>16777200;7,(((e1)-$$)&15)!=0;14 :: .call s((0x200000000|((((((e1)-$$)>>4))&0x7f)<<6)|(((((((e1)-$$)>>4))>>7)&0x1fff)<<20)|(((((((e1)-$$)>>4))>>20)&0x1)<<36))^($slot==0?0x2000000000:0)|q,[g1],[13]) :: $slot==0?1:2
 CHK.S.I g1, !e1 :: (((((e1)-$$))+0x8000000000000000)&0xffffffffffffffff)-0x8000000000000000<-16777216||(((((e1)-$$))+0x8000000000000000)&0xffffffffffffffff)-0x8000000000000000>16777200;7,(((e1)-$$)&15)!=0;14 :: .call s(0x200000000|((((((e1)-$$)>>4))&0x7f)<<6)|(((((((e1)-$$)>>4))>>7)&0x1fff)<<20)|(((((((e1)-$$)>>4))>>20)&0x1)<<36),[g1],[13]) :: 2
 (q) CHK.S.I g1, !e1 :: (((((e1)-$$))+0x8000000000000000)&0xffffffffffffffff)-0x8000000000000000<-16777216||(((((e1)-$$))+0x8000000000000000)&0xffffffffffffffff)-0x8000000000000000>16777200;7,(((e1)-$$)&15)!=0;14 :: .call s(0x200000000|((((((e1)-$$)>>4))&0x7f)<<6)|(((((((e1)-$$)>>4))>>7)&0x1fff)<<20)|(((((((e1)-$$)>>4))>>20)&0x1)<<36)|q,[g1],[13]) :: 2
 CHK.S.M g1, !e1 :: (((((e1)-$$))+0x8000000000000000)&0xffffffffffffffff)-0x8000000000000000<-16777216||(((((e1)-$$))+0x8000000000000000)&0xffffffffffffffff)-0x8000000000000000>16777200;7,(((e1)-$$)&15)!=0;14 :: .call s(0x2200000000|((((((e1)-$$)>>4))&0x7f)<<6)|(((((((e1)-$$)>>4))>>7)&0x1fff)<<20)|(((((((e1)-$$)>>4))>>20)&0x1)<<36),[g1],[13]) :: 1
 (q) CHK.S.M g1, !e1 :: (((((e1)-$$))+0x8000000000000000)&0xffffffffffffffff)-0x8000000000000000<-16777216||(((((e1)-$$))+0x8000000000000000)&0xffffffffffffffff)-0x8000000000000000>16777200;7,(((e1)-$$)&15)!=0;14 :: .call s(0x2200000000|((((((e1)-$$)>>4))&0x7f)<<6)|(((((((e1)-$$)>>4))>>7)&0x1fff)<<20)|(((((((e1)-$$)>>4))>>20)&0x1)<<36)|q,[g1],[13]) :: 1
-.clrreloc::e1
-.reloc::e1::pcrel22
+.clear reloc e1
+.reloc e1 = pcrel22
 ADD g1 = @PCREL(!e1), k1 ::  :: .call s(0x12000000000|(((((e1)-$$))&0x7f)<<13)|((((((e1)-$$))>>7)&0x1ff)<<27)|((((((e1)-$$))>>16)&0x1f)<<22)|((((((e1)-$$))>>21)&0x1)<<36),[g1,k1],[6,20]) :: 5
 (q) ADD g1 = @PCREL(!e1), k1 ::  :: .call s(0x12000000000|(((((e1)-$$))&0x7f)<<13)|((((((e1)-$$))>>7)&0x1ff)<<27)|((((((e1)-$$))>>16)&0x1f)<<22)|((((((e1)-$$))>>21)&0x1)<<36)|q,[g1,k1],[6,20]) :: 5
 ADDL g1 = @PCREL(!e1), k1 ::  :: .call s(0x12000000000|(((((e1)-$$))&0x7f)<<13)|((((((e1)-$$))>>7)&0x1ff)<<27)|((((((e1)-$$))>>16)&0x1f)<<22)|((((((e1)-$$))>>21)&0x1)<<36),[g1,k1],[6,20]) :: 5
 (q) ADDL g1 = @PCREL(!e1), k1 ::  :: .call s(0x12000000000|(((((e1)-$$))&0x7f)<<13)|((((((e1)-$$))>>7)&0x1ff)<<27)|((((((e1)-$$))>>16)&0x1f)<<22)|((((((e1)-$$))>>21)&0x1)<<36)|q,[g1,k1],[6,20]) :: 5
 MOV g1 = @PCREL(!e1) ::  :: .call s(0x12000000000|(((((e1)-$$))&0x7f)<<13)|((((((e1)-$$))>>7)&0x1ff)<<27)|((((((e1)-$$))>>16)&0x1f)<<22)|((((((e1)-$$))>>21)&0x1)<<36),[g1],[6]) :: 5
 (q) MOV g1 = @PCREL(!e1) ::  :: .call s(0x12000000000|(((((e1)-$$))&0x7f)<<13)|((((((e1)-$$))>>7)&0x1ff)<<27)|((((((e1)-$$))>>16)&0x1f)<<22)|((((((e1)-$$))>>21)&0x1)<<36)|q,[g1],[6]) :: 5
-.clrreloc::e1
-.reloc::e1::pcrel60b
+.clear reloc e1
+.reloc e1 = pcrel60b
 BRL !e1 :: (((e1)-$$)&15)!=0;14 :: .call x((((((((e1)-$$))>>4)>>20)&0x7fffffffff)<<2),0x18000000000,[],[],(((((((e1)-$$))>>4)>>59)&1)<<36)|((((((e1)-$$))>>4)&0xfffff)<<13),.islinked(e1)) :: 6
 (q) BRL !e1 :: (((e1)-$$)&15)!=0;14 :: .call x((((((((e1)-$$))>>4)>>20)&0x7fffffffff)<<2),0x18000000000|q,[],[],(((((((e1)-$$))>>4)>>59)&1)<<36)|((((((e1)-$$))>>4)&0xfffff)<<13),.islinked(e1)) :: 6
 BRL.CALL.DPNT b1 = !e1 :: (((e1)-$$)&15)!=0;14 :: .call x((((((((e1)-$$))>>4)>>20)&0x7fffffffff)<<2),0x1a600000000|(b1<<6),[],[],(((((((e1)-$$))>>4)>>59)&1)<<36)|((((((e1)-$$))>>4)&0xfffff)<<13),.islinked(e1)) :: 6
@@ -8717,40 +8717,40 @@ BRL.SPTK.MANY !e1 :: (((e1)-$$)&15)!=0;14 :: .call x((((((((e1)-$$))>>4)>>20)&0x
 (q) BRL.SPTK.MANY !e1 :: (((e1)-$$)&15)!=0;14 :: .call x((((((((e1)-$$))>>4)>>20)&0x7fffffffff)<<2),0x18000001000|q,[],[],(((((((e1)-$$))>>4)>>59)&1)<<36)|((((((e1)-$$))>>4)&0xfffff)<<13),.islinked(e1)) :: 6
 BRL.SPTK.MANY.CLR !e1 :: (((e1)-$$)&15)!=0;14 :: .call x((((((((e1)-$$))>>4)>>20)&0x7fffffffff)<<2),0x18800001000,[],[],(((((((e1)-$$))>>4)>>59)&1)<<36)|((((((e1)-$$))>>4)&0xfffff)<<13),.islinked(e1)) :: 6
 (q) BRL.SPTK.MANY.CLR !e1 :: (((e1)-$$)&15)!=0;14 :: .call x((((((((e1)-$$))>>4)>>20)&0x7fffffffff)<<2),0x18800001000|q,[],[],(((((((e1)-$$))>>4)>>59)&1)<<36)|((((((e1)-$$))>>4)&0xfffff)<<13),.islinked(e1)) :: 6
-.clrreloc::e1
-.reloc::e1::pcrel64i
+.clear reloc e1
+.reloc e1 = pcrel64i
 MOVL g1 = @PCREL(!e1) ::  :: .call x((((((e1)-$$))>>22)&0x1ffffffffff),0xc000000000,[g1],[6],((((((e1)-$$))&0x7f)<<13)|((((((e1)-$$))>>7)&0x1ff)<<27)|((((((e1)-$$))>>16)&0x1f)<<22)|((((((e1)-$$))>>21)&1)<<21)|((((((e1)-$$))>>63)&1)<<36)),.islinked(e1)) :: 6
 (q) MOVL g1 = @PCREL(!e1) ::  :: .call x((((((e1)-$$))>>22)&0x1ffffffffff),0xc000000000|q,[g1],[6],((((((e1)-$$))&0x7f)<<13)|((((((e1)-$$))>>7)&0x1ff)<<27)|((((((e1)-$$))>>16)&0x1f)<<22)|((((((e1)-$$))>>21)&1)<<21)|((((((e1)-$$))>>63)&1)<<36)),.islinked(e1)) :: 6
-.clrreloc::e1
-.reloc::e1::pltoff22
+.clear reloc e1
+.reloc e1 = pltoff22
 ADD g1 = @PLTOFF(!e1), k1 ::  :: .call s(0x12000000000|(((((e1)*0))&0x7f)<<13)|((((((e1)*0))>>7)&0x1ff)<<27)|((((((e1)*0))>>16)&0x1f)<<22)|((((((e1)*0))>>21)&0x1)<<36),[g1,k1],[6,20]) :: 5
 (q) ADD g1 = @PLTOFF(!e1), k1 ::  :: .call s(0x12000000000|(((((e1)*0))&0x7f)<<13)|((((((e1)*0))>>7)&0x1ff)<<27)|((((((e1)*0))>>16)&0x1f)<<22)|((((((e1)*0))>>21)&0x1)<<36)|q,[g1,k1],[6,20]) :: 5
 ADDL g1 = @PLTOFF(!e1), k1 ::  :: .call s(0x12000000000|(((((e1)*0))&0x7f)<<13)|((((((e1)*0))>>7)&0x1ff)<<27)|((((((e1)*0))>>16)&0x1f)<<22)|((((((e1)*0))>>21)&0x1)<<36),[g1,k1],[6,20]) :: 5
 (q) ADDL g1 = @PLTOFF(!e1), k1 ::  :: .call s(0x12000000000|(((((e1)*0))&0x7f)<<13)|((((((e1)*0))>>7)&0x1ff)<<27)|((((((e1)*0))>>16)&0x1f)<<22)|((((((e1)*0))>>21)&0x1)<<36)|q,[g1,k1],[6,20]) :: 5
 MOV g1 = @PLTOFF(!e1) ::  :: .call s(0x12000000000|(((((e1)*0))&0x7f)<<13)|((((((e1)*0))>>7)&0x1ff)<<27)|((((((e1)*0))>>16)&0x1f)<<22)|((((((e1)*0))>>21)&0x1)<<36),[g1],[6]) :: 5
 (q) MOV g1 = @PLTOFF(!e1) ::  :: .call s(0x12000000000|(((((e1)*0))&0x7f)<<13)|((((((e1)*0))>>7)&0x1ff)<<27)|((((((e1)*0))>>16)&0x1f)<<22)|((((((e1)*0))>>21)&0x1)<<36)|q,[g1],[6]) :: 5
-.clrreloc::e1
-.reloc::e1::pltoff64i
+.clear reloc e1
+.reloc e1 = pltoff64i
 MOVL g1 = @PLTOFF(!e1) ::  :: .call x((((((e1)*0))>>22)&0x1ffffffffff),0xc000000000,[g1],[6],((((((e1)*0))&0x7f)<<13)|((((((e1)*0))>>7)&0x1ff)<<27)|((((((e1)*0))>>16)&0x1f)<<22)|((((((e1)*0))>>21)&1)<<21)|((((((e1)*0))>>63)&1)<<36)),.islinked(e1)) :: 6
 (q) MOVL g1 = @PLTOFF(!e1) ::  :: .call x((((((e1)*0))>>22)&0x1ffffffffff),0xc000000000|q,[g1],[6],((((((e1)*0))&0x7f)<<13)|((((((e1)*0))>>7)&0x1ff)<<27)|((((((e1)*0))>>16)&0x1f)<<22)|((((((e1)*0))>>21)&1)<<21)|((((((e1)*0))>>63)&1)<<36)),.islinked(e1)) :: 6
-.clrreloc::e1
-.reloc::e1::tprel14
+.clear reloc e1
+.reloc e1 = tprel14
 ADD g1 = @TPREL(!e1), j1 ::  :: .call s(0x10800000000|(((((e1)*0))&0x7f)<<13)|((((((e1)*0))>>7)&0x3f)<<27)|((((((e1)*0))>>13)&0x1)<<36),[g1,j1],[6,20]) :: 5
 (q) ADD g1 = @TPREL(!e1), j1 ::  :: .call s(0x10800000000|(((((e1)*0))&0x7f)<<13)|((((((e1)*0))>>7)&0x3f)<<27)|((((((e1)*0))>>13)&0x1)<<36)|q,[g1,j1],[6,20]) :: 5
 ADDP4 g1 = @TPREL(!e1), g2 ::  :: .call s(0x10c00000000|(((((e1)*0))&0x7f)<<13)|((((((e1)*0))>>7)&0x3f)<<27)|((((((e1)*0))>>13)&0x1)<<36),[g1,g2],[6,20]) :: 5
 (q) ADDP4 g1 = @TPREL(!e1), g2 ::  :: .call s(0x10c00000000|(((((e1)*0))&0x7f)<<13)|((((((e1)*0))>>7)&0x3f)<<27)|((((((e1)*0))>>13)&0x1)<<36)|q,[g1,g2],[6,20]) :: 5
 ADDS g1 = @TPREL(!e1), g2 ::  :: .call s(0x10800000000|(((((e1)*0))&0x7f)<<13)|((((((e1)*0))>>7)&0x3f)<<27)|((((((e1)*0))>>13)&0x1)<<36),[g1,g2],[6,20]) :: 5
 (q) ADDS g1 = @TPREL(!e1), g2 ::  :: .call s(0x10800000000|(((((e1)*0))&0x7f)<<13)|((((((e1)*0))>>7)&0x3f)<<27)|((((((e1)*0))>>13)&0x1)<<36)|q,[g1,g2],[6,20]) :: 5
-.clrreloc::e1
-.reloc::e1::tprel22
+.clear reloc e1
+.reloc e1 = tprel22
 ADD g1 = @TPREL(!e1), k1 ::  :: .call s(0x12000000000|(((((e1)*0))&0x7f)<<13)|((((((e1)*0))>>7)&0x1ff)<<27)|((((((e1)*0))>>16)&0x1f)<<22)|((((((e1)*0))>>21)&0x1)<<36),[g1,k1],[6,20]) :: 5
 (q) ADD g1 = @TPREL(!e1), k1 ::  :: .call s(0x12000000000|(((((e1)*0))&0x7f)<<13)|((((((e1)*0))>>7)&0x1ff)<<27)|((((((e1)*0))>>16)&0x1f)<<22)|((((((e1)*0))>>21)&0x1)<<36)|q,[g1,k1],[6,20]) :: 5
 ADDL g1 = @TPREL(!e1), k1 ::  :: .call s(0x12000000000|(((((e1)*0))&0x7f)<<13)|((((((e1)*0))>>7)&0x1ff)<<27)|((((((e1)*0))>>16)&0x1f)<<22)|((((((e1)*0))>>21)&0x1)<<36),[g1,k1],[6,20]) :: 5
 (q) ADDL g1 = @TPREL(!e1), k1 ::  :: .call s(0x12000000000|(((((e1)*0))&0x7f)<<13)|((((((e1)*0))>>7)&0x1ff)<<27)|((((((e1)*0))>>16)&0x1f)<<22)|((((((e1)*0))>>21)&0x1)<<36)|q,[g1,k1],[6,20]) :: 5
 MOV g1 = @TPREL(!e1) ::  :: .call s(0x12000000000|(((((e1)*0))&0x7f)<<13)|((((((e1)*0))>>7)&0x1ff)<<27)|((((((e1)*0))>>16)&0x1f)<<22)|((((((e1)*0))>>21)&0x1)<<36),[g1],[6]) :: 5
 (q) MOV g1 = @TPREL(!e1) ::  :: .call s(0x12000000000|(((((e1)*0))&0x7f)<<13)|((((((e1)*0))>>7)&0x1ff)<<27)|((((((e1)*0))>>16)&0x1f)<<22)|((((((e1)*0))>>21)&0x1)<<36)|q,[g1],[6]) :: 5
-.clrreloc::e1
-.reloc::e1::tprel64i
+.clear reloc e1
+.reloc e1 = tprel64i
 MOVL g1 = @TPREL(!e1) ::  :: .call x((((((e1)*0))>>22)&0x1ffffffffff),0xc000000000,[g1],[6],((((((e1)*0))&0x7f)<<13)|((((((e1)*0))>>7)&0x1ff)<<27)|((((((e1)*0))>>16)&0x1f)<<22)|((((((e1)*0))>>21)&1)<<21)|((((((e1)*0))>>63)&1)<<36)),.islinked(e1)) :: 6
 (q) MOVL g1 = @TPREL(!e1) ::  :: .call x((((((e1)*0))>>22)&0x1ffffffffff),0xc000000000|q,[g1],[6],((((((e1)*0))&0x7f)<<13)|((((((e1)*0))>>7)&0x1ff)<<27)|((((((e1)*0))>>16)&0x1f)<<22)|((((((e1)*0))>>21)&1)<<21)|((((((e1)*0))>>63)&1)<<36)),.islinked(e1)) :: 6
-.clrreloc::e1
+.clear reloc e1

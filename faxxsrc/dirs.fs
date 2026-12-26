@@ -34,7 +34,7 @@ create vliw-idx-a VLIW-SET-MAX cells allot      \ 各組の添字リスト (arr 
 create vliw-pat-a VLIW-SET-MAX cells allot
 create vliw-pat-u VLIW-SET-MAX cells allot
 create vliw-stops-a VLIW-SET-MAX cells allot    \ 各組の束の途中の停止 (ビット k がスロット k の後ろ)
-create vliw-num-a VLIW-SET-MAX cells allot      \ 各組の束の形式の番号 (.vliw::format=。0 なら既定)
+create vliw-num-a VLIW-SET-MAX cells allot      \ 各組の束の形式の番号 (.vliw format=。0 なら既定)
 variable vliw-lowfirst                 \ スロット 0 を下位に置くか (命令のビット数を負に書いたとき)
 \ いま -o のリロケーションを付けている束の、位置の決め方 (axx.py の _VBundle、caxx.c の VBundle)。vbr-on が 0 なら
 \ 束の外か、決め方がふつうの行と同じ束 (var・pack の既定)。vbr-n 個のスロットの、命令のワード (参照のワード位置の
@@ -70,7 +70,7 @@ VLIW-MAXBITS 8 / constant MBQ
 : bq-or! ( a b -- ) { a b } MBQ 0 ?do a i + c@ b i + c@ or a i + c! loop ;          \ a |= b
 \ 立っているいちばん上のビットの位置 + 1 (0 なら 0。Python の int.bit_length())
 : bq-bitlen ( a -- n ) { a } 0 VLIW-MAXBITS 0 ?do a i bq-bit if drop i 1+ then loop ;
-\ .vliw::format= (束の形式。.epic の番号が選ぶ) の 1 項目: [番号][束のビット数 (0 なら既定)]
+\ .vliw format= (束の形式。.epic の番号が選ぶ) の 1 項目: [番号][束のビット数 (0 なら既定)]
 \ [スロットのマスクの数][テンプレートのマスク (bq の番地)][スロットのマスクの並び (bq の並びの番地)]
 5 cells constant LAYSZ
 0 constant VG-HASL                 \ slots= があるか
@@ -93,7 +93,7 @@ VG-RWORD 1 cells + constant VG-RPCOFF  \ PC の基点が offset か
 VG-RPCOFF 1 cells + constant VG-RPOS   \ 位置の式の綴り (a u。intern の表)
 VG-RPOS 2 cells + constant VG-RFN      \ 型を選ぶ関数の名前 (a u。intern の表)
 VG-RFN 2 cells + constant VG-LBITS     \ slots= の束のビット数 (0 なら .vliw のビット数)
-VG-LBITS 1 cells + constant VG-LAYS    \ .vliw::format= の表 (LAYSZ ずつ番号の順。vbytes-intern の表)
+VG-LBITS 1 cells + constant VG-LAYS    \ .vliw format= の表 (LAYSZ ずつ番号の順。vbytes-intern の表)
 VG-LAYS 1 cells + constant VG-NLAYS    \ その数
 VG-LT VG-HASS - constant SUBDA                 \ 1 つの段の宣言の前半 (VG-HASS 〜 VG-FN の終わり)
 VG-SUBN VG-ST - constant SUBDB                 \ 後半 (VG-ST 〜 VG-SS の終わり)
@@ -132,7 +132,7 @@ create subd-none SUBDSZ allot  subd-none SUBDSZ erase     \ 宣言の無い段
 : sub-save ( dst -- ) { d } VG-HASS vg d SUBDA move  VG-ST vg d SUBDA + SUBDB move ;
 : sub-load ( src -- ) { s } s VG-HASS vg SUBDA move  s SUBDA + VG-ST vg SUBDB move ;
 : sub-has? ( lv -- f ) dup 1 = if drop VG-HASS vg @ exit then dup 2 < over 255 > or if drop false exit then subd@ @ ;
-\ 番号 num の束の形式 (.vliw::format= の項目の番地。無ければ 0)
+\ 番号 num の束の形式 (.vliw format= の項目の番地。無ければ 0)
 : vg-format ( num -- a|0 ) { num }
   VG-NLAYS vg @ 0 ?do VG-LAYS vg @ i LAYSZ * + dup @ num = if unloop exit then drop loop 0 ;
 variable vsub-on                    \ 入れ子のバンドルの中の命令を組んでいるか
@@ -201,7 +201,7 @@ variable vsub-on                    \ 入れ子のバンドルの中の命令を
     i chkmap om-live? if i chkmap om-val dup @ arr-free 0 swap ! then loop chkmap om-clear ;
 : chk-del2 ( a u -- ) 2dup chk-del chkmap om-del ;
 
-\ ---- .setsym ----
+\ ---- .set ----
 variable sym-target                    \ 数値シンボルの書き込み先 (numsyms か patsyms)
 : sym-store-num ( ka ku q -- ) { ka ku q } ka ku sym-target @ om-put q swap q! ;
 
@@ -209,7 +209,7 @@ variable sym-target                    \ 数値シンボルの書き込み先 (n
   r 1 rf trim { f1a f1u }  r 2 rf { f2a f2u }
   f1u if f1a f1u supper f2a f2u else
     f2u if f2a f2u trim supper 0 0 else
-      s"  error - .setsym directive requires at least a symbol name" diag-e exit
+      s"  error - .set directive requires at least a symbol name" diag-e exit
     then
   then
   { ka ku va vu }

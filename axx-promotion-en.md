@@ -76,7 +76,7 @@ Among all matching patterns, axx picks the most specific one by a specificity sc
 
 ### 4. Three layers: declarative safety plus computing power
 
-- **Macro layer** (`!def` / `!if` / `!while`): generates patterns or source before loading. The full x86_64 set (through AVX-512/EVEX) is 28,659 pattern lines written flat; the macro-based `x86_64m.axx` is a 9,031-line file that expands to the same pattern set at load time.
+- **Macro layer** (`!def` / `!if` / `!while`): generates patterns or source before loading. The full x86_64 set (through AVX-512/EVEX) is 23,389 pattern lines written flat; the macro-based `x86_64m.axx` is a 9,031-line file that expands to the same pattern set at load time.
 - **Pattern layer**: the declarative core. It is deliberately not Turing-complete, so matching always terminates.
 - **Mini language** (`.func` / `.call`): computes, by name, the encodings no expression can write. It has assignment, `.if`/`.elif`, `.while`, `.for`, recursion, arrays, strings and globals (`.let` / `.global`), and it reads labels and the location counter.
 
@@ -103,7 +103,7 @@ AArch64's logical immediates need a search that splits a bitmask into `N:immr:im
 
 How several instructions are packed into one word is declared in the pattern file as well, with no per-machine branches in the assembler (`vliw_epic_generalization_en.md`).
 
-- `.vliw`: the shape of the bundle, listed by name as in `.vliw::bits=128 insn=41 template=5`: the bundle size, the instruction width, the template width and position, the NOP that fills empty slots, and the mode (`fixed`, `var`, `pack`)
+- `.vliw`: the shape of the bundle, listed by name as in `.vliw bits=128 insn=41 template=5`: the bundle size, the instruction width, the template width and position, the NOP that fills empty slots, and the mode (`fixed`, `var`, `pack`)
 - `.epic`: the table from the kinds of the instructions to the template, with **index sets** such as `{1,5,7}`, names for them (`M=1,5,7`) and **slot reordering** with `order=sort` or `order=1,0`
 - `slots=` of `.vliw`: masks for machines whose template or slots are **scattered fields**
 - `!!&` and `nest=` of `.vliw`: **nested bundles** inside a slot
@@ -115,12 +115,12 @@ The real Itanium's full instruction set chooses its templates with 30 `.epic` li
 Put string templates in the output field and declare `.textmode`, and a pattern file becomes a source-to-source translator.
 
 - `8080toz80.axx`: Intel 8080 source into Z80 notation
-- `intel2att.axx`: x86-64 Intel syntax into AT&T syntax (60 lines expand to 3,437 patterns)
+- `intel2att.axx`: x86-64 Intel syntax into AT&T syntax (45 lines expand to 3,422 patterns)
 - `a64tox64_axx.axx`: AArch64 assembly into x86_64, all the way to an executable with axx alone
 
 ### 8. Any word size, and floating point
 
-Word sizes from 1 to 64 bits are set with `.bits::12` and the like, covering bit-slice and 4-bit machines. Floating-point immediates from half to quad precision use `!F` / `!D` / `!Q`.
+Word sizes from 1 to 64 bits are set with `.bits 12` and the like, covering bit-slice and 4-bit machines. Floating-point immediates from half to quad precision use `!F` / `!D` / `!Q`.
 
 ### 9. A theoretical foundation
 

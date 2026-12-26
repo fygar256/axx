@@ -327,7 +327,7 @@ create vs-vstops VLIW-SET-MAX cells allot  create vs-vnum VLIW-SET-MAX cells all
   vs-vstops vliw-stops-a vn move  vs-vnum vliw-num-a vn move  vs-vlow @ vliw-lowfirst !
   vs-vgeo vgeo VGSZ move ;
 \ 定数でない VLIW の宣言 (axx.py の Assembler._vliw_pre() の pat_vliwdyn): シンボルを変える宣言
-\ (.setsym・.clearsym・.free) と VLIW の宣言をファイルの順に処理し、VLIW の状態だけを残す
+\ (.set・.clear set・.free) と VLIW の宣言をファイルの順に処理し、VLIW の状態だけを残す
 : vliw-pre-dyn-impl ( -- )
   snap-take
   nrows @ 0 ?do

@@ -29,7 +29,7 @@ decimal
   na nu supper { ka ku }
   ka ku asym-get 0= if
     mb-reset s"  error - '" mb+ ka ku mb+ s" ' is not an array symbol; '" mb+ ka ku mb+
-    s" [...]' needs '.setsym::" mb+ ka ku mb+ s" ::[...]'." mb+ mb-get diag-e s" " exit
+    s" [...]' needs '.set " mb+ ka ku mb+ s"  = [...]'." mb+ mb-get diag-e s" " exit
   then
   ka ku ia iu arr-index-of 0= if drop s" " exit then
   ka ku asym-get swap arr-item item-text ;
@@ -37,7 +37,7 @@ decimal
   na nu supper { ka ku }
   ka ku asym-get 0= if
     mb-reset s"  error - '" mb+ ka ku mb+ s" ' is not an array symbol; '.index " mb+ ka ku mb+
-    s" [...]' needs '.setsym::" mb+ ka ku mb+ s" ::[...]'." mb+ mb-get diag-e s" " exit
+    s" [...]' needs '.set " mb+ ka ku mb+ s"  = [...]'." mb+ mb-get diag-e s" " exit
   then
   ka ku ia iu arr-index-of 0= if drop s" " exit then
   qn 10 radix-str ;

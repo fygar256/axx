@@ -1,0 +1,49 @@
+// gram.axx -- パターンファイルの文法の書き方の許す幅（GRAMMAR.md）。gram.s を -b で組む。
+   // 行頭の空白の後ろの // もコメント。中の !! や .setsym::A::1 や `/*` は読まれない。
+/* 行をまたぐコメント
+// これはまだコメントの中
+.set NO = 1
+*/ .bits 8 little /* 後ろのコメント */
+.set A = 0            /* 値の前後の空白は自由 */
+.set B=1
+.SET C = 1+1
+.set url = "http://a::b/*c*/ = $count"
+.clear set A
+.set A = 4
+.set both = [A,B]
+.check r = A,B, C
+.as s = r
+.enum e = A,B,C => (A|B|C)+0x10
+.map m = P,Q,R => m*2
+.symbolc "_%$-~.&"
+.padding 0
+.textmode
+.textmode OFF
+.passthru off
+.eol on
+.eol off
+.error 7 = "bad = value :: => here"
+.sub mem
+[!x]    :: x
+[!x]+   :: x|0x40     /* 項目の後ろのコメント */
+s       :: s|0x80
+.endsub
+.free q,w
+.let K = 2
+.func twice(v)
+.return v*2
+.endfunc
+.reloc x = 1 mask=0xff
+.clear reloc x
+.SET NOREORDER :: 0x01,0x02
+.SET REORDER   ::  :: 0x03
+.BYTE2 !x      :: x,x>>8
+.CLEAR !x      :: x>9;7 :: 0x04,x
+MOV r,!S[mem]v :: 0x10|r,v
+ENU !Ee        :: e
+MAP m          :: m
+FAC !Pf        :: f,.call twice(f)
+SET !Y[both]y  :: 0x20|y
+BANG \!!x      :: 0x30,x
+TXT            :: 0x40,$$,#K
+.UNORDERED2    :: 0x41

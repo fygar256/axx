@@ -743,7 +743,7 @@ typedef struct { char *name; SubEntry *e; int n; int cap; int freed; } SubDef;
 typedef struct { SubDef *data; int len; int cap; } SubVec;
 
 static void subv_init(SubVec*v){ v->data=NULL; v->len=0; v->cap=0; }
-/* `.sub::名前 … .return` で登録されたサブ表。参照は `!S{{名前}}` で、
+/* `.sub 名前 … .endsub` で登録されたサブ表。参照は `!S{{名前}}` で、
    使用箇所より後に定義してよいので、ファイル全体を読んでから解決する。 */
 static void subv_free(SubVec*v){
     for(int i=0;i<v->len;i++){
@@ -803,7 +803,7 @@ static void subdef_push(SubDef *d, const char *pat, const char *val){
     d->n++;
 }
 
-/* `.sub::名前` / `!S{{名前}}` に書ける名前か。 */
+/* `.sub 名前` / `!S{{名前}}` に書ける名前か。 */
 static int is_sub_name(const char *s){
     if(!s || !s[0]) return 0;
     for(const char *p=s; *p; p++)
@@ -1273,61 +1273,62 @@ enum {
 };
 
 /* パターン行がどのディレクティブか（種別の番号）。 */
-/* 入れ子の宣言の内部の行の名前（`.vliw::nest=1` 〜 `.vliw::nest=255`）なら段の番号、ほかは 0。名前は
+/* 入れ子の宣言の内部の行の名前（`.vliw nest=1` 〜 `.vliw nest=255`）なら段の番号、ほかは 0。名前は
    vliw_expand_row() が作る（axx.py の _VLIW_NEST_NAMES）。 */
 static int vliw_nest_level(const char *n){
-    return strncmp(n, ".vliw::nest=", 12) == 0 ? atoi(n + 12) : 0;
+    return strncmp(n, ".vliw nest=", 11) == 0 ? atoi(n + 11) : 0;
 }
 
-static int pat_dir_kind(const PatEntry *e){
+static int pat_dir_kind_of(const char *n){
     static const struct { const char *name; int kind; } tbl[] = {
-        { ".setsym", PD_SETSYM }, { ".clearsym", PD_CLEARSYM },
+        { ".set", PD_SETSYM }, { ".clear set", PD_CLEARSYM },
         { ".padding", PD_PADDING }, { ".bits", PD_BITS },
         { ".symbolc", PD_SYMBOLC }, { ".vliw", PD_VLIW },
-        { ".vliw::slots", PD_VLIW_SLOTS }, { ".vliw::reloc", PD_VLIW_RELOC },
-        { ".check", PD_CHECK }, { ".clrcheck", PD_CLRCHECK },
-        { ".reloc", PD_RELOC }, { ".clrreloc", PD_CLRRELOC },
+        { ".vliw slots", PD_VLIW_SLOTS }, { ".vliw reloc", PD_VLIW_RELOC },
+        { ".check", PD_CHECK }, { ".clear check", PD_CLRCHECK },
+        { ".reloc", PD_RELOC }, { ".clear reloc", PD_CLRRELOC },
         { ".map", PD_MAP }, { ".free", PD_FREE },
         { ".passthru", PD_PASSTHRU }, { ".eol", PD_EOL },
         { ".textmode", PD_TEXTMODE }, { ".enum", PD_ENUM },
-        { ".clrenum", PD_CLRENUM }, { ".error", PD_ERRMSG },
+        { ".clear enum", PD_CLRENUM }, { ".error", PD_ERRMSG },
         { ".elf", PD_ELF }, { ".elftype", PD_ELFTYPE },
-        { ".elf::machine", PD_ELF_MACHINE }, { ".elf::class", PD_ELF_CLASS },
-        { ".elf::rela", PD_ELF_RELA }, { ".elf::data", PD_ELF_DATA },
-        { ".elf::extern", PD_ELF_EXTERN }, { ".elf::dwarf", PD_ELF_DWARF },
-        { ".elf::header", PD_ELF_HEADER }, { ".elfsection", PD_ELFSECTION },
-        { ".elftype::mask", PD_ELFTYPE_MASK },
-        { ".elf::pcguess", PD_ELF_PCGUESS }, { ".elf::builtin", PD_ELF_BUILTIN },
-        { ".elf::relax", PD_ELF_RELAX }, { ".elftype::anchor", PD_ELFTYPE_ANCHOR },
-        { ".elftype::resolve", PD_ELFTYPE_RESOLVE }, { ".elftype::unaligned", PD_ELFTYPE_UNALIGNED },
-        { ".elftype::extra", PD_ELFTYPE_EXTRA }, { ".elf::diff", PD_ELF_DIFF }, { ".elftype::diff", PD_ELF_DIFF },
-        { ".elftype::encode", PD_ELFTYPE_ENCODE }, { ".elf::rinfo", PD_ELF_RINFO },
-        { ".elf::unit", PD_ELF_UNIT }, { ".elfsection::link", PD_ELFSECTION_LINK },
+        { ".elf machine", PD_ELF_MACHINE }, { ".elf class", PD_ELF_CLASS },
+        { ".elf rela", PD_ELF_RELA }, { ".elf data", PD_ELF_DATA },
+        { ".elf extern", PD_ELF_EXTERN }, { ".elf dwarf", PD_ELF_DWARF },
+        { ".elf header", PD_ELF_HEADER }, { ".elfsection", PD_ELFSECTION },
+        { ".elftype mask", PD_ELFTYPE_MASK },
+        { ".elf pcguess", PD_ELF_PCGUESS }, { ".elf builtin", PD_ELF_BUILTIN },
+        { ".elf relax", PD_ELF_RELAX }, { ".elftype anchor", PD_ELFTYPE_ANCHOR },
+        { ".elftype resolve", PD_ELFTYPE_RESOLVE }, { ".elftype unaligned", PD_ELFTYPE_UNALIGNED },
+        { ".elftype extra", PD_ELFTYPE_EXTRA }, { ".elf diff", PD_ELF_DIFF }, { ".elftype diff", PD_ELF_DIFF },
+        { ".elftype encode", PD_ELFTYPE_ENCODE }, { ".elf rinfo", PD_ELF_RINFO },
+        { ".elf unit", PD_ELF_UNIT }, { ".elfsection link", PD_ELFSECTION_LINK },
         { ".elfgroup", PD_ELFGROUP },
-        { ".elfcfi", PD_ELFCFI }, { ".elfcfi::init", PD_ELFCFI_INIT },
-        { ".elfcfi::reg", PD_ELFCFI_REG },
+        { ".elfcfi", PD_ELFCFI }, { ".elfcfi init", PD_ELFCFI_INIT },
+        { ".elfcfi reg", PD_ELFCFI_REG },
         { ".echo", PD_ECHO }, { ".unordered", PD_UNORDERED }, { ".as", PD_AS },
         { ".epic", PD_EPIC },
         { NULL, 0 } };
-    if(!e || !e->f[0] || !e->f[0][0]) return PD_NONE;
-    const char *n = e->f[0];
     for(int k=0; tbl[k].name; k++) if(strcmp(n, tbl[k].name) == 0) return tbl[k].kind;
     if(vliw_nest_level(n)) return PD_VLIW_NEST;
     return PD_NONE;
+}
+static int pat_dir_kind(const PatEntry *e){
+    return e && e->f[0] && e->f[0][0] ? pat_dir_kind_of(e->f[0]) : PD_NONE;
 }
 
 /* パターン行がディレクティブか。 */
 static int pat_is_directive(const PatEntry *e){
     static const char *tbl[] = {
-        ".setsym", ".clearsym", ".padding", ".bits", ".symbolc", ".vliw",
-        ".check", ".clrcheck", ".reloc", ".clrreloc", ".map", ".free",
-        ".passthru", ".eol", ".textmode", ".enum", ".clrenum", ".error",
-        ".elf", ".elftype", ".elf::machine", ".elf::class", ".elf::rela", ".elf::data",
-        ".elf::extern", ".elf::dwarf", ".elf::header", ".elfsection", ".echo", ".elftype::mask",
-        ".elf::pcguess", ".elf::builtin", ".elftype::extra", ".elf::diff", ".elftype::diff", ".elftype::encode",
-        ".elf::relax", ".elftype::anchor", ".elftype::resolve", ".elf::rinfo", ".elf::unit", ".elfsection::link", ".elfgroup", ".elfcfi", ".elfcfi::init",
-        ".elfcfi::reg", ".elftype::unaligned", ".unordered", ".as", ".vliw::slots",
-        ".vliw::reloc", ".epic", NULL };
+        ".set", ".clear set", ".padding", ".bits", ".symbolc", ".vliw",
+        ".check", ".clear check", ".reloc", ".clear reloc", ".map", ".free",
+        ".passthru", ".eol", ".textmode", ".enum", ".clear enum", ".error",
+        ".elf", ".elftype", ".elf machine", ".elf class", ".elf rela", ".elf data",
+        ".elf extern", ".elf dwarf", ".elf header", ".elfsection", ".echo", ".elftype mask",
+        ".elf pcguess", ".elf builtin", ".elftype extra", ".elf diff", ".elftype diff", ".elftype encode",
+        ".elf relax", ".elftype anchor", ".elftype resolve", ".elf rinfo", ".elf unit", ".elfsection link", ".elfgroup", ".elfcfi", ".elfcfi init",
+        ".elfcfi reg", ".elftype unaligned", ".unordered", ".as", ".vliw slots",
+        ".vliw reloc", ".epic", NULL };
     if(!e || !e->f[0] || !e->f[0][0]) return 0;
     const char *n = e->f[0];
     for(int k=0; tbl[k]; k++) if(strcmp(n, tbl[k]) == 0) return 1;
@@ -1540,7 +1541,7 @@ static void pat_mark_static(PatVec *v){
         PatEntry *e = &v->data[pi];
         e->is_dir       = pat_is_directive(e);
         e->dir_kind     = e->is_dir ? pat_dir_kind(e) : PD_NONE;
-        e->setsym_const = (e->is_dir && strcmp(e->f[0], ".setsym") == 0
+        e->setsym_const = (e->is_dir && strcmp(e->f[0], ".set") == 0
                            && e->f[1] && e->f[1][0]
                            && const_setsym_text(e->f[2]));
         e->setsym_done  = 0;
@@ -1930,7 +1931,7 @@ static int pat_dir_line_invariant(const PatEntry *e){
 }
 
 /* 先頭から何行を事前処理に持ち上げられるかを数える。
-   持ち上げた範囲が読んでいる名前を、あとの行の `.setsym` / `.clearsym` /
+   持ち上げた範囲が読んでいる名前を、あとの行の `.set` / `.clear set` /
    `.free` が書き換えている場合は、順序依存が壊れるので諦める。 */
 static void pat_hoist_scan(PatVec *v){
     g_hoist_rows = 0;
@@ -2008,13 +2009,13 @@ static void pat_hoist_scan(PatVec *v){
    より先に 1 度ずつ処理する。その順は
      1. 設定もの（.unordered .symbolc .bits .padding .vliw .passthru .eol
         .textmode と .epic）
-     2. .setsym — 値が別の .setsym の名前を読むなら、その定義を先に
+     2. .set — 値が別の .set の名前を読むなら、その定義を先に
      3. その他（.check .map .enum .reloc .error ELF の表など）
      4. .as — 写し元が別の .as の写し先なら、その .as を先に
    で、各組の中は書かれた順。同じ名前・同じ変数への中身の違う定義
    （.as の写し先に .check .map .enum .reloc も書くのを含む）と、
-   位置の意味しか持たないディレクティブ（.clearsym .clrcheck .clrenum
-   .clrreloc .free）はエラーにする。axx.py の _pat_unordered_plan() と
+   位置の意味しか持たないディレクティブ（.clear set .clear check .clear enum
+   .clear reloc .free）はエラーにする。axx.py の _pat_unordered_plan() と
    同じ規則である。
    ------------------------------------------------------------------------ */
 /* 欄の前後の空白を除いた写しを作る（呼び出し側が free する）。 */
@@ -2033,7 +2034,7 @@ static void unord_upper(char *s){
     for(; *s; s++) if(*s >= 'a' && *s <= 'z') *s = (char)(*s - 32);
 }
 
-/* `.as::<変数,...>::<変数>` の写し先の欄を、前後の空白を除いた綴りの並びに
+/* `.as <変数,...> = <変数>` の写し先の欄を、前後の空白を除いた綴りの並びに
    分ける（空の項目は除く）。axx.py の _as_names() と同じ。 */
 static void as_dest_names(const PatEntry *e, StrVec *out){
     const char *p = e->f[1];
@@ -2057,7 +2058,7 @@ static void unord_lower(char *s){
     for(; *s; s++) *s = (char)tolower((unsigned char)*s);
 }
 
-/* `.setsym` が定義する名前（大文字、free する）。 */
+/* `.set` が定義する名前（大文字、free する）。 */
 static char *unord_setsym_name(const PatEntry *e){
     char *r = unord_trim_dup(e->f[1][0] ? e->f[1] : e->f[2]);
     unord_upper(r);
@@ -2070,7 +2071,7 @@ static int unord_key(const PatEntry *e, char *key, size_t ksz, char *label, size
     switch(e->dir_kind){
     case PD_SETSYM: {
         char *up = unord_setsym_name(e);
-        snprintf(key, ksz, ".setsym %s", up);
+        snprintf(key, ksz, ".set %s", up);
         snprintf(label, lsz, "symbol '%s'", up);
         free(up);
         return 1;
@@ -2094,7 +2095,7 @@ static int unord_key(const PatEntry *e, char *key, size_t ksz, char *label, size
         return 1;
     }
     case PD_VLIW_SLOTS: {
-        /* `.vliw::format=` は番号ごとに別の定義（数で書いた番号は値で比べる。axx.py の _format_num_text()）。 */
+        /* `.vliw format=` は番号ごとに別の定義（数で書いた番号は値で比べる。axx.py の _format_num_text()）。 */
         char *t3 = unord_trim_dup(e->f[3]);
         {
             /* 10 進 18 桁・16 進 15 桁までの数なら 10 進の値、ほかはそのまま */
@@ -2113,8 +2114,8 @@ static int unord_key(const PatEntry *e, char *key, size_t ksz, char *label, size
             }
         }
         if(t3[0] && strcmp(t3, "0") != 0){
-            snprintf(key, ksz, ".vliw::format=%s", t3);
-            snprintf(label, lsz, "'.vliw::format=%s'", t3);
+            snprintf(key, ksz, ".vliw format=%s", t3);
+            snprintf(label, lsz, "'.vliw format=%s'", t3);
         } else {
             snprintf(key, ksz, "%s", name);
             snprintf(label, lsz, "'%s'", name);
@@ -2150,7 +2151,7 @@ static char *unord_text(const PatEntry *e){
     return r;
 }
 
-/* 行 pi の `.setsym` の値欄が、名前 nm（大文字）を読んでいるか。
+/* 行 pi の `.set` の値欄が、名前 nm（大文字）を読んでいるか。
    文字・数字・`_` の連なりを 1 語とし、`"..."` の中は読まない。 */
 static int unord_reads(const PatEntry *e, const char *nm){
     const char *t = e->f[1][0] ? e->f[2] : "";
@@ -2209,7 +2210,7 @@ static void vliw_trim(const char *s, const char **b, const char **e){
     *b = s; *e = t;
 }
 
-/* `reloc=` の行の (位置, PC の基点, 関数) の綴り。欄が 1 つ（`.vliw::reloc::word`）なら第 2 欄に入っている
+/* `reloc=` の行の (位置, PC の基点, 関数) の綴り。欄が 1 つ（`.vliw reloc::word`）なら第 2 欄に入っている
    （axx.py の _vliw_reloc_fields()）。 */
 static void vliw_reloc_fields(const PatEntry *e, const char **pos, const char **base, const char **fn){
     if(!e->f[1][0]){ *pos = e->f[2]; *base = ""; *fn = ""; }
@@ -2383,7 +2384,7 @@ static void pat_unordered_plan(PatVec *v){
         else
             prl_push(&rest, pi);
     }
-    /* .setsym の依存。deps[a*n+b] が真なら a は b の定義を先に要る。
+    /* .set の依存。deps[a*n+b] が真なら a は b の定義を先に要る。
        同じ名前の定義が複数あるときは最初のものを定義元とする。 */
     int n = syms.n;
     char **names = calloc((size_t)(n ? n : 1), sizeof(char*));
@@ -2423,7 +2424,7 @@ static void pat_unordered_plan(PatVec *v){
                 strcat(lst, "'"); strcat(lst, names[a]); strcat(lst, "'");
                 firstn = 0;
             }
-            axx_diagf(1, 0, " error - .unordered: the .setsym definitions of %s refer to "
+            axx_diagf(1, 0, " error - .unordered: the .set definitions of %s refer to "
                             "each other in a cycle.\n", lst);
             free(lst);
             for(int a = 0; a < n; a++)
@@ -2623,13 +2624,13 @@ static void elf_expand_machine(PatVec *v, const ElfAttrs *at){
         int digit = (strlen(k) == 5 && k[4] >= '1' && k[4] <= '8') ? k[4] - '0' : 0;
         int ncomma = 0;
         if(val) for(const char *q = val; *q; q++) if(*q == ',') ncomma++;
-        if(val && strcmp(k, "machine")==0) elf_put(v, ".elf::machine", val, elf_attr_get(at, "name"), NULL, NULL, NULL);
+        if(val && strcmp(k, "machine")==0) elf_put(v, ".elf machine", val, elf_attr_get(at, "name"), NULL, NULL, NULL);
         else if(val && strcmp(k, "name")==0 && elf_attr_get(at, "machine")) continue;
         else if(val && elf_key_in(k, plain)){
-            snprintf(d, sizeof(d), ".elf::%s", k);
+            snprintf(d, sizeof(d), ".elf %s", k);
             elf_put(v, d, val, NULL, NULL, NULL, NULL);
         }
-        else if(val && elf_key_in(k, hdr)) elf_put(v, ".elf::header", k, val, NULL, NULL, NULL);
+        else if(val && elf_key_in(k, hdr)) elf_put(v, ".elf header", k, val, NULL, NULL, NULL);
         else if(val && strcmp(k, "data")==0 && ncomma <= 3){
             const char *q = val;
             for(int w = 1; ; w <<= 1){
@@ -2637,7 +2638,7 @@ static void elf_expand_machine(PatVec *v, const ElfAttrs *at){
                 if(n){
                     char *t = elf_dupn(q, n);
                     num[0] = (char)('0' + w);
-                    elf_put(v, ".elf::data", num, t, NULL, NULL, NULL);
+                    elf_put(v, ".elf data", num, t, NULL, NULL, NULL);
                     free(data[w]); data[w] = t;
                 }
                 if(!q[n]) break;
@@ -2646,12 +2647,12 @@ static void elf_expand_machine(PatVec *v, const ElfAttrs *at){
         }
         else if(val && digit && strncmp(k, "data", 4)==0){
             num[0] = k[4];
-            elf_put(v, ".elf::data", num, val, NULL, NULL, NULL);
+            elf_put(v, ".elf data", num, val, NULL, NULL, NULL);
             free(data[digit]); data[digit] = elf_dupn(val, strlen(val));
         }
         else if(val && digit && strncmp(k, "diff", 4)==0){
             num[0] = k[4];
-            elf_put_pair(v, ".elf::diff", num, val);
+            elf_put_pair(v, ".elf diff", num, val);
         }
         else elf_put(v, ".elf", ".elf", at->a[i].tok, NULL, NULL, NULL);
     }
@@ -2659,8 +2660,8 @@ static void elf_expand_machine(PatVec *v, const ElfAttrs *at){
     const char *cls = elf_attr_get(at, "class");
     const char *t = !cls ? NULL : strcmp(cls, "32")==0 ? data[4] : strcmp(cls, "64")==0 ? data[8] : NULL;
     if(t && t[0] && strcmp(t, "0") != 0){
-        if(!elf_attr_get(at, "extern")) elf_put(v, ".elf::extern", t, NULL, NULL, NULL, NULL);
-        if(!elf_attr_get(at, "dwarf"))  elf_put(v, ".elf::dwarf",  t, NULL, NULL, NULL, NULL);
+        if(!elf_attr_get(at, "extern")) elf_put(v, ".elf extern", t, NULL, NULL, NULL, NULL);
+        if(!elf_attr_get(at, "dwarf"))  elf_put(v, ".elf dwarf",  t, NULL, NULL, NULL, NULL);
     }
     for(int w=0;w<9;w++) free(data[w]);
 }
@@ -2676,7 +2677,7 @@ static void elf_expand_section(PatVec *v, char **f, int n, const ElfAttrs *at){
     }
     if(any) elf_put(v, ".elfsection", f[1], b[0], b[1], b[2], b[3]);
     const char *lk = elf_attr_get(at, "link"), *inf = elf_attr_get(at, "info");
-    if(lk || inf) elf_put(v, ".elfsection::link", f[1], lk, inf, NULL, NULL);
+    if(lk || inf) elf_put(v, ".elfsection link", f[1], lk, inf, NULL, NULL);
     for(int i=0;i<at->n;i++)
         if(!at->a[i].val || !elf_key_in(at->a[i].key, all))
             elf_put(v, ".elf", ".elfsection", at->a[i].tok, NULL, NULL, NULL);
@@ -2690,21 +2691,21 @@ static void elf_expand_type(PatVec *v, char **f, int n, const ElfAttrs *at){
         elf_put(v, ".elftype", ty, f[2], n > 3 ? f[3] : "", pc, NULL);
     }
     const char *mask = elf_attr_get(at, "mask");
-    if(mask) elf_put(v, ".elftype::mask", ty, mask, elf_attr_get(at, "offset"),
+    if(mask) elf_put(v, ".elftype mask", ty, mask, elf_attr_get(at, "offset"),
                      elf_attr_get(at, "shift"), elf_attr_get(at, "bias"));
     for(int i=0;i<at->n;i++){
         const char *k = at->a[i].key, *val = at->a[i].val;
         int bad = 0;
         if(!val){
-            if(strcmp(k, "resolve")==0)     elf_put(v, ".elftype::resolve", ty, NULL, NULL, NULL, NULL);
-            else if(strcmp(k, "anchor")==0) elf_put(v, ".elftype::anchor", ty, NULL, NULL, NULL, NULL);
+            if(strcmp(k, "resolve")==0)     elf_put(v, ".elftype resolve", ty, NULL, NULL, NULL, NULL);
+            else if(strcmp(k, "anchor")==0) elf_put(v, ".elftype anchor", ty, NULL, NULL, NULL, NULL);
             else if(strcmp(k, "pc")!=0 || n == 2) bad = 1;
         }
         else if(strcmp(k, "encode")==0 || strcmp(k, "diff")==0 || strcmp(k, "extra")==0){
-            char d[32]; snprintf(d, sizeof(d), ".elftype::%s", k);
+            char d[32]; snprintf(d, sizeof(d), ".elftype %s", k);
             elf_put_pair(v, d, ty, val);
         }
-        else if(strcmp(k, "unaligned")==0) elf_put(v, ".elftype::unaligned", ty, val, NULL, NULL, NULL);
+        else if(strcmp(k, "unaligned")==0) elf_put(v, ".elftype unaligned", ty, val, NULL, NULL, NULL);
         else if(strcmp(k, "mask")!=0
                 && !(mask && (strcmp(k, "offset")==0 || strcmp(k, "shift")==0 || strcmp(k, "bias")==0)))
             bad = 1;
@@ -2748,7 +2749,7 @@ static int vliw_key_in(const char *k, const char *lst){      /* 空白で区切�
     }
     return 0;
 }
-/* `.vliw::<名前>=<値> ...` を、束の大きさ（`.vliw`）・欄（`slots=`）・入れ子（`nest=1`〜）・リロケーション
+/* `.vliw <名前>=<値> ...` を、束の大きさ（`.vliw`）・欄（`slots=`）・入れ子（`nest=1`〜）・リロケーション
    （`reloc=`）の内部の行に開く。f は元の行の欄。axx.py の _vliw_expand_row() と同じ規則である。 */
 static void vliw_expand_row(PatVec *v, char **f){
     ElfAttrs at = { NULL, 0, 0 };
@@ -2774,10 +2775,10 @@ static void vliw_expand_row(PatVec *v, char **f){
     if(nest){
         if(lv){
             char d[32];
-            snprintf(d, sizeof(d), ".vliw::nest=%d", lv);
+            snprintf(d, sizeof(d), ".vliw nest=%d", lv);
             elf_put(v, d, G("bits"), G("insn"), GD("template", "0"), slots, G("func"));
         }
-    } else if(fmt) elf_put(v, ".vliw::slots", GD("template", "0"), slots, fmt, G("bits"), NULL);
+    } else if(fmt) elf_put(v, ".vliw slots", GD("template", "0"), slots, fmt, G("bits"), NULL);
     else {
         if(!at.n || G("bits") || G("insn") || nop || G("mode") || G("first") || G("side") || (G("template") && !slots)){
             const char *m = GD("mode", "fixed"), *fi = GD("first", "high"), *sd = GD("side", "right");
@@ -2788,15 +2789,15 @@ static void vliw_expand_row(PatVec *v, char **f){
             elf_put(v, ".vliw", G("bits"), G("insn"), slots ? "0" : GD("template", "0"), nop ? nop : "0", w);
             free(w);
         }
-        if(slots) elf_put(v, ".vliw::slots", GD("template", "0"), slots, NULL, NULL, NULL);
-        if(reloc) elf_put(v, ".vliw::reloc", reloc, G("pc"), G("reltype"), NULL, NULL);
+        if(slots) elf_put(v, ".vliw slots", GD("template", "0"), slots, NULL, NULL, NULL);
+        if(reloc) elf_put(v, ".vliw reloc", reloc, G("pc"), G("reltype"), NULL, NULL);
     }
 #undef G
 #undef GD
     elf_attrs_free(&at);
 }
 
-/* `.epic::<名前>=<索引>,...` で決めた索引の名前（パターンファイルを読む間だけ使う）。 */
+/* `.epic <名前>=<索引>,...` で決めた索引の名前（パターンファイルを読む間だけ使う）。 */
 static struct { char *name, *val; } *g_epic_names = NULL;
 static int g_epic_nnames = 0;
 static void epic_names_clear(void){
@@ -2932,9 +2933,9 @@ static void elf_expand_row(PatVec *v){
     if(kind == 0) elf_expand_machine(v, &at);
     else if(kind == 1) elf_expand_type(v, f, n, &at);
     else if(kind == 2) elf_expand_section(v, f, n, &at);
-    else if(sub == 1) elf_put(v, ".elfcfi::init", f[2], NULL, NULL, NULL, NULL);
+    else if(sub == 1) elf_put(v, ".elfcfi init", f[2], NULL, NULL, NULL, NULL);
     else for(int i=0;i<at.n;i++){
-        if(at.a[i].val) elf_put(v, ".elfcfi::reg", at.a[i].key, at.a[i].val, NULL, NULL, NULL);
+        if(at.a[i].val) elf_put(v, ".elfcfi reg", at.a[i].key, at.a[i].val, NULL, NULL, NULL);
         else elf_put(v, ".elf", ".elfcfi", at.a[i].tok, NULL, NULL, NULL);
     }
     elf_attrs_free(&at);
@@ -2950,7 +2951,7 @@ typedef struct {
     char  *stopv;   /* 束の途中の停止（stopv[k] が 1 ならスロット k の後ろ。nidxs 個） */
     int    sort;    /* 並べ方が sort か */
     int   *order;   /* 並べ方の番号の並び（書いた順の命令を置くスロット。NULL なら書いた順） */
-    int    num;     /* 束の形式の番号（`.vliw::format=`。0 なら既定の形式） */
+    int    num;     /* 束の形式の番号（`.vliw format=`。0 なら既定の形式） */
 } VliwSetEntry;
 
 typedef struct {
@@ -3227,7 +3228,7 @@ typedef struct {
     const uint256_t *smasks;            /* スロット k のマスク（vliw_mask_intern() の表） */
     char      fn[128];                  /* 語を出す関数（空なら値のバイト） */
 } VliwNest;
-/* `.vliw::format=`（束の形式。`.epic` の番号が選ぶ）。axx.py の VLIWState.formats の項目。 */
+/* `.vliw format=`（束の形式。`.epic` の番号が選ぶ）。axx.py の VLIWState.formats の項目。 */
 typedef struct {
     int       num, bits, nsm;           /* 番号・束のビット数（0 なら既定）・スロットのマスクの数 */
     const vbig_t *tm, *sms;             /* テンプレートのマスクとスロットのマスク（vbig_intern() の表） */
@@ -3239,7 +3240,7 @@ typedef struct {
     const vbig_t *ltmask;               /* テンプレートのマスク（vbig_intern() の表） */
     int       nls, lbits;               /* スロットのマスクの数・束のビット数（0 なら `.vliw` のビット数） */
     const vbig_t *lsmasks;              /* スロット k のマスク（vbig_intern() の表） */
-    const VliwFormat *formats;             /* `.vliw::format=`（番号の順。vliw_format_intern() の表） */
+    const VliwFormat *formats;             /* `.vliw format=`（番号の順。vliw_format_intern() の表） */
     int       nformats;
     const VliwNest *subs;                /* 段 0〜nsubs-1 の入れ子のバンドルの宣言（0 番は使わない。vliw_nest_intern() の表） */
     int       nsubs;
@@ -3400,7 +3401,7 @@ static AXX_UNUSED void bufmap_free(BufMap*m){
 #define VLIW_EMPTY_SLOT_MSG " error - VLIW: empty slot in the packet (nothing before or after a '!!').\n"
 #define VLIW_NO_VLIW_MSG " error - '!!' separates VLIW slots, but the pattern file has no .vliw.\n"
 #define VLIW_BADSUB_MSG " error - a nested bundle separator is written '!!&' (level 1) or '!!&(n)' (level n, 1 to 255).\n"
-#define VLIW_NO_SUB_MSG " error - '!!&' joins the instructions of a nested bundle, but the pattern file has no .vliw::nest=1.\n"
+#define VLIW_NO_SUB_MSG " error - '!!&' joins the instructions of a nested bundle, but the pattern file has no .vliw nest=1.\n"
 /* スロットのディレクティブの診断。axx.py の _VLIW_DIR_SLOT_MSG と同じ文面。 */
 #define VLIW_DIR_SLOT_MSG " error - directives (e.g. .section/.endsection/.INCLUDE) are not allowed inside VLIW " \
     "slots (the packet's PC has not advanced yet at this point in the packet).\n"
@@ -3788,7 +3789,7 @@ typedef struct {
     int        elf_encodes_len, elf_encodes_cap;
     char      *elf_decl_rinfo;
     int        elf_decl_unit;
-    /* CFI: `.elfcfi` の欄、`.elfcfi::init` の命令、`.elfcfi::reg` の名前、
+    /* CFI: `.elfcfi` の欄、`.elfcfi init` の命令、`.elfcfi reg` の名前、
        ソースの `.cfi_*` から集めた関数。 */
     int        elf_cfi_set, elf_cfi_ra, elf_cfi_code, elf_cfi_data, elf_cfi_pad;
     char     **elf_cfiinit; int elf_cfiinit_len, elf_cfiinit_cap;
@@ -4126,13 +4127,13 @@ static FILE *axx_open_input(const char *fn, const char *what){
 
 typedef struct { const char *name; int rtype; int width; } ElfNamedReloc;
 
-/* 命令欄の記述 1 つ。`.elftype::mask::<型>::<マスク>::<オフセット>::<シフト>::<補正>`
+/* 命令欄の記述 1 つ。`.elftype mask::<型>::<マスク>::<オフセット>::<シフト>::<補正>`
    と同じ形。 */
 typedef struct { int rtype; uint64_t mask; int off; int shift; long long bias; } ElfFieldInfo;
 
 /* 組み込みのマシン記述。どの項目もパターンファイルの宣言で同じものが
-   書ける（.elf::machine / .elf::class / .elf::rela / .elftype / .elf::data /
-   .elf::extern / .elf::dwarf / .elf::pcguess / .elftype::mask）。表は「宣言を
+   書ける（.elf machine / .elf class / .elf rela / .elftype / .elf data /
+   .elf extern / .elf dwarf / .elf pcguess / .elftype mask）。表は「宣言を
    あらかじめ書いておいたもの」にすぎず、コードのどこにも機種番号で
    分かれる処理は無い。axx.py の _ELF_MACHINE_RAW と同じ中身である。 */
 typedef struct {
@@ -4255,7 +4256,7 @@ static const ElfNamedReloc _named_aarch64[] = {
 };
 
 /* AArch64 の命令欄リロケーションが 32bit 命令語のどのビットに値を置くか。
-   `.elftype::mask::<型>::<マスク>` と同じ形で持つ。axx.py の _A64_FIELD_MASKS
+   `.elftype mask::<型>::<マスク>` と同じ形で持つ。axx.py の _A64_FIELD_MASKS
    と同じ中身・同じ並びである。 */
 #define A64_ADR_MASK  ((0x3ull << 29) | (0x7ffffull << 5))
 #define A64_LO12_MASK (0xfffull << 10)
@@ -4690,7 +4691,7 @@ static void nest_wset(uint64_t *w, int n, int u, int big, int p, int v){
 }
 
 /* buf[pos] から始まる入れ子のバンドルの語（u ビットのワードの並び）の、n の欄の窓を書き替える（axx.py の
-   _nest_apply()）。op は 0 なら欄を 0 に、1 なら sv を欄へ詰め、2 なら .elftype::encode の関数 enc を (窓の値, val) で
+   _nest_apply()）。op は 0 なら欄を 0 に、1 なら sv を欄へ詰め、2 なら .elftype encode の関数 enc を (窓の値, val) で
    呼んだ値にする。語から段ごとにスロットの命令のワードを取り出し、いちばん内の命令の窓を書いて、段ごとに
    詰め戻す（ビットごとに行うので、束の段は VLIW_MAXBITS まで）。窓のうち命令の外のワード（欄のマスクが 0 の
    ところ）は 0 として読み、書き戻さない。できなければ 0。 */
@@ -4738,7 +4739,7 @@ static int nest_apply(AsmState *st, uint64_t *buf, int64_t len, int64_t pos, con
     uint256_t nv;
     if(op == 2){
         uint256_t a[2] = { iv, u256_from_i64(val) };
-        if(!elf_call_func(st, ".elftype::encode", enc, a, 2, &nv)) return 0;
+        if(!elf_call_func(st, ".elftype encode", enc, a, 2, &nv)) return 0;
     } else {
         uint256_t keep = u256_and(iv, u256_not(u256_from_u64(n->mask)));
         nv = op == 1 ? u256_or(keep, u256_from_u64(field_deposit(n->mask, sv))) : keep;
@@ -5481,9 +5482,7 @@ static int axx_quoted_span(const char *l, int i){
 }
 
 /* パターンファイルのブロックコメントを落とす。複数行にまたがるコメントは
-   in_comment を次の行へ持ち越して続ける。古い書き方のための後方互換の
-   判断（コメント行すべての頭に開きだけを書く流儀）は読み込み側にあり、
-   ここは素の状態機械。`"..."` の中のコメントの開きはコメントにしない。 */
+   in_comment を次の行へ持ち越して続ける。`"..."` の中のコメントの開きはコメントにしない。 */
 static void axx_remove_comment(char *l, int *in_comment) {
     int i=0, w=0;
     while(l[i]){
@@ -7627,6 +7626,8 @@ static int64_t vliw_level_value(AsmState *st, char what, int n){
     return 0;
 }
 
+static const char *vliw_term_name(char what);
+
 /* expr_factor の本体。 */
 static uint256_t expr_factor_impl(Assembler *asmb, const char *s, int idx, int *idx_out){
     AsmState *st=&asmb->st;
@@ -7645,13 +7646,13 @@ static uint256_t expr_factor_impl(Assembler *asmb, const char *s, int idx, int *
         uint256_t nv = expr_expression_pat(asmb, s, idx+4, &io);
         idx = io;
         if(idx < slen && s[idx]==')') idx++;
-        else axx_diagf(1, 0, " error - '!!%c(': missing ')'.\n", what);
+        else axx_diagf(1, 0, " error - '%s(': missing ')'.\n", vliw_term_name(what));
         if(u256_is_undef(nv)) nv = u256_zero();
         int64_t v = 0;
         if(nv.w[1] || nv.w[2] || nv.w[3] || nv.w[0] > 255){
             char nb[96];
             u256_to_pydec(nv, nb, sizeof(nb));
-            axx_diagf(1, 0, " error - VLIW: the level of '!!%c(%s)' must be 0 to 255.\n", what, nb);
+            axx_diagf(1, 0, " error - VLIW: the level of '%s(%s)' must be 0 to 255.\n", vliw_term_name(what), nb);
         } else v = vliw_level_value(st, what, (int)nv.w[0]);
         x=u256_from_i64(v);
         if(asmb->st.exp_typ_float) x=double_to_u256((double)v);
@@ -7972,7 +7973,7 @@ static uint256_t expr_factor1(Assembler *asmb, const char *s, int idx, int *idx_
         uint256_t sv;
         char akey[512]; axx_strupr_to(akey,t,sizeof(akey));
         struct ArrSym *ar = arrsym_get(st, akey);
-        /* パターンファイルの式（error_patterns・binary_list・ディレクティブ）では、`.setsym` に
+        /* パターンファイルの式（error_patterns・binary_list・ディレクティブ）では、`.set` に
            無い名前はミニ言語のグローバル（`.let`）を読む（axx.py の factor() と同じ）。 */
         char gname[512];
         { int gl = idx - hs; if(gl > (int)sizeof(gname)-1) gl = (int)sizeof(gname)-1;
@@ -8962,11 +8963,11 @@ static int pat_missing(AsmState *st, const char *what, const char *text, int n){
    順に試す。ディレクティブは書かれた位置から効くので、パターン行の照合と
    違って順序に依存する。
    ------------------------------------------------------------------------ */
-/* `.setsym` — あらゆる種類のシンボルを定義する。どの種類になるかは値欄の
+/* `.set` — あらゆる種類のシンボルを定義する。どの種類になるかは値欄の
    見た目で決まる（文字列・配列・集合・集合式・コピー・数値式）。特殊形の
    判定が数値解釈より先に来るが、集合になりえない欄は必ず数値解釈へ譲る。 */
 static int dir_set_symbol(Assembler *asmb, PatEntry *e){
-    if(!e||strcmp(e->f[0],".setsym")!=0) return 0;
+    if(!e||strcmp(e->f[0],".set")!=0) return 0;
     if(e->setsym_plain){
         if(!e->setsym_done){
             int io;
@@ -8977,8 +8978,8 @@ static int dir_set_symbol(Assembler *asmb, PatEntry *e){
         return 1;
     }
     if(!e->f[1][0] && !e->f[2][0]){
-        /* axx.py の set_symbol() と同じく、名前の無い `.setsym` は誤り。 */
-        axx_diagf(1, 0, " error - .setsym directive requires at least a symbol name\n");
+        /* axx.py の set_symbol() と同じく、名前の無い `.set` は誤り。 */
+        axx_diagf(1, 0, " error - .set directive requires at least a symbol name\n");
         return 0;
     }
     const char *name_field = e->f[1][0] ? e->f[1] : e->f[2];
@@ -9013,9 +9014,9 @@ static int dir_set_symbol(Assembler *asmb, PatEntry *e){
     return 1;
 }
 
-/* `.clearsym` — 名前を 1 つ、または引数なしで全部消す。 */
+/* `.clear set` — 名前を 1 つ、または引数なしで全部消す。 */
 static int dir_clear_symbol(Assembler *asmb, PatEntry *e){
-    if(!e||strcmp(e->f[0],".clearsym")!=0) return 0;
+    if(!e||strcmp(e->f[0],".clear set")!=0) return 0;
     if(e->f[2][0]){
         char key[512]; axx_strupr_to(key,e->f[2],sizeof(key));
         smap_delete(&asmb->st.symbols,key);
@@ -9332,7 +9333,7 @@ nomask:
     return 0;
 }
 
-/* `.vliw::format=` の表を、同じ中身のものは 1 つにまとめた表に置き、その場所を返す。 */
+/* `.vliw format=` の表を、同じ中身のものは 1 つにまとめた表に置き、その場所を返す。 */
 static const VliwFormat *vliw_format_intern(const VliwFormat *a, int n){
     static struct { VliwFormat *t; int n; } *tab = NULL;
     static int ntab = 0, cap = 0;
@@ -9350,13 +9351,13 @@ static const VliwFormat *vliw_format_intern(const VliwFormat *a, int n){
     return t;
 }
 
-/* 番号 num の束の形式（`.vliw::format=`。無ければ NULL）。 */
+/* 番号 num の束の形式（`.vliw format=`。無ければ NULL）。 */
 static const VliwFormat *vgeo_format(const VliwGeo *g, int num){
     for(int i = 0; i < g->nformats; i++) if(g->formats[i].num == num) return &g->formats[i];
     return NULL;
 }
 
-/* `.vliw::slots::<テンプレートのマスク>::<スロットのマスク>,...[::<番号>[::<束のビット数>]]` — fixed の
+/* `.vliw slots::<テンプレートのマスク>::<スロットのマスク>,...[::<番号>[::<束のビット数>]]` — fixed の
    バンドルの欄の置き場所。テンプレートの値をテンプレートのマスクの、スロット k の命令をスロット k のマスクの
    立っているビットへ下から詰める。番号（1〜255）をつければ、その番号を書いた `.epic` の行に当たった束だけが
    使う形式（入れ子の束ではその段の `nest=` のマスクの代わり）。番号 0 か省けば既定の形式。束のビット数
@@ -9365,7 +9366,7 @@ static int dir_vliw_slots(Assembler *asmb, PatEntry *e){
     int io;
     long long num = 0, bits = 0;
     int bad;
-    const char *what = e->f[3][axx_skipspc(e->f[3],0)] ? ".vliw::format" : ".vliw::slots";
+    const char *what = e->f[3][axx_skipspc(e->f[3],0)] ? ".vliw format" : ".vliw slots";
     if(e->f[3][axx_skipspc(e->f[3],0)]){
         uint256_t v = vliw_expr(asmb, what, "the number", e->f[3], 0, "", &io, &bad);
         if(bad) return 1;
@@ -9427,7 +9428,7 @@ static int dir_vliw_slots(Assembler *asmb, PatEntry *e){
     return 1;
 }
 
-/* `.vliw::reloc::<位置>[::<PC の基点>[::<関数>]]` — 束の中のリロケーションの決め方。位置は `word`（欄の本当の
+/* `.vliw reloc::<位置>[::<PC の基点>[::<関数>]]` — 束の中のリロケーションの決め方。位置は `word`（欄の本当の
    ワード位置）か式（束の番地からのバイト。式の `!!@` はスロットの番号）、PC の基点は bundle か offset（省けば
    word なら offset、式なら bundle）、関数は (型, スロットの番号) → 型。位置を省けば既定に戻す。
    axx.py の vliw_reloc() と同じ。 */
@@ -9445,12 +9446,12 @@ static int dir_vliw_reloc(Assembler *asmb, PatEntry *e){
     else if(be - bb == 6 && strncasecmp(bb, "bundle", 6) == 0) pcoff = 0;
     else if(be - bb == 6 && strncasecmp(bb, "offset", 6) == 0) pcoff = 1;
     else {
-        axx_diagf(1, 0, " error - .vliw::reloc: the PC base must be bundle or offset, got '%.*s'.\n",
+        axx_diagf(1, 0, " error - .vliw reloc: the PC base must be bundle or offset, got '%.*s'.\n",
                   (int)(be - bb), bb);
         return 1;
     }
     if(fe > fb && !vliw_fn_name(fb, fe)){
-        axx_diagf(1, 0, " error - .vliw::reloc: the function must be a name, got '%.*s'.\n", (int)(fe - fb), fb);
+        axx_diagf(1, 0, " error - .vliw reloc: the function must be a name, got '%.*s'.\n", (int)(fe - fb), fb);
         return 1;
     }
     g->has_reloc = 1;
@@ -9461,7 +9462,7 @@ static int dir_vliw_reloc(Assembler *asmb, PatEntry *e){
     return 1;
 }
 
-/* `.vliw::nest=1::<ビット数>::<命令のビット数>::<テンプレートのマスク>::<スロットのマスク>,...[::<関数>]`
+/* `.vliw nest=1::<ビット数>::<命令のビット数>::<テンプレートのマスク>::<スロットのマスク>,...[::<関数>]`
    — var・pack のパケットの 1 スロットを `!!&` で結んだ命令の入れ子のバンドルとして組む。関数を
    書けば、組んだ値を (値, !!#, !!!) で渡し、返った語の並びを出す。axx.py の vliw_nest() と同じ。 */
 static int dir_vliw_nest(Assembler *asmb, PatEntry *e){
@@ -9596,8 +9597,8 @@ static int dir_epic(Assembler *asmb, PatEntry *e){
     if(ok && (pat_missing(&asmb->st, ".epic", s, (int)strlen(s))
               || pat_trailing(&asmb->st, ".epic", "an index", s, idx, ""))) ok=0;
     if(ok && ni > 0 && stopv[ni-1]){
-        axx_diagf(1, 0, " error - .epic: '!!!!' after the last index code (the stop at the end "
-                        "of the bundle is the value of !!!! in the template).\n");
+        axx_diagf(1, 0, " error - .epic: '$stop' after the last index code (the stop at the end "
+                        "of the bundle is the value of $stop in the template).\n");
         ok=0;
     }
     /* 第 3 欄: 並べ方。`sort`（索引の小さい順、等しければ書いた順）か、書いた順の命令を置く
@@ -9650,7 +9651,7 @@ static int dir_epic(Assembler *asmb, PatEntry *e){
         }
     }
 order_done:
-    /* 第 4 欄: 束の形式の番号（`.vliw::format=`。0 か省けば既定の形式）。 */
+    /* 第 4 欄: 束の形式の番号（`.vliw format=`。0 か省けば既定の形式）。 */
     int num = 0;
     if(ok && e->f[4][axx_skipspc(e->f[4],0)]){
         int ko, bad;
@@ -10011,12 +10012,12 @@ static int dir_elftype(Assembler *asmb, PatEntry *e){
 
 /* `machine=` — e_machine の既定値（`-m` より弱い）。 */
 static int dir_elf_machine(Assembler *asmb, PatEntry *e){
-    if(!e || strcmp(e->f[0], ".elf::machine") != 0) return 0;
+    if(!e || strcmp(e->f[0], ".elf machine") != 0) return 0;
     AsmState *st = &asmb->st;
     const char *numf, *namef;
     elf_decl_fields(e, &numf, &namef);
     long long v;
-    if(!elf_decl_num(asmb, ".elf::machine", numf, 0, 65535, &v)) return 1;
+    if(!elf_decl_num(asmb, ".elf machine", numf, 0, 65535, &v)) return 1;
     char nm[64];
     elf_decl_trim(nm, sizeof(nm), namef);
     if(st->elf_decl_machine != (int)v || strcmp(st->elf_decl_name, nm) != 0){
@@ -10033,7 +10034,7 @@ static int dir_elf_machine(Assembler *asmb, PatEntry *e){
 
 /* `class=` — ELF32 / ELF64 の既定値（`-f` より弱い）。 */
 static int dir_elf_class(Assembler *asmb, PatEntry *e){
-    if(!e || strcmp(e->f[0], ".elf::class") != 0) return 0;
+    if(!e || strcmp(e->f[0], ".elf class") != 0) return 0;
     AsmState *st = &asmb->st;
     const char *f1, *f2; elf_decl_fields(e, &f1, &f2);
     char *t = elf_decl_trim_dup(f1);
@@ -10041,7 +10042,7 @@ static int dir_elf_class(Assembler *asmb, PatEntry *e){
     if(strcmp(t,"32")==0) cls = 1;
     else if(strcmp(t,"64")==0) cls = 2;
     else {
-        axx_diagf(1, 0, " error - .elf::class: value must be 32 or 64, got '%s'.\n", t);
+        axx_diagf(1, 0, " error - .elf class: value must be 32 or 64, got '%s'.\n", t);
         free(t);
         return 1;
     }
@@ -10052,7 +10053,7 @@ static int dir_elf_class(Assembler *asmb, PatEntry *e){
 
 /* `rela=` — .rela か .rel かを決める。 */
 static int dir_elf_rela(Assembler *asmb, PatEntry *e){
-    if(!e || strcmp(e->f[0], ".elf::rela") != 0) return 0;
+    if(!e || strcmp(e->f[0], ".elf rela") != 0) return 0;
     AsmState *st = &asmb->st;
     const char *f1, *f2; elf_decl_fields(e, &f1, &f2);
     char *t = elf_decl_trim_dup(f1);
@@ -10061,7 +10062,7 @@ static int dir_elf_rela(Assembler *asmb, PatEntry *e){
     if(strcmp(t,"1")==0 || strcmp(t,"rela")==0) r = 1;
     else if(strcmp(t,"0")==0 || strcmp(t,"rel")==0) r = 0;
     else {
-        axx_diagf(1, 0, " error - .elf::rela: value must be 1/rela or 0/rel, got '%s'.\n", t);
+        axx_diagf(1, 0, " error - .elf rela: value must be 1/rela or 0/rel, got '%s'.\n", t);
         free(t);
         return 1;
     }
@@ -10073,14 +10074,14 @@ static int dir_elf_rela(Assembler *asmb, PatEntry *e){
 /* `data=`・`data<n>=` — 欄の幅から型を推測する対応を宣言する。幅は 2 のべき乗
    でなくてもよい。 */
 static int dir_elf_data(Assembler *asmb, PatEntry *e){
-    if(!e || strcmp(e->f[0], ".elf::data") != 0) return 0;
+    if(!e || strcmp(e->f[0], ".elf data") != 0) return 0;
     AsmState *st = &asmb->st;
     const char *wf, *tf; elf_decl_fields(e, &wf, &tf);
     long long w;
-    if(!elf_decl_num(asmb, ".elf::data", wf, 1, 8, &w)) return 1;
+    if(!elf_decl_num(asmb, ".elf data", wf, 1, 8, &w)) return 1;
     char *t = elf_decl_trim_dup(tf);
     if(!t[0]){
-        axx_diagf(1, 0, " error - .elf::data: relocation type is not specified.\n");
+        axx_diagf(1, 0, " error - .elf data: relocation type is not specified.\n");
         free(t);
         return 1;
     }
@@ -10091,12 +10092,12 @@ static int dir_elf_data(Assembler *asmb, PatEntry *e){
 
 /* `extern=` — 外部シンボル参照に使う既定の型。 */
 static int dir_elf_extern(Assembler *asmb, PatEntry *e){
-    if(!e || strcmp(e->f[0], ".elf::extern") != 0) return 0;
+    if(!e || strcmp(e->f[0], ".elf extern") != 0) return 0;
     AsmState *st = &asmb->st;
     const char *f1, *f2; elf_decl_fields(e, &f1, &f2);
     char *t = elf_decl_trim_dup(f1);
     if(!t[0]){
-        axx_diagf(1, 0, " error - .elf::extern: relocation type is not specified.\n");
+        axx_diagf(1, 0, " error - .elf extern: relocation type is not specified.\n");
         free(t);
         return 1;
     }
@@ -10107,12 +10108,12 @@ static int dir_elf_extern(Assembler *asmb, PatEntry *e){
 
 /* `dwarf=` — DWARF セクション内の絶対参照に使う型。 */
 static int dir_elf_dwarf(Assembler *asmb, PatEntry *e){
-    if(!e || strcmp(e->f[0], ".elf::dwarf") != 0) return 0;
+    if(!e || strcmp(e->f[0], ".elf dwarf") != 0) return 0;
     AsmState *st = &asmb->st;
     const char *f1, *f2; elf_decl_fields(e, &f1, &f2);
     char *t = elf_decl_trim_dup(f1);
     if(!t[0]){
-        axx_diagf(1, 0, " error - .elf::dwarf: relocation type is not specified.\n");
+        axx_diagf(1, 0, " error - .elf dwarf: relocation type is not specified.\n");
         free(t);
         return 1;
     }
@@ -10133,7 +10134,7 @@ static const struct { const char *name; int idx; long long lo, hi; } _elf_hdr_fi
 
 /* `flags=` など — ELF ヘッダの欄（e_flags など）を直接書く。 */
 static int dir_elf_header(Assembler *asmb, PatEntry *e){
-    if(!e || strcmp(e->f[0], ".elf::header") != 0) return 0;
+    if(!e || strcmp(e->f[0], ".elf header") != 0) return 0;
     AsmState *st = &asmb->st;
     const char *ff, *vf; elf_decl_fields(e, &ff, &vf);
     char fld[32]; size_t fn = 0;
@@ -10151,7 +10152,7 @@ static int dir_elf_header(Assembler *asmb, PatEntry *e){
         return 1;
     }
     long long v;
-    char dn[48]; snprintf(dn, sizeof(dn), ".elf::%s", fld);
+    char dn[48]; snprintf(dn, sizeof(dn), ".elf %s", fld);
     if(!elf_decl_num(asmb, dn, vf, _elf_hdr_fields[k].lo,
                      _elf_hdr_fields[k].hi, &v)) return 1;
     int ix = _elf_hdr_fields[k].idx;
@@ -10213,38 +10214,38 @@ static int elf_sec_find(const AsmState *st, const char *name){
 }
 
 /* `mask=` — 命令語のどのビットに値が入るかを宣言する。
-   `.elftype::mask::<型>::<マスク>[::<オフセット>[::<シフト>[::<補正>]]]`。
+   `.elftype mask::<型>::<マスク>[::<オフセット>[::<シフト>[::<補正>]]]`。
    シフトは REL のとき加数を欄へ書き戻す前に右へずらすビット数、補正は
    加数に足す定数。axx.py の elftype_mask_processing() と同じ規則である。 */
 static int dir_elftype_mask(Assembler *asmb, PatEntry *e){
-    if(!e || strcmp(e->f[0], ".elftype::mask") != 0) return 0;
+    if(!e || strcmp(e->f[0], ".elftype mask") != 0) return 0;
     AsmState *st = &asmb->st;
     const char *tf, *mf; elf_decl_fields(e, &tf, &mf);
     char *t = elf_decl_trim_dup(tf);
     if(!t[0]){
-        axx_diagf(1, 0, " error - .elftype::mask: relocation type is not specified.\n");
+        axx_diagf(1, 0, " error - .elftype mask: relocation type is not specified.\n");
         free(t);
         return 1;
     }
     uint64_t m;
-    if(!elf_decl_u64(asmb, ".elftype::mask", mf, 1, 0xFFFFFFFFFFFFFFFFull, &m)){ free(t); return 1; }
+    if(!elf_decl_u64(asmb, ".elftype mask", mf, 1, 0xFFFFFFFFFFFFFFFFull, &m)){ free(t); return 1; }
     long long off = 0;
     {
         const char *q = e->f[3];
         while(*q==' '||*q=='\t') q++;
-        if(*q && !elf_decl_num(asmb, ".elftype::offset", e->f[3], 0, 255, &off)){ free(t); return 1; }
+        if(*q && !elf_decl_num(asmb, ".elftype offset", e->f[3], 0, 255, &off)){ free(t); return 1; }
     }
     long long sh = 0;
     {
         const char *q = e->f[4];
         while(*q==' '||*q=='\t') q++;
-        if(*q && !elf_decl_num(asmb, ".elftype::shift", e->f[4], 0, 63, &sh)){ free(t); return 1; }
+        if(*q && !elf_decl_num(asmb, ".elftype shift", e->f[4], 0, 63, &sh)){ free(t); return 1; }
     }
     long long bias = 0;
     {
         const char *q = e->f[5];
         while(*q==' '||*q=='\t') q++;
-        if(*q && !elf_decl_num(asmb, ".elftype::bias", e->f[5], -0x7FFFFFFFll, 0x7FFFFFFFll, &bias)){
+        if(*q && !elf_decl_num(asmb, ".elftype bias", e->f[5], -0x7FFFFFFFll, 0x7FFFFFFFll, &bias)){
             free(t); return 1;
         }
     }
@@ -10299,8 +10300,8 @@ static int dir_elf_flag(Assembler *asmb, PatEntry *e, const char *dname, int *sl
 /* `pcguess=` — 幅からの推定で絶対型を PC 相対型に取り替えるか。
    axx.py の elf_pcguess_processing() と同じ規則である。 */
 static int dir_elf_pcguess(Assembler *asmb, PatEntry *e){
-    if(!e || strcmp(e->f[0], ".elf::pcguess") != 0) return 0;
-    return dir_elf_flag(asmb, e, ".elf::pcguess", &asmb->st.elf_decl_pcguess);
+    if(!e || strcmp(e->f[0], ".elf pcguess") != 0) return 0;
+    return dir_elf_flag(asmb, e, ".elf pcguess", &asmb->st.elf_decl_pcguess);
 }
 
 static void *elf_decl_grow(void *p, int *cap, int len, size_t sz);
@@ -10309,8 +10310,8 @@ static void *elf_decl_grow(void *p, int *cap, int len, size_t sz);
 static int dir_elf_typelist(Assembler *asmb, PatEntry *e, const char *dname,
                             char ***lst, int *len, int *cap);
 static int dir_elftype_anchor(Assembler *asmb, PatEntry *e){
-    if(!e || strcmp(e->f[0], ".elftype::anchor") != 0) return 0;
-    return dir_elf_typelist(asmb, e, ".elftype::anchor", &asmb->st.elf_anchor_types,
+    if(!e || strcmp(e->f[0], ".elftype anchor") != 0) return 0;
+    return dir_elf_typelist(asmb, e, ".elftype anchor", &asmb->st.elf_anchor_types,
                             &asmb->st.elf_anchor_types_len, &asmb->st.elf_anchor_types_cap);
 }
 
@@ -10336,23 +10337,23 @@ static int dir_elf_typelist(Assembler *asmb, PatEntry *e, const char *dname,
 /* `resolve` — 同じセクションの局所ラベルへのこの型の PC 相対の欄は axx が
    解決する（分岐の変位）。axx.py の elftype_resolve_processing() と同じ規則である。 */
 static int dir_elftype_resolve(Assembler *asmb, PatEntry *e){
-    if(!e || strcmp(e->f[0], ".elftype::resolve") != 0) return 0;
-    return dir_elf_typelist(asmb, e, ".elftype::resolve", &asmb->st.elf_resolve_types,
+    if(!e || strcmp(e->f[0], ".elftype resolve") != 0) return 0;
+    return dir_elf_typelist(asmb, e, ".elftype resolve", &asmb->st.elf_resolve_types,
                             &asmb->st.elf_resolve_types_len, &asmb->st.elf_resolve_types_cap);
 }
 
 /* `relax=` — リンカがコードを縮める（緩和する）機種か。
    axx.py の elf_relax_processing() と同じ規則である。 */
 static int dir_elf_relax(Assembler *asmb, PatEntry *e){
-    if(!e || strcmp(e->f[0], ".elf::relax") != 0) return 0;
-    return dir_elf_flag(asmb, e, ".elf::relax", &asmb->st.elf_decl_relax);
+    if(!e || strcmp(e->f[0], ".elf relax") != 0) return 0;
+    return dir_elf_flag(asmb, e, ".elf relax", &asmb->st.elf_decl_relax);
 }
 
 /* `builtin=` — 組み込みのマシン表を土台にするか。
    axx.py の elf_builtin_processing() と同じ規則である。 */
 static int dir_elf_builtin(Assembler *asmb, PatEntry *e){
-    if(!e || strcmp(e->f[0], ".elf::builtin") != 0) return 0;
-    return dir_elf_flag(asmb, e, ".elf::builtin", &asmb->st.elf_decl_builtin);
+    if(!e || strcmp(e->f[0], ".elf builtin") != 0) return 0;
+    return dir_elf_flag(asmb, e, ".elf builtin", &asmb->st.elf_decl_builtin);
 }
 
 /* 配列を 1 つ伸ばす（ELF 宣言の表に共通）。 */
@@ -10367,12 +10368,12 @@ static void *elf_decl_grow(void *p, int *cap, int len, size_t sz){
 /* `extra=` — その型のリロケーションに、同じ位置へもう 1 つ添える。
    axx.py の elftype_extra_processing() と同じ規則である。 */
 static int dir_elftype_extra(Assembler *asmb, PatEntry *e){
-    if(!e || strcmp(e->f[0], ".elftype::extra") != 0) return 0;
+    if(!e || strcmp(e->f[0], ".elftype extra") != 0) return 0;
     AsmState *st = &asmb->st;
     char *t = elf_decl_trim_dup(e->f[1]);
     char *c = elf_decl_trim_dup(e->f[2]);
     if(!t[0] || !c[0]){
-        axx_diagf(1, 0, " error - .elftype::extra: two relocation types are required.\n");
+        axx_diagf(1, 0, " error - .elftype extra: two relocation types are required.\n");
         free(t); free(c);
         return 1;
     }
@@ -10380,7 +10381,7 @@ static int dir_elftype_extra(Assembler *asmb, PatEntry *e){
     {
         const char *q = e->f[3];
         while(*q==' '||*q=='\t') q++;
-        if(*q && !elf_decl_num(asmb, ".elftype::extra", e->f[3], 0, 1, &sym)){ free(t); free(c); return 1; }
+        if(*q && !elf_decl_num(asmb, ".elftype extra", e->f[3], 0, 1, &sym)){ free(t); free(c); return 1; }
     }
     for(int i = 0; i < st->elf_extras_len; i++)
         if(strcmp(st->elf_extras[i].type, t) == 0 && strcmp(st->elf_extras[i].comp, c) == 0){
@@ -10421,7 +10422,7 @@ static int dir_elf_diff(Assembler *asmb, PatEntry *e){
             char *a = elf_decl_trim_dup(e->f[2]);
             char *b = elf_decl_trim_dup(e->f[3]);
             if(!a[0] || !b[0]){
-                axx_diagf(1, 0, " error - .elftype::diff: an add type and a subtract type are required.\n");
+                axx_diagf(1, 0, " error - .elftype diff: an add type and a subtract type are required.\n");
                 free(f1); free(a); free(b);
                 return 1;
             }
@@ -10447,11 +10448,11 @@ static int dir_elf_diff(Assembler *asmb, PatEntry *e){
         free(f1);
     }
     long long w;
-    if(!elf_decl_num(asmb, ".elf::diff", e->f[1], 1, 8, &w)) return 1;
+    if(!elf_decl_num(asmb, ".elf diff", e->f[1], 1, 8, &w)) return 1;
     char *a = elf_decl_trim_dup(e->f[2]);
     char *b = elf_decl_trim_dup(e->f[3]);
     if(!a[0] || !b[0]){
-        axx_diagf(1, 0, " error - .elf::diff: an add type and a subtract type are required.\n");
+        axx_diagf(1, 0, " error - .elf diff: an add type and a subtract type are required.\n");
         free(a); free(b);
         return 1;
     }
@@ -10468,22 +10469,22 @@ static int dir_elf_diff(Assembler *asmb, PatEntry *e){
 }
 
 /* `encode=` — REL で加数を欄へ書き戻す関数を型ごとに決める。
-   `.elftype::encode::<型>::<関数>[::<0|1>]`。第 3 欄が 1 なら、`resolve` で解決するときの
+   `.elftype encode::<型>::<関数>[::<0|1>]`。第 3 欄が 1 なら、`resolve` で解決するときの
    「欄に収まるか」の検査をせず、関数に任せる（関数は `.raise` で誤りにする）。
    axx.py の elftype_encode_processing() と同じ規則である。 */
 static int dir_elftype_encode(Assembler *asmb, PatEntry *e){
-    if(!e || strcmp(e->f[0], ".elftype::encode") != 0) return 0;
+    if(!e || strcmp(e->f[0], ".elftype encode") != 0) return 0;
     AsmState *st = &asmb->st;
     char *t = elf_decl_trim_dup(e->f[1]);
     char *f = elf_decl_trim_dup(e->f[2]);
     char *r = elf_decl_trim_dup(e->f[3]);
     if(!t[0] || !f[0]){
-        axx_diagf(1, 0, " error - .elftype::encode: a relocation type and a function name are required.\n");
+        axx_diagf(1, 0, " error - .elftype encode: a relocation type and a function name are required.\n");
         free(t); free(f); free(r);
         return 1;
     }
     if(r[0] && strcmp(r, "0") != 0 && strcmp(r, "1") != 0){
-        axx_diagf(1, 0, " error - .elftype::encode: the value after the comma must be 0 or 1.\n");
+        axx_diagf(1, 0, " error - .elftype encode: the value after the comma must be 0 or 1.\n");
         free(t); free(f); free(r);
         return 1;
     }
@@ -10511,17 +10512,17 @@ static int dir_elftype_encode(Assembler *asmb, PatEntry *e){
 }
 
 /* `unaligned=` — 境界に合わない位置のデータの欄に使う型を決める。
-   `.elftype::unaligned::<型>::<代わりの型>`。`.reloc` で型を付けていない欄（データ）で、
+   `.elftype unaligned::<型>::<代わりの型>`。`.reloc` で型を付けていない欄（データ）で、
    決まった型がこの型で、欄のセクションの中の位置が欄の幅の倍数でなければ、
    代わりの型にする（SPARC の R_SPARC_UA64 など）。
    axx.py の elftype_unaligned_processing() と同じ規則である。 */
 static int dir_elftype_unaligned(Assembler *asmb, PatEntry *e){
-    if(!e || strcmp(e->f[0], ".elftype::unaligned") != 0) return 0;
+    if(!e || strcmp(e->f[0], ".elftype unaligned") != 0) return 0;
     AsmState *st = &asmb->st;
     char *t = elf_decl_trim_dup(e->f[1]);
     char *u = elf_decl_trim_dup(e->f[2]);
     if(!t[0] || !u[0]){
-        axx_diagf(1, 0, " error - .elftype::unaligned: a relocation type and its unaligned type "
+        axx_diagf(1, 0, " error - .elftype unaligned: a relocation type and its unaligned type "
                    "are required.\n");
         free(t); free(u);
         return 1;
@@ -10548,12 +10549,12 @@ static int dir_elftype_unaligned(Assembler *asmb, PatEntry *e){
 /* `rinfo=` — r_info を組む関数を決める。
    axx.py の elf_rinfo_processing() と同じ規則である。 */
 static int dir_elf_rinfo(Assembler *asmb, PatEntry *e){
-    if(!e || strcmp(e->f[0], ".elf::rinfo") != 0) return 0;
+    if(!e || strcmp(e->f[0], ".elf rinfo") != 0) return 0;
     AsmState *st = &asmb->st;
     const char *f1, *f2; elf_decl_fields(e, &f1, &f2);
     char *f = elf_decl_trim_dup(f1);
     if(!f[0]){
-        axx_diagf(1, 0, " error - .elf::rinfo: a function name is required.\n");
+        axx_diagf(1, 0, " error - .elf rinfo: a function name is required.\n");
         free(f);
         return 1;
     }
@@ -10565,7 +10566,7 @@ static int dir_elf_rinfo(Assembler *asmb, PatEntry *e){
 /* `unit=` — 加数とシンボル値の単位（byte / word）。
    axx.py の elf_unit_processing() と同じ規則である。 */
 static int dir_elf_unit(Assembler *asmb, PatEntry *e){
-    if(!e || strcmp(e->f[0], ".elf::unit") != 0) return 0;
+    if(!e || strcmp(e->f[0], ".elf unit") != 0) return 0;
     AsmState *st = &asmb->st;
     const char *f1, *f2; elf_decl_fields(e, &f1, &f2);
     char *t = elf_decl_trim_dup(f1);
@@ -10574,7 +10575,7 @@ static int dir_elf_unit(Assembler *asmb, PatEntry *e){
     if(strcmp(t, "byte") == 0) u = 0;
     else if(strcmp(t, "word") == 0) u = 1;
     else {
-        axx_diagf(1, 0, " error - .elf::unit: value must be byte or word, got '%s'.\n", t);
+        axx_diagf(1, 0, " error - .elf unit: value must be byte or word, got '%s'.\n", t);
         free(t);
         return 1;
     }
@@ -10586,13 +10587,13 @@ static int dir_elf_unit(Assembler *asmb, PatEntry *e){
 /* `link=` — セクションの sh_link と sh_info を決める。
    axx.py の elfsection_link_processing() と同じ規則である。 */
 static int dir_elfsection_link(Assembler *asmb, PatEntry *e){
-    if(!e || strcmp(e->f[0], ".elfsection::link") != 0) return 0;
+    if(!e || strcmp(e->f[0], ".elfsection link") != 0) return 0;
     AsmState *st = &asmb->st;
     char *nm  = elf_decl_trim_dup(e->f[1]);
     char *lk  = elf_decl_trim_dup(e->f[2]);
     char *inf = elf_decl_trim_dup(e->f[3]);
     if(!nm[0]){
-        axx_diagf(1, 0, " error - .elfsection::link: section name is not specified.\n");
+        axx_diagf(1, 0, " error - .elfsection link: section name is not specified.\n");
         free(nm); free(lk); free(inf);
         return 1;
     }
@@ -10652,10 +10653,10 @@ static int dir_elfcfi(Assembler *asmb, PatEntry *e){
     return 1;
 }
 
-/* `.elfcfi::init` — CIE の初期命令を 1 つ足す。空白の並びは 1 つにそろえる。
+/* `.elfcfi init` — CIE の初期命令を 1 つ足す。空白の並びは 1 つにそろえる。
    axx.py の elfcfi_init_processing() と同じ規則である。 */
 static int dir_elfcfi_init(Assembler *asmb, PatEntry *e){
-    if(!e || strcmp(e->f[0], ".elfcfi::init") != 0) return 0;
+    if(!e || strcmp(e->f[0], ".elfcfi init") != 0) return 0;
     AsmState *st = &asmb->st;
     const char *f1, *f2; elf_decl_fields(e, &f1, &f2);
     size_t n = strlen(f1);
@@ -10670,7 +10671,7 @@ static int dir_elfcfi_init(Assembler *asmb, PatEntry *e){
     }
     t[k] = '\0';
     if(!t[0]){
-        axx_diagf(1, 0, " error - .elfcfi::init: an instruction is required.\n");
+        axx_diagf(1, 0, " error - .elfcfi init: an instruction is required.\n");
         free(t);
         return 1;
     }
@@ -10683,20 +10684,20 @@ static int dir_elfcfi_init(Assembler *asmb, PatEntry *e){
     return 1;
 }
 
-/* `.elfcfi::reg` — CFI の指令に書くレジスタ名と DWARF のレジスタ番号。
+/* `.elfcfi reg` — CFI の指令に書くレジスタ名と DWARF のレジスタ番号。
    axx.py の elfcfi_reg_processing() と同じ規則である。 */
 static int dir_elfcfi_reg(Assembler *asmb, PatEntry *e){
-    if(!e || strcmp(e->f[0], ".elfcfi::reg") != 0) return 0;
+    if(!e || strcmp(e->f[0], ".elfcfi reg") != 0) return 0;
     AsmState *st = &asmb->st;
     char *nm = elf_decl_trim_dup(e->f[1]);
     for(char *q = nm; *q; q++) *q = (char)tolower((unsigned char)*q);
     if(!nm[0]){
-        axx_diagf(1, 0, " error - .elfcfi::reg: a register name is required.\n");
+        axx_diagf(1, 0, " error - .elfcfi reg: a register name is required.\n");
         free(nm);
         return 1;
     }
     long long v;
-    if(!elf_decl_num(asmb, ".elfcfi::reg", e->f[2], 0, 0xFFFF, &v)){ free(nm); return 1; }
+    if(!elf_decl_num(asmb, ".elfcfi reg", e->f[2], 0, 0xFFFF, &v)){ free(nm); return 1; }
     for(int i = 0; i < st->elf_cfireg_len; i++)
         if(strcmp(st->elf_cfireg[i].name, nm) == 0){
             if(st->elf_cfireg[i].num != (int)v){ st->elf_cfireg[i].num = (int)v; st->elf_decl_gen++; }
@@ -10712,7 +10713,7 @@ static int dir_elfcfi_reg(Assembler *asmb, PatEntry *e){
     return 1;
 }
 
-/* `.elfcfi::reg` の名前を引く（大小を区別しない）。無ければ -1。 */
+/* `.elfcfi reg` の名前を引く（大小を区別しない）。無ければ -1。 */
 static int elf_cfireg_find(const AsmState *st, const char *name){
     for(int i = 0; i < st->elf_cfireg_len; i++)
         if(strcasecmp(st->elf_cfireg[i].name, name) == 0) return st->elf_cfireg[i].num;
@@ -11007,14 +11008,14 @@ static int dir_reloc(Assembler *asmb, PatEntry *e){
     return 1;
 }
 
-/* `.clrreloc` — `.reloc` の宣言を外す。 */
+/* `.clear reloc` — `.reloc` の宣言を外す。 */
 static int dir_clrreloc(Assembler *asmb, PatEntry *e){
-    if(!e || strcmp(e->f[0], ".clrreloc") != 0) return 0;
+    if(!e || strcmp(e->f[0], ".clear reloc") != 0) return 0;
     const char *var_str = e->f[2][0] ? e->f[2] : e->f[1];
     if(var_str[0]){
         int idx = dir_var_slot(var_str);
         if(idx < 0){
-            axx_diagf(1, 0, " error - .clrreloc: variable should be a lower case name ('%s').\n",
+            axx_diagf(1, 0, " error - .clear reloc: variable should be a lower case name ('%s').\n",
                        var_str);
             return 1;
         }
@@ -11031,14 +11032,14 @@ static int dir_clrreloc(Assembler *asmb, PatEntry *e){
     return 1;
 }
 
-/* `.clrcheck` — `.check` の制限を外す。 */
+/* `.clear check` — `.check` の制限を外す。 */
 static int dir_clrcheck(Assembler *asmb, PatEntry *e){
-    if(!e || strcmp(e->f[0], ".clrcheck") != 0) return 0;
+    if(!e || strcmp(e->f[0], ".clear check") != 0) return 0;
     const char *var_str = e->f[2];
     if(var_str[0]){
         int idx = dir_var_slot(var_str);
         if(idx < 0){
-            axx_diagf(1, 0, " error - .clrcheck: variable should be a lower case name ('%s').\n",
+            axx_diagf(1, 0, " error - .clear check: variable should be a lower case name ('%s').\n",
                        var_str);
             return 1;
         }
@@ -11175,7 +11176,7 @@ static int dir_map(Assembler *asmb, PatEntry *e){
     if(!e || strcmp(e->f[0], ".map") != 0) return 0;
     if(g_unordered){
         /* 名前と値はその変数だけの表に入れる。同じ名前を別の変数が別の値で
-           持てるので、`.setsym` を書き直さずに Z80 の C（レジスタ）と
+           持てるので、`.set` を書き直さずに Z80 の C（レジスタ）と
            C（キャリー）のような使い分けができる。 */
         int vslot = dir_var_slot(e->f[1]);
         if(vslot < 0) return 1;
@@ -11205,7 +11206,7 @@ static int dir_free(Assembler *asmb, PatEntry *e){
     if(!e || strcmp(e->f[0], ".free") != 0) return 0;
     const char *names = e->f[2][0] ? e->f[2] : e->f[1];
     if(!names[0]){
-        axx_diagf(1, 0, " error - .free: needs '.free::<name,name,...>'.\n");
+        axx_diagf(1, 0, " error - .free: needs '.free <name,name,...>'.\n");
         return 1;
     }
     const char *p = names;
@@ -11329,7 +11330,7 @@ static int dir_enum(Assembler *asmb, PatEntry *e){
     return 1;
 }
 
-/* `.as::<変数,...>::<変数>` — 写し元の変数の `.check` / `.enum` / `.reloc`（と
+/* `.as <変数,...> = <変数>` — 写し元の変数の `.check` / `.enum` / `.reloc`（と
    `.unordered` の `.map` の表）を、その位置で写し先の変数へ写す。写し元に
    無いものは写し先からも外す。後で写し元を変えても写し先は変わらない。
    axx.py の as_processing() と同じ。 */
@@ -11340,7 +11341,7 @@ static int dir_as(Assembler *asmb, PatEntry *e){
     as_dest_names(e, &toks);
     char *src = unord_trim_dup(e->f[2]);
     if(toks.len == 0 || !src[0]){
-        axx_diagf(1, 0, " error - .as: needs '.as::<variable,...>::<variable>'.\n");
+        axx_diagf(1, 0, " error - .as: needs '.as <variable,...> = <variable>'.\n");
         free(src); sv_free(&toks);
         return 1;
     }
@@ -11383,14 +11384,14 @@ static int dir_as(Assembler *asmb, PatEntry *e){
     return 1;
 }
 
-/* `.clrenum` — `.enum` の宣言を外す。 */
+/* `.clear enum` — `.enum` の宣言を外す。 */
 static int dir_clrenum(Assembler *asmb, PatEntry *e){
-    if(!e || strcmp(e->f[0], ".clrenum") != 0) return 0;
+    if(!e || strcmp(e->f[0], ".clear enum") != 0) return 0;
     const char *var_str = e->f[2];
     if(var_str[0]){
         int idx = dir_var_slot(var_str);
         if(idx < 0){
-            axx_diagf(1, 0, " error - .clrenum: variable should be a lower case name ('%s').\n",
+            axx_diagf(1, 0, " error - .clear enum: variable should be a lower case name ('%s').\n",
                        var_str);
             return 1;
         }
@@ -12605,7 +12606,7 @@ static int pat_match0_subs(Assembler *asmb, const char *s, const char *t,
     }
 
     if(depth >= SUB_MAX_DEPTH){
-        axx_diagf(1, 0, " error - !S{{%s}}: sub table expansion exceeds maximum "
+        axx_diagf(1, 0, " error - !S[%s]: sub table expansion exceeds maximum "
                    "depth %d.\n", name, SUB_MAX_DEPTH);
         free(name);
         return 0;
@@ -12613,8 +12614,8 @@ static int pat_match0_subs(Assembler *asmb, const char *s, const char *t,
     SubDef *d = subv_find(&asmb->st.subs, name);
     if(d && d->freed) d = NULL;
     if(!d){
-        axx_diagf(1, 0, " error - !S{{%s}}: no sub table named '%s' (define it with "
-                   "'.sub::%s ... .return').\n", name, name, name);
+        axx_diagf(1, 0, " error - !S[%s]: no sub table named '%s' (define it with "
+                   "'.sub %s ... .endsub').\n", name, name, name);
         free(name);
         return 0;
     }
@@ -12749,7 +12750,7 @@ static void axx_abs_dir_of(const char *path, char *out, size_t osz)
 static void readpat(Assembler *asmb, const char *fn);
 static void include_pat(Assembler *asmb, const char *l, const char *base_dir);
 
-static char **pat_macro_expand(FILE *f, const char *display, int *nlines, int **lines_out);
+static char **pat_macro_expand(FILE *f, const char *display, int *nlines, int **lines_out, char ***files_out);
 static void pat_macro_expand_free(char **v, int n);
 static void macro_reset_pass_pattern(void);
 
@@ -12799,8 +12800,8 @@ static void sub_check_unknown(Assembler *asmb, const char *where, const char *t)
     int var; int end, i = 0;
     while((i = pat_find_sub_ref(t, i, &end, name, name_sz, &var)) >= 0){
         if(!subv_find(&asmb->st.subs, name))
-            axx_diagf(1, 0, " error - !S{{%s}} in %s: no sub table named '%s' "
-                       "(define it with '.sub::%s ... .return').\n",
+            axx_diagf(1, 0, " error - !S[%s] in %s: no sub table named '%s' "
+                       "(define it with '.sub %s ... .endsub').\n",
                        name, where, name, name);
         i = end;
     }
@@ -15594,7 +15595,7 @@ static MiniVal mini_arg_exp(Assembler *asmb, const char *t, int a, int *out_i, i
 }
 
 /* t[a] からの引数が文字列シンボルの名前 1 つだけなら、その値を返して *out_i を
-   次の位置にする。`.setsym::名前::"..."` の名前で、後ろが `,` か引数の終わりの
+   次の位置にする。`.set 名前 = "..."` の名前で、後ろが `,` か引数の終わりの
    ときだけ当たる。式の一部（`msg+1` など）は今までどおり式として読む。
    axx.py の ObjectGenerator._mini_strsym_at() と同じ規則である。 */
 /* t[a] からの引数が名前 1 つだけなら、その名前を大文字で key に置き、次の位置を
@@ -15625,7 +15626,7 @@ static const char *mini_strsym_at(AsmState *st, const char *t, int a, int *out_i
 static MiniVal mini_arg_one(Assembler *asmb, char *t, int a, int *out_i, int *ok,
                             const char *name, int quiet, int in_array);
 
-/* 配列シンボル（`.setsym::名前::[...]`）を引数の配列にする。数の項目は整数、
+/* 配列シンボル（`.set 名前 = [...]`）を引数の配列にする。数の項目は整数、
    `"..."` と裸の名前の項目は文字列（`{{名前[i]}}` が出すもの）で、文字列は
    `"..."` と直接書いたのと同じに逃げ記号を開く。失敗したら *ok を 0 にする。
    axx.py の ObjectGenerator._mini_arrsym_value() と同じ規則である。 */
@@ -15829,7 +15830,7 @@ static int mini_call_binary(Assembler *asmb, const char *s, int idx_in, IntVec *
     if(!f){
         if(!quiet)
             axx_diagf(1, 0, " error - '.call': no function named '%s' (define it with "
-                       "'.func::%s:: ... .endfunc').\n", name, name);
+                       "'.func %s(...) ... .endfunc').\n", name, name);
         free(argtext);
         free(name_heap);
         return idx;
@@ -15938,37 +15939,8 @@ static int parse_func_header(const char *l, char *name, size_t nsz,
     i = axx_skipspc(t, i);
 
     if(t[i]==':' && t[i+1]==':'){
-        size_t hsz = (size_t)tlen + 1;
-        char *hbuf = malloc(3 * hsz);
-        if(!hbuf){ perror("malloc"); exit(1); }
-        char *hf[3];
-        for(int q=0;q<3;q++){ hf[q] = hbuf + (size_t)q*hsz; hf[q][0] = '\0'; }
-        int hn = 0, hi = 0;
-        while(1){
-            hi = axx_get_params1(t, hi, hf[hn], hsz);
-            hn++;
-            if(hi >= tlen || hn >= 3) break;
-        }
-        const char *nm = (hn > 1) ? pat_trim(hf[1]) : "";
-        snprintf(name, nsz, "%s", nm);
-        if(hn > 2){
-            char *tok = strtok(hf[2], ",");
-            while(tok){
-                char *pn = pat_trim(tok);
-                if(pn[0]){
-                    if(*np >= npmax){
-                        snprintf(errbuf, esz, " error - '.func': more than %d parameters.\n", npmax);
-                        free(hbuf);
-                        return 1;
-                    }
-                    snprintf(params + (size_t)(*np)*psz, psz, "%s", pn);
-                    (*np)++;
-                }
-                tok = strtok(NULL, ",");
-            }
-        }
-        free(hbuf);
-        return 0;
+        snprintf(errbuf, esz, " error - '.func::' is the old notation; write '.func NAME(ARG, ...)'.\n");
+        return 1;
     }
 
     int j = i;
@@ -16057,17 +16029,465 @@ static char *map_subst_index(const char *expr, const char *var, int i){
     return out;
 }
 
-/* パターンファイルを読み、各行をマクロ層に通してから `::` で欄に割る。
+/* ---- パターンファイルの文法（GRAMMAR.md）----
+   1 行を読んで、内部の行（欄の並び）にする。行は 2 種類だけ:
+     パターン行      命令 :: [エラー条件 ::] 出力 [:: 索引]
+     ディレクティブ  .名前 [対象] [= 値] [性質=値 ...] [=> 式]
+   文字列の外に `::` のある行がパターン行で、`::` はほかの意味に使わない。内部の行の形は、照合器・式の
+   評価器・ディレクティブの処理が読むもので、文法には現れない。axx.py の PatGrammar と同じ規則である。 */
+typedef struct { char *s; size_t n, cap; } GBuf;
+typedef struct { char **f; int n, cap; char *err; } GLine;     /* err は誤りの文言（無ければ NULL） */
+
+static void gb_add(GBuf *b, const char *p, size_t n){
+    if(b->n + n + 1 > b->cap){
+        b->cap = (b->n + n + 1) * 2;
+        b->s = realloc(b->s, b->cap);
+        if(!b->s){ perror("realloc"); exit(1); }
+    }
+    memcpy(b->s + b->n, p, n);
+    b->n += n;
+    b->s[b->n] = '\0';
+}
+static void gb_str(GBuf *b, const char *p){ gb_add(b, p, strlen(p)); }
+
+/* 前後の空白を除いた写し。 */
+static char *g_strip(const char *p, size_t n){
+    while(n && isspace((unsigned char)*p)){ p++; n--; }
+    while(n && isspace((unsigned char)p[n-1])) n--;
+    return elf_dupn(p, n);
+}
+/* 欄を 1 つ足す（s は渡したものになる）。 */
+static void gl_put(GLine *g, char *s){
+    if(g->n >= g->cap){
+        g->cap = g->cap ? g->cap * 2 : 8;
+        g->f = realloc(g->f, (size_t)g->cap * sizeof(char *));
+        if(!g->f){ perror("realloc"); exit(1); }
+    }
+    g->f[g->n++] = s;
+}
+static void gl_lit(GLine *g, const char *s){ gl_put(g, elf_dupn(s, strlen(s))); }
+static void gl_free(GLine *g){
+    for(int i = 0; i < g->n; i++) free(g->f[i]);
+    free(g->f); free(g->err);
+}
+/* 誤りを a b c をつないだ文言にする（先に見つけたものを残す）。 */
+static void gl_err(GLine *g, const char *a, const char *b, const char *c){
+    if(g->err) return;
+    GBuf e = { NULL, 0, 0 };
+    gb_str(&e, a); gb_str(&e, b); gb_str(&e, c);
+    g->err = e.s;
+}
+
+/* 文字列の外で最初に mark が現れる位置（無ければ -1）。 */
+static int g_find(const char *l, const char *mark){
+    size_t m = strlen(mark);
+    for(int i = 0; l[i]; ){
+        int q = axx_quoted_span(l, i);
+        if(q) i += q;
+        else if(strncmp(l + i, mark, m) == 0) return i;
+        else i++;
+    }
+    return -1;
+}
+
+/* 旧記法 → 新しい書き方（誤りの文言に出す）。 */
+static const char *g_old_form(const char *nm){
+    static const char *const t[][2] = {
+        { ".setsym", ".set NAME = VALUE" }, { ".clearsym", ".clear set NAME" },
+        { ".check", ".check VAR = NAME,..." }, { ".clrcheck", ".clear check VAR" },
+        { ".map", ".map VAR = NAME,... => EXPR" }, { ".enum", ".enum VAR = NAME,... => EXPR" },
+        { ".clrenum", ".clear enum VAR" }, { ".sub", ".sub NAME" }, { ".free", ".free NAME,..." },
+        { ".as", ".as VAR,... = VAR" }, { ".reloc", ".reloc VAR = TYPE" },
+        { ".clrreloc", ".clear reloc VAR" }, { ".bits", ".bits WIDTH [big|little]" },
+        { ".padding", ".padding VALUE" }, { ".symbolc", ".symbolc \"CHARS\"" },
+        { ".error", ".error CODE = \"TEXT\"" }, { ".vliw", ".vliw NAME=VALUE ..." },
+        { ".epic", ".epic INDEX,... => TEMPLATE" }, { ".elf", ".elf NAME=VALUE ..." },
+        { ".elftype", ".elftype NAME = NUMBER [width=N] ..." },
+        { ".elfsection", ".elfsection NAME NAME=VALUE ..." },
+        { ".elfgroup", ".elfgroup NAME sig=SYMBOL flags=N members=NAME,..." },
+        { ".elfcfi", ".elfcfi ra=N code=N data=N" }, { ".func", ".func NAME(ARG, ...)" },
+        { ".passthru", ".passthru [on|off]" }, { ".eol", ".eol [on|off]" }, { ".textmode", ".textmode [on|off]" },
+    };
+    for(size_t i = 0; i < sizeof(t)/sizeof(t[0]); i++) if(strcmp(nm, t[i][0]) == 0) return t[i][1];
+    return NULL;
+}
+
+static int g_word(int c){ return (c>='A'&&c<='Z') || (c>='a'&&c<='z') || (c>='0'&&c<='9') || c=='_'; }
+static int g_low(int c){ return c>='a' && c<='z'; }
+
+/* p の先頭がバンドルについての項なら、その長さと内部の綴り。無ければ 0。 */
+static size_t g_term(const char *p, const char **in){
+    static const char *const t[][2] = {
+        { "$count", "!!!" }, { "$slot", "!!#" }, { "$order", "!!@" }, { "$stop", "!!!!" } };
+    for(int i = 0; i < 4; i++){
+        size_t n = strlen(t[i][0]);
+        if(strncmp(p, t[i][0], n) == 0 && !g_word((unsigned char)p[n])){ *in = t[i][1]; return n; }
+    }
+    return 0;
+}
+/* 内部の綴りの項の名前（診断用）。what は `!!!`・`!!#`・`!!@` の 3 文字目。 */
+static const char *vliw_term_name(char what){
+    return what == '#' ? "$slot" : what == '@' ? "$order" : "$count";
+}
+
+static void g_old_term(GLine *g){
+    gl_err(g, "'!!' is the old notation; write $count, $slot, $order or $stop.", "", "");
+}
+/* 式 t の n 文字を、`$count` などを内部の綴りにして b に足す（文字列の中は `{{ }}` の中だけ）。 */
+static void g_expr_to(GLine *g, GBuf *b, const char *t, size_t n){
+    for(size_t i = 0; i < n; ){
+        const char *in;
+        size_t k;
+        int q = axx_quoted_span(t, (int)i);
+        if((size_t)q > n - i) q = 0;
+        if(q){
+            size_t e = i + (size_t)q;
+            if(q > 3 && t[i] == '"'){
+                while(i < e){
+                    size_t z = i;
+                    if(t[i] == '{' && i + 1 < e && t[i+1] == '{')
+                        for(z = i + 2; z < e && !(t[z] == '}' && z + 1 < e && t[z+1] == '}'); z++) ;
+                    if(z > i && z < e){
+                        gb_add(b, "{{", 2);
+                        g_expr_to(g, b, t + i + 2, z - i - 2);
+                        gb_add(b, "}}", 2);
+                        i = z + 2;
+                    }
+                    else gb_add(b, t + i++, 1);
+                }
+            }
+            else gb_add(b, t + i, (size_t)q);
+            i = e;
+        }
+        else if(t[i] == '$' && (k = g_term(t + i, &in)) != 0 && k <= n - i){ gb_str(b, in); i += k; }
+        else if(t[i] == '$' && i + 1 < n && t[i+1] == '$'){ gb_add(b, "$$", 2); i += 2; }
+        else if(t[i] == '!' && i + 1 < n && t[i+1] == '!'){ g_old_term(g); return; }
+        else gb_add(b, t + i++, 1);
+    }
+}
+static char *g_expr(GLine *g, const char *t){
+    GBuf b = { NULL, 0, 0 };
+    gb_add(&b, "", 0);
+    g_expr_to(g, &b, t, strlen(t));
+    return b.s;
+}
+
+/* 命令の欄。捕捉 `![種類][[表]]変数` を内部の綴りにする。 */
+static char *g_instruction(GLine *g, const char *t){
+    GBuf b = { NULL, 0, 0 };
+    gb_add(&b, "", 0);
+    for(size_t i = 0; t[i]; ){
+        if(t[i] == '\\' && t[i+1]){ gb_add(&b, t + i, 2); i += 2; continue; }
+        if(t[i] == '!'){
+            if(t[i+1] == '!'){
+                gl_err(g, "'!!x' is the old notation; write '!Px'.", "", "");
+                break;
+            }
+            if(strncmp(t + i, "!S{{", 4) == 0){
+                gl_err(g, "'!S{{table}}x' is the old notation; write '!S[table]x'.", "", "");
+                break;
+            }
+            if(strncmp(t + i, "!S[", 3) == 0){
+                size_t e = i + 3;
+                while(g_word((unsigned char)t[e])) e++;
+                if(e > i + 3 && t[e] == ']' && g_low((unsigned char)t[e+1])){
+                    gb_str(&b, "!S{{"); gb_add(&b, t + i + 3, e - i - 3); gb_str(&b, "}}");
+                    i = e + 1;
+                    continue;
+                }
+            }
+            if(t[i+1] == 'Y'){
+                size_t e = i + 3;
+                if(t[i+2] == '[') while(t[e] && t[e] != ']' && !isspace((unsigned char)t[e])) e++;
+                if(t[i+2] != '[' || e == i + 3 || t[e] != ']' || !g_low((unsigned char)t[e+1])){
+                    gl_err(g, "a set capture is written '!Y[set]x'.", "", "");
+                    break;
+                }
+                size_t v = e + 1;
+                while(g_low((unsigned char)t[v]) || t[v] == '_' || (t[v] >= '0' && t[v] <= '9')) v++;
+                gb_str(&b, "!Y"); gb_add(&b, t + i + 3, e - i - 3);
+                gb_str(&b, "["); gb_add(&b, t + e + 1, v - e - 1); gb_str(&b, "]");
+                i = v;
+                continue;
+            }
+            if(t[i+1] == 'P' && g_low((unsigned char)t[i+2])){ gb_str(&b, "!!"); i += 2; continue; }
+        }
+        gb_add(&b, t + i++, 1);
+    }
+    return b.s;
+}
+
+/* 行頭のディレクティブの名前（`.` と英字。小文字にする）を nm に。返り値は長さ（無ければ 0）。 */
+static size_t g_dirname(const char *t, char *nm, size_t nsz){
+    size_t e = 1;
+    nm[0] = '\0';
+    if(t[0] != '.') return 0;
+    while((t[e] >= 'A' && t[e] <= 'Z') || g_low((unsigned char)t[e])) e++;
+    if(e == 1 || g_word((unsigned char)t[e]) || e >= nsz) return 0;
+    for(size_t i = 0; i < e; i++) nm[i] = (char)((t[i] >= 'A' && t[i] <= 'Z') ? t[i] + 'a' - 'A' : t[i]);
+    nm[e] = '\0';
+    return e;
+}
+
+/* パターン行。 */
+static void g_pattern(GLine *g, const char *line){
+    size_t fsz = strlen(line) + 1;
+    char *fb = malloc(fsz), nm[64];
+    if(!fb){ perror("malloc"); exit(1); }
+    for(int idx = 0;;){
+        idx = axx_get_params1(line, idx, fb, fsz);
+        if(!g->n){
+            char *f0 = g_strip(fb, strlen(fb));
+            size_t l = g_dirname(f0, nm, sizeof(nm));
+            const char *o = l && !f0[l] ? g_old_form(nm) : NULL;
+            if(o){
+                GBuf e = { NULL, 0, 0 };
+                gb_str(&e, nm); gb_str(&e, "::' is the old notation; write '"); gb_str(&e, o);
+                gl_err(g, "'", e.s, "'.");
+                free(e.s);
+            }
+            for(char *q = f0; *q; q++) if(*q >= 'A' && *q <= 'Z') *q += 'a' - 'A';
+            if(f0[0] == '.' && (pat_dir_kind_of(f0) || strcmp(f0, ".sub") == 0 || strcmp(f0, ".endsub") == 0))
+                gl_err(g, "'", f0, "' is a directive and cannot be an instruction.");
+            free(f0);
+            if(g->err) break;
+            gl_put(g, g_instruction(g, fb));
+        }
+        else gl_put(g, g_expr(g, fb));
+        if(g->err || idx >= (int)strlen(line)) break;
+    }
+    free(fb);
+}
+
+/* `対象 = 値` を 2 つの欄にする。`=` が無ければ誤り。eval なら値は式。 */
+static void g_assign(GLine *g, const char *nm, const char *r, int eval){
+    int k = g_find(r, "=");
+    if(k < 0 || r[k+1] == '>'){ gl_err(g, nm, ": '=' is missing.", ""); return; }
+    gl_put(g, g_strip(r, (size_t)k));
+    char *v = g_strip(r + k + 1, strlen(r + k + 1));
+    if(eval){ gl_put(g, g_expr(g, v)); free(v); }
+    else gl_put(g, v);
+}
+
+/* 空白で区切った `性質=値` を読み、keys の順に欄に足す。知らない性質は誤り。 */
+static void g_known(GLine *g, const char *nm, const char *text, const char *const *keys){
+    ElfAttrs at = { NULL, 0, 0 };
+    elf_attrs_read(&at, text);
+    for(int i = 0; i < at.n; i++)
+        if(!at.a[i].val || !elf_key_in(at.a[i].key, keys)){
+            GBuf e = { NULL, 0, 0 };
+            gb_str(&e, nm); gb_str(&e, ": unknown attribute '"); gb_str(&e, at.a[i].tok);
+            gl_err(g, e.s, "'.", "");
+            free(e.s);
+            break;
+        }
+    for(int k = 0; keys[k]; k++){
+        const char *v = elf_attr_get(&at, keys[k]);
+        gl_lit(g, v ? v : "");
+    }
+    elf_attrs_free(&at);
+}
+
+static void g_vliw(GLine *g, const char *r){
+    GBuf b = { NULL, 0, 0 };
+    ElfAttrs at = { NULL, 0, 0 };
+    gb_add(&b, "", 0);
+    elf_attrs_read(&at, r);
+    for(int i = 0; i < at.n; i++){
+        const char *in, *p = at.a[i].tok;
+        int rel = strcmp(at.a[i].key, "reloc") == 0;      /* 式を書けるのは `reloc=` だけ */
+        if(rel && at.a[i].val && strstr(p, "!!")) g_old_term(g);
+        if(i) gb_str(&b, " ");
+        while(*p){
+            size_t k = rel && *p == '$' ? g_term(p, &in) : 0;
+            if(k){ gb_str(&b, in); p += k; }
+            else gb_add(&b, p++, 1);
+        }
+    }
+    elf_attrs_free(&at);
+    gl_lit(g, "");
+    gl_put(g, b.s);
+}
+
+static void g_epic(GLine *g, const char *r){
+    int k = g_find(r, "=>");
+    if(k < 0){ gl_lit(g, ""); gl_lit(g, r); return; }
+    char *idx = g_strip(r, (size_t)k), *e = g_strip(r + k + 2, strlen(r + k + 2)), *a = NULL;
+    for(char *p = idx; *p && !a; p++){
+        if(!isspace((unsigned char)*p)) continue;
+        char *q = p;
+        while(isspace((unsigned char)*q)) q++;
+        char *w = q;
+        if(g_low((unsigned char)*w) || (*w >= 'A' && *w <= 'Z')) while(g_word((unsigned char)*w)) w++;
+        if(w > q && (*w == '=' || ((!*w || isspace((unsigned char)*w)) && p > idx
+                                   && (g_word((unsigned char)p[-1]) || strchr(")}]", p[-1]))))){ a = g_strip(q, strlen(q)); *p = '\0'; break; }
+    }
+    gl_put(g, g_expr(g, idx));
+    gl_put(g, g_expr(g, e));
+    gl_put(g, a ? a : elf_dupn("", 0));
+    free(idx); free(e);
+}
+
+static void g_elftype(GLine *g, const char *r){
+    size_t n = strcspn(r, " "), m = n;
+    while(r[m] == ' ') m++;
+    if(!n || m == n || r[m] != '='){                       /* 番号の無い宣言 */
+        gl_put(g, elf_dupn(r, n));
+        gl_put(g, g_strip(r + n, strlen(r + n)));
+        return;
+    }
+    gl_put(g, elf_dupn(r, n));
+    m++;
+    while(r[m] == ' ') m++;
+    size_t e = m + strcspn(r + m, " ");
+    gl_put(g, elf_dupn(r + m, e - m));
+    ElfAttrs at = { NULL, 0, 0 };
+    GBuf b = { NULL, 0, 0 };
+    const char *w = "";
+    gb_add(&b, "", 0);
+    elf_attrs_read(&at, r + e);
+    for(int i = 0; i < at.n; i++){
+        if(at.a[i].val && strcmp(at.a[i].key, "width") == 0){ w = at.a[i].val; continue; }
+        if(b.n) gb_str(&b, " ");
+        gb_str(&b, at.a[i].tok);
+    }
+    gl_lit(g, w);
+    gl_put(g, b.s);
+    elf_attrs_free(&at);
+}
+
+/* ディレクティブの行 t（前後の空白は無い）。ディレクティブでなければ 0。 */
+static int g_directive(GLine *g, const char *t){
+    static const char *const reloc_keys[] = { "mask", "also", NULL };
+    static const char *const group_keys[] = { "sig", "flags", "members", NULL };
+    static const char *const cfi_keys[] = { "ra", "code", "data", "pad", NULL };
+    char nm[64];
+    size_t l = g_dirname(t, nm, sizeof(nm));
+    if(!l) return 0;
+    const char *r = t + l;
+    while(isspace((unsigned char)*r)) r++;
+    size_t w = strcspn(r, " ");                            /* 最初の語 */
+    const char *a = r + w;
+    while(isspace((unsigned char)*a)) a++;                  /* その後ろ */
+#define IS(s) (strcmp(nm, s) == 0)
+    if(IS(".passthru") || IS(".eol") || IS(".textmode")){
+        if(*r && strcasecmp(r, "on") != 0 && strcasecmp(r, "off") != 0)
+            gl_err(g, nm, ": write on or off (on when omitted).", "");
+        gl_lit(g, nm);
+        if(*r) gl_lit(g, r);
+    }
+    else if(IS(".unordered") || IS(".endsub")){
+        if(*r) gl_err(g, nm, ": takes no operand.", "");
+        gl_lit(g, nm);
+    }
+    else if(IS(".set") || IS(".check") || IS(".as") || IS(".error")){
+        gl_lit(g, nm);
+        g_assign(g, nm, r, IS(".set"));
+    }
+    else if(IS(".map") || IS(".enum")){
+        gl_lit(g, nm);
+        g_assign(g, nm, r, 0);
+        if(!g->err){
+            char *v = g->f[2];
+            int k = g_find(v, "=>");
+            if(k >= 0){
+                char *e = g_strip(v + k + 2, strlen(v + k + 2));
+                g->f[2] = g_strip(v, (size_t)k);
+                gl_put(g, g_expr(g, e));
+                free(e); free(v);
+            }
+        }
+    }
+    else if(IS(".clear")){
+        static const char *const kinds[] = { "set", "check", "enum", "reloc" };
+        int k = 0;
+        while(k < 4 && !(strlen(kinds[k]) == w && strncasecmp(r, kinds[k], w) == 0)) k++;
+        if(k == 4) gl_err(g, ".clear: write set, check, enum or reloc, and a name (none for all).", "", "");
+        else {
+            GBuf b = { NULL, 0, 0 };
+            gb_str(&b, ".clear "); gb_str(&b, kinds[k]);
+            gl_put(g, b.s);
+            if(*a){ gl_lit(g, ""); gl_lit(g, a); }
+        }
+    }
+    else if(IS(".sub") || IS(".elf")){ gl_lit(g, nm); gl_lit(g, r); }
+    else if(IS(".free")){ gl_lit(g, nm); gl_lit(g, ""); gl_lit(g, r); }
+    else if(IS(".padding")){ gl_lit(g, nm); gl_lit(g, ""); gl_put(g, g_expr(g, r)); }
+    else if(IS(".reloc")){
+        gl_lit(g, nm);
+        g_assign(g, nm, r, 0);
+        if(!g->err){
+            char *v = g->f[2];
+            size_t k = strcspn(v, " ");
+            g->f[2] = elf_dupn(v, k);
+            g_known(g, nm, v + k, reloc_keys);
+            free(v);
+        }
+    }
+    else if(IS(".bits")){
+        size_t n = strlen(r), k = n;
+        while(k && r[k-1] != ' ') k--;
+        gl_lit(g, nm);
+        if(k && (strcasecmp(r + k, "big") == 0 || strcasecmp(r + k, "little") == 0)){
+            gl_lit(g, r + k);
+            gl_put(g, g_strip(r, k));
+        }
+        else { gl_lit(g, ""); gl_lit(g, r); }
+    }
+    else if(IS(".symbolc")){
+        size_t n = strlen(r);
+        if(n < 2 || r[0] != '"' || r[n-1] != '"')
+            gl_err(g, ".symbolc: the characters must be a double-quoted string.", "", "");
+        else {
+            char *s = malloc(n + 1);
+            if(!s){ perror("malloc"); exit(1); }
+            axx_get_string(r, s, n + 1);
+            gl_lit(g, nm); gl_lit(g, ""); gl_put(g, s);
+        }
+    }
+    else if(IS(".vliw")){ gl_lit(g, nm); g_vliw(g, r); }
+    else if(IS(".epic")){ gl_lit(g, nm); g_epic(g, r); }
+    else if(IS(".elftype")){ gl_lit(g, nm); g_elftype(g, r); }
+    else if(IS(".elfsection")){ gl_lit(g, nm); gl_put(g, elf_dupn(r, w)); gl_lit(g, a); }
+    else if(IS(".elfgroup")){ gl_lit(g, nm); gl_put(g, elf_dupn(r, w)); g_known(g, nm, a, group_keys); }
+    else if(IS(".elfcfi")){
+        gl_lit(g, nm);
+        if((w == 4 && strncmp(r, "init", 4) == 0) || (w == 3 && strncmp(r, "reg", 3) == 0)){
+            gl_put(g, elf_dupn(r, w)); gl_lit(g, a);
+        }
+        else g_known(g, nm, r, cfi_keys);
+    }
+    else {
+        const char *o = g_old_form(nm);
+        if(o){
+            GBuf e = { NULL, 0, 0 };
+            gb_str(&e, nm); gb_str(&e, "' is the old notation; write '"); gb_str(&e, o);
+            gl_err(g, "'", e.s, "'.");
+            free(e.s);
+        }
+        else if(old_decl_name(nm)) gl_err(g, "'", nm, "' is the old notation.");
+        else gl_err(g, "unknown directive '", nm, "'.");
+    }
+#undef IS
+    return 1;
+}
+
+/* コメントを落とした 1 行を欄の並びにする。文字列の外に `::` があればパターン行。 */
+static void pat_parse_line(const char *line, GLine *g){
+    memset(g, 0, sizeof(*g));
+    if(g_find(line, "::") >= 0){ g_pattern(g, line); return; }
+    char *t = g_strip(line, strlen(line));
+    if(!g_directive(g, t)) gl_lit(g, t);
+    free(t);
+}
+
+/* パターンファイルを読み、各行をマクロ層に通してから欄に割る（pat_parse_line()）。
    `.sub` と `.func` のブロックは本文を集めて別に持つので、その中の行が
-   普通のパターン行として照合されることはない。
-   コメントには後方互換の規則がある。開きだけをコメント行の頭に並べる古い
-   書き方のために、すぐ次の行も開きで始まるか、以降どこにも閉じが無いときは
-   自分の行を超えて延長しない。 */
+   普通のパターン行として照合されることはない。 */
 /* パターンファイルの展開した行 exp[li] から注釈を外し、タブと CR を空白にして詰めた行を
    *linep に作る（*lcap はその大きさ）。注釈の状態は行をまたいで持つ。readpat() と
    pat_expand_file()（-p）が同じ規則で読むため。 */
-static void pat_prep_line(char **exp, int nexp, int li, const int *rest_has_close,
-                          int *in_block_comment, int *legacy_chain, char **linep, size_t *lcap){
+static void pat_prep_line(char **exp, int li, int *in_block_comment, char **linep, size_t *lcap){
     size_t need = strlen(exp[li]) + 1;
     if(need > *lcap){
         char *nl = realloc(*linep, need);
@@ -16076,31 +16496,9 @@ static void pat_prep_line(char **exp, int nexp, int li, const int *rest_has_clos
     }
     char *line = *linep;
     memcpy(line, exp[li], need);
-    int was_in_comment = *in_block_comment;
+    int o = axx_skipspc(line, 0);
+    if(!*in_block_comment && line[o]=='/' && line[o+1]=='/') line[0] = 0;   /* 行頭の // の行 */
     axx_remove_comment(line, in_block_comment);
-    if(!*in_block_comment){
-        *legacy_chain = 0;
-    } else if(!was_in_comment){
-        int oi = axx_skipspc(exp[li], 0);
-        int this_is_bare_open = (exp[li][oi]=='/' && exp[li][oi+1]=='*');
-        int treat_as_legacy;
-        if(*legacy_chain && this_is_bare_open){
-            treat_as_legacy = 1;
-        } else {
-            int next_looks_legacy = 0;
-            if(li+1 < nexp){
-                int ni = axx_skipspc(exp[li+1], 0);
-                next_looks_legacy = (exp[li+1][ni]=='/' && exp[li+1][ni+1]=='*');
-            }
-            treat_as_legacy = next_looks_legacy || !rest_has_close[li+1];
-        }
-        if(treat_as_legacy){
-            *in_block_comment = 0;
-            *legacy_chain = this_is_bare_open;
-        } else {
-            *legacy_chain = 0;
-        }
-    }
     for(char*p=line;*p;p++){ if(*p=='\t') *p=' '; if(*p=='\r') *p=' '; }
     int l=(int)strlen(line);
     while(l>0&&(line[l-1]=='\n'||line[l-1]=='\r')) line[--l]=0;
@@ -16154,19 +16552,12 @@ static void pat_expand_file(Assembler *asmb, const char *fn, int depth,
     if(depth == 0) macro_reset_pass_pattern();
 
     int nexp = 0;
-    char **exp = pat_macro_expand(f, fn, &nexp, NULL);
+    char **exp = pat_macro_expand(f, fn, &nexp, NULL, NULL);
     fclose(f);
-    int *rest_has_close = malloc(sizeof(int) * (size_t)(nexp + 1));
-    if(!rest_has_close){ perror("malloc"); exit(1); }
-    rest_has_close[nexp] = 0;
-    for(int i = nexp - 1; i >= 0; i--)
-        rest_has_close[i] = rest_has_close[i+1] || (strstr(exp[i], "*/") != NULL);
-
     char *line = NULL; size_t lcap = 0;
-    int in_block_comment = 0, legacy_chain = 0, nfunc = 0;
+    int in_block_comment = 0, nfunc = 0;
     for(int li = 0; li < nexp; li++){
-        pat_prep_line(exp, nexp, li, rest_has_close, &in_block_comment, &legacy_chain,
-                      &line, &lcap);
+        pat_prep_line(exp, li, &in_block_comment, &line, &lcap);
         char dk[32];
         mini_dotkw(line, dk, sizeof(dk));
         if(nfunc > 0 || strcmp(dk, ".FUNC") == 0){
@@ -16184,7 +16575,6 @@ static void pat_expand_file(Assembler *asmb, const char *fn, int depth,
         if(r == -1) continue;
         pexp_push(out, exp[li]);
     }
-    free(rest_has_close);
     free(line);
     pat_macro_expand_free(exp, nexp);
     if(depth < MAX_CHAIN){ free(chain[depth]); chain[depth] = NULL; }
@@ -16233,26 +16623,18 @@ static void readpat(Assembler *asmb, const char *fn){
 
     int nexp = 0;
     int *expln = NULL;
-    char **exp = pat_macro_expand(f, fn, &nexp, &expln);
+    char **expfile = NULL;
+    char **exp = pat_macro_expand(f, fn, &nexp, &expln, &expfile);
     fclose(f);
     f = NULL;
 
-    int *rest_has_close = malloc(sizeof(int) * (size_t)(nexp + 1));
-    if(!rest_has_close){ perror("malloc"); exit(1); }
-    rest_has_close[nexp] = 0;
-    for(int i = nexp - 1; i >= 0; i--){
-        rest_has_close[i] = rest_has_close[i+1] || (strstr(exp[i], "*/") != NULL);
-    }
-
     char *line = NULL; size_t lcap = 0;
     int in_block_comment = 0;
-    int legacy_chain = 0;
     SubDef *cur_sub = NULL;
     MiniFunc *func_stack[64];
     int nfunc_stack = 0;
     for(int li = 0; li < nexp; li++){
-        pat_prep_line(exp, nexp, li, rest_has_close, &in_block_comment, &legacy_chain,
-                      &line, &lcap);
+        pat_prep_line(exp, li, &in_block_comment, &line, &lcap);
 
         {
             char dk[32];
@@ -16352,7 +16734,7 @@ static void readpat(Assembler *asmb, const char *fn){
                         for(; dk[_di] && _di + 1 < sizeof(_dkl); _di++)
                             _dkl[_di] = (char)tolower((unsigned char)dk[_di]);
                         _dkl[_di] = '\0';
-                        axx_diagf(1, 0, " error - '.func::%s': %s without a matching "
+                        axx_diagf(1, 0, " error - '.func %s': %s without a matching "
                                    "block opener.\n", cur->name, _dkl);
                         cur->depth = 0;
                     }
@@ -16366,7 +16748,7 @@ static void readpat(Assembler *asmb, const char *fn){
             if(strcmp(dk, ".LET") == 0){
                 if(cur_sub){
                     axx_diagf(1, 0, " error - '.let' cannot be written inside "
-                               "'.sub::%s'.\n", cur_sub->name);
+                               "'.sub %s'.\n", cur_sub->name);
                     continue;
                 }
                 lets_add(line + axx_skipspc(line, 0) + 4, fn, expln[li]);
@@ -16375,7 +16757,7 @@ static void readpat(Assembler *asmb, const char *fn){
             if(strcmp(dk, ".ECHO") == 0){
                 if(cur_sub){
                     axx_diagf(1, 0, " error - '.echo' cannot be written inside "
-                               "'.sub::%s'.\n", cur_sub->name);
+                               "'.sub %s'.\n", cur_sub->name);
                     continue;
                 }
                 int ea = axx_skipspc(line, 0) + 5;
@@ -16399,23 +16781,21 @@ static void readpat(Assembler *asmb, const char *fn){
         for(int i=0;i<8&&line[si+i];i++) uline[i]=axx_upper_char(line[si+i]);
         if(strcmp(uline,".INCLUDE")==0){ include_pat(asmb,line+si,this_dir); continue; }
 
-        size_t fsz = strlen(line) + 1;
-        int fmax = 1;
-        for(const char *q = line; *q; q++)
-            if(q[0]==':' && q[1]==':'){ fmax++; q++; }
-        if(fmax < 8) fmax = 8;
-        char *fbuf = malloc((size_t)fmax * fsz);
-        if(!fbuf){ perror("malloc"); exit(1); }
-        char **fields = malloc((size_t)fmax * sizeof(char*));
-        if(!fields){ perror("malloc"); exit(1); }
-        for(int i=0;i<fmax;i++){ fields[i] = fbuf + (size_t)i*fsz; fields[i][0]=0; }
-        int nf=0;
-        int idx=0;
-        while(1){
-            idx=axx_get_params1(line,idx,fields[nf],fsz);
-            nf++;
-            if(idx>=(int)strlen(line)||nf>=fmax) break;
+        GLine gl;
+        pat_parse_line(line, &gl);
+        if(!gl.err && cur_sub && gl.f[0][0] == '.' && pat_dir_kind_of(gl.f[0])){
+            GBuf e = { NULL, 0, 0 };
+            gb_str(&e, gl.f[0]); gb_str(&e, "' cannot be written inside '.sub "); gb_str(&e, cur_sub->name);
+            gl_err(&gl, "'", e.s, "'.");
+            free(e.s);
         }
+        if(gl.err){
+            axx_diagf(1, 0, " error - %s:%d: %s\n", expfile[li], expln[li], gl.err);
+            gl_free(&gl);
+            continue;
+        }
+        char **fields = gl.f;
+        int nf = gl.n;
 
         {
             char kw[16]={0};
@@ -16429,7 +16809,7 @@ static void readpat(Assembler *asmb, const char *fn){
             if(strcmp(kw,".SUB")==0){
                 char *nm = (nf>1) ? pat_trim(fields[1]) : (char*)"";
                 if(cur_sub){
-                    axx_diagf(1, 0, " error - '.sub' inside '.sub::%s': sub tables "
+                    axx_diagf(1, 0, " error - '.sub' inside '.sub %s': sub tables "
                                "cannot be nested.\n", cur_sub->name);
                 } else if(!is_sub_name(nm)){
                     axx_diagf(1, 0, " error - '.sub' needs a table name made of "
@@ -16440,9 +16820,9 @@ static void readpat(Assembler *asmb, const char *fn){
                                    "than once; the later definition wins.\n", nm);
                     cur_sub = subv_new(&asmb->st.subs, nm);
                 }
-                free(fields); free(fbuf); continue;
+                gl_free(&gl); continue;
             }
-            if(strcmp(kw,".RETURN")==0 || strcmp(kw,".ENDSUB")==0){
+            if(strcmp(kw,".ENDSUB")==0){
                 if(!cur_sub){
                     char _kwl[16];
                     for(size_t _i=0;_i<sizeof(_kwl);_i++)
@@ -16451,7 +16831,7 @@ static void readpat(Assembler *asmb, const char *fn){
                     axx_diagf(1, 0, " error - '%s' without a matching '.sub'.\n", _kwl);
                 }
                 cur_sub = NULL;
-                free(fields); free(fbuf); continue;
+                gl_free(&gl); continue;
             }
             if(cur_sub){
                 if(nf<2){
@@ -16469,7 +16849,7 @@ static void readpat(Assembler *asmb, const char *fn){
                 } else {
                     subdef_push(cur_sub, fields[0], fields[nf-1]);
                 }
-                free(fields); free(fbuf); continue;
+                gl_free(&gl); continue;
             }
         }
 
@@ -16483,8 +16863,8 @@ static void readpat(Assembler *asmb, const char *fn){
             if(strcmp(kw,".MAP")==0){
                 const char *var_str = (nf>2) ? pat_trim(fields[1]) : "";
                 if(!var_str[0] || nf<3){
-                    axx_diagf(1, 0, " error - .map: needs '.map::<variable>::"
-                               "<name,name,...>[::<expression in the variable>]'.\n");
+                    axx_diagf(1, 0, " error - .map: needs '.map <variable> = "
+                               "<name,name,...> [=> <expression in the variable>]'.\n");
                 } else if(dir_var_slot(var_str) < 0){
                     axx_diagf(1, 0, " error - .map: variable should be a lower case "
                                "name ('%s').\n", var_str);
@@ -16507,8 +16887,8 @@ static void readpat(Assembler *asmb, const char *fn){
                axx.py の同じ箇所と同じ一覧である。 */
             if(nonblank && strcmp(kw1,".PASSTHRU")!=0 && strcmp(kw1,".EOL")!=0
                         && strcmp(kw1,".TEXTMODE")!=0 && strcmp(kw1,".UNORDERED")!=0
-                        && strcmp(kw1,".CLEARSYM")!=0 && strcmp(kw1,".CLRCHECK")!=0
-                        && strcmp(kw1,".CLRRELOC")!=0 && strcmp(kw1,".CLRENUM")!=0){
+                        && strcmp(kw1,".CLEAR SET")!=0 && strcmp(kw1,".CLEAR CHECK")!=0
+                        && strcmp(kw1,".CLEAR RELOC")!=0 && strcmp(kw1,".CLEAR ENUM")!=0){
                 { size_t _fl = strlen(fields[0]);
                   size_t _rsz = _fl * 4 + 8;
                   char *_fr = malloc(_rsz);
@@ -16549,8 +16929,7 @@ static void readpat(Assembler *asmb, const char *fn){
             for(int i=0;i<6;i++) pat_set(pe,i,fields[i]);
         }
         elf_expand_row(&asmb->st.pat);
-        free(fields);
-        free(fbuf);
+        gl_free(&gl);
     }
     if(in_block_comment){
         axx_diagf(0, 0, " warning - pattern file '%s' ends while a /* ... */ comment "
@@ -16558,7 +16937,7 @@ static void readpat(Assembler *asmb, const char *fn){
     }
     if(cur_sub){
         axx_diagf(1, 0, " error - pattern file '%s' ends while sub table '%s' is "
-                   "still open (missing '.return' or '.endsub').\n", fn, cur_sub->name);
+                   "still open (missing '.endsub').\n", fn, cur_sub->name);
     }
     while(nfunc_stack > 0){
         axx_diagf(1, 0, " error - pattern file '%s' ends while function '%s' is "
@@ -16569,9 +16948,9 @@ static void readpat(Assembler *asmb, const char *fn){
         check_sub_refs(asmb);
         mini_compile_all(asmb->st.funcs.data, asmb->st.funcs.len);
     }
-    free(rest_has_close);
     free(line);
     pat_macro_expand_free(exp, nexp); free(expln);
+    pat_macro_expand_free(expfile, nexp);
     asmb->st.pat_include_depth--;
     if(asmb->st.pat_include_depth >= 0
        && asmb->st.pat_include_depth < (int)(sizeof(asmb->st.pat_include_chain)
@@ -16715,7 +17094,7 @@ static void e_p(const char *pattern, char *out, size_t osz, int *is_empty, Assem
 }
 
 /* ---- 配列シンボルと集合 -------------------------------------------------
-   `.setsym` の値欄が `[...]` なら配列シンボル、名前のカンマ並びなら集合。
+   `.set` の値欄が `[...]` なら配列シンボル、名前のカンマ並びなら集合。
    集合は名前を項目に持つ配列シンボルなので、同じ置き場を使う。
    ------------------------------------------------------------------------ */
 static int arrsym_find(AsmState *st, const char *upper_name){
@@ -16820,7 +17199,7 @@ static int bare_name_of(const char *text, char *out, size_t cap){
     return 1;
 }
 
-/* 値欄が裸の名前のときの `.setsym`。配列か文字列シンボルならコピーし、
+/* 値欄が裸の名前のときの `.set`。配列か文字列シンボルならコピーし、
    どちらでもなければ「その名前を保持する文字列シンボル」にする。
    名前を持ち回って添字に使えるのはこれのため。 */
 static int symbol_copy_from_name(AsmState *st, const char *dst_upper, const char *value_field){
@@ -17441,7 +17820,7 @@ static void txt_emit_indexed(Assembler *asmb, TxtBuf *t,
     if(!ar){
         if(should_report_errors(st))
             axx_diagf(1, 0, " error - '%s' is not an array symbol; '%s[...]' "
-                       "needs '.setsym::%s::[...]'.\n", key, key, key);
+                       "needs '.set %s = [...]'.\n", key, key, key);
         return;
     }
     int64_t n;
@@ -17527,7 +17906,7 @@ static void txt_emit_index(Assembler *asmb, TxtBuf *t, const char *name, const c
     if(!ar){
         if(should_report_errors(st))
             axx_diagf(1, 0, " error - '%s' is not an array symbol; '.index %s[...]' "
-                       "needs '.setsym::%s::[...]'.\n", key, key, key);
+                       "needs '.set %s = [...]'.\n", key, key, key);
         return;
     }
     int64_t n;
@@ -18146,7 +18525,7 @@ static VBundle *vliw_bundle_new(Assembler *asmb, int n, const int *offs, const i
     AsmState *st = &asmb->st;
     const VliwGeo *g = &st->vgeo;
     if(g->has_reloc && g->rfn[0] && !mfv_find(&st->funcs, g->rfn)){
-        axx_diagf(1, 0, " error - .vliw::reloc: no function named '%s'.\n", g->rfn);
+        axx_diagf(1, 0, " error - .vliw reloc: no function named '%s'.\n", g->rfn);
         return NULL;
     }
     VBundle *vb = calloc(1, sizeof(VBundle));
@@ -18183,8 +18562,8 @@ static VBundle *vliw_bundle_new(Assembler *asmb, int n, const int *offs, const i
             st->vpos = st->vslot = k;
             st->expr_missing = 0;
             vb->deltas[k] = (int64_t)u256_to_u64(expr_expression_pat(asmb, g->rpos, 0, &io));
-            if(k == 0 && (pat_missing(st, ".vliw::reloc", g->rpos, (int)strlen(g->rpos))
-                          || pat_trailing(st, ".vliw::reloc", "the position", g->rpos, io, ""))){
+            if(k == 0 && (pat_missing(st, ".vliw reloc", g->rpos, (int)strlen(g->rpos))
+                          || pat_trailing(st, ".vliw reloc", "the position", g->rpos, io, ""))){
                 bad = 1;
                 break;
             }
@@ -18237,7 +18616,7 @@ static int64_t vb_delta(const AsmState *st, int w, int quiet){
     int b = vb_wmap(vb, k, st->bts, st->endian_big);
     if(b < 0){
         if(!quiet)
-            axx_diagf(1, 0, " error - .vliw::reloc: slot %d of the bundle does not lie on whole words, "
+            axx_diagf(1, 0, " error - .vliw reloc: slot %d of the bundle does not lie on whole words, "
                             "so 'word' cannot place a relocation in it.\n", k);
         return (int64_t)w * bpw;
     }
@@ -18272,7 +18651,7 @@ static void vb_fix_last(AsmState *st, int w, int has_mask, uint64_t wmask){
     if(vb->fn[0]){
         uint256_t a[2] = { u256_from_i64(st->relocations[ri].rtype), u256_from_i64(k) };
         uint256_t nv;
-        if(elf_call_func(st, ".vliw::reloc", vb->fn, a, 2, &nv)) st->relocations[ri].rtype = (int)u256_to_u64(nv);
+        if(elf_call_func(st, ".vliw reloc", vb->fn, a, 2, &nv)) st->relocations[ri].rtype = (int)u256_to_u64(nv);
     }
     if(!has_mask || vb->word || elf_machine_effective(st)->is_rela) return;
     int bpw = (st->bts + 7) / 8; if(bpw < 1) bpw = 1;
@@ -18280,7 +18659,7 @@ static void vb_fix_last(AsmState *st, int w, int has_mask, uint64_t wmask){
     int d = w - vb->offs[k];
     int nw = sub ? sub->lv[0].nb : (st->relocations[ri].nbytes / bpw < 1 ? 1 : st->relocations[ri].nbytes / bpw);
     if(d < 0 || d + nw > vb->sizes[k]){
-        axx_diagf(1, 0, " error - .vliw::reloc: a relocated field crosses slot %d of the bundle, so REL "
+        axx_diagf(1, 0, " error - .vliw reloc: a relocated field crosses slot %d of the bundle, so REL "
                         "cannot write its addend back.\n", k);
         return;
     }
@@ -18365,7 +18744,7 @@ static int sub_ref_cmp(const void *a, const void *b){
 
 /* 段 level の名前（`nest=1`、`nest=2` …）。 */
 static void sub_dname(int level, char *out, size_t sz){
-    snprintf(out, sz, ".vliw::nest=%d", level);
+    snprintf(out, sz, ".vliw nest=%d", level);
 }
 
 static int g_sub_u = 8;     /* sub_relocs() が組む段のワードのビット数（.bits） */
@@ -18993,13 +19372,13 @@ static int subbundle_body(Assembler *asmb, const char *line, int idx_in, int lev
             char sep[16];
             axx_sub_sep_text(level, sep);
             axx_diagf(1, 0, " error - '%s' joins the instructions of a nested bundle of level %d, "
-                            "but the pattern file has no .vliw::nest=%d.\n", sep, level, level);
+                            "but the pattern file has no .vliw nest=%d.\n", sep, level, level);
         }
         *idx_out = idx_in;
         return 0;
     }
     const VliwNest *d0 = vgeo_nest(&st->vgeo, level);
-    /* この束の宣言（当たった `.epic` の番号の `.vliw::format=` があればそのマスクに替えたもの） */
+    /* この束の宣言（当たった `.epic` の番号の `.vliw format=` があればそのマスクに替えたもの） */
     VliwNest dd = *d0;
     const VliwNest *d = &dd;
     char dname[32];
@@ -19053,13 +19432,13 @@ static int subbundle_body(Assembler *asmb, const char *line, int idx_in, int lev
             for(int q = 0; q < objs.len; q++) if(objs.data[q].len == 0) ok = 0;
             if(!ok) break;
         }
-        /* 当たった `.epic` の番号の `.vliw::format=` のマスクを、この段の `nest=` のマスクの代わりに使う
+        /* 当たった `.epic` の番号の `.vliw format=` のマスクを、この段の `nest=` のマスクの代わりに使う
            （束のビット数を書いていればそのビット数）。 */
         dd = *d0;
         if(k->num){
             const VliwFormat *L = vgeo_format(&st->vgeo, k->num);
             if(!L){
-                if(should_report_errors(st)) axx_diagf(1, 0, " error - VLIW: no .vliw::format=%d.\n", k->num);
+                if(should_report_errors(st)) axx_diagf(1, 0, " error - VLIW: no .vliw format=%d.\n", k->num);
                 ok = 0; break;
             }
             int lb = L->bits ? L->bits : d0->bits;
@@ -19067,14 +19446,14 @@ static int subbundle_body(Assembler *asmb, const char *line, int idx_in, int lev
             for(int q = 0; q < L->nsm; q++) if(vbig_bitlen(&L->sms[q]) > hi) hi = vbig_bitlen(&L->sms[q]);
             if(lb > 256 || hi > lb){
                 if(should_report_errors(st))
-                    axx_diagf(1, 0, " error - VLIW: .vliw::format=%d does not fit a nested bundle "
+                    axx_diagf(1, 0, " error - VLIW: .vliw format=%d does not fit a nested bundle "
                                     "of %s (at most 256 bits and the masks within the bits).\n", k->num, dname);
                 ok = 0; break;
             }
             for(int q = 0; q < L->nsm && ok; q++)
                 if(vbig_popcount(&L->sms[q]) > d0->n){
                     if(should_report_errors(st))
-                        axx_diagf(1, 0, " error - VLIW: a slot mask of .vliw::format=%d must have "
+                        axx_diagf(1, 0, " error - VLIW: a slot mask of .vliw format=%d must have "
                                         "1 to %d bits set (the instruction bits of %s).\n", k->num, d0->n, dname);
                     ok = 0;
                 }
@@ -19628,13 +20007,13 @@ static int vliwprocess(Assembler *asmb, const char *line, IntVec *idxs_in, IntVe
         *idx_out=idx;
         return 0;
     }
-    /* 束の形式: 当たった `.epic` の番号の `.vliw::format=`（0 なら `slots=`、無ければ `.vliw` の並び）。 */
+    /* 束の形式: 当たった `.epic` の番号の `.vliw format=`（0 なら `slots=`、無ければ `.vliw` の並び）。 */
     int has_lay = g->has_slots, lnsm = g->nls;
     const vbig_t *ltm = g->ltmask, *lsm = g->lsmasks;
     if(k && k->num){
         const VliwFormat *L = vgeo_format(g, k->num);
         if(!L){
-            if(should_report_errors(st)) axx_diagf(1, 0, " error - VLIW: no .vliw::format=%d.\n", k->num);
+            if(should_report_errors(st)) axx_diagf(1, 0, " error - VLIW: no .vliw format=%d.\n", k->num);
             ivv_free(&objs); free(idxlst);
             if(idx_out) *idx_out=idx;
             return 0;
@@ -19647,7 +20026,7 @@ static int vliwprocess(Assembler *asmb, const char *line, IntVec *idxs_in, IntVe
         int hi = vbig_bitlen(ltm);
         for(int m = 0; m < lnsm; m++) if(vbig_bitlen(&lsm[m]) > hi) hi = vbig_bitlen(&lsm[m]);
         if(hi > vbits){
-            if(should_report_errors(st)) axx_diagf(1, 0, " error - .vliw::slots: a mask has bits beyond the bundle bits.\n");
+            if(should_report_errors(st)) axx_diagf(1, 0, " error - .vliw slots: a mask has bits beyond the bundle bits.\n");
             ivv_free(&objs); free(idxlst);
             if(idx_out) *idx_out=idx;
             return 0;
@@ -19671,7 +20050,7 @@ static int vliwprocess(Assembler *asmb, const char *line, IntVec *idxs_in, IntVe
             for(int m=0;m<lnsm;m++)
                 if(vbig_popcount(&lsm[m]) > st->vliwinstbits){
                     if(should_report_errors(st))
-                        axx_diagf(1, 0, " error - .vliw::slots: a slot mask must have 1 to %d bits set "
+                        axx_diagf(1, 0, " error - .vliw slots: a slot mask must have 1 to %d bits set "
                                         "(the instruction bits).\n", st->vliwinstbits);
                     ivv_free(&objs); free(idxlst);
                     if(idx_out) *idx_out=idx;
@@ -20852,7 +21231,7 @@ static int cfi_num(Assembler *asmb, const char *op, const char *text, int64_t *o
     return 1;
 }
 
-/* CFI 指令のレジスタの引数を読む。`.elfcfi::reg` の名前か、0 以上の数。 */
+/* CFI 指令のレジスタの引数を読む。`.elfcfi reg` の名前か、0 以上の数。 */
 static int cfi_reg(Assembler *asmb, const char *op, const char *text, int64_t *out){
     int r = elf_cfireg_find(&asmb->st, text);
     if(r >= 0){ *out = r; return 1; }
@@ -21420,7 +21799,7 @@ static void best_restore_dirstate(AsmState *st, const BestMatch *b){
 }
 
 /* 定数でない VLIW の宣言（axx.py の Assembler._vliw_pre() の pat_vliwdyn）: シンボルを変える宣言
-   （.setsym・.clearsym・.free）と VLIW の宣言をファイルの順に処理し、VLIW の状態だけを残す（毎回処理する）。 */
+   （.set・.clear set・.free）と VLIW の宣言をファイルの順に処理し、VLIW の状態だけを残す（毎回処理する）。 */
 static void vliw_pre_dyn(Assembler *asmb){
     AsmState *st = &asmb->st;
     BestMatch snap, vs;
@@ -22668,7 +23047,7 @@ static void line_relocations(AsmState *st, IntVec *objlp){
                             if(_renc){
                                 uint256_t _ra[2] = { u256_from_u64(_iv), u256_from_i64(_val) };
                                 uint256_t _rnv;
-                                if(elf_call_func(st, ".elftype::encode", _renc, _ra, 2, &_rnv))
+                                if(elf_call_func(st, ".elftype encode", _renc, _ra, 2, &_rnv))
                                     _iv = u256_to_u64(_rnv);
                             } else
                                 _iv = (_iv & ~_fmask) | field_deposit(_fmask, _sv);
@@ -22892,7 +23271,7 @@ static void line_relocations(AsmState *st, IntVec *objlp){
 
                 int64_t _addend;
                 {
-                /* 加数はワードで求めてから単位（.elf::unit）に直す。 */
+                /* 加数はワードで求めてから単位（.elf unit）に直す。 */
                 int _is_pcrel = elf_machine_is_pcrel(_mtbl_rm, _rtype);
                     if(_is_pcrel){
                         /* 欄は幅で切られているので、位置が欄の幅を超えると
@@ -23622,7 +24001,7 @@ static uint64_t weo_rinfo(int sym, int rtype, int is_elf64){
     if(g_weo_st && g_weo_st->elf_decl_rinfo){
         uint256_t a[2] = { u256_from_i64(sym), u256_from_i64(rtype) };
         uint256_t v = u256_zero();
-        if(!elf_call_func(g_weo_st, ".elf::rinfo", g_weo_st->elf_decl_rinfo, a, 2, &v)) v = u256_zero();
+        if(!elf_call_func(g_weo_st, ".elf rinfo", g_weo_st->elf_decl_rinfo, a, 2, &v)) v = u256_zero();
         uint64_t x = u256_to_u64(v);
         return is_elf64 ? x : (x & 0xFFFFFFFFu);
     }
@@ -23917,7 +24296,7 @@ static void build_eh_frame(AsmState *st, const ElfMachineInfo *m, int is_elf64, 
             vals[k] = rv;
         }
         if(!ok){
-            axx_diagf(1, 0, " error - .elfcfi::init: cannot use '%s'.\n", t);
+            axx_diagf(1, 0, " error - .elfcfi init: cannot use '%s'.\n", t);
             free(buf);
             for(int k = 0; k < i; k++) free(init[k].v);
             free(init);
@@ -24110,7 +24489,7 @@ static uint32_t weo_shidx_of(AsmState *st, const char *text, const char *sname, 
     if(strcasecmp(text, ".shstrtab") == 0) return (uint32_t)shstrndx;
     for(int i = 0; i < n_dbg_prog; i++)
         if(strcasecmp(dbg_prog[i].name, text) == 0) return (uint32_t)(dbg_base + 1 + i);
-    axx_diagf(0, 0, " warning - .elfsection::link: %s of '%s': no section named '%s'; written as 0.\n",
+    axx_diagf(0, 0, " warning - .elfsection link: %s of '%s': no section named '%s'; written as 0.\n",
                what, sname, text);
     return 0;
 }
@@ -24316,7 +24695,7 @@ static void write_elf_obj(AsmState *st, const char *path, int machine){
                     }
                     uint256_t _a[2] = { u256_from_u64(_iv), u256_from_i64(rl->data[ei].addend) };
                     uint256_t _nv256;
-                    if(!elf_call_func(st, ".elftype::encode", _enc, _a, 2, &_nv256)) continue;
+                    if(!elf_call_func(st, ".elftype encode", _enc, _a, 2, &_nv256)) continue;
                     uint64_t _nv = u256_to_u64(_nv256);
                     for(int k=0;k<_nw;k++){
                         int _sh = st->bts * (_is_le ? k : (_nw - 1 - k));
@@ -24642,7 +25021,7 @@ static void write_elf_obj(AsmState *st, const char *path, int machine){
     const ElfMachineInfo *_mtbl_dbg = elf_machine_effective(st);
     if(st->gen_debug && st->line_map_len>0 && !_mtbl_dbg->dwarf_abs){
         axx_diagf(0, 0, " warning - DWARF debug info (-g) needs an absolute relocation "
-                   "type for machine %d; declare it with .elf::dwarf. Skipping debug "
+                   "type for machine %d; declare it with .elf dwarf. Skipping debug "
                    "sections.\n", machine);
     }
     if(st->gen_debug && st->line_map_len>0 && _mtbl_dbg->dwarf_abs){
@@ -27545,6 +27924,13 @@ static MLineVec macro_expand(MacroPP *mp, FILE *f, const char *display){
 
     MSrc src;
     m_read_lines(mp, f, display, &src);
+    /* パターンファイルの、行頭（空白は飛ばす）の `//` で始まる行は注釈（空行にする）。 */
+    for(int i = 0; mp->pat_mode && i < src.n; i++){
+        char *q = src.d[i].text;
+        if(!q) continue;
+        while(*q == ' ' || *q == '\t') q++;
+        if(q[0] == '/' && q[1] == '/') src.d[i].text[0] = '\0';
+    }
 
     if(!mp->enabled
        || !(mp->pat_mode ? m_has_macro_constructs(mp, &src)
@@ -27606,18 +27992,23 @@ static void macro_reset_pass_pattern(void){
 /* パターンファイルをマクロ層に通す。lines_out が NULL でなければ、各行の展開前の
    行番号（axx.py の expand() が返す 3 つ組の行番号）を並べて返す。呼び出し側が
    free する。 */
-static char **pat_macro_expand(FILE *f, const char *display, int *nlines, int **lines_out){
+static char **pat_macro_expand(FILE *f, const char *display, int *nlines, int **lines_out, char ***files_out){
     MLineVec v = macro_expand(&g_pat_macro, f, display);
     char **out = malloc(sizeof(char*) * (size_t)(v.len + 1));
     if(!out){ perror("malloc"); exit(1); }
     if(lines_out){
         *lines_out = malloc(sizeof(int) * (size_t)(v.len + 1));
-        if(!*lines_out){ perror("malloc"); exit(1); }
+        *files_out = malloc(sizeof(char*) * (size_t)(v.len + 1));
+        if(!*lines_out || !*files_out){ perror("malloc"); exit(1); }
     }
     for(int i = 0; i < v.len; i++){
         out[i] = strdup(v.d[i].text ? v.d[i].text : "");
         if(!out[i]){ perror("strdup"); exit(1); }
-        if(lines_out) (*lines_out)[i] = v.d[i].line;
+        if(lines_out){
+            (*lines_out)[i] = v.d[i].line;
+            (*files_out)[i] = strdup(v.d[i].file ? v.d[i].file : display);
+            if(!(*files_out)[i]){ perror("strdup"); exit(1); }
+        }
     }
     out[v.len] = NULL;
     *nlines = v.len;
@@ -27761,28 +28152,28 @@ static void check_elfdecls(Assembler *asmb){
     for(int w=1; w<9; w++){
         if(!st->elf_decl_width[w]) continue;
         if(elf_decl_type_in(m->named, st->elf_decl_width[w]) < 0)
-            axx_diagf(0, 0, " warning - .elf::data: unknown relocation type '%s' for %s; "
+            axx_diagf(0, 0, " warning - .elf data: unknown relocation type '%s' for %s; "
                        "ignored.\n", st->elf_decl_width[w], m->name);
     }
     if(st->elf_decl_extern && elf_decl_type_in(m->named, st->elf_decl_extern) < 0)
-        axx_diagf(0, 0, " warning - .elf::extern: unknown relocation type '%s' for %s; "
+        axx_diagf(0, 0, " warning - .elf extern: unknown relocation type '%s' for %s; "
                    "ignored.\n", st->elf_decl_extern, m->name);
     if(st->elf_decl_dwarf && elf_decl_type_in(m->named, st->elf_decl_dwarf) < 0)
-        axx_diagf(0, 0, " warning - .elf::dwarf: unknown relocation type '%s' for %s; "
+        axx_diagf(0, 0, " warning - .elf dwarf: unknown relocation type '%s' for %s; "
                    "ignored.\n", st->elf_decl_dwarf, m->name);
     for(int i = 0; i < st->elf_fields_len; i++)
         if(elf_decl_type_in(m->named, st->elf_fields[i].type) < 0)
-            axx_diagf(0, 0, " warning - .elftype::mask: unknown relocation type '%s' for %s; "
+            axx_diagf(0, 0, " warning - .elftype mask: unknown relocation type '%s' for %s; "
                        "ignored.\n", st->elf_fields[i].type, m->name);
     for(int i = 0; i < st->elf_extras_len; i++){
         if(!elf_extra_first(st, i)) continue;
         if(elf_decl_type_in(m->named, st->elf_extras[i].type) < 0)
-            axx_diagf(0, 0, " warning - .elftype::extra: unknown relocation type '%s' for %s; "
+            axx_diagf(0, 0, " warning - .elftype extra: unknown relocation type '%s' for %s; "
                        "ignored.\n", st->elf_extras[i].type, m->name);
         for(int k = i; k < st->elf_extras_len; k++){
             if(strcmp(st->elf_extras[k].type, st->elf_extras[i].type) != 0) continue;
             if(elf_decl_type_in(m->named, st->elf_extras[k].comp) < 0)
-                axx_diagf(0, 0, " warning - .elftype::extra: unknown relocation type '%s' for %s; "
+                axx_diagf(0, 0, " warning - .elftype extra: unknown relocation type '%s' for %s; "
                            "ignored.\n", st->elf_extras[k].comp, m->name);
         }
     }
@@ -27791,31 +28182,31 @@ static void check_elfdecls(Assembler *asmb){
         const char *tt[2] = { st->elf_diff_add[w], st->elf_diff_sub[w] };
         for(int k = 0; k < 2; k++)
             if(elf_decl_type_in(m->named, tt[k]) < 0)
-                axx_diagf(0, 0, " warning - .elf::diff: unknown relocation type '%s' for %s; "
+                axx_diagf(0, 0, " warning - .elf diff: unknown relocation type '%s' for %s; "
                            "ignored.\n", tt[k], m->name);
     }
     for(int i = 0; i < st->elf_diff_t_len; i++){
         const char *tt[3] = { st->elf_diff_t[i].type, st->elf_diff_t[i].add, st->elf_diff_t[i].sub };
         for(int k = 0; k < 3; k++)
             if(elf_decl_type_in(m->named, tt[k]) < 0)
-                axx_diagf(0, 0, " warning - .elftype::diff: unknown relocation type '%s' for %s; "
+                axx_diagf(0, 0, " warning - .elftype diff: unknown relocation type '%s' for %s; "
                            "ignored.\n", tt[k], m->name);
     }
     for(int i = 0; i < st->elf_unaligned_len; i++){
         const char *tt[2] = { st->elf_unaligned[i].type, st->elf_unaligned[i].ua };
         for(int k = 0; k < 2; k++)
             if(elf_decl_type_in(m->named, tt[k]) < 0)
-                axx_diagf(0, 0, " warning - .elftype::unaligned: unknown relocation type '%s' for %s; "
+                axx_diagf(0, 0, " warning - .elftype unaligned: unknown relocation type '%s' for %s; "
                            "ignored.\n", tt[k], m->name);
     }
     for(int i = 0; i < st->elf_encodes_len; i++)
         if(elf_decl_type_in(m->named, st->elf_encodes[i].type) < 0)
-            axx_diagf(0, 0, " warning - .elftype::encode: unknown relocation type '%s' for %s; "
+            axx_diagf(0, 0, " warning - .elftype encode: unknown relocation type '%s' for %s; "
                        "ignored.\n", st->elf_encodes[i].type, m->name);
     for(int i = 0; i <= st->elf_encodes_len; i++){
         const char *dn, *fn;
-        if(i < st->elf_encodes_len){ dn = ".elftype::encode"; fn = st->elf_encodes[i].fn; }
-        else if(st->elf_decl_rinfo){ dn = ".elf::rinfo"; fn = st->elf_decl_rinfo; }
+        if(i < st->elf_encodes_len){ dn = ".elftype encode"; fn = st->elf_encodes[i].fn; }
+        else if(st->elf_decl_rinfo){ dn = ".elf rinfo"; fn = st->elf_decl_rinfo; }
         else break;
         MiniFunc *f = mfv_find(&st->funcs, fn);
         if(!f)
@@ -27874,7 +28265,7 @@ static void elf_desc_val(FILE *fp, const char *key, const char *v){
     fprintf(fp, strchr(v, ' ') ? "%s=\"%s\"" : "%s=%s", key, v);
 }
 
-/* `--elfdesc` — いま有効な ELF マシン記述を、先頭に `.elf::builtin=0` を
+/* `--elfdesc` — いま有効な ELF マシン記述を、先頭に `.elf builtin=0` を
    置いたパターンファイルの宣言として書き出す。これを命令のパターンと
    一緒に読ませると、組み込みの表なしで同じ ELF が出る。axx.py の
    elf_desc_text() と同じ並びと書式である。 */
@@ -27883,7 +28274,7 @@ static void elf_desc_print(AsmState *st, FILE *fp){
     char b1[32], b2[32];
     int n = 0;
     elf_field_effective(st);
-    fprintf(fp, ".elf::builtin=0 machine=%d", st->elf_machine);
+    fprintf(fp, ".elf builtin=0 machine=%d", st->elf_machine);
     char dflt[48]; snprintf(dflt, sizeof(dflt), "machine %d", st->elf_machine);
     if(m->name && m->name[0] && strcmp(m->name, dflt) != 0) elf_desc_val(fp, " name", m->name);
     fprintf(fp, " class=%d rela=%d pcguess=%d", m->elfclass == 2 ? 64 : 32, m->is_rela ? 1 : 0,
@@ -27891,7 +28282,7 @@ static void elf_desc_print(AsmState *st, FILE *fp){
     if(st->elf_decl_relax >= 0) fprintf(fp, " relax=%d", st->elf_decl_relax);
     fprintf(fp, " unit=%s", st->elf_decl_unit == 1 ? "word" : "byte");
     if(st->elf_decl_rinfo) fprintf(fp, " rinfo=%s", st->elf_decl_rinfo);
-    fprintf(fp, "\n.elf::");
+    fprintf(fp, "\n.elf ");
     for(int w = 1; w < 9; w++)
         if(m->wg[w]) fprintf(fp, "data%d=%s ", w, elf_desc_tname(m, m->wg[w], b1, sizeof(b1)));
     fprintf(fp, "extern=%s", elf_desc_tname(m, m->extern_default, b1, sizeof(b1)));
@@ -27899,7 +28290,7 @@ static void elf_desc_print(AsmState *st, FILE *fp){
     for(int w = 1; w < 9; w++){
         int ra, rb;
         if(!elf_diff_of(st, w, &ra, &rb)) continue;
-        fprintf(fp, "%sdiff%d=%s,%s", n++ ? " " : ".elf::", w, elf_desc_tname(m, ra, b1, sizeof(b1)),
+        fprintf(fp, "%sdiff%d=%s,%s", n++ ? " " : ".elf ", w, elf_desc_tname(m, ra, b1, sizeof(b1)),
                 elf_desc_tname(m, rb, b2, sizeof(b2)));
     }
     if(n) fprintf(fp, "\n");
@@ -27907,7 +28298,7 @@ static void elf_desc_print(AsmState *st, FILE *fp){
     for(int k = 0; _elf_hdr_fields[k].name; k++){
         int ix = _elf_hdr_fields[k].idx;
         if(st->elf_hdr_set[ix])
-            fprintf(fp, "%s%s=0x%llx", n++ ? " " : ".elf::", _elf_hdr_fields[k].name,
+            fprintf(fp, "%s%s=0x%llx", n++ ? " " : ".elf ", _elf_hdr_fields[k].name,
                     (unsigned long long)st->elf_hdr_val[ix]);
     }
     if(n) fprintf(fp, "\n");
@@ -27915,12 +28306,12 @@ static void elf_desc_print(AsmState *st, FILE *fp){
         int rt = m->named[i].rtype;
         int w = elf_machine_reloc_bytes(m, rt);
         int pc = elf_machine_is_pcrel(m, rt);
-        fprintf(fp, ".elftype::%s::%d", m->named[i].name, rt);
-        if(w) fprintf(fp, "::%d", w);
-        if(pc) fprintf(fp, "::pc");
+        fprintf(fp, ".elftype %s = %d", m->named[i].name, rt);
+        if(w) fprintf(fp, " width=%d", w);
+        if(pc) fprintf(fp, " pc");
         /* 同じ番号の別名には、幅と PC 相対だけを書く。 */
         if(strcmp(elf_desc_tname(m, rt, b1, sizeof(b1)), m->named[i].name) == 0)
-            elf_desc_attrs(st, fp, m, rt, pc ? " " : "::");
+            elf_desc_attrs(st, fp, m, rt, " ");
         fprintf(fp, "\n");
     }
     {
@@ -27941,17 +28332,17 @@ static void elf_desc_print(AsmState *st, FILE *fp){
         for(int k = 0; k < nrt; k++){
             if(rts[k] < 0 || (k > 0 && rts[k] == rts[k-1])) continue;
             if(elf_desc_tname(m, rts[k], b1, sizeof(b1)) != b1) continue;
-            char lead[64]; snprintf(lead, sizeof(lead), ".elftype::%d::", rts[k]);
+            char lead[64]; snprintf(lead, sizeof(lead), ".elftype %d ", rts[k]);
             if(elf_desc_attrs(st, fp, m, rts[k], lead)) fprintf(fp, "\n");
         }
         free(rts);
     }
     if(st->elf_cfi_set){
-        fprintf(fp, ".elfcfi::%d::%d::%d", st->elf_cfi_ra, st->elf_cfi_code, st->elf_cfi_data);
-        if(st->elf_cfi_pad) fprintf(fp, "::%d", st->elf_cfi_pad);
+        fprintf(fp, ".elfcfi ra=%d code=%d data=%d", st->elf_cfi_ra, st->elf_cfi_code, st->elf_cfi_data);
+        if(st->elf_cfi_pad) fprintf(fp, " pad=%d", st->elf_cfi_pad);
         fprintf(fp, "\n");
     }
-    for(int i = 0; i < st->elf_cfiinit_len; i++) fprintf(fp, ".elfcfi::init::%s\n", st->elf_cfiinit[i]);
+    for(int i = 0; i < st->elf_cfiinit_len; i++) fprintf(fp, ".elfcfi init %s\n", st->elf_cfiinit[i]);
     if(st->elf_cfireg_len){
         int nr = st->elf_cfireg_len;
         int *ord = malloc(sizeof(int) * (size_t)(nr + 1));
@@ -27962,7 +28353,7 @@ static void elf_desc_print(AsmState *st, FILE *fp){
                 int t = ord[b]; ord[b] = ord[b-1]; ord[b-1] = t;
             }
         for(int i = 0; i < nr; i++)
-            fprintf(fp, "%s%s=%d", i ? " " : ".elfcfi::reg::", st->elf_cfireg[ord[i]].name, st->elf_cfireg[ord[i]].num);
+            fprintf(fp, "%s%s=%d", i ? " " : ".elfcfi reg ", st->elf_cfireg[ord[i]].name, st->elf_cfireg[ord[i]].num);
         fprintf(fp, "\n");
         free(ord);
     }
@@ -27983,7 +28374,7 @@ static void elf_desc_print(AsmState *st, FILE *fp){
             if(i && strcmp(names[i], names[i-1]) == 0) continue;
             const char *sep = "";
             int k = elf_sec_find(st, names[i]);
-            fprintf(fp, ".elfsection::%s::", names[i]);
+            fprintf(fp, ".elfsection %s ", names[i]);
             if(k >= 0){
                 fprintf(fp, "flags=0x%llx", (unsigned long long)st->elf_secs[k].flags);
                 if(st->elf_secs[k].type_set) fprintf(fp, " type=%u", st->elf_secs[k].type);
@@ -28004,7 +28395,7 @@ static void elf_desc_print(AsmState *st, FILE *fp){
         free(names);
     }
     for(int i = 0; i < st->elf_groups_len; i++){
-        fprintf(fp, ".elfgroup::%s::%s::0x%x::", st->elf_groups[i].name, st->elf_groups[i].sig,
+        fprintf(fp, ".elfgroup %s sig=%s flags=0x%x members=", st->elf_groups[i].name, st->elf_groups[i].sig,
                 (unsigned)st->elf_groups[i].flags);
         for(int k = 0; k < st->elf_groups[i].nmem; k++)
             fprintf(fp, "%s%s", k ? "," : "", st->elf_groups[i].mem[k]);
@@ -28065,7 +28456,7 @@ static void setpatsymbols(Assembler *asmb){
         PatEntry *e=&asmb->st.pat.data[pi];
         if(!e) continue;
 
-        if(strcmp(e->f[0],".setsym")==0){
+        if(strcmp(e->f[0],".set")==0){
             const char *name_field = e->f[1][0] ? e->f[1] : e->f[2];
             const char *value_field = e->f[1][0] ? e->f[2] : "";
             char key[512]; axx_strupr_to(key,name_field,sizeof(key));
@@ -28094,7 +28485,7 @@ static void setpatsymbols(Assembler *asmb){
             smap_set(&fresh, key, v);
             continue;
         }
-        if(strcmp(e->f[0],".clearsym")==0){
+        if(strcmp(e->f[0],".clear set")==0){
             if(e->f[2][0]){
                 char key[512]; axx_strupr_to(key,e->f[2],sizeof(key));
                 smap_delete(&fresh, key);
@@ -28281,9 +28672,9 @@ static void print_help(const char *prog){
     printf("  -o OBJ_FILE           Write ELF relocatable object file (.o); class selected\n"
            "                        by -f (default: ELF64)\n");
     printf("  -f {32,64}            ELF class for -o output (default: the pattern file's\n"
-           "                        .elf::class=, or the conventional class of the -m machine)\n");
+           "                        .elf class=, or the conventional class of the -m machine)\n");
     printf("  -m MACHINE            ELF e_machine value (default: the pattern file's\n"
-           "                        .elf::machine=, else 62=EM_X86_64)\n");
+           "                        .elf machine=, else 62=EM_X86_64)\n");
     printf("  -v, --verbose         Verbose: print assembly listing to stdout\n");
     printf("  -V, --text-output     Print the text built from string-template patterns to\n"
            "                        stdout. Under .textmode it writes the same bytes as\n"

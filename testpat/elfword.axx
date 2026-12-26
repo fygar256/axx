@@ -1,45 +1,45 @@
-/* ===================================================================
-/* elfword.axx -- pattern file for a machine that counts addresses in
-/*                words, not bytes (manual 3.7.10)
-/*
-/* A toy machine with 16-bit words (.bits::16): every address is a
-/* word number. ELF itself counts in bytes -- r_offset and sh_size
-/* always are -- but the ABI of such a machine says what unit the
-/* addends and the symbol values are in:
-/*
-/*   .elf::unit=byte   (default) addends and st_value / st_size in
-/*                    bytes: a word address times the bytes per word
-/*   .elf::unit=word   addends and st_value / st_size in words, as the
-/*                    assembler counts them
-/*
-/* This file says word. With it, `j f+3` has the addend 3 and `mid`
-/* (the second word) has st_value 1; with .elf::unit=byte they would be
-/* 6 and 2.
-/*
-/* Assemble with:
-/*   axx elfword.axx elfword.s -o out.o
+// ===================================================================
+// elfword.axx -- pattern file for a machine that counts addresses in
+//                words, not bytes (manual 3.7.10)
+//
+// A toy machine with 16-bit words (.bits 16): every address is a
+// word number. ELF itself counts in bytes -- r_offset and sh_size
+// always are -- but the ABI of such a machine says what unit the
+// addends and the symbol values are in:
+//
+//   .elf unit=byte   (default) addends and st_value / st_size in
+//                    bytes: a word address times the bytes per word
+//   .elf unit=word   addends and st_value / st_size in words, as the
+//                    assembler counts them
+//
+// This file says word. With it, `j f+3` has the addend 3 and `mid`
+// (the second word) has st_value 1; with .elf unit=byte they would be
+// 6 and 2.
+//
+// Assemble with:
+//   axx elfword.axx elfword.s -o out.o
 /* =================================================================== */
 
-.bits::16                      /* 16-bit words, little-endian         */
+.bits 16                      /* 16-bit words, little-endian         */
 
-.elf::builtin=0
-.elf::machine=0x5757 name=W16  /* a made-up e_machine                 */
-.elf::class=32
-.elf::rela=1
-.elf::unit=word                /* addends and symbols in words        */
+.elf builtin=0
+.elf machine=0x5757 name=W16  /* a made-up e_machine                 */
+.elf class=32
+.elf rela=1
+.elf unit=word                /* addends and symbols in words        */
 
-.elftype::abs32::1::4          /* two words                           */
-.elftype::abs16::2::2          /* one word                            */
-.elftype::jmp12::3::2          /* the low 12 bits of one word         */
-.elftype::jmp12::mask=0x0fff
-.elf::data4=abs32
-.elf::data2=abs16
-.elf::extern=abs32
-.elf::dwarf=abs32
+.elftype abs32 = 1 width=4          /* two words                           */
+.elftype abs16 = 2 width=2          /* one word                            */
+.elftype jmp12 = 3 width=2          /* the low 12 bits of one word         */
+.elftype jmp12 mask=0x0fff
+.elf data4=abs32
+.elf data2=abs16
+.elf extern=abs32
+.elf dwarf=abs32
 
 NOP :: 0
-.reloc::v::jmp12
+.reloc v = jmp12
 J !v :: 0xa000|(v&0xfff)
-.clrreloc::v
+.clear reloc v
 DW !v :: v
 DD !v :: v,v>>16

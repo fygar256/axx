@@ -43,7 +43,7 @@ defer dir-as-extra ( sa su da du -- )             \ .as が reloc 系も写す�
 : exec-clrcheck ( row -- ) 2 rf trim dup if
     2dup dir-var if 2swap 2drop chk-del2
     else
-      mb-reset s"  error - .clrcheck: variable should be a lower case name ('" mb+ mb+ s" ')." mb+ mb-get diag-e
+      mb-reset s"  error - .clear check: variable should be a lower case name ('" mb+ mb+ s" ')." mb+ mb-get diag-e
     then
   else 2drop chk-clear-all then ;
 
@@ -94,7 +94,7 @@ lazy-sb ms-b
 
 : exec-free ( row -- ) { r }
   r 2 rf nip if r 2 rf else r 1 rf then { la lu }
-  la lu trim nip 0= if s"  error - .free: needs '.free::<name,name,...>'." diag-e exit then
+  la lu trim nip 0= if s"  error - .free: needs '.free <name,name,...>'." diag-e exit then
   0 { st }
   lu 1+ 0 ?do
     i lu = la i + c@ 44 = or if
@@ -140,11 +140,11 @@ lazy-sb ms-b
   names arr-from-list slot !  ea eu hdup slot 2 cells + ! slot cell+ ! ;
 : exec-clrenum ( row -- ) 2 rf trim dup if
     2dup dir-var if 2swap 2drop enumdefs om-del
-    else mb-reset s"  error - .clrenum: variable should be a lower case name ('" mb+ mb+ s" ')." mb+ mb-get diag-e then
+    else mb-reset s"  error - .clear enum: variable should be a lower case name ('" mb+ mb+ s" ')." mb+ mb-get diag-e then
   else 2drop enumdefs om-clear then ;
 
 \ ---- .as ----
-\ `.as::<変数,...>::<変数>` の写し先の欄を、前後の空白を除いた綴りの並びに分ける
+\ `.as <変数,...> = <変数>` の写し先の欄を、前後の空白を除いた綴りの並びに分ける
 \ (空の項目は除く)。axx.py の _as_names() と同じ。並びには 1 つ余分に積める
 : as-dests ( row -- l ) { r }
   r 1 rf { a u }
@@ -168,12 +168,12 @@ lazy-sb ms-b
     @ { t }  t da du vartabs om-put !
   else da du vartabs om-del then
   sa su da du dir-as-extra ;
-\ `.as::<変数,...>::<変数>` — 写し元の変数の設定を、その位置で写し先の変数へ写す。
+\ `.as <変数,...> = <変数>` — 写し元の変数の設定を、その位置で写し先の変数へ写す。
 \ 後で写し元を変えても写し先は変わらない。axx.py の as_processing() と同じ
 : exec-as ( row -- ) { r }
   r as-dests { l }
   r 2 rf trim { sa su }
-  l lst-n 0= su 0= or if s"  error - .as: needs '.as::<variable,...>::<variable>'." diag-e exit then
+  l lst-n 0= su 0= or if s"  error - .as: needs '.as <variable,...> = <variable>'." diag-e exit then
   sa su l lst-add-str
   l lst-n { n }
   n lst-new { vl }

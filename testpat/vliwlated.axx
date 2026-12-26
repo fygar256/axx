@@ -1,17 +1,17 @@
-/* vliwlated.axx -- 定数でない VLIW の宣言（4.1 節）。nest= の命令のビット数とスロットのマスク、.epic の
-/* 索引を .setsym の名前（#名前）で書き、宣言はふつうの命令の行より後ろに置く。宣言はその位置の
-/* シンボルの値で評価され、ファイル全体に効く（vliwsub.axx と同じバイトになる）。vliwsub.s で組む。
+// vliwlated.axx -- 定数でない VLIW の宣言（4.1 節）。nest= の命令のビット数とスロットのマスク、.epic の
+// 索引を .set の名前（#名前）で書き、宣言はふつうの命令の行より後ろに置く。宣言はその位置の
+// シンボルの値で評価され、ファイル全体に効く（vliwsub.axx と同じバイトになる）。vliwsub.s で組む。
 .func sw(w, n, c)
 .return [(w & 0xff) | n, (w >> 8) & 0xff, (w >> 16) & 0xff, ((w >> 24) & 0xff) | (c << 4)]
 .endfunc
 X !a :: :: 0x10|(a&15) :: 1
 Y !a :: :: 0x20|(a&15) :: 2
 W !a :: :: 0x77,0x66,0x55,a
-.setsym::IB::8
-.setsym::S0::0x00ff0000
-.setsym::IX::1
-.setsym::IY::2
-.vliw::bits=64 insn=32 mode=var
-.vliw::nest=1 bits=32 insn=#IB template=0x0f000000 slots=#S0,0x0000ff00 func=sw
-.epic::{#IX,#IY},{#IX,#IY}::0xe::order=sort
-.epic::#IX,#IX,#IX::0x2
+.set IB = 8
+.set S0 = 0x00ff0000
+.set IX = 1
+.set IY = 2
+.vliw bits=64 insn=32 mode=var
+.vliw nest=1 bits=32 insn=#IB template=0x0f000000 slots=#S0,0x0000ff00 func=sw
+.epic {#IX,#IY},{#IX,#IY} order=sort => 0xe
+.epic #IX,#IX,#IX => 0x2

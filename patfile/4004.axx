@@ -1,68 +1,68 @@
-/*  ==================================================================
-/*  4004.axx -- Intel 4004 pattern file (complete official instruction set)
-/*
-/*  Covers all 46 documented 4004 instructions (239 defined opcodes out
-/*  of 256 -- opcodes 0x01-0x0F and 0xFE-0xFF are unused/reserved and
-/*  intentionally not accepted). Verified against three independent
-/*  sources that agree byte-for-byte on every opcode: the original
-/*  Intel MCS-4 Assembly Language Programming Manual (Dec 1973,
-/*  Appendix B instruction machine codes), the Pyntel4004 project's
-/*  opcode table (a from-scratch, independently tested Python
-/*  implementation), and the widely cited pastraiser.com opcode chart.
-/*
-/*  ============================= SYNTAX =============================
-/*
-/*  The 4004 has sixteen 4-bit index registers. Per the Intel manual,
-/*  these are referenced two different ways depending on the
-/*  instruction:
-/*
-/*    - Individually, by a plain integer 0-15 (INC/ADD/SUB/LD/XCH/ISZ):
-/*        INC 5        ADD 12        XCH 0
-/*
-/*    - As one of 8 register PAIRS (registers 2n/2n+1), written with
-/*      the Intel manual's own "nP" notation, n=0-7 (FIM/SRC/FIN/JIN):
-/*        FIM 2P,254   SRC 0P        JIN 7P
-/*
-/*  Unlike the 1973 manual (which separates operands with a blank, e.g.
-/*  "FIM 2P 254"), this file uses a comma between operands, matching
-/*  every other pattern file in this repository (6502.axx/z80.axx/
-/*  6809.axx/8048.axx/8080.axx all use commas, none use bare spaces).
-/*
-/*  JCN's condition is a plain 0-15 value, exactly as documented ("JCN
-/*  CN ADDR", condition bits C1(invert) C2(ACC=0) C3(CY=1) C4(TEST=0)
-/*  packed 0001 C1C2C3C4 -- see the manual's section 3.7.3). The six
-/*  single-bit condition names commonly seen in other 4004 references
-/*  (JNT/JC/JZ/JT/JNC/JNZ, condition values 1/2/4/9/10/12) are provided
-/*  here too as convenience aliases -- they are NOT part of Intel's own
-/*  mnemonic set (the 1973 manual only ever uses "JCN n,addr", assigning
-/*  names to conditions via its EQU pseudo-op if at all), but they are
-/*  in wide informal use, so both forms are accepted.
-/*
-/*  JCN/ISZ addresses are 8-bit and same-page only: the assembled byte
-/*  holds just the low 8 bits, and the omitted high bits are supplied
-/*  at run time from the program counter (not from the target). The
-/*  4004 has already advanced the counter past BOTH bytes of the
-/*  instruction when it replaces the low 8 bits, so the page is that
-/*  of the NEXT instruction, (($$+2)&0xfff)>>8 -- which is why the
-/*  manual warns that a JCN/ISZ in words 254 and 255 of a ROM jumps
-/*  into the following ROM. Writing an address on any other page
-/*  would assemble silently to the wrong target, so the patterns here
-/*  reject a target page (a>>8) that differs from it. JUN/JMS take a
-/*  full 12-bit address and
-/*  are page-independent, per the manual's own explicit recommendation
-/*  that only JUN/JMS be used to cross page boundaries.
-/*
-/*  All operands that get OR'd/shifted directly into the opcode byte
-/*  (register 0-15, register-pair index 0-7, JCN condition 0-15, LDM/
-/*  BBL data 0-15) are range-checked with a strict 0..max bound, not
-/*  the single-sided "allow negative wraparound" idiom used for plain
-/*  standalone immediate bytes elsewhere in this repository (6502.axx/
-/*  8080.axx): a raw negative value OR'd into a shifted opcode field
-/*  would corrupt bits outside that field, so negative input is
-/*  rejected outright here rather than silently mis-encoded. This
-/*  matches the manual's own operand examples, all of which are plain
-/*  non-negative integers for these fields.
-/*
+//  ==================================================================
+//  4004.axx -- Intel 4004 pattern file (complete official instruction set)
+//
+//  Covers all 46 documented 4004 instructions (239 defined opcodes out
+//  of 256 -- opcodes 0x01-0x0F and 0xFE-0xFF are unused/reserved and
+//  intentionally not accepted). Verified against three independent
+//  sources that agree byte-for-byte on every opcode: the original
+//  Intel MCS-4 Assembly Language Programming Manual (Dec 1973,
+//  Appendix B instruction machine codes), the Pyntel4004 project's
+//  opcode table (a from-scratch, independently tested Python
+//  implementation), and the widely cited pastraiser.com opcode chart.
+//
+//  ============================= SYNTAX =============================
+//
+//  The 4004 has sixteen 4-bit index registers. Per the Intel manual,
+//  these are referenced two different ways depending on the
+//  instruction:
+//
+//    - Individually, by a plain integer 0-15 (INC/ADD/SUB/LD/XCH/ISZ):
+//        INC 5        ADD 12        XCH 0
+//
+//    - As one of 8 register PAIRS (registers 2n/2n+1), written with
+//      the Intel manual's own "nP" notation, n=0-7 (FIM/SRC/FIN/JIN):
+//        FIM 2P,254   SRC 0P        JIN 7P
+//
+//  Unlike the 1973 manual (which separates operands with a blank, e.g.
+//  "FIM 2P 254"), this file uses a comma between operands, matching
+//  every other pattern file in this repository (6502.axx/z80.axx/
+//  6809.axx/8048.axx/8080.axx all use commas, none use bare spaces).
+//
+//  JCN's condition is a plain 0-15 value, exactly as documented ("JCN
+//  CN ADDR", condition bits C1(invert) C2(ACC=0) C3(CY=1) C4(TEST=0)
+//  packed 0001 C1C2C3C4 -- see the manual's section 3.7.3). The six
+//  single-bit condition names commonly seen in other 4004 references
+//  (JNT/JC/JZ/JT/JNC/JNZ, condition values 1/2/4/9/10/12) are provided
+//  here too as convenience aliases -- they are NOT part of Intel's own
+//  mnemonic set (the 1973 manual only ever uses "JCN n,addr", assigning
+//  names to conditions via its EQU pseudo-op if at all), but they are
+//  in wide informal use, so both forms are accepted.
+//
+//  JCN/ISZ addresses are 8-bit and same-page only: the assembled byte
+//  holds just the low 8 bits, and the omitted high bits are supplied
+//  at run time from the program counter (not from the target). The
+//  4004 has already advanced the counter past BOTH bytes of the
+//  instruction when it replaces the low 8 bits, so the page is that
+//  of the NEXT instruction, (($$+2)&0xfff)>>8 -- which is why the
+//  manual warns that a JCN/ISZ in words 254 and 255 of a ROM jumps
+//  into the following ROM. Writing an address on any other page
+//  would assemble silently to the wrong target, so the patterns here
+//  reject a target page (a>>8) that differs from it. JUN/JMS take a
+//  full 12-bit address and
+//  are page-independent, per the manual's own explicit recommendation
+//  that only JUN/JMS be used to cross page boundaries.
+//
+//  All operands that get OR'd/shifted directly into the opcode byte
+//  (register 0-15, register-pair index 0-7, JCN condition 0-15, LDM/
+//  BBL data 0-15) are range-checked with a strict 0..max bound, not
+//  the single-sided "allow negative wraparound" idiom used for plain
+//  standalone immediate bytes elsewhere in this repository (6502.axx/
+//  8080.axx): a raw negative value OR'd into a shifted opcode field
+//  would corrupt bits outside that field, so negative input is
+//  rejected outright here rather than silently mis-encoded. This
+//  matches the manual's own operand examples, all of which are plain
+//  non-negative integers for these fields.
+//
 
 NOP :: 0x00
 
@@ -106,7 +106,7 @@ JMS !a ::a>0xfff;2,a<0;2:: 0x50|(a>>8),a&0xff
 JCN !c,!a ::c>15;3,c<0;3,a>0xfff;2,a<0;2,(a>>8)!=((($$+2)&0xfff)>>8);2:: 0x10|c,a&0xff
 ISZ !r,!a ::r>15;5,r<0;5,a>0xfff;2,a<0;2,(a>>8)!=((($$+2)&0xfff)>>8);2:: 0x70|r,a&0xff
 
-/* Single-bit JCN condition aliases (common informal convention -- see
+// Single-bit JCN condition aliases (common informal convention -- see
 /* the SYNTAX note above; not part of Intel's own mnemonic set). */
 JNT !a ::a>0xfff;2,a<0;2,(a>>8)!=((($$+2)&0xfff)>>8);2:: 0x11,a&0xff
 JC  !a ::a>0xfff;2,a<0;2,(a>>8)!=((($$+2)&0xfff)>>8);2:: 0x12,a&0xff

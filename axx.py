@@ -110,7 +110,7 @@ ESC_TAB = chr(0x95)
 _SRC_ESC = {' ': ESC_SPACE, '\t': ESC_TAB}
 _SRC_UNESC = str.maketrans({ESC_SPACE: ' ', ESC_TAB: '\t'})
 # `!!!(n)`・`!!#(n)`・`!!@(n)` の綴り（診断の名指し）。
-_VLIW_LEVEL_TEXT = {'cnt': '!!!', 'slot': '!!#', 'pos': '!!@'}
+_VLIW_LEVEL_TEXT = {'cnt': '$count', 'slot': '$slot', 'pos': '$order'}
 # caxx.c の VLIW_EMPTY_SLOT_MSG と同じ文面。
 _VLIW_EMPTY_SLOT_MSG = (" error - VLIW: empty slot in the packet "
                         "(nothing before or after a '!!').")
@@ -119,7 +119,7 @@ _VLIW_NO_VLIW_MSG = (" error - '!!' separates VLIW slots, but the pattern file "
 _VLIW_BADSUB_MSG = (" error - a nested bundle separator is written '!!&' (level 1) or "
                     "'!!&(n)' (level n, 1 to 255).")
 _VLIW_NO_SUB_MSG = (" error - '!!&' joins the instructions of a nested bundle, but the "
-                    "pattern file has no .vliw::nest=1.")
+                    "pattern file has no .vliw nest=1.")
 # caxx.c の VLIW_DIR_SLOT_MSG と同じ文面。
 _VLIW_DIR_SLOT_MSG = (" error - directives (e.g. .section/.endsection/.INCLUDE) "
                       "are not allowed inside VLIW slots (the packet's PC has not "
@@ -316,14 +316,14 @@ def _bracket_caps(pat_text):
 
 
 # 位置によらず効き方が変わらないディレクティブ（_pat_hoist_scan() が先に処理する）。
-_HOIST_TEXT_ONLY = ('.check', '.clrcheck', '.reloc', '.clrreloc', '.as',
+_HOIST_TEXT_ONLY = ('.check', '.clear check', '.reloc', '.clear reloc', '.as',
                     '.symbolc', '.passthru', '.eol', '.textmode',
-                    '.elf', '.elf::machine', '.elf::class', '.elf::rela', '.elf::data',
-                    '.elf::extern', '.elf::dwarf', '.elf::header', '.elfsection',
-                    '.elftype::mask', '.elf::pcguess', '.elf::relax', '.elftype::anchor', '.elftype::resolve',
-                    '.elf::builtin', '.elftype::extra',
-                    '.elf::diff', '.elftype::diff', '.elftype::encode', '.elf::rinfo', '.elf::unit', '.elfsection::link',
-                    '.elfgroup', '.elfcfi', '.elfcfi::init', '.elfcfi::reg', '.elftype::unaligned')
+                    '.elf', '.elf machine', '.elf class', '.elf rela', '.elf data',
+                    '.elf extern', '.elf dwarf', '.elf header', '.elfsection',
+                    '.elftype mask', '.elf pcguess', '.elf relax', '.elftype anchor', '.elftype resolve',
+                    '.elf builtin', '.elftype extra',
+                    '.elf diff', '.elftype diff', '.elftype encode', '.elf rinfo', '.elf unit', '.elfsection link',
+                    '.elfgroup', '.elfcfi', '.elfcfi init', '.elfcfi reg', '.elftype unaligned')
 def _pat_text_dynamic(t):
     """欄の中身がソース行ごとに変わりうるか（`!$#@'` か小文字を含む）。"""
     return any(ch in "!$#@'" or 'a' <= ch <= 'z' for ch in t)
@@ -339,7 +339,7 @@ def _pat_dir_line_invariant(i):
     """このディレクティブ行をソースを読む前に 1 回だけ処理してよいか（迷えば偽）。"""
     name = i[0]
     const = _CONST_SETSYM_RE.match
-    if name == '.setsym':
+    if name == '.set':
         nm = i[1] if i[1] else i[2]
         val = i[2] if i[1] else ''
         if _pat_text_dynamic(nm):
@@ -355,12 +355,12 @@ def _pat_dir_line_invariant(i):
     if name == '.bits':
         return all(not f or StringUtils.upper(f) in ('BIG', 'LITTLE') or const(f)
                    for f in i[1:])
-    if name in ('.padding', '.vliw', '.vliw::slots'):
+    if name in ('.padding', '.vliw', '.vliw slots'):
         return all(not f or const(f) for f in i[1:])
     if name in _VLIW_NEST_NAMES:
         return (all(not f or const(f) for f in i[1:5])
                 and (len(i) < 6 or not i[5] or PatternMatcher._var_name_at(i[5].strip(), 0) == len(i[5].strip())))
-    if name == '.vliw::reloc':
+    if name == '.vliw reloc':
         # 位置の式は綴りのまま覚え、束ごとに評価する。
         return _vliw_pre_ok(i)
     if name == '.error':
@@ -381,18 +381,18 @@ def _pat_dir_line_invariant(i):
 
 # 入れ子のバンドルの宣言: `nest=1` が 1 段目、`nest=2` 〜 `nest=255` が 2 段目〜 255 段目
 # （caxx.c の VLIW_MAXLEVEL）。
-_VLIW_NEST_NAMES = tuple(f'.vliw::nest={k}' for k in range(1, 256))
+_VLIW_NEST_NAMES = tuple(f'.vliw nest={k}' for k in range(1, 256))
 
 
 _HOIST_FIELD_OF = {'.bits': 'bits', '.padding': 'padding', '.symbolc': 'symbolc',
-                   '.vliw': 'vliw', '.vliw::slots': 'vliw', '.vliw::reloc': 'vliw'}
+                   '.vliw': 'vliw', '.vliw slots': 'vliw', '.vliw reloc': 'vliw'}
 _HOIST_FIELD_OF.update((n, 'vliw') for n in _VLIW_NEST_NAMES)
 
 
 def _pat_hoist_scan(pat, isdir):
     """先頭から何行を事前処理に持ち上げられるか。返り値は (行数, 設定される欄の名前)。
 
-    持ち上げた範囲が読む名前を後の `.setsym` / `.clearsym` / `.free` が
+    持ち上げた範囲が読む名前を後の `.set` / `.clear set` / `.free` が
     書き換えるなら、順序が壊れるので持ち上げない。
     """
     h = 0
@@ -417,13 +417,13 @@ def _pat_hoist_scan(pat, isdir):
         if i is None or not isdir[row]:
             continue
         nm = i[0]
-        if nm == '.setsym':
+        if nm == '.set':
             if not i[1]:
                 return 0, fields
             if _CONST_SETSYM_RE.match(i[2]):
                 continue
             w = i[1]
-        elif nm in ('.clearsym', '.free'):
+        elif nm in ('.clear set', '.free'):
             w = i[2] if i[2] else i[1]
             if not w:
                 return 0, fields
@@ -441,7 +441,7 @@ _VLIW_NUM_RE = re.compile(r"^(?:0[xX][0-9a-fA-F]+(?![0-9a-fA-F])|[ \t\r\n\v\f0-9
 
 
 def _vliw_reloc_fields(i):
-    """`reloc=` の行の (位置, PC の基点, 関数) の綴り。欄が 1 つ（`.vliw::reloc::word`）なら第 2 欄に入っている。"""
+    """`reloc=` の行の (位置, PC の基点, 関数) の綴り。欄が 1 つ（`.vliw reloc::word`）なら第 2 欄に入っている。"""
     f = [i[k] if k < len(i) and i[k] else '' for k in range(4)]
     if not f[1]:
         return f[2], '', ''
@@ -462,14 +462,14 @@ def _vliw_pre_ok(i):
         f4 = f[4].strip(' \t')
         return (all(num(f[k]) for k in (1, 2, 3)) and (f4[:1] == '"' or bool(num(f[4])))
                 and all('A' <= c <= 'Z' or 'a' <= c <= 'z' or c == ',' for c in f[5].strip(' \t')))
-    if name == '.vliw::slots':
+    if name == '.vliw slots':
         return all(num(f[k]) for k in (1, 2, 3, 4))
     if name in _VLIW_NEST_NAMES:
         fn = f[5].strip(' \t')
         return (all(num(f[k]) for k in (1, 2, 3, 4))
                 and (not fn or ('a' <= fn[0] <= 'z'
                                 and all('a' <= c <= 'z' or '0' <= c <= '9' or c == '_' for c in fn))))
-    if name == '.vliw::reloc':
+    if name == '.vliw reloc':
         # 位置の式は綴りのまま覚えて束ごとに評価するので何でもよい。PC の基点は英字だけ、関数は名前だけ。
         _pos, base, fn = _vliw_reloc_fields(i)
         fn = fn.strip(' \t')
@@ -490,7 +490,7 @@ def _vliw_pre_rows(pat, isdir):
     """VLIW の宣言（`.vliw`・`.epic`）の行の並びと、定数でない宣言があるか。
 
     宣言は位置によらずファイル全体に効かせる（各行を組む前にファイルの順に処理し、照合の走査では飛ばす）。
-    定数でない宣言（_vliw_pre_ok() が偽）があれば、`.setsym`・`.clearsym`・`.free` と一緒にファイルの順に
+    定数でない宣言（_vliw_pre_ok() が偽）があれば、`.set`・`.clear set`・`.free` と一緒にファイルの順に
     処理し、その位置のシンボルの値で評価する（Assembler._vliw_pre()）。
     """
     rows = []
@@ -499,7 +499,7 @@ def _vliw_pre_rows(pat, isdir):
         if i is None or not isdir[r] or not i[0]:
             continue
         nm = i[0]
-        if (nm in ('.vliw', '.vliw::slots', '.vliw::reloc') or nm in _VLIW_NEST_NAMES
+        if (nm in ('.vliw', '.vliw slots', '.vliw reloc') or nm in _VLIW_NEST_NAMES
                 or (nm == '.epic' and len(i) > 1 and i[1] != '')):
             if not _vliw_pre_ok(i):
                 dyn = True
@@ -508,20 +508,20 @@ def _vliw_pre_rows(pat, isdir):
 
 
 # `.unordered` で使えないディレクティブ（位置の意味しか持たない）と、先に処理する設定もの。
-_UNORDERED_BANNED = ('.clearsym', '.clrcheck', '.clrenum', '.clrreloc', '.free')
-_UNORDERED_FIRST = ('.unordered', '.symbolc', '.bits', '.padding', '.vliw', '.vliw::slots',
-                    '.vliw::reloc', '.passthru', '.eol', '.textmode') + _VLIW_NEST_NAMES
+_UNORDERED_BANNED = ('.clear set', '.clear check', '.clear enum', '.clear reloc', '.free')
+_UNORDERED_FIRST = ('.unordered', '.symbolc', '.bits', '.padding', '.vliw', '.vliw slots',
+                    '.vliw reloc', '.passthru', '.eol', '.textmode') + _VLIW_NEST_NAMES
 
 
 def _as_names(i):
-    """`.as::<変数,...>::<変数>` の欄を (写し先の綴りの並び, 写し元の綴り) に分ける（空の項目は除く）。"""
+    """`.as <変数,...> = <変数>` の欄を (写し先の綴りの並び, 写し元の綴り) に分ける（空の項目は除く）。"""
     dst = i[1] if len(i) > 1 else ''
     src = i[2] if len(i) > 2 else ''
     return [t.strip() for t in dst.split(',') if t.strip()], src.strip()
 
 
 def _format_num_text(f):
-    """`.vliw::slots` の行の番号の欄の、比べるための綴り（10 進 18 桁・16 進 15 桁までの数なら 10 進の値、ほかはそのまま）。
+    """`.vliw slots` の行の番号の欄の、比べるための綴り（10 進 18 桁・16 進 15 桁までの数なら 10 進の値、ほかはそのまま）。
     caxx.c の unord_key() と同じ。"""
     t = f.strip(' \t')
     if re.fullmatch(r'0[xX][0-9a-fA-F]{1,15}', t):
@@ -534,9 +534,9 @@ def _format_num_text(f):
 def _unordered_key(i):
     """`.unordered` での重複検査の鍵と、エラーで名指す言い方（鍵が無ければ None）。"""
     name = i[0]
-    if name == '.setsym':
+    if name == '.set':
         up = StringUtils.upper((i[1] if i[1] else i[2]).strip())
-        return '.setsym ' + up, f"symbol '{up}'"
+        return '.set ' + up, f"symbol '{up}'"
     if name in ('.check', '.map', '.enum', '.reloc'):
         var = (i[1] if i[1].strip() else i[2]).strip().translate(_ALOWER)
         grp = 'check' if name in ('.check', '.map') else name[1:]
@@ -544,10 +544,10 @@ def _unordered_key(i):
     if name == '.error':
         code = i[1].strip()
         return '.error ' + code, f"error code {code}"
-    if name == '.vliw::slots' and len(i) > 3 and _format_num_text(i[3]) not in ('', '0'):
-        # `.vliw::format=` は番号ごとに別の定義（数で書いた番号は値で比べる）。
+    if name == '.vliw slots' and len(i) > 3 and _format_num_text(i[3]) not in ('', '0'):
+        # `.vliw format=` は番号ごとに別の定義（数で書いた番号は値で比べる）。
         t = _format_num_text(i[3])
-        return f'.vliw::format={t}', f"'.vliw::format={t}'"
+        return f'.vliw format={t}', f"'.vliw format={t}'"
     if name in _UNORDERED_FIRST and name != '.unordered':
         return name, f"'{name}'"
     # `.epic` の行は表の項目なので、中身の違う行がいくつあってもよい。
@@ -555,7 +555,7 @@ def _unordered_key(i):
 
 
 def _unordered_refs(text):
-    """`.setsym` の値欄の名前（ASCII の英数字と `_` の連なり、大文字化）。`"..."` の中は読まない。"""
+    """`.set` の値欄の名前（ASCII の英数字と `_` の連なり、大文字化）。`"..."` の中は読まない。"""
     out = []
     n = len(text)
     k = 0
@@ -580,7 +580,7 @@ def _unordered_refs(text):
 def _pat_unordered_plan(pat, isdir):
     """`.unordered` のとき、ディレクティブ行を処理する順を返す（宣言が無ければ None）。
 
-    順は 設定もの（_UNORDERED_FIRST と `.epic`）→ `.setsym`（依存順）→ その他 → `.as`（依存順）。
+    順は 設定もの（_UNORDERED_FIRST と `.epic`）→ `.set`（依存順）→ その他 → `.as`（依存順）。
     中身の違う重複定義と _UNORDERED_BANNED はエラー。`.as` の写し先に `.check` / `.map` /
     `.enum` / `.reloc` も書くのも重複定義とする。caxx.c の pat_unordered_plan() と同じ。
     """
@@ -617,7 +617,7 @@ def _pat_unordered_plan(pat, isdir):
                      f"give {label} two different definitions.", set_error=True)
         if name in _UNORDERED_FIRST or name == '.epic':
             first.append(r)
-        elif name == '.setsym':
+        elif name == '.set':
             syms.append(r)
         else:
             rest.append(r)
@@ -638,7 +638,7 @@ def _pat_unordered_plan(pat, isdir):
         nxt = next((r for r in pending if deps[r] <= done), None)
         if nxt is None:
             names = ', '.join("'" + symname(r) + "'" for r in pending)
-            diag(f" error - .unordered: the .setsym definitions of {names} refer to "
+            diag(f" error - .unordered: the .set definitions of {names} refer to "
                  f"each other in a cycle.", set_error=True)
             order.extend(pending)
             break
@@ -797,12 +797,12 @@ def _mnorm(s):
 
 
 def _is_sub_name(s):
-    """`.sub::名前` / `!S{{名前}}` に書ける名前か。"""
+    """`.sub 名前` / `!S{{名前}}` に書ける名前か。"""
     return bool(s) and all(c in _WORD_CHARS for c in s)
 
 
 def _dot_kw(s):
-    """行頭のドット付きキーワードを大文字で（`.setsym::x::1` なら `.SETSYM`、無ければ ''）。"""
+    """行頭のドット付きキーワードを大文字で（`.set x = 1` なら `.SET`、無ければ ''）。"""
     t = s.strip()
     if not t.startswith('.'):
         return ''
@@ -815,7 +815,7 @@ def _dot_kw(s):
 def _parse_func_header(l):
     """`.func` のヘッダを読み、(関数名, 引数名のリスト, エラー文言か None) を返す。
 
-    `.func 名前(引数, ...)`（`()` は省ける）と古い `.func::名前::引数` の 2 通り。
+    書式は `.func 名前(引数, ...)`（引数が無ければ `()` は省ける）。
     """
     t = l.strip()
     i = 1
@@ -823,10 +823,7 @@ def _parse_func_header(l):
         i += 1
     i = StringUtils.skipspc(t, i)
     if t[i:i + 2] == '::':
-        hdr = t.split('::')
-        nm = hdr[1].strip() if len(hdr) > 1 else ''
-        ps = [p.strip() for p in (hdr[2] if len(hdr) > 2 else '').split(',') if p.strip()]
-        return nm, ps, None
+        return '', [], " error - '.func::' is the old notation; write '.func NAME(ARG, ...)'."
     j = i
     while j < len(t) and (_aan(t[j]) or t[j] == '_'):
         j += 1
@@ -869,7 +866,7 @@ class _MiniFunc:
         self.depth = 0
 
 
-# error_patterns の `;n` の文言（0 は使わない、空文字は文言なし）。`.error::n::"..."`
+# error_patterns の `;n` の文言（0 は使わない、空文字は文言なし）。`.error n = "..."`
 # で足せる。caxx.c の ERRORS と同じ並び。
 ERRORS = [
     "",
@@ -1727,7 +1724,7 @@ class VLIWState:
         self.lowfirst = False
         self.ltmask = None
         self.lsmasks = None
-        # `slots=` の束のビット数（0 なら `.vliw` のビット数）と、`.vliw::format=`
+        # `slots=` の束のビット数（0 なら `.vliw` のビット数）と、`.vliw format=`
         # 番号 → (テンプレートのマスク, スロットのマスクの並び, 束のビット数（0 なら既定）)。`.epic` の番号が選ぶ。
         self.lbits = 0
         self.formats = {}
@@ -4073,7 +4070,7 @@ class ExpressionEvaluator:
             _hs = idx + 1
             t, idx = self.parser.get_symbol_word(s, idx + 1)
             arr = st.arrsymbols.get(t)
-            # パターンファイルの式（error_patterns・binary_list・ディレクティブ）では、`.setsym` に
+            # パターンファイルの式（error_patterns・binary_list・ディレクティブ）では、`.set` に
             # 無い名前はミニ言語のグローバル（`.let`）を読む（caxx.c の factor() と同じ）。
             _gn = s[_hs:idx]
             if (st.expcaps.patvars and arr is None and _gn in st.mini_globals
@@ -4867,7 +4864,7 @@ class DirectiveProcessor:
         self.expr_eval = expr_eval
 
     def clear_symbol(self, i):
-        """`.clearsym` — 名前を 1 つ、引数なしなら全部のシンボルを消す。"""
+        """`.clear set` — 名前を 1 つ、引数なしなら全部のシンボルを消す。"""
         st = self.state
         if len(i) >= 3 and i[2] != '':
             key = StringUtils.upper(i[2])
@@ -4884,7 +4881,7 @@ class DirectiveProcessor:
     _elfdecl_cache = {}
 
     def set_symbol(self, i):
-        """`.setsym` — シンボルを定義する。種類は値欄の見た目で決まる。
+        """`.set` — シンボルを定義する。種類は値欄の見た目で決まる。
 
         `"..."` 文字列、`[...]` 配列、名前のカンマ並び 集合、集合式 計算された集合、
         裸の名前 コピー（か名前を持つ文字列）、それ以外は数値式。
@@ -4907,7 +4904,7 @@ class DirectiveProcessor:
             key = StringUtils.upper(i[2])
             value_field = ''
         else:
-            st.diag(" error - .setsym directive requires at least a symbol name", set_error=True)
+            st.diag(" error - .set directive requires at least a symbol name", set_error=True)
             return False
 
         if self._setsym_special(key, value_field):
@@ -4925,7 +4922,7 @@ class DirectiveProcessor:
         return True
 
     def _setsym_special(self, key, value_field, bump=True):
-        """`.setsym` の値欄が 文字列 `"..."` / 配列 `[...]` / 裸の名前の写し / 集合 なら
+        """`.set` の値欄が 文字列 `"..."` / 配列 `[...]` / 裸の名前の写し / 集合 なら
         その表に入れて真。数値式なら偽（呼び出し側が評価する）。bump は配列の世代を進めるか。
         """
         st = self.state
@@ -5150,7 +5147,7 @@ class DirectiveProcessor:
         return tm, sms
 
     def vliw_slots(self, i):
-        """`.vliw::slots::<テンプレートのマスク>::<スロットのマスク>,...[::<番号>[::<束のビット数>]]` — fixed の
+        """`.vliw slots::<テンプレートのマスク>::<スロットのマスク>,...[::<番号>[::<束のビット数>]]` — fixed の
         バンドルの欄の置き場所。
 
         テンプレートの値をテンプレートのマスクの、スロット k の命令をスロット k のマスクの立っている
@@ -5161,7 +5158,7 @@ class DirectiveProcessor:
         """
         st = self.state
         num = bits = 0
-        what = '.vliw::format' if i[3].strip(' \t') else '.vliw::slots'
+        what = '.vliw format' if i[3].strip(' \t') else '.vliw slots'
         try:
             if len(i) > 3 and i[3].strip(' \t'):
                 v, _ix, bad = self._vexpr(what, 'the number', i[3])
@@ -5192,7 +5189,7 @@ class DirectiveProcessor:
         return True
 
     def vliw_reloc(self, i):
-        """`.vliw::reloc::<位置>[::<PC の基点>[::<関数>]]` — 束の中のリロケーションの決め方。
+        """`.vliw reloc::<位置>[::<PC の基点>[::<関数>]]` — 束の中のリロケーションの決め方。
 
         位置は `word`（欄の本当のワード位置。スロットがバンドルのワードにそろうときだけ）か式（束の番地からの
         バイト。式の `!!@` は欄のあるスロットの番号）。PC の基点は `bundle`（束の頭）か `offset`（r_offset）で、
@@ -5208,14 +5205,14 @@ class DirectiveProcessor:
             return True
         word = pos.lower() == 'word'
         if base not in ('', 'bundle', 'offset'):
-            return self._err(f".vliw::reloc: the PC base must be bundle or offset, got '{base0}'.")
+            return self._err(f".vliw reloc: the PC base must be bundle or offset, got '{base0}'.")
         if fn and not ('a' <= fn[0] <= 'z' and all('a' <= c <= 'z' or '0' <= c <= '9' or c == '_' for c in fn)):
-            return self._err(f".vliw::reloc: the function must be a name, got '{fn}'.")
+            return self._err(f".vliw reloc: the function must be a name, got '{fn}'.")
         st.vliw.reloc = ('word' if word else pos, base or ('offset' if word else 'bundle'), fn)
         return True
 
     def vliw_nest(self, i):
-        """`.vliw::nest=1::<ビット数>::<命令のビット数>::<テンプレートのマスク>::<スロットのマスク>,...[::<関数>]`
+        """`.vliw nest=1::<ビット数>::<命令のビット数>::<テンプレートのマスク>::<スロットのマスク>,...[::<関数>]`
         — var・pack のパケットの 1 スロットを `!!&` で結んだ命令の入れ子のバンドルとして組む。
 
         `nest=2` 〜 `nest=255` は 2 段目〜 255 段目（`!!&&` 〜）の入れ子の宣言（書き方は同じ）。
@@ -5300,8 +5297,8 @@ class DirectiveProcessor:
         if _pat_missing(self.state, '.epic', s) or _pat_trailing(self.state, '.epic', 'an index', s, idx):
             return False
         if stops >> (len(idxs) - 1):
-            self.state.diag(" error - .epic: '!!!!' after the last index code (the stop at the end "
-                            "of the bundle is the value of !!!! in the template).", set_error=True)
+            self.state.diag(" error - .epic: '$stop' after the last index code (the stop at the end "
+                            "of the bundle is the value of $stop in the template).", set_error=True)
             return False
         # 第 3 欄: 並べ方。`sort`（索引の小さい順、等しければ書いた順）か、書いた順の命令を置く
         # スロットの番号の並び（0 から命令の数 − 1 までを 1 つずつ）。
@@ -5330,7 +5327,7 @@ class DirectiveProcessor:
                                     "different slot (0 to the number of instructions - 1).",
                                     set_error=True)
                     return False
-        # 第 4 欄: 束の形式の番号（`.vliw::format=`。0 か省けば既定の形式）。
+        # 第 4 欄: 束の形式の番号（`.vliw format=`。0 か省けば既定の形式）。
         num = 0
         f4 = i[4].strip(' \t') if len(i) > 4 else ''
         if f4:
@@ -5598,21 +5595,21 @@ class DirectiveProcessor:
     # `pcguess=` は幅から推定した絶対型を、値がラベルと違えば PC 相対型にするか。`relax=` はリンカが
     # コードを縮める機種か（無ければ `diff=` の有無）。`builtin=` は組み込みのマシン表を土台にするか。
     _ELF_CHOICES = {
-        '.elf::class': ('decl_class', {'32': 1, '64': 2}, False, '32 or 64'),
-        '.elf::rela': ('decl_rela', {'1': 1, 'rela': 1, '0': 0, 'rel': 0}, True, '1/rela or 0/rel'),
-        '.elf::unit': ('decl_unit', {'byte': 'byte', 'word': 'word'}, True, 'byte or word'),
-        '.elf::pcguess': ('decl_pcguess', {'0': 0, '1': 1}, False, '0 or 1'),
-        '.elf::relax': ('decl_relax', {'0': 0, '1': 1}, False, '0 or 1'),
-        '.elf::builtin': ('decl_builtin', {'0': 0, '1': 1}, False, '0 or 1'),
+        '.elf class': ('decl_class', {'32': 1, '64': 2}, False, '32 or 64'),
+        '.elf rela': ('decl_rela', {'1': 1, 'rela': 1, '0': 0, 'rel': 0}, True, '1/rela or 0/rel'),
+        '.elf unit': ('decl_unit', {'byte': 'byte', 'word': 'word'}, True, 'byte or word'),
+        '.elf pcguess': ('decl_pcguess', {'0': 0, '1': 1}, False, '0 or 1'),
+        '.elf relax': ('decl_relax', {'0': 0, '1': 1}, False, '0 or 1'),
+        '.elf builtin': ('decl_builtin', {'0': 0, '1': 1}, False, '0 or 1'),
     }
     # 名前を 1 つ書く宣言: 名前 → (ElfState の属性, 空のときの診断)。
     _ELF_NAMES = {
-        '.elf::extern': ('decl_extern', 'relocation type is not specified.'),
-        '.elf::dwarf': ('decl_dwarf', 'relocation type is not specified.'),
-        '.elf::rinfo': ('decl_rinfo', 'a function name is required.'),
+        '.elf extern': ('decl_extern', 'relocation type is not specified.'),
+        '.elf dwarf': ('decl_dwarf', 'relocation type is not specified.'),
+        '.elf rinfo': ('decl_rinfo', 'a function name is required.'),
     }
     # 印を付ける型を宣言の順に集める宣言: 名前 → ElfState の属性（リスト）。
-    _ELF_TYPELISTS = {'.elftype::anchor': 'decl_anchor', '.elftype::resolve': 'decl_resolve'}
+    _ELF_TYPELISTS = {'.elftype anchor': 'decl_anchor', '.elftype resolve': 'decl_resolve'}
 
     def elf_choice(self, i):
         """_ELF_CHOICES の宣言（`class=`・`rela=`・`unit=`・`pcguess=`・`relax=`・`builtin=`）。"""
@@ -5656,7 +5653,7 @@ class DirectiveProcessor:
     def elf_machine_processing(self, i):
         """`machine=` — e_machine の既定値（`-m` より弱い）。"""
         num, nm = self._elf_decl_fields(i)
-        v = self._elf_decl_num('.elf::machine', num, 0, 65535)
+        v = self._elf_decl_num('.elf machine', num, 0, 65535)
         if v is None:
             return True
         self._elf_decl_set('decl_machine', v)
@@ -5670,12 +5667,12 @@ class DirectiveProcessor:
     def elf_data_processing(self, i):
         """`data=`・`data<n>=` — 欄の幅（2 のべき乗でなくてよい）から型を推測する対応。"""
         wf, tf = self._elf_decl_fields(i)
-        w = self._elf_decl_num('.elf::data', wf, 1, 8)
+        w = self._elf_decl_num('.elf data', wf, 1, 8)
         if w is None:
             return True
         t = tf.strip()
         if not t:
-            return self._err(".elf::data: relocation type is not specified.")
+            return self._err(".elf data: relocation type is not specified.")
         self._elf_decl_put(self.state.elf.decl_width, w, t)
         return True
 
@@ -5720,13 +5717,13 @@ class DirectiveProcessor:
         rng = DirectiveProcessor._ELF_HDR_FIELDS.get(fld)
         if rng is None:
             return self._err(f".elf: unknown field '{fld}' (type, flags, version, entry, osabi, abiversion).")
-        v = self._elf_decl_num('.elf::' + fld, vf, rng[0], rng[1])
+        v = self._elf_decl_num('.elf ' + fld, vf, rng[0], rng[1])
         if v is not None:
             self._elf_decl_put(self.state.elf.decl_hdr, fld, v)
         return True
 
     def elftype_mask_processing(self, i):
-        """`.elftype::mask::<型>::<マスク>[::<オフセット>[::<シフト>[::<補正>]]]` — 命令語の中の欄。
+        """`.elftype mask::<型>::<マスク>[::<オフセット>[::<シフト>[::<補正>]]]` — 命令語の中の欄。
 
         シフトは REL で加数を書き戻す前に右へずらすビット数、補正は加数に足す定数。
         caxx.c の dir_elftype_mask() と同じ規則である。
@@ -5734,33 +5731,33 @@ class DirectiveProcessor:
         tf, mf = self._elf_decl_fields(i)
         t = tf.strip()
         if not t:
-            return self._err(".elftype::mask: relocation type is not specified.")
-        vals = [self._elf_decl_num('.elftype::mask', mf, 1, 0xFFFFFFFFFFFFFFFF)]
+            return self._err(".elftype mask: relocation type is not specified.")
+        vals = [self._elf_decl_num('.elftype mask', mf, 1, 0xFFFFFFFFFFFFFFFF)]
         for name, *spec in (('offset', 3, 0, 255, 0), ('shift', 4, 0, 63, 0),
                             ('bias', 5, -0x7FFFFFFF, 0x7FFFFFFF, 0)):
             if vals[-1] is None:
                 return True
-            vals.append((self._nums('.elftype::' + name, i, (spec,)) or (None,))[0])
+            vals.append((self._nums('.elftype ' + name, i, (spec,)) or (None,))[0])
         if vals[-1] is not None:
             self._elf_decl_put(self.state.elf.decl_field, t, tuple(vals))
         return True
 
     def elftype_extra_processing(self, i):
-        """`.elftype::extra::<型>::<添える型>[::<シンボル>]` — 同じ位置へもう 1 つ添える。caxx.c の dir_elftype_extra()。
+        """`.elftype extra::<型>::<添える型>[::<シンボル>]` — 同じ位置へもう 1 つ添える。caxx.c の dir_elftype_extra()。
 
         シンボルが 0（既定）ならシンボル 0・加数 0（R_RISCV_RELAX など）、1 なら元と同じシンボル。
         """
         t, c = self._fld(i, 1), self._fld(i, 2)
         if not t or not c:
-            return self._err(".elftype::extra: two relocation types are required.")
-        v = self._nums('.elftype::extra', i, ((3, 0, 1, 0),))
+            return self._err(".elftype extra: two relocation types are required.")
+        v = self._nums('.elftype extra', i, ((3, 0, 1, 0),))
         if v is not None:
             extra = self.state.elf.decl_extra
             self._elf_decl_put(extra, t, {**extra.get(t, {}), c: v[0]})
         return True
 
     def elf_diff_processing(self, i):
-        """`.elf::diff::<幅か型>::<足す型>::<引く型>` — ラベル差を足す型と引く型の組で出す。caxx.c の dir_elf_diff()。
+        """`.elf diff::<幅か型>::<足す型>::<引く型>` — ラベル差を足す型と引く型の組で出す。caxx.c の dir_elf_diff()。
 
         第 1 欄が幅ならその幅のデータの欄、型名なら `.reloc` でその型を付けた欄。
         """
@@ -5768,54 +5765,54 @@ class DirectiveProcessor:
         e = self.state.elf
         typed = bool(f1) and not _PLAIN_NUM_RE.match(f1)
         if not typed:
-            f1 = self._elf_decl_num('.elf::diff', f1, 1, 8)
+            f1 = self._elf_decl_num('.elf diff', f1, 1, 8)
             if f1 is None:
                 return True
         if not a or not b:
-            return self._err(f"{'.elftype' if typed else '.elf'}::diff: an add type and a subtract type are "
+            return self._err(f"{'.elftype' if typed else '.elf'} diff: an add type and a subtract type are "
                              "required.")
         self._elf_decl_put(e.decl_diff_t if typed else e.decl_diff, f1, (a, b))
         return True
 
     def elftype_unaligned_processing(self, i):
-        """`.elftype::unaligned::<型>::<代わりの型>` — 幅の倍数でない位置のデータの欄の型。caxx.c の dir_elftype_unaligned()。"""
+        """`.elftype unaligned::<型>::<代わりの型>` — 幅の倍数でない位置のデータの欄の型。caxx.c の dir_elftype_unaligned()。"""
         t, u = self._fld(i, 1), self._fld(i, 2)
         if not t or not u:
-            self.state.diag(" error - .elftype::unaligned: a relocation type and its unaligned type "
+            self.state.diag(" error - .elftype unaligned: a relocation type and its unaligned type "
                             "are required.", set_error=True)
         else:
             self._elf_decl_put(self.state.elf.decl_unaligned, t, u)
         return True
 
     def elftype_encode_processing(self, i):
-        """`.elftype::encode::<型>::<関数>[::<0|1>]` — REL で加数を欄へ書き戻す関数（欄の値, 加数）→ 欄。
+        """`.elftype encode::<型>::<関数>[::<0|1>]` — REL で加数を欄へ書き戻す関数（欄の値, 加数）→ 欄。
 
         第 3 欄が 1 なら、`resolve` で解決するときの「欄に収まるか」の検査を axx は
         せず、関数に任せる（関数は `.raise` で誤りにする）。caxx.c の dir_elftype_encode()。
         """
         t, f, r = self._fld(i, 1), self._fld(i, 2), self._fld(i, 3)
         if not t or not f:
-            self.state.diag(" error - .elftype::encode: a relocation type and a function name are required.",
+            self.state.diag(" error - .elftype encode: a relocation type and a function name are required.",
                             set_error=True)
         elif r not in ('', '0', '1'):
-            self.state.diag(" error - .elftype::encode: the value after the comma must be 0 or 1.", set_error=True)
+            self.state.diag(" error - .elftype encode: the value after the comma must be 0 or 1.", set_error=True)
         else:
             self._elf_decl_put(self.state.elf.decl_encode, t, f)
             self._elf_decl_put(self.state.elf.decl_encode_rng, t, r == '1')
         return True
 
     def elfsection_link_processing(self, i):
-        """`.elfsection::link::<セクション>::<sh_link>[::<sh_info>]`（値は名前か数）。caxx.c の dir_elfsection_link()。"""
+        """`.elfsection link::<セクション>::<sh_link>[::<sh_info>]`（値は名前か数）。caxx.c の dir_elfsection_link()。"""
         nm = self._fld(i, 1)
         if not nm:
-            self.state.diag(" error - .elfsection::link: section name is not specified.", set_error=True)
+            self.state.diag(" error - .elfsection link: section name is not specified.", set_error=True)
         else:
             self._elf_decl_put(self.state.elf.decl_link, nm.translate(_ALOWER),
                                (self._fld(i, 2), self._fld(i, 3)))
         return True
 
     def elfcfi_processing(self, i):
-        """`.elfcfi::<戻り番地の列>::<コード整列>::<データ整列>[::<詰めの整列>]` — CIE の欄。caxx.c の dir_elfcfi()。"""
+        """`.elfcfi <戻り番地の列>::<コード整列>::<データ整列>[::<詰めの整列>]` — CIE の欄。caxx.c の dir_elfcfi()。"""
         v = self._nums('.elfcfi', i, ((1, 0, 0xFFFF), (2, 1, 0xFFFF), (3, -0xFFFF, 0xFFFF)))
         if v is None:
             return True
@@ -5830,26 +5827,26 @@ class DirectiveProcessor:
         return True
 
     def elfcfi_init_processing(self, i):
-        """`.elfcfi::init` — CIE の初期命令を 1 つ足す（`def_cfa 7, 8` など）。caxx.c の dir_elfcfi_init()。"""
+        """`.elfcfi init` — CIE の初期命令を 1 つ足す（`def_cfa 7, 8` など）。caxx.c の dir_elfcfi_init()。"""
         t = ' '.join(self._elf_decl_fields(i)[0].split())
         if not t:
-            self.state.diag(" error - .elfcfi::init: an instruction is required.", set_error=True)
+            self.state.diag(" error - .elfcfi init: an instruction is required.", set_error=True)
         else:
             self._elf_decl_put(self.state.elf.decl_cfiinit, t, True)
         return True
 
     def elfcfi_reg_processing(self, i):
-        """`.elfcfi::reg` — CFI の指令に書くレジスタ名と DWARF の番号。caxx.c の dir_elfcfi_reg()。"""
+        """`.elfcfi reg` — CFI の指令に書くレジスタ名と DWARF の番号。caxx.c の dir_elfcfi_reg()。"""
         nm = self._fld(i, 1).translate(_ALOWER)
         if not nm:
-            return self._err(".elfcfi::reg: a register name is required.")
-        v = self._elf_decl_num('.elfcfi::reg', i[2] if len(i) > 2 else '', 0, 0xFFFF)
+            return self._err(".elfcfi reg: a register name is required.")
+        v = self._elf_decl_num('.elfcfi reg', i[2] if len(i) > 2 else '', 0, 0xFFFF)
         if v is not None:
             self._elf_decl_put(self.state.elf.decl_cfireg, nm, v)
         return True
 
     def elfgroup_processing(self, i):
-        """`.elfgroup::<グループ名>::<署名>::<フラグ>::<メンバー>[,...]` — SHT_GROUP。caxx.c の dir_elfgroup()。"""
+        """`.elfgroup <グループ名> sig=<署名> flags=<フラグ> members=<メンバー>[,...]` — SHT_GROUP。caxx.c の dir_elfgroup()。"""
         gn, sig = self._fld(i, 1), self._fld(i, 2)
         if not gn or not sig:
             return self._err(".elfgroup: a group name and a signature symbol are required.")
@@ -5882,7 +5879,7 @@ class DirectiveProcessor:
         return True
 
     def reloc_processing(self, i):
-        """`.reloc::変数::型[::マスク[::型@オフセット,...]]` — その変数が捕らえたラベル参照の型。
+        """`.reloc 変数 = 型 [mask=マスク] [also=型@オフセット,...]` — その変数が捕らえたラベル参照の型。
 
         第 4 欄は `mask=` の型の欄を言い直すマスク（PowerPC64 の DS / DQ 形式）。
         第 5 欄は追加の再配置（8 つまで。オフセットは参照の先頭からのバイト数、同じ
@@ -5947,7 +5944,7 @@ class DirectiveProcessor:
         return True
 
     def _clear_var_dir(self, i, dname, tables, alt_field):
-        """`.clrreloc` / `.clrcheck` — 変数 1 つ（引数なしで全部）の宣言を外す。"""
+        """`.clear reloc` / `.clear check` — 変数 1 つ（引数なしで全部）の宣言を外す。"""
         var_field = i[2].strip() if len(i) >= 3 and i[2] else ''
         if alt_field and not var_field and len(i) >= 2 and i[1]:
             var_field = i[1].strip()
@@ -5964,14 +5961,14 @@ class DirectiveProcessor:
         return True
 
     def clrreloc_processing(self, i):
-        """`.clrreloc` — `.reloc` の宣言を外す（引数なしで全部）。"""
+        """`.clear reloc` — `.reloc` の宣言を外す（引数なしで全部）。"""
         st = self.state
-        return self._clear_var_dir(i, '.clrreloc',
+        return self._clear_var_dir(i, '.clear reloc',
                                    (st.reloc_constraints, st.reloc_masks, st.reloc_pairs), True)
 
     def clrcheck_processing(self, i):
-        """`.clrcheck` — `.check` の制限を外す（引数なしで全部）。"""
-        return self._clear_var_dir(i, '.clrcheck', (self.state.check_constraints,), False)
+        """`.clear check` — `.check` の制限を外す（引数なしで全部）。"""
+        return self._clear_var_dir(i, '.clear check', (self.state.check_constraints,), False)
 
     def map_apply(self, i, into=None, set_check=True):
         """`.map` の本体。名前の並びに値を与え、同時に `.check` も設定する。
@@ -6026,7 +6023,7 @@ class DirectiveProcessor:
         st = self.state
         names = (i[2] if len(i) >= 3 and i[2] else (i[1] if len(i) >= 2 else ''))
         if not names.strip():
-            return self._err(".free: needs '.free::<name,name,...>'.")
+            return self._err(".free: needs '.free <name,name,...>'.")
         for nm in names.split(','):
             nm = nm.strip()
             if not nm:
@@ -6128,14 +6125,14 @@ class DirectiveProcessor:
         return True
 
     def as_processing(self, i):
-        """`.as::<変数,...>::<変数>` — 写し元の変数の `.check` / `.enum` / `.reloc`（と
+        """`.as <変数,...> = <変数>` — 写し元の変数の `.check` / `.enum` / `.reloc`（と
         `.unordered` の `.map` の表）を、その位置で写し先の変数へ写す。写し元に無いものは
         写し先からも外す。後で写し元を変えても写し先は変わらない。caxx.c の dir_as() と同じ。
         """
         st = self.state
         dsts, src = _as_names(i)
         if not dsts or not src:
-            return self._err(".as: needs '.as::<variable,...>::<variable>'.")
+            return self._err(".as: needs '.as <variable,...> = <variable>'.")
         vs = []
         for f in dsts + [src]:
             v = self._dir_var(f)
@@ -6155,11 +6152,11 @@ class DirectiveProcessor:
         return True
 
     def clrenum_processing(self, i):
-        """`.clrenum` — `.enum` の宣言を外す（引数なしで全部）。"""
-        return self._clear_var_dir(i, '.clrenum', (self.state.enum_defs,), False)
+        """`.clear enum` — `.enum` の宣言を外す（引数なしで全部）。"""
+        return self._clear_var_dir(i, '.clear enum', (self.state.enum_defs,), False)
 
     def errmsg_processing(self, i):
-        """`.error::n::"文言"` — エラーコードの文言を足す・上書きする。"""
+        """`.error n = "文言"` — エラーコードの文言を足す・上書きする。"""
         st = self.state
         n_field = i[1].strip() if len(i) >= 2 else ''
         msg_field = i[2] if len(i) >= 3 else ''
@@ -6187,24 +6184,24 @@ class DirectiveProcessor:
 
 # パターンファイルのディレクティブ → DirectiveProcessor のハンドラ名。
 _PAT_DIRECTIVE_HANDLERS = {
-    '.setsym': 'set_symbol', '.clearsym': 'clear_symbol', '.padding': 'paddingp',
+    '.set': 'set_symbol', '.clear set': 'clear_symbol', '.padding': 'paddingp',
     '.bits': 'bits', '.symbolc': 'symbolc', '.vliw': 'vliwp',
-    '.vliw::slots': 'vliw_slots', '.vliw::reloc': 'vliw_reloc',
-    '.check': 'check_processing', '.clrcheck': 'clrcheck_processing',
-    '.reloc': 'reloc_processing', '.clrreloc': 'clrreloc_processing',
+    '.vliw slots': 'vliw_slots', '.vliw reloc': 'vliw_reloc',
+    '.check': 'check_processing', '.clear check': 'clrcheck_processing',
+    '.reloc': 'reloc_processing', '.clear reloc': 'clrreloc_processing',
     '.map': 'map_processing', '.free': 'free_processing',
     '.passthru': 'passthru_processing', '.eol': 'eol_processing',
     '.textmode': 'textmode_processing', '.enum': 'enum_processing',
-    '.clrenum': 'clrenum_processing', '.error': 'errmsg_processing',
+    '.clear enum': 'clrenum_processing', '.error': 'errmsg_processing',
     '.echo': 'echo_processing', '.unordered': 'unordered_processing',
     '.as': 'as_processing', '.epic': 'epic',
 }
 # ELF 記述の宣言（ソースを読む前に register_elfdecls() が先に通す）。
-_ELF_DECL_HANDLERS = {n: n[1:].replace('::', '_') + '_processing' for n in (
-    '.elf', '.elftype', '.elf::machine', '.elf::data', '.elf::header', '.elfsection', '.elftype::mask',
-    '.elftype::extra', '.elf::diff', '.elftype::encode', '.elfsection::link', '.elfgroup', '.elfcfi',
-    '.elfcfi::init', '.elfcfi::reg', '.elftype::unaligned')}
-_ELF_DECL_HANDLERS['.elftype::diff'] = 'elf_diff_processing'
+_ELF_DECL_HANDLERS = {n: n[1:].replace(' ', '_') + '_processing' for n in (
+    '.elf', '.elftype', '.elf machine', '.elf data', '.elf header', '.elfsection', '.elftype mask',
+    '.elftype extra', '.elf diff', '.elftype encode', '.elfsection link', '.elfgroup', '.elfcfi',
+    '.elfcfi init', '.elfcfi reg', '.elftype unaligned')}
+_ELF_DECL_HANDLERS['.elftype diff'] = 'elf_diff_processing'
 _ELF_DECL_HANDLERS.update(dict.fromkeys(DirectiveProcessor._ELF_CHOICES, 'elf_choice'))
 _ELF_DECL_HANDLERS.update(dict.fromkeys(DirectiveProcessor._ELF_NAMES, 'elf_name'))
 _ELF_DECL_HANDLERS.update(dict.fromkeys(DirectiveProcessor._ELF_TYPELISTS, 'elf_typelist'))
@@ -6281,7 +6278,7 @@ _VLIW_MAIN_KEYS = ('bits', 'insn', 'template', 'side', 'nop', 'mode', 'first', '
 
 
 def _vliw_expand_row(row):
-    """`.vliw::<名前>=<値> ...` を、束の大きさ（`.vliw`）・欄（`slots=`）・入れ子（`nest=1`〜）・
+    """`.vliw <名前>=<値> ...` を、束の大きさ（`.vliw`）・欄（`slots=`）・入れ子（`nest=1`〜）・
     リロケーション（`reloc=`）の内部の行に開く。
 
     `nest=` があれば入れ子の形、`format=` があれば番号つきの形式。知らない性質は `.elf` の行に残し、
@@ -6307,19 +6304,19 @@ def _vliw_expand_row(row):
             put('.elf', '.vliw', tok)
     if 'nest' in g:
         if lv:
-            put('.vliw::nest=' + lv, g.get('bits', ''), g.get('insn', ''),
+            put('.vliw nest=' + lv, g.get('bits', ''), g.get('insn', ''),
                 g.get('template', '0'), g.get('slots', ''), g.get('func', ''))
         return out
     if 'format' in g:
-        put('.vliw::slots', g.get('template', '0'), g.get('slots', ''), g['format'], g.get('bits', ''))
+        put('.vliw slots', g.get('template', '0'), g.get('slots', ''), g['format'], g.get('bits', ''))
         return out
     if not attrs or any(k in g for k in ('bits', 'insn', 'nop', 'mode', 'first', 'side')) or ('template' in g and 'slots' not in g):
         put('.vliw', g.get('bits', ''), g.get('insn', ''), '0' if 'slots' in g else g.get('template', '0'),
             g.get('nop', '0'), ','.join((g.get('mode', 'fixed'), g.get('first', 'high'), g.get('side', 'right'))))
     if 'slots' in g:
-        put('.vliw::slots', g.get('template', '0'), g['slots'])
+        put('.vliw slots', g.get('template', '0'), g['slots'])
     if 'reloc' in g:
-        put('.vliw::reloc', g['reloc'], g.get('pc', ''), g.get('reltype', ''))
+        put('.vliw reloc', g['reloc'], g.get('pc', ''), g.get('reltype', ''))
     return out
 
 
@@ -6334,7 +6331,7 @@ def _epic_name_at(s, k):
 
 
 def _epic_subst(s, names, depth=0):
-    """索引の並びの中の、`.epic::<名前>=...` で決めた名前を集合に置き換える（`{ }` の中では並びのまま）。"""
+    """索引の並びの中の、`.epic <名前>=...` で決めた名前を集合に置き換える（`{ }` の中では並びのまま）。"""
     out = []
     k = 0
     while k < len(s):
@@ -6351,7 +6348,7 @@ def _epic_subst(s, names, depth=0):
 
 
 def _epic_expand_row(row, names):
-    """`.epic::<名前>=<索引>,... ...` は索引の名前を names に覚え、表の行は名前を開いて `order=`・`format=` を
+    """`.epic <名前>=<索引>,... ...` は索引の名前を names に覚え、表の行は名前を開いて `order=`・`format=` を
     第 3・4 欄に置く。caxx.c の epic_expand_row()、faxx の xv-epic と同じ規則である。"""
     out = []
 
@@ -6398,24 +6395,24 @@ def _elf_expand_row(row):
             if v is None:
                 put('.elf', '.elf', tok)
             elif k == 'machine':
-                put('.elf::machine', v, given.get('name', ''))
+                put('.elf machine', v, given.get('name', ''))
             elif k == 'name' and 'machine' in given:
                 pass
             elif k in _ELF_PLAIN_KEYS:
-                put('.elf::' + k, v)
+                put('.elf ' + k, v)
             elif k in _ELF_HDR_KEYS:
-                put('.elf::header', k, v)
+                put('.elf header', k, v)
             elif k == 'data' and v.count(',') <= 3:
                 for n, t in enumerate(v.split(',')):
                     if t:
-                        put('.elf::data', str(1 << n), t)
+                        put('.elf data', str(1 << n), t)
                         data[1 << n] = t
             elif len(k) == 5 and k[:4] == 'data' and '1' <= k[4] <= '8':
-                put('.elf::data', k[4], v)
+                put('.elf data', k[4], v)
                 data[int(k[4])] = v
             elif len(k) == 5 and k[:4] == 'diff' and '1' <= k[4] <= '8':
                 a, _c, b = v.partition(',')
-                put('.elf::diff', k[4], a, b)
+                put('.elf diff', k[4], a, b)
             else:
                 put('.elf', '.elf', tok)
         # `class=` と同じ行にその幅のデータの型があれば、外部参照と DWARF の既定の型にもなる。
@@ -6423,20 +6420,20 @@ def _elf_expand_row(row):
         if t and t != '0':
             for k in ('extern', 'dwarf'):
                 if k not in given:
-                    put('.elf::' + k, t)
+                    put('.elf ' + k, t)
         return out
 
     ty = row[1]
     if kind == 3:
         sub = ty.strip(' \t').translate(_ALOWER)
         if sub == 'init':
-            put('.elfcfi::init', row[2])
+            put('.elfcfi init', row[2])
         elif sub == 'reg':
             for tok, k, v in _elf_attrs(row[2:]):
                 if v is None:
                     put('.elf', '.elfcfi', tok)
                 else:
-                    put('.elfcfi::reg', k, v)
+                    put('.elfcfi reg', k, v)
         else:
             return [row]
         return out
@@ -6460,7 +6457,7 @@ def _elf_expand_row(row):
         if any(base[2:]):
             out.append(base)
         if 'link' in given or 'info' in given:
-            put('.elfsection::link', ty, given.get('link', ''), given.get('info', ''))
+            put('.elfsection link', ty, given.get('link', ''), given.get('info', ''))
         for tok, k, v in attrs:
             if v is None or k not in ('flags', 'type', 'align', 'entsize', 'link', 'info'):
                 put('.elf', '.elfsection', tok)
@@ -6471,19 +6468,19 @@ def _elf_expand_row(row):
             base[4] = '1'
         out.append(base)
     if 'mask' in given:
-        put('.elftype::mask', ty, given['mask'], given.get('offset', ''), given.get('shift', ''),
+        put('.elftype mask', ty, given['mask'], given.get('offset', ''), given.get('shift', ''),
             given.get('bias', ''))
     for tok, k, v in attrs:
         if v is None:
             if k in ('resolve', 'anchor'):
-                put('.elftype::' + k, ty)
+                put('.elftype ' + k, ty)
             elif k != 'pc' or n == 2:
                 put('.elf', '.elftype', tok)
         elif k in ('encode', 'diff', 'extra'):
             a, _c, b = v.partition(',')
-            put('.elftype::' + k, ty, a, b)
+            put('.elftype ' + k, ty, a, b)
         elif k == 'unaligned':
-            put('.elftype::unaligned', ty, v)
+            put('.elftype unaligned', ty, v)
         elif k != 'mask' and not (k in ('offset', 'shift', 'bias') and 'mask' in given):
             put('.elf', '.elftype', tok)
     return out
@@ -6595,7 +6592,7 @@ class PatternMatcher:
     def _enum_eval(self, edef, present):
         """`.enum` の式を、現れた要素だけ値を持つ（ほかは 0）状態で評価する。
 
-        `.setsym` の無い要素があれば None（パターンを不一致にする）。
+        `.set` の無い要素があれば None（パターンを不一致にする）。
         """
         names, expr = edef
         values = []
@@ -7053,7 +7050,7 @@ class PatternMatcher:
             return
         start, end, name, var = ref
         self._var_declare(var)
-        ref_text = '!S{{' + name + '}}'
+        ref_text = '!S[' + name + ']'
         if depth >= self._SUB_MAX_DEPTH:
             self.state.diag(f" error - {ref_text}: sub table expansion exceeds "
                             f"maximum depth {self._SUB_MAX_DEPTH}.", set_error=True)
@@ -7061,7 +7058,7 @@ class PatternMatcher:
         entries = self.state.sub_defs.get(name)
         if entries is None or StringUtils.upper(name) in self.state.freed_subs:
             self.state.diag(f" error - {ref_text}: no sub table named {name!r} "
-                            f"(define it with '.sub::{name} ... .return').",
+                            f"(define it with '.sub {name} ... .endsub').",
                             set_error=True)
             return
         k = chr(ord('0') + depth)
@@ -7183,42 +7180,363 @@ class PatternMatcher:
         return False
 
 
-class _PatComments:
-    """パターンファイルの `/* ... */` を行ごとに落とす（状態は行をまたぐ）。
+class PatSyntaxError(Exception):
+    """パターンファイルの文法の誤り。"""
 
-    後方互換: 古い「全行の先頭に `/*`」の書き方のため、すぐ次の行も `/*` で始まるか、
-    以降どこにも `*/` が無ければ、`/*` は自分の行を超えて延長しない。
+
+class PatGrammar:
+    """パターンファイルの文法（GRAMMAR.md）。1 行を読んで、内部の行（欄の並び）にする。
+
+    行は 2 種類だけ:
+      パターン行      命令 :: [エラー条件 ::] 出力 [:: 索引]
+      ディレクティブ  .名前 [対象] [= 値] [性質=値 ...] [=> 式]
+    文字列の外に `::` のある行がパターン行で、`::` はほかの意味に使わない。
+    内部の行の形は、照合器・式の評価器・DirectiveProcessor が読むもので、文法には現れない。
     """
 
-    def __init__(self, expanded):
-        self.lines = expanded
-        n = len(expanded)
-        # rest_has_close[i]: i 行目以降のどこかに `*/` があるか。
-        self.rest_has_close = [False] * (n + 1)
-        for i in range(n - 1, -1, -1):
-            self.rest_has_close[i] = self.rest_has_close[i + 1] or ('*/' in expanded[i][0])
-        self.open = False
-        self.legacy_chain = False
+    # `.clear 種類 [対象]` の種類 → 内部の名前
+    CLEAR = {k: '.clear ' + k for k in ('set', 'check', 'enum', 'reloc')}
+    # `[on|off]` のスイッチ（省けば on）
+    SWITCHES = ('.passthru', '.eol', '.textmode')
+    # 式の中の、バンドルについての項 → 内部の綴り
+    TERMS = {'$count': '!!!', '$slot': '!!#', '$order': '!!@', '$stop': '!!!!'}
+    # 旧記法 → 新しい書き方（誤りの文言に出す）
+    OLD = {
+        '.setsym': '.set NAME = VALUE', '.clearsym': '.clear set NAME', '.check': '.check VAR = NAME,...',
+        '.clrcheck': '.clear check VAR', '.map': '.map VAR = NAME,... => EXPR',
+        '.enum': '.enum VAR = NAME,... => EXPR', '.clrenum': '.clear enum VAR', '.sub': '.sub NAME',
+        '.free': '.free NAME,...', '.as': '.as VAR,... = VAR', '.reloc': '.reloc VAR = TYPE',
+        '.clrreloc': '.clear reloc VAR', '.bits': '.bits WIDTH [big|little]', '.padding': '.padding VALUE',
+        '.symbolc': '.symbolc "CHARS"', '.error': '.error CODE = "TEXT"', '.vliw': '.vliw NAME=VALUE ...',
+        '.epic': '.epic INDEX,... => TEMPLATE', '.elf': '.elf NAME=VALUE ...',
+        '.elftype': '.elftype NAME = NUMBER [width=N] ...', '.elfsection': '.elfsection NAME NAME=VALUE ...',
+        '.elfgroup': '.elfgroup NAME sig=SYMBOL flags=N members=NAME,...',
+        '.elfcfi': '.elfcfi ra=N code=N data=N', '.func': '.func NAME(ARG, ...)',
+        '.passthru': '.passthru [on|off]', '.eol': '.eol [on|off]', '.textmode': '.textmode [on|off]'}
+
+    _TERM_RE = re.compile(r'\$(?:count|slot|order|stop)(?![A-Za-z0-9_])')
+    _VAR = r'[a-z][a-z0-9_]*'
+    _SUB_RE = re.compile(r'!S\[([A-Za-z0-9_]+)\](?=[a-z])')
+    _SET_RE = re.compile(r'!Y\[([^\]\s]+)\](' + _VAR + ')')
+    # `.epic` の索引の後ろの性質の始まり
+    _EPIC_ATTR_RE = re.compile(r'(?a:\s+[A-Za-z]\w*=|(?<=[\w)}\]])\s+[A-Za-z]\w*(?=\s|$))')
+
+    # ---- 字句 ----
 
     @staticmethod
-    def _opens(s):
-        return s.lstrip(' \t').startswith('/*')
+    def find(l, mark, start=0):
+        """文字列の外で最初に mark が現れる位置（無ければ -1）。"""
+        i = start
+        while i < len(l):
+            q = StringUtils.quoted_span(l, i)
+            if q:
+                i += q
+            elif l.startswith(mark, i):
+                return i
+            else:
+                i += 1
+        return -1
 
-    def strip(self, li, l):
-        """li 行目の l からコメントを落とす。"""
-        was_open = self.open
+    @classmethod
+    def cut(cls, l, mark):
+        """(mark の前, 後ろ)。mark が無ければ後ろは None。"""
+        k = cls.find(l, mark)
+        return (l.strip(), None) if k < 0 else (l[:k].strip(), l[k + len(mark):].strip())
+
+    @classmethod
+    def assign(cls, name, rest, need=True):
+        """`対象 = 値` を (対象, 値) にする。"""
+        k = cls.find(rest, '=')
+        if k < 0 or rest[k:k + 2] == '=>':
+            if need:
+                raise PatSyntaxError(f"{name}: '=' is missing.")
+            return rest.strip(), None
+        return rest[:k].strip(), rest[k + 1:].strip()
+
+    @staticmethod
+    def attrs(text):
+        """空白で区切った `性質` / `性質=値` を [(綴り, 名前, 値か None)] にする。"""
+        return _elf_attrs([text])
+
+    @classmethod
+    def head_attrs(cls, text):
+        """`値 性質=値 ...` を (値, 性質の並びの綴り) に分ける。値に空白は書けない。"""
+        h, _s, a = text.strip().partition(' ')
+        return h, a.strip()
+
+    # ---- パターン行 ----
+
+    @classmethod
+    def expr(cls, t):
+        """式の欄。`$count` などを内部の綴りにする（文字列の中は `{{ }}` の中だけ）。"""
+        if '$' not in t and '!!' not in t:
+            return t
+        out, i, n = [], 0, len(t)
+        while i < n:
+            q = StringUtils.quoted_span(t, i)
+            if q:
+                s = t[i:i + q]
+                if q > 3 and s[0] == '"':
+                    s = re.sub(r'\{\{.*?\}\}', lambda m: cls.expr(m[0]), s)
+                out.append(s)
+                i += q
+                continue
+            m = cls._TERM_RE.match(t, i) if t[i] == '$' else None
+            if m:
+                out.append(cls.TERMS[m[0]])
+                i = m.end()
+            elif t.startswith('$$', i):
+                out.append('$$')
+                i += 2
+            elif t.startswith('!!', i):
+                raise PatSyntaxError("'!!' is the old notation; write $count, $slot, $order or $stop.")
+            else:
+                out.append(t[i])
+                i += 1
+        return ''.join(out)
+
+    @classmethod
+    def instruction(cls, t):
+        """命令の欄。捕捉 `![種類][[表]]変数` を内部の綴りにする。"""
+        if '!' not in t:
+            return t
+        out, i, n = [], 0, len(t)
+        while i < n:
+            c = t[i]
+            if c == '\\' and i + 1 < n:
+                out.append(t[i:i + 2])
+                i += 2
+                continue
+            if c == '!':
+                if t.startswith('!!', i):
+                    raise PatSyntaxError("'!!x' is the old notation; write '!Px'.")
+                if t.startswith('!S{{', i):
+                    raise PatSyntaxError("'!S{{table}}x' is the old notation; write '!S[table]x'.")
+                m = cls._SUB_RE.match(t, i)
+                if m:
+                    out.append('!S{{' + m[1] + '}}')
+                    i = m.end()
+                    continue
+                m = cls._SET_RE.match(t, i)
+                if m:
+                    out.append(f'!Y{m[1]}[{m[2]}]')
+                    i = m.end()
+                    continue
+                if t[i + 1:i + 2] == 'Y':
+                    raise PatSyntaxError("a set capture is written '!Y[set]x'.")
+                if t[i + 1:i + 2] == 'P' and 'a' <= t[i + 2:i + 3] <= 'z':
+                    out.append('!!')
+                    i += 2
+                    continue
+            out.append(c)
+            i += 1
+        return ''.join(out)
+
+    @classmethod
+    def pattern(cls, fields):
+        """パターン行の欄の並びを内部の綴りにする。"""
+        m = re.match(r'(\.[A-Za-z]+)$', fields[0].strip())
+        if m and m[1].translate(_ALOWER) in cls.OLD:
+            nm = m[1].translate(_ALOWER)
+            raise PatSyntaxError(f"'{nm}::' is the old notation; write '{cls.OLD[nm]}'.")
+        f0 = fields[0].strip().translate(_ALOWER)
+        if f0[:1] == '.' and (f0 in _PAT_DIRECTIVE_HANDLERS or f0 in ('.sub', '.endsub')):
+            raise PatSyntaxError(f"'{f0}' is a directive and cannot be an instruction.")
+        return [cls.instruction(fields[0])] + [cls.expr(f) for f in fields[1:]]
+
+    # ---- ディレクティブ ----
+
+    @classmethod
+    def directive(cls, l):
+        """ディレクティブの行を [内部の名前, 欄...] にする。ディレクティブでなければ None。"""
+        t = l.strip()
+        m = re.match(r'\.[A-Za-z]+(?![A-Za-z0-9_])', t)
+        if not m:
+            return None
+        nm = m[0].translate(_ALOWER)
+        fn = getattr(cls, 'd_' + nm[1:], None)
+        rest = t[m.end():].strip()
+        if nm in cls.SWITCHES:
+            if rest.translate(_ALOWER) not in ('', 'on', 'off'):
+                raise PatSyntaxError(f"{nm}: write on or off (on when omitted).")
+            return [nm, rest] if rest else [nm]
+        if fn is None:
+            if nm in cls.OLD or nm in _OLD_DECLS:
+                new = cls.OLD.get(nm)
+                raise PatSyntaxError(f"'{nm}' is the old notation" + (f"; write '{new}'." if new else "."))
+            raise PatSyntaxError(f"unknown directive '{nm}'.")
+        return fn(rest)
+
+    @classmethod
+    def d_set(cls, r):
+        n, v = cls.assign('.set', r)
+        return ['.set', n, cls.expr(v)]
+
+    @classmethod
+    def d_clear(cls, r):
+        kind, _s, what = r.partition(' ')
+        d = cls.CLEAR.get(kind.translate(_ALOWER))
+        if d is None:
+            raise PatSyntaxError(".clear: write set, check, enum or reloc, and a name (none for all).")
+        return [d, '', what.strip()] if what.strip() else [d]
+
+    @classmethod
+    def d_check(cls, r):
+        n, v = cls.assign('.check', r)
+        return ['.check', n, v]
+
+    @classmethod
+    def _table(cls, name, r):
+        n, v = cls.assign(name, r)
+        names, e = cls.cut(v, '=>')
+        return [name, n, names] + ([] if e is None else [cls.expr(e)])
+
+    @classmethod
+    def d_map(cls, r):
+        return cls._table('.map', r)
+
+    @classmethod
+    def d_enum(cls, r):
+        return cls._table('.enum', r)
+
+    @classmethod
+    def d_sub(cls, r):
+        return ['.sub', r]
+
+    @classmethod
+    def d_unordered(cls, r):
+        if r:
+            raise PatSyntaxError(".unordered: takes no operand.")
+        return ['.unordered']
+
+    @classmethod
+    def d_endsub(cls, r):
+        if r:
+            raise PatSyntaxError(".endsub: takes no operand.")
+        return ['.endsub']
+
+    @classmethod
+    def d_free(cls, r):
+        return ['.free', '', r]
+
+    @classmethod
+    def d_as(cls, r):
+        n, v = cls.assign('.as', r)
+        return ['.as', n, v]
+
+    @classmethod
+    def d_reloc(cls, r):
+        n, v = cls.assign('.reloc', r)
+        ty, a = cls.head_attrs(v)
+        g = cls._known('.reloc', a, ('mask', 'also'))
+        return ['.reloc', n, ty, g.get('mask', ''), g.get('also', '')]
+
+    @classmethod
+    def _known(cls, name, text, keys):
+        g = {}
+        for tok, k, v in cls.attrs(text):
+            if v is None or k not in keys:
+                raise PatSyntaxError(f"{name}: unknown attribute '{tok}'.")
+            g[k] = v
+        return g
+
+    @classmethod
+    def d_bits(cls, r):
+        w = r.split()
+        if len(w) > 1 and w[-1].translate(_ALOWER) in ('big', 'little'):
+            return ['.bits', w[-1], ' '.join(w[:-1])]
+        return ['.bits', '', r]
+
+    @classmethod
+    def d_padding(cls, r):
+        return ['.padding', '', cls.expr(r)]
+
+    @classmethod
+    def d_symbolc(cls, r):
+        if len(r) < 2 or r[0] != '"' or r[-1] != '"':
+            raise PatSyntaxError(".symbolc: the characters must be a double-quoted string.")
+        return ['.symbolc', '', StringUtils.get_string(r)]
+
+    @classmethod
+    def d_error(cls, r):
+        n, v = cls.assign('.error', r)
+        return ['.error', n, v]
+
+    @classmethod
+    def d_vliw(cls, r):
+        # 式を書けるのは `reloc=` だけ
+        a = [cls._TERM_RE.sub(lambda m: cls.TERMS[m[0]], tok) if k == 'reloc' else tok
+             for tok, k, _v in cls.attrs(r)]
+        if any(tok[:6].translate(_ALOWER) == 'reloc=' and '!!' in tok for tok, _k, _v in cls.attrs(r)):
+            cls.expr('!!')
+        return ['.vliw', '', ' '.join(a)]
+
+    @classmethod
+    def d_epic(cls, r):
+        idx, e = cls.cut(r, '=>')
+        if e is None:
+            return ['.epic', '', idx]
+        m = cls._EPIC_ATTR_RE.search(idx)
+        idx, a = (idx[:m.start()], idx[m.start():].strip()) if m else (idx, '')
+        return ['.epic', cls.expr(idx), cls.expr(e), a]
+
+    @classmethod
+    def d_elf(cls, r):
+        return ['.elf', r]
+
+    @classmethod
+    def d_elftype(cls, r):
+        # `=` が名前のすぐ後ろ（空白つき）なら番号のある宣言。
+        m = re.match(r'(\S+)\s+=\s*(.*)$', r)
+        if not m:
+            n, a = cls.head_attrs(r)
+            return ['.elftype', n, a]
+        num, a = cls.head_attrs(m[2])
+        width, rest = '', []
+        for tok, k, v in cls.attrs(a):
+            if k == 'width' and v is not None:
+                width = v
+            else:
+                rest.append(tok)
+        return ['.elftype', m[1], num, width, ' '.join(rest)]
+
+    @classmethod
+    def d_elfsection(cls, r):
+        n, a = cls.head_attrs(r)
+        return ['.elfsection', n, a]
+
+    @classmethod
+    def d_elfgroup(cls, r):
+        n, a = cls.head_attrs(r)
+        g = cls._known('.elfgroup', a, ('sig', 'flags', 'members'))
+        return ['.elfgroup', n, g.get('sig', ''), g.get('flags', ''), g.get('members', '')]
+
+    @classmethod
+    def d_elfcfi(cls, r):
+        w, a = cls.head_attrs(r)
+        if w in ('init', 'reg'):
+            return ['.elfcfi', w, a]
+        g = cls._known('.elfcfi', r, ('ra', 'code', 'data', 'pad'))
+        return ['.elfcfi', g.get('ra', ''), g.get('code', ''), g.get('data', ''), g.get('pad', '')]
+
+
+class _PatComments:
+    """パターンファイルのコメント `/* ... */` を落とす（行をまたげる。入れ子は無い）。"""
+
+    def __init__(self):
+        self.open = False
+
+    def strip(self, l):
+        """1 行からコメントと、行頭の `//` の行を落とす。"""
+        if not self.open and l.lstrip(' \t').startswith('//'):
+            return ''
         l, self.open = StringUtils.remove_comment(l, self.open)
-        if not self.open:
-            self.legacy_chain = False
-        elif not was_open:
-            bare_open = self._opens(self.lines[li][0])
-            legacy = (self.legacy_chain and bare_open) or (
-                li + 1 < len(self.lines) and self._opens(self.lines[li + 1][0])) \
-                or not self.rest_has_close[li + 1]
-            if legacy:
-                self.open = False
-            self.legacy_chain = legacy and bare_open
         return l
+
+    @staticmethod
+    def blank_line_comments(lines):
+        """行頭（空白は飛ばす）の `//` で始まる行を空行にする（マクロ層に見せない）。"""
+        return ['\n' if s.lstrip(' \t').startswith('//') else s for s in lines]
 
 
 class PatternFileReader:
@@ -7275,14 +7593,14 @@ class PatternFileReader:
         except UnicodeDecodeError as e:
             diag(f" error - pattern file '{fn}' is not valid UTF-8: {e}", set_error=True)
             return []
-        raw_lines = StringUtils.join_backslash_continuations(raw_lines)
+        raw_lines = _PatComments.blank_line_comments(StringUtils.join_backslash_continuations(raw_lines))
 
         expanded = list(self.macro_proc.expand(raw_lines, fn))
-        comments = _PatComments(expanded)
+        comments = _PatComments()
         cur_sub = None
         func_stack = []
-        for _li, (l, _mfile, _mln) in enumerate(expanded):
-            l = comments.strip(_li, l)
+        for l, _mfile, _mln in expanded:
+            l = comments.strip(l)
             l = StringUtils.reduce_spaces(l.replace('\t', ' ').replace('\r', '').replace('\n', ''))
 
             _dk = _dot_kw(l)
@@ -7293,7 +7611,7 @@ class PatternFileReader:
             if _dk == '.LET':
                 if cur_sub is not None:
                     diag(f" error - '.let' cannot be written inside "
-                         f"'.sub::{cur_sub}'.", set_error=True)
+                         f"'.sub {cur_sub}'.", set_error=True)
                     continue
                 self.lets.append((l.strip()[4:], fn, _mln))
                 continue
@@ -7301,7 +7619,7 @@ class PatternFileReader:
             if _dk == '.ECHO':
                 if cur_sub is not None:
                     diag(f" error - '.echo' cannot be written inside "
-                         f"'.sub::{cur_sub}'.", set_error=True)
+                         f"'.sub {cur_sub}'.", set_error=True)
                     continue
                 _args = l.strip()[5:]
                 _it, _err = _echo_items_cached(_args)
@@ -7314,7 +7632,13 @@ class PatternFileReader:
             if ww is not None:
                 w = w + ww
                 continue
-            l = self._split_fields(l)
+            try:
+                l = self._parse_line(l)
+                if cur_sub is not None and l[0][:1] == '.' and l[0] in _PAT_DIRECTIVE_HANDLERS:
+                    raise PatSyntaxError(f"'{l[0]}' cannot be written inside '.sub {cur_sub}'.")
+            except PatSyntaxError as e:
+                diag(f" error - {_mfile}:{_mln}: {e}", set_error=True)
+                continue
 
             _kw = StringUtils.upper(l[0].strip())
             consumed, cur_sub = self._sub_line(l, _kw, cur_sub)
@@ -7324,8 +7648,8 @@ class PatternFileReader:
             if _kw == '.MAP':
                 var_str = l[1].strip() if len(l) > 2 else ''
                 if len(l) < 3 or var_str == '':
-                    diag(" error - .map: needs '.map::<variable>::"
-                         "<name,name,...>[::<expression in the variable>]'.",
+                    diag(" error - .map: needs '.map <variable> = "
+                         "<name,name,...> [=> <expression in the variable>]'.",
                          set_error=True)
                 elif VariableManager._index(var_str) is None:
                     diag(f" error - .map: variable should be a lower case "
@@ -7334,7 +7658,7 @@ class PatternFileReader:
             # 引数なしで意味を持つもの（切り替えと「全部消す」）は警告しない（caxx.c の readpat() と同じ一覧）。
             if (len(l) == 1 and l[0].strip() != ''
                     and _kw not in ('.PASSTHRU', '.EOL', '.TEXTMODE', '.UNORDERED',
-                                    '.CLEARSYM', '.CLRCHECK', '.CLRRELOC', '.CLRENUM')):
+                                    '.CLEAR SET', '.CLEAR CHECK', '.CLEAR RELOC', '.CLEAR ENUM')):
                 diag(f" warning - pattern line has no '::' field separator "
                      f"and can never match (likely a stray line left over "
                      f"from a multi-line comment, or a binary_list/"
@@ -7360,7 +7684,7 @@ class PatternFileReader:
                  f"is still open (missing closing '*/').", set_error=False)
         if cur_sub is not None:
             diag(f" error - pattern file '{fn}' ends while sub table {cur_sub!r} "
-                 f"is still open (missing '.return' or '.endsub').", set_error=True)
+                 f"is still open (missing '.endsub').", set_error=True)
         while func_stack:
             _f = func_stack.pop()
             diag(f" error - pattern file '{fn}' ends while function {_f.name!r} "
@@ -7371,6 +7695,12 @@ class PatternFileReader:
             self.compile_funcs()
 
         return w
+
+    def _parse_line(self, l):
+        """コメントを落とした 1 行を欄の並びにする。文字列の外に `::` があればパターン行。"""
+        if PatGrammar.find(l, '::') >= 0:
+            return PatGrammar.pattern(self._split_fields(l))
+        return PatGrammar.directive(l) or [l.strip()]
 
     def _split_fields(self, l):
         """行を `::` で欄に割る（`"..."` の中では割らない）。"""
@@ -7424,7 +7754,7 @@ class PatternFileReader:
         elif dk in _MINI_CLOSE:
             cur.depth -= 1
             if cur.depth < 0:
-                diag(f" error - '.func::{cur.name}': {dk.translate(_ALOWER)} without a "
+                diag(f" error - '.func {cur.name}': {dk.translate(_ALOWER)} without a "
                      f"matching block opener.", set_error=True)
                 cur.depth = 0
         if l.strip():
@@ -7435,7 +7765,7 @@ class PatternFileReader:
         if kw == '.SUB':
             _nm = (l[1] if len(l) > 1 else '').strip()
             if cur_sub is not None:
-                diag(f" error - '.sub' inside '.sub::{cur_sub}': sub tables "
+                diag(f" error - '.sub' inside '.sub {cur_sub}': sub tables "
                      f"cannot be nested.", set_error=True)
             elif not _is_sub_name(_nm):
                 diag(f" error - '.sub' needs a table name made of letters, "
@@ -7447,7 +7777,7 @@ class PatternFileReader:
                 cur_sub = _nm
                 self.subs[_nm] = []
             return True, cur_sub
-        if kw == '.RETURN' or kw == '.ENDSUB':
+        if kw == '.ENDSUB':
             if cur_sub is None:
                 diag(f" error - '{kw.translate(_ALOWER)}' without a matching '.sub'.",
                      set_error=True)
@@ -7491,7 +7821,7 @@ class PatternFileReader:
                     diag(f" error - {e}", set_error=True)
                     f.body = []
                 except RecursionError:
-                    diag(f" error - {f.file}:{f.line}: '.func::{f.name}' nests "
+                    diag(f" error - {f.file}:{f.line}: '.func {f.name}' nests "
                          f"too deeply to parse.", set_error=True)
                     f.body = []
                 walk(f.children)
@@ -7512,8 +7842,8 @@ class PatternFileReader:
         def check_unknown(where, t):
             for nm in refs(t):
                 if nm not in self.subs:
-                    diag(f" error - !S{{{{{nm}}}}} in {where}: no sub table named "
-                         f"{nm!r} (define it with '.sub::{nm} ... .return').",
+                    diag(f" error - !S[{nm}] in {where}: no sub table named "
+                         f"{nm!r} (define it with '.sub {nm} ... .endsub').",
                          set_error=True)
 
         for p in pat:
@@ -8920,7 +9250,7 @@ class ObjectGenerator:
         fn = self.state.func_defs.get(name)
         if fn is None:
             self._mini_diag(f" error - '.call': no function named {name!r} "
-                            f"(define it with '.func::{name}:: ... .endfunc').")
+                            f"(define it with '.func {name}(...) ... .endfunc').")
             return [], idx
         args = self._mini_args(arg_text + chr(0), name, False)
         if args is None:
@@ -9262,7 +9592,7 @@ class ObjectGenerator:
     def _txt_render(self, s):
         """文字列テンプレートを展開する（置き換えるのは `{{ }}` の中だけ）。
 
-        単独の名前は 文字列シンボル → 配列シンボル → 式 の順で解く（数値の `.setsym` は
+        単独の名前は 文字列シンボル → 配列シンボル → 式 の順で解く（数値の `.set` は
         式としてしか引かないので、ただの単語が数値に化けない。欲しいときは `{{#NAME}}`）。
         """
         parts = []
@@ -9357,7 +9687,7 @@ class ObjectGenerator:
         key = StringUtils.upper(name)
         if key not in self.state.arrsymbols:
             self.state.diag(f" error - '{key}' is not an array symbol; "
-                            f"'{form % key}' needs '.setsym::{key}::[...]'.",
+                            f"'{form % key}' needs '.set {key} = [...]'.",
                             set_error=True)
             return None
         return key
@@ -9730,7 +10060,7 @@ def _set_operand(state, t):
 def set_expr_from_text(state, text):
     """集合式 `a&b` `a|b` `a^b` `a+b` `a-b` を左から右へ計算する（読めなければ None）。
 
-    結果は毎回新しいリストなので `.setsym::a::a|b` のような自己参照も安全。
+    結果は毎回新しいリストなので `.set a = a|b` のような自己参照も安全。
     """
     toks = re.split('([' + re.escape(SET_OPS) + '])', text)
     if len(toks) < 3:
@@ -9768,7 +10098,7 @@ def symbol_set_from_text(state, dst_upper, value_field):
 
 
 def symbol_copy_from_name(state, dst_upper, value_field):
-    """値欄が裸の名前のときの `.setsym`。
+    """値欄が裸の名前のときの `.set`。
 
     配列・文字列シンボルなら独立したコピー、どちらでもなければその名前を持つ文字列シンボル。
     """
@@ -10038,7 +10368,7 @@ class VLIWProcessor:
             return False
         templ = self.epic_template(k, opv) & ((1 << bin(f.tmask).count('1')) - 1)
         if f.slots and max(f.widths) > vl.instbits:
-            st.diag(f" error - .vliw::slots: a slot mask must have 1 to {vl.instbits} bits set "
+            st.diag(f" error - .vliw slots: a slot mask must have 1 to {vl.instbits} bits set "
                     f"(the instruction bits).", set_error=True)
             return False
         # 並べ方（`.epic` の第 3 欄）: k 番目に置く命令。2 スロット以上の命令はまとまりで動く。
@@ -10078,7 +10408,7 @@ class VLIWProcessor:
     def _fixed_format(self, num):
         """`.epic` の番号 num の fixed の束の形（使えなければ診断を出して None）。
 
-        番号の `.vliw::format=`、0 なら `slots=`、無ければ `.vliw` の並び（slots が偽）。bits は束のビット数、
+        番号の `.vliw format=`、0 なら `slots=`、無ければ `.vliw` の並び（slots が偽）。bits は束のビット数、
         tmask・masks はテンプレートとスロットの置き場のマスク、widths・sizes はスロットのビット数とワード数、
         offs はスロットの頭のワード位置（最後は全体のワード数）。
         """
@@ -10087,13 +10417,13 @@ class VLIWProcessor:
         n, bits = vl.instbits, abs(vl.bits)
         lay = vl.format(num)
         if num and lay is None:
-            st.diag(f" error - VLIW: no .vliw::format={num}.", set_error=True)
+            st.diag(f" error - VLIW: no .vliw format={num}.", set_error=True)
             return None
         if lay is not None:
             tmask, masks, bits = lay[0], list(lay[1]), lay[2] or bits
             # 形式のマスクは束のビット数の中（外のビットを黙って捨てない。caxx.c の vliwprocess()）。
             if max([tmask] + masks).bit_length() > bits:
-                st.diag(" error - .vliw::slots: a mask has bits beyond the bundle bits.", set_error=True)
+                st.diag(" error - .vliw slots: a mask has bits beyond the bundle bits.", set_error=True)
                 return None
             widths = [bin(m).count('1') for m in masks]
         else:
@@ -10152,7 +10482,7 @@ class VLIWProcessor:
             return _VBundle(offs, sizes, masks, widths, nb, False, list(range(len(offs))), False, '')
         pos, base, fn = decl
         if fn and fn not in st.func_defs:
-            st.diag(f" error - .vliw::reloc: no function named '{fn}'.", set_error=True)
+            st.diag(f" error - .vliw reloc: no function named '{fn}'.", set_error=True)
             return None
         deltas = None
         if pos != 'word':
@@ -10166,13 +10496,13 @@ class VLIWProcessor:
                     vl.pos = vl.slot = k
                     st.expr_missing = False
                     x, idx = self.expr_eval.expression_pat(pos, 0)
-                    if k == 0 and (_pat_missing(st, '.vliw::reloc', pos)
-                                   or _pat_trailing(st, '.vliw::reloc', 'the position', pos, idx)):
+                    if k == 0 and (_pat_missing(st, '.vliw reloc', pos)
+                                   or _pat_trailing(st, '.vliw reloc', 'the position', pos, idx)):
                         bad = True
                         break
                     deltas.append(int(x))
             except (OverflowError, ValueError):
-                st.diag(" error - .vliw::reloc: non-finite position.", set_error=True)
+                st.diag(" error - .vliw reloc: non-finite position.", set_error=True)
                 return None
             finally:
                 vl.pos, vl.pos_used, vl.slot = saved
@@ -10915,7 +11245,7 @@ class AssemblyDirectiveProcessor:
         return v
 
     def _cfi_reg(self, op, text):
-        """CFI 指令のレジスタの引数（`.elfcfi::reg` の名前か、0 以上の数）。"""
+        """CFI 指令のレジスタの引数（`.elfcfi reg` の名前か、0 以上の数）。"""
         r = self.state.elf.decl_cfireg.get(text.translate(_ALOWER))
         if r is not None:
             return r
@@ -12701,7 +13031,7 @@ class _LineRelocs:
         b = vb.wmap(k, self.bts, self.little)
         if b is None:
             if not quiet:
-                self.st.diag(f" error - .vliw::reloc: slot {k} of the bundle does not lie on whole words, "
+                self.st.diag(f" error - .vliw reloc: slot {k} of the bundle does not lie on whole words, "
                              f"so 'word' cannot place a relocation in it.", set_error=True)
             return w * self.bpw
         return (b + w - vb.offs[k]) * self.bpw
@@ -12736,7 +13066,7 @@ class _LineRelocs:
         if vb is not None and w is not None:
             k = vb.slot_of(w)
             if vb.fn:
-                r = self.asm._elf_call_func('.vliw::reloc', vb.fn, [rtype, k])
+                r = self.asm._elf_call_func('.vliw reloc', vb.fn, [rtype, k])
                 if r is not None:
                     rtype = r
             if wmask is not None and not vb.word and not self.is_rela:
@@ -12755,7 +13085,7 @@ class _LineRelocs:
         lv0 = (vb.masks[k], vb.widths[k], vb.nb, vb.deltas[k])
         nw = sub.levels[0][2] if sub is not None else max(1, nbytes // self.bpw)
         if d < 0 or d + nw > vb.sizes[k]:
-            self.st.diag(f" error - .vliw::reloc: a relocated field crosses slot {k} of the bundle, so REL "
+            self.st.diag(f" error - .vliw reloc: a relocated field crosses slot {k} of the bundle, so REL "
                          f"cannot write its addend back.", set_error=True)
             return None
         if sub is not None:
@@ -12951,7 +13281,7 @@ class _LineRelocs:
             fn = mach['encode'].get(rtype)
             if fn is None:
                 return (iv & ~fmask) | _field_deposit(fmask, sv)
-            r = self.asm._elf_call_func('.elftype::encode', fn, [iv, val])
+            r = self.asm._elf_call_func('.elftype encode', fn, [iv, val])
             return iv if r is None else int(r)
 
         objl = self.objl
@@ -13099,7 +13429,7 @@ class _LineRelocs:
         if rtype in mach['resolve'] and not _elf_relaxing(st) and self._local_here(lname):
             return
 
-        # 加数はワードで求めてから単位（.elf::unit）に直す。
+        # 加数はワードで求めてから単位（.elf unit）に直す。
         if rtype in self.pc_rel:
             # 束の中では PC は `reloc=` の PC の基点（bundle ならバンドルの頭。リンカもそこから数える）。
             _P_at = st.pc + self._pcw(first_widx)
@@ -13142,7 +13472,7 @@ class _SubRelocs:
         self.asm, self.st, self.e = asm, st, st.elf
         self.w, self.out, self.base0, self.gpre = w, out, base0, gpre
         self.bits, _n, _tm, self.sms, self.fn = shape
-        self.dname = f'.vliw::nest={level}'
+        self.dname = f'.vliw nest={level}'
         self.sw0 = level << 20
         # 大きさは u ビット（.bits）のワードで数える。
         self.u = st.bts
@@ -13543,11 +13873,11 @@ class _DwarfSections:
 class _EhFrame:
     """ソースの `.cfi_*` から組む `.eh_frame`。caxx.c の build_eh_frame() と同じ。
 
-    CIE の欄は `.elfcfi`、初期命令は `.elfcfi::init`、FDE の開始番地は 4 バイトの PC 相対型。`diff4=` が
+    CIE の欄は `.elfcfi`、初期命令は `.elfcfi init`、FDE の開始番地は 4 バイトの PC 相対型。`diff4=` が
     あれば（relax）長さと位置の進みを足す型・引く型の対で書き、`.Lcfi` の局所シンボルを使う。
     """
 
-    # `.elfcfi::init` に書けない指令。
+    # `.elfcfi init` に書けない指令。
     _NOT_INIT = frozenset(('startproc', 'endproc', 'sections', 'return_column', 'signal_frame', 'personality',
                            'lsda', 'adjust_cfa_offset', 'rel_offset', 'remember_state', 'restore_state'))
 
@@ -13586,7 +13916,7 @@ class _EhFrame:
         for t in e.decl_cfiinit:
             op = self._init_op(t)
             if op is None:
-                self._err(f".elfcfi::init: cannot use '{t}'.")
+                self._err(f".elfcfi init: cannot use '{t}'.")
                 return b'', []
             self.init_ops.append(op)
         for fde in e.cfi_fdes:
@@ -13597,7 +13927,7 @@ class _EhFrame:
         return bytes(self.data), self.relocs
 
     def _init_op(self, text):
-        """`.elfcfi::init` の 1 命令を (指令, 値の組) に読む（使えなければ None）。"""
+        """`.elfcfi init` の 1 命令を (指令, 値の組) に読む（使えなければ None）。"""
         name, _sp, rest = text.partition(' ')
         op = name.translate(_ALOWER)
         spec = _CFI_OPS.get(op)
@@ -14017,7 +14347,7 @@ class Assembler:
         decl = st.vliw.sub_decl(level)
         if decl is None:
             st.diag(f" error - '{_sub_sep_text(level)}' joins the instructions of a nested bundle of "
-                    f"level {level}, but the pattern file has no .vliw::nest={level}.", set_error=True)
+                    f"level {level}, but the pattern file has no .vliw nest={level}.", set_error=True)
             return 0, [], False, idx
         base0 = st.elf.widx_base
         r, idx = self._sub_order(line, idx, level, decl)
@@ -14034,7 +14364,7 @@ class Assembler:
         trk = self.vliw_proc.linking()
         gpre = None
         if fn:
-            dname = f'.vliw::nest={level}'
+            dname = f'.vliw nest={level}'
             if fn not in st.func_defs:
                 st.diag(f" error - {dname}: no function named '{fn}'.", set_error=True)
                 return 0, [], False, idx
@@ -14117,25 +14447,25 @@ class Assembler:
     def _sub_shape(self, num, level, decl):
         """`.epic` の番号 num の入れ子の束の形（使えなければ診断を出して None）。
 
-        番号があれば、その `.vliw::format=` のマスクをこの段の `nest=`（decl）のマスクの代わりに使う
+        番号があれば、その `.vliw format=` のマスクをこの段の `nest=`（decl）のマスクの代わりに使う
         （束のビット数を書いていればそのビット数）。
         """
         if not num:
             return decl
         st = self.state
-        dname = f'.vliw::nest={level}'
+        dname = f'.vliw nest={level}'
         bits, n, _tm, _sms, fn = decl
         lay = st.vliw.formats.get(num)
         if lay is None:
-            st.diag(f" error - VLIW: no .vliw::format={num}.", set_error=True)
+            st.diag(f" error - VLIW: no .vliw format={num}.", set_error=True)
             return None
         bits = lay[2] or bits
         if bits > 256 or max((lay[0],) + lay[1]).bit_length() > bits:
-            st.diag(f" error - VLIW: .vliw::format={num} does not fit a nested bundle "
+            st.diag(f" error - VLIW: .vliw format={num} does not fit a nested bundle "
                     f"of {dname} (at most 256 bits and the masks within the bits).", set_error=True)
             return None
         if any(bin(m).count('1') > n for m in lay[1]):
-            st.diag(f" error - VLIW: a slot mask of .vliw::format={num} must have "
+            st.diag(f" error - VLIW: a slot mask of .vliw format={num} must have "
                     f"1 to {n} bits set (the instruction bits of {dname}).", set_error=True)
             return None
         return bits, n, lay[0], lay[1], fn
@@ -14725,7 +15055,7 @@ class Assembler:
         self.check_elfdecls()
 
     def elf_desc_text(self):
-        """`--elfdesc` — 実効の ELF マシン記述を `.elf::builtin=0` から始まる宣言の形で返す。
+        """`--elfdesc` — 実効の ELF マシン記述を `.elf builtin=0` から始まる宣言の形で返す。
 
         組み込みの表なしで同じ ELF が出る。型は名前（無ければ番号）。caxx.c の elf_desc_print() と同じ。
         """
@@ -14741,7 +15071,7 @@ class Assembler:
             return str(rt)
 
         nm = tbl['name']
-        l = ".elf::builtin=0 machine=%d" % e.machine
+        l = ".elf builtin=0 machine=%d" % e.machine
         if nm and nm != "machine %d" % e.machine:
             l += ' name="%s"' % nm if ' ' in nm else ' name=' + nm
         l += " class=%d rela=%d pcguess=%d" % (64 if tbl['elfclass'] == 2 else 32,
@@ -14753,18 +15083,18 @@ class Assembler:
         if tbl['rinfo']:
             l += " rinfo=%s" % tbl['rinfo']
         out = [l]
-        l = ".elf::"
+        l = ".elf "
         # 型 0（その幅には型が無い）は書かない。
         for nb in sorted(tbl['width_guess']):
             if tbl['width_guess'][nb]:
                 l += "data%d=%s " % (nb, tname(tbl['width_guess'][nb]))
         out.append(l + "extern=%s dwarf=%s" % (tname(tbl['extern_default']), tname(tbl['dwarf_abs'])))
         if tbl['diff']:
-            out.append(".elf::" + ' '.join("diff%d=%s,%s" % (w, tname(tbl['diff'][w][0]), tname(tbl['diff'][w][1]))
+            out.append(".elf " + ' '.join("diff%d=%s,%s" % (w, tname(tbl['diff'][w][0]), tname(tbl['diff'][w][1]))
                                            for w in sorted(tbl['diff'])))
         hdr = [k for k in _ELF_HDR_KEYS if k in e.decl_hdr]
         if hdr:
-            out.append(".elf::" + ' '.join("%s=0x%x" % (k, e.decl_hdr[k]) for k in hdr))
+            out.append(".elf " + ' '.join("%s=0x%x" % (k, e.decl_hdr[k]) for k in hdr))
 
         def attrs(rt):
             a = ''
@@ -14790,12 +15120,12 @@ class Assembler:
 
         for tn, rt in named.items():
             w = tbl['reloc_bytes'].get(rt, 0)
-            line = ".elftype::%s::%d" % (tn, rt)
+            line = ".elftype %s = %d" % (tn, rt)
             if w:
-                line += "::%d" % w
+                line += " width=%d" % w
             # 同じ番号の別名には、幅と PC 相対だけを書く。
             a = (" pc" if rt in tbl['pc_rel'] else '') + (attrs(rt) if tname(rt) == tn else '')
-            out.append(line + ("::" + a[1:] if a else ''))
+            out.append(line + a)
         # 名前の無い型の性質は番号で書く。
         rts = set()
         for k in ('field', 'resolve', 'anchor', 'unaligned', 'diff_t', 'extra', 'encode'):
@@ -14804,17 +15134,17 @@ class Assembler:
             if tname(rt) == str(rt):
                 a = attrs(rt)
                 if a:
-                    out.append(".elftype::%d::%s" % (rt, a[1:]))
+                    out.append(".elftype %d%s" % (rt, a))
         if e.decl_cfi is not None:
             ra, ca, da, pad = e.decl_cfi
-            out.append(".elfcfi::%d::%d::%d%s" % (ra, ca, da, ("::%d" % pad) if pad else ''))
+            out.append(".elfcfi ra=%d code=%d data=%d%s" % (ra, ca, da, " pad=%d" % pad if pad else ''))
         for t in e.decl_cfiinit:
-            out.append(".elfcfi::init::%s" % t)
+            out.append(".elfcfi init %s" % t)
         if e.decl_cfireg:
-            out.append(".elfcfi::reg::" + ' '.join("%s=%d" % (nm, e.decl_cfireg[nm])
+            out.append(".elfcfi reg " + ' '.join("%s=%d" % (nm, e.decl_cfireg[nm])
                                                    for nm in sorted(e.decl_cfireg)))
         for sn in sorted(set(e.decl_sec) | set(e.decl_link)):
-            line = ".elfsection::%s::" % sn
+            line = ".elfsection %s " % sn
             a = ''
             if sn in e.decl_sec:
                 d = e.decl_sec[sn]
@@ -14828,7 +15158,7 @@ class Assembler:
                         a += ' %s="%s"' % (key, v) if ' ' in v else ' %s=%s' % (key, v)
             out.append(line + a[1:])
         for (gn, sig, fl, mem) in e.decl_group.values():
-            out.append(".elfgroup::%s::%s::0x%x::%s" % (gn, sig, fl, ','.join(mem)))
+            out.append(".elfgroup %s sig=%s flags=0x%x members=%s" % (gn, sig, fl, ','.join(mem)))
         return '\n'.join(out) + '\n'
 
     def check_elfdecls(self):
@@ -14839,21 +15169,21 @@ class Assembler:
         e = st.elf
         tbl = elf_machine_table(st)
         named = tbl['named']
-        checks = [('.elf::data', e.decl_width[w]) for w in sorted(e.decl_width)]
-        checks += [(dn, t) for dn, t in (('.elf::extern', e.decl_extern), ('.elf::dwarf', e.decl_dwarf)) if t]
-        checks += [('.elftype::mask', t) for t in e.decl_field]
-        checks += [('.elftype::extra', tt) for t, comps in e.decl_extra.items() for tt in (t,) + tuple(comps)]
-        checks += [('.elf::diff', tt) for w in sorted(e.decl_diff) for tt in e.decl_diff[w]]
-        checks += [('.elftype::diff', tt) for t, pair in e.decl_diff_t.items() for tt in (t,) + pair]
-        checks += [('.elftype::unaligned', tt) for t, u in e.decl_unaligned.items() for tt in (t, u)]
-        checks += [('.elftype::encode', t) for t in e.decl_encode]
+        checks = [('.elf data', e.decl_width[w]) for w in sorted(e.decl_width)]
+        checks += [(dn, t) for dn, t in (('.elf extern', e.decl_extern), ('.elf dwarf', e.decl_dwarf)) if t]
+        checks += [('.elftype mask', t) for t in e.decl_field]
+        checks += [('.elftype extra', tt) for t, comps in e.decl_extra.items() for tt in (t,) + tuple(comps)]
+        checks += [('.elf diff', tt) for w in sorted(e.decl_diff) for tt in e.decl_diff[w]]
+        checks += [('.elftype diff', tt) for t, pair in e.decl_diff_t.items() for tt in (t,) + pair]
+        checks += [('.elftype unaligned', tt) for t, u in e.decl_unaligned.items() for tt in (t, u)]
+        checks += [('.elftype encode', t) for t in e.decl_encode]
         for dname, t in checks:
             if _elf_decl_type(st, named, t) is None:
                 st.diag(f" warning - {dname}: unknown relocation type '{t}' "
                         f"for {tbl['name']}; ignored.", set_error=False)
-        fchk = [('.elftype::encode', fn) for fn in e.decl_encode.values()]
+        fchk = [('.elftype encode', fn) for fn in e.decl_encode.values()]
         if e.decl_rinfo:
-            fchk.append(('.elf::rinfo', e.decl_rinfo))
+            fchk.append(('.elf rinfo', e.decl_rinfo))
         for dname, fn in fchk:
             f = st.func_defs.get(fn)
             if f is None:
@@ -14879,7 +15209,7 @@ class Assembler:
             if not i:
                 continue
             nm = i[0]
-            if nm == '.setsym':
+            if nm == '.set':
                 if len(i) >= 2 and i[1]:
                     key = StringUtils.upper(i[1])
                     st.symbols = dict(fresh)
@@ -14888,7 +15218,7 @@ class Assembler:
                         fresh[key] = self.expr_eval.expression_pat(value_field, 0)[0] if value_field else 0
                 elif len(i) >= 3 and i[2]:
                     fresh[StringUtils.upper(i[2])] = 0
-            elif nm == '.clearsym':
+            elif nm == '.clear set':
                 if len(i) >= 3 and i[2] != '':
                     drop(StringUtils.upper(i[2]))
                 else:
@@ -15092,7 +15422,7 @@ class Assembler:
             return [], []
         if not w.mach['dwarf_abs']:
             st.diag(f" warning - DWARF debug info (-g) needs an absolute "
-                    f"relocation type for machine {machine}; declare it with .elf::dwarf. "
+                    f"relocation type for machine {machine}; declare it with .elf dwarf. "
                     f"Skipping debug sections.", set_error=False)
             return [], []
         size = 8 if w.is_elf64 else 4
@@ -15159,7 +15489,7 @@ class Assembler:
         """r_info を組む。`rinfo=` があればその関数、無ければ ELF の決まりの形。"""
         fn = elf_machine_table(self.state)['rinfo']
         if fn:
-            v = self._elf_call_func('.elf::rinfo', fn, [sym, rtype])
+            v = self._elf_call_func('.elf rinfo', fn, [sym, rtype])
             v = 0 if v is None else v
             return v & (0xFFFFFFFFFFFFFFFF if is_elf64 else 0xFFFFFFFF)
         if is_elf64:
@@ -15349,7 +15679,7 @@ class Assembler:
                         # 入れ子のバンドルの中の欄: 語から命令の窓を取り出して書く。
                         def _wfn(iv, _m=_fmask.mask, _sh=(_fd[2] if _fd else 0), _a=addend, _e=_enc):
                             if _e is not None:
-                                return self._elf_call_func('.elftype::encode', _e, [iv, _a])
+                                return self._elf_call_func('.elftype encode', _e, [iv, _a])
                             return (iv & ~_m) | _field_deposit(_m, _a >> _sh)
                         # 語の頭は、いちばん外の段の位置（リロケーションの位置から語の頭までのバイト）だけ前。
                         _nb0 = _fmask.levels[0][2]
@@ -15372,7 +15702,7 @@ class Assembler:
                             continue
                         _iv = _rd_field(patched, off, _nw)
                         if _enc is not None:
-                            _iv = self._elf_call_func('.elftype::encode', _enc, [_iv, addend])
+                            _iv = self._elf_call_func('.elftype encode', _enc, [_iv, addend])
                             if _iv is None:
                                 continue
                         else:
@@ -15764,7 +16094,7 @@ class Assembler:
         for dname in w.dbg_prog_shndx:
             if dname.translate(_ALOWER) == tl:
                 return w.dbg_prog_shndx[dname]
-        self.state.diag(f" warning - .elfsection::link: {what} of '{sname}': no section "
+        self.state.diag(f" warning - .elfsection link: {what} of '{sname}': no section "
                         f"named '{t}'; written as 0.", set_error=False)
         return 0
 
@@ -15921,7 +16251,7 @@ class Assembler:
                         choices=(32, 64), metavar='{32,64}',
                         help='ELF class for -o output: 64 for ELF64/ELFCLASS64, '
                              '32 for ELF32/ELFCLASS32. Default: the pattern '
-                             'file\'s .elf::class=, or the conventional class of '
+                             'file\'s .elf class=, or the conventional class of '
                              'the -m machine (ELF64 if that is unknown too). '
                              'Independent of -m/--machine; a value that does not '
                              'match the machine\'s conventional class (e.g. '
@@ -15931,7 +16261,7 @@ class Assembler:
         ap.add_argument('-m', dest='elf_machine', type=int, default=None,
                         metavar='MACHINE',
                         help='ELF e_machine value (default: the pattern file\'s '
-                             '.elf::machine=, else 62=EM_X86_64). axx carries '
+                             '.elf machine=, else 62=EM_X86_64). axx carries '
                              'built-in relocation numbering for 3=i386, 4=M68K, '
                              '20=PowerPC, 21=PowerPC64, 22=s390x, 40=ARM, '
                              '42=SuperH, 43=SPARCV9, 62=x86-64, 183=AArch64, '
@@ -15972,7 +16302,7 @@ class Assembler:
                         help='Print the effective ELF machine description (the '
                              'built-in table of the -m machine with the pattern '
                              'file\'s .elf* declarations laid over it) as pattern-'
-                             'file declarations headed by .elf::builtin=0, and exit '
+                             'file declarations headed by .elf builtin=0, and exit '
                              'without assembling. Pasting the output into a pattern '
                              'file reproduces the same ELF output with no built-in '
                              'table (manual 3.7.9).')
@@ -16071,12 +16401,12 @@ class Assembler:
         except OSError as e:
             st.diag(f" error - cannot open pattern file '{fn}': {e}", set_error=True, force=True)
             return
-        raw_lines = StringUtils.join_backslash_continuations(raw_lines)
+        raw_lines = _PatComments.blank_line_comments(StringUtils.join_backslash_continuations(raw_lines))
         expanded = list(self.pat_macro_proc.expand(raw_lines, fn))
-        comments = _PatComments(expanded)
+        comments = _PatComments()
         nfunc = 0
-        for _li, (text, _mfile, _mln) in enumerate(expanded):
-            l = comments.strip(_li, text)
+        for text, _mfile, _mln in expanded:
+            l = comments.strip(text)
             l = StringUtils.reduce_spaces(l.replace('\t', ' ').replace('\r', '').replace('\n', ''))
             _dk = _dot_kw(l)
             if nfunc or _dk == '.FUNC':
@@ -16262,7 +16592,7 @@ class Assembler:
             _vs = set(st.pat_vliwpre)
             st.pat_vliwpre = [_r for _r, _i in enumerate(st.pat)
                               if _r in _vs or (_i is not None and st.pat_isdir[_r]
-                                               and _i[0] in ('.setsym', '.clearsym', '.free'))]
+                                               and _i[0] in ('.set', '.clear set', '.free'))]
             _vrows = _vs
         else:
             _vrows = set(st.pat_vliwpre)

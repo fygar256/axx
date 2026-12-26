@@ -1,5 +1,5 @@
-/* minithen_err.axx -- `.if` の行が `.then` で終わらない診断は語を引用する（'.if' must end with '.then'）。
-/* Faxx だけが引用符を付けていなかった。minidiag_err.s で組む（パターンファイルの誤りで止まる）。
+// minithen_err.axx -- `.if` の行が `.then` で終わらない診断は語を引用する（'.if' must end with '.then'）。
+// Faxx だけが引用符を付けていなかった。minidiag_err.s で組む（パターンファイルの誤りで止まる）。
 .func f(a)
 .if a .the
 .return 1

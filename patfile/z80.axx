@@ -1,31 +1,31 @@
-/*
-/* z80.axx z80 full patternfile
-/*
+//
+// z80.axx z80 full patternfile
+//
 DEC IY :: 0xfd,0x2b
 DEC IX :: 0xdd,0x2b
 INC IY :: 0xfd,0x23
 INC IX :: 0xdd,0x23
 
-.setsym ::BC:: 0
-.setsym ::DE::0x10
-.setsym ::HL::0x20
-.setsym ::SP:: 0x30
-.check::r::BC,DE,HL,SP
+.set BC = 0
+.set DE = 0x10
+.set HL = 0x20
+.set SP = 0x30
+.check r = BC,DE,HL,SP
 INC r :: 0x03|r
 DEC r :: 0xb|r
-.clrcheck::r
+.clear check r
 
-.setsym ::B ::0
-.setsym ::C ::1
-.setsym ::D ::2
-.setsym ::E ::3
-.setsym ::H ::4
-.setsym ::L ::5
-.setsym ::A ::7
-.check::x::B,C,D,E,H,L,A
+.set B = 0
+.set C = 1
+.set D = 2
+.set E = 3
+.set H = 4
+.set L = 5
+.set A = 7
+.check x = B,C,D,E,H,L,A
 INC x :: 0x04|x<<3
 DEC x :: 0x05|x<<3
-.clrcheck::x
+.clear check x
 
 INC (HL) :: 0x34
 DEC (HL) :: 0x35
@@ -36,28 +36,28 @@ DEC (IX[[+!d]]) ::d>127;3,d<-128;3:: 0xdd,0x35,d
 INC (IX[[+!d]]) ::d>127;3,d<-128;3:: 0xdd,0x34,d
 
 
-.setsym ::BC:: 0
-.setsym ::DE:: 1
-.setsym ::HL:: 2
-.setsym ::SP:: 3
-.setsym ::AF:: 3
-.check::s::BC,DE,HL,SP
+.set BC = 0
+.set DE = 1
+.set HL = 2
+.set SP = 3
+.set AF = 3
+.check s = BC,DE,HL,SP
 ADD HL,s :: s<<4|0x09
 ADC HL,s :: 0xed,s<<4|0x4a
 SBC HL,s :: 0xed,s<<4|0x42
-.clrcheck::s
-.check::s::BC,DE,SP
+.clear check s
+.check s = BC,DE,SP
 ADD IX,s :: 0xdd,0x09|s<<4
 ADD IY,s :: 0xfd,0x09|s<<4
-.clrcheck::s
+.clear check s
 ADD IX,IX :: 0xdd,0x29
 ADD IY,IY :: 0xfd,0x29
-.check::s::BC,DE,HL,SP
+.check s = BC,DE,HL,SP
 INC s :: s<<4|0x03
 DEC s :: s<<4|0x0b
-.clrcheck::s
+.clear check s
 
-.check::s::B,C,D,E,H,L,A
+.check s = B,C,D,E,H,L,A
 LD (IY[[+!d]]),s ::d>127;3,d<-128;3:: 0xfd,s|0x70,d
 LD (IX[[+!d]]),s ::d>127;3,d<-128;3:: 0xdd,s|0x70,d
 LD s,(IX[[+!d]]) ::d>127;3,d<-128;3:: 0xdd,0x46|(s<<3),d
@@ -105,22 +105,22 @@ LD DE,!d :: d>65535;2,d<-32768;2 :: 0x11,d&0xff,d>>8
 LD BC,!d :: d>65535;2,d<-32768;2 :: 0x01,d&0xff,d>>8
 LD SP,!d :: d>65535;2,d<-32768;2 :: 0x31,d&0xff,d>>8
 LD HL,!d :: d>65535;2,d<-32768;2 :: 0x21,d&0xff,d>>8
-.check::t::B,C,D,E,H,L,A
+.check t = B,C,D,E,H,L,A
 LD s,t :: 0x40|(s<<3)|t
-.clrcheck::t
+.clear check t
 LD s,!d :: d>255;3,d<-128;3 :: (s<<3)|0x6,d
-.clrcheck::s
+.clear check s
 
-.check::s::BC,DE,HL,AF
+.check s = BC,DE,HL,AF
 PUSH s :: 0xc5|(s<<4)
 PUSH IX :: 0xdd,0xe5
 PUSH IY :: 0xfd,0xe5
 POP s :: 0xc1|(s<<4)
 POP IX :: 0xdd,0xe1
 POP IY :: 0xfd,0xe1
-.clrcheck::s
+.clear check s
 
-.check::s::B,C,D,E,H,L,A
+.check s = B,C,D,E,H,L,A
 ADD A,(HL) :: 0x86
 ADD A,(IX[[+!d]]) ::d>127;3,d<-128;3:: 0xdd,0x86,d
 ADD A,(IY[[+!d]]) ::d>127;3,d<-128;3:: 0xfd,0x86,d
@@ -293,22 +293,22 @@ OUTI :: 0xed,0xa3
 OTIR :: 0xed,0xb3
 OUTD :: 0xed,0xab
 OTDR :: 0xed,0xbb
-.clrcheck::s
+.clear check s
 
 
-.setsym ::NZ:: 0
-.setsym ::Z :: 1
-.setsym ::NC:: 2
-.setsym ::C :: 3
-.setsym ::PO:: 4
-.setsym ::PE:: 5
-.setsym ::P :: 6
-.setsym ::M :: 7
+.set NZ = 0
+.set Z = 1
+.set NC = 2
+.set C = 3
+.set PO = 4
+.set PE = 5
+.set P = 6
+.set M = 7
 
 JP (HL) :: 0xe9
 JP (IX) :: 0xdd,0xe9
 JP (IY) :: 0xfd,0xe9
-.check::s::NZ,Z,NC,C,PO,PE,P,M
+.check s = NZ,Z,NC,C,PO,PE,P,M
 JP s,!d :: d>65535;2,d<-32768;2 :: 0xc2|s<<3,d&0xff,d>>8
 JP !d :: d>65535;2,d<-32768;2 :: 0xc3,d&0xff,d>>8
 JR NZ,!e :: (e-$$-2)>127;2,(e-$$-2)<-128;2 :: 0x20,e-$$-2
@@ -321,7 +321,7 @@ DJNZ !e :: (e-$$-2)>127;2,(e-$$-2)<-128;2 :: 0x10,e-$$-2
 CALL s,!d :: d>65535;2,d<-32768;2 :: 0xc4|s<<3,d&0xff,d>>8
 CALL !d :: d>65535;2,d<-32768;2 :: 0xcd,d&0xff,d>>8
 RET s :: 0xc0|s<<3
-.clrcheck::s
+.clear check s
 RET :: 0xc9
 RETI :: 0xed,0x4d
 RETN :: 0xed,0x45
