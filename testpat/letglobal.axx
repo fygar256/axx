@@ -32,19 +32,19 @@ n = n + 1
 .endfunc
 
 // スロット k が書くレジスタ r（書かなければ -1）を覚える。
-.func slot(k, r)
+.func slot(r)
 .global wr
-wr[k] = r
+wr[$slot] = r
 .endfunc
 
 // r を書いた前のスロットまでの距離（Hexagon の new-value の形）。
-.func use(k, r)
+.func use(r)
 .global wr
-j = k - 1
+j = $slot - 1
 .while(j >= 0)
 .if wr[j] == r .then
-wr[k] = -1
-.return 0x80 | (k - j)
+wr[$slot] = -1
+.return 0x80 | ($slot - j)
 .endif
 j = j - 1
 .endwhile
@@ -60,7 +60,7 @@ j = j - 1
 
 CNT :: .call cnt()
 JMP !a :: .call jmp(a-$$)
-SET r :: .call slot($slot,r),0x40|r
-USE r :: .call use($slot,r)
-NOP :: .call slot($slot,-1),0x00
+SET r :: .call slot(r),0x40|r
+USE r :: .call use(r)
+NOP :: .call slot(-1),0x00
 GET :: .call get()

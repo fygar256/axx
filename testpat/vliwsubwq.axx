@@ -34,6 +34,6 @@ W !a :: :: a,a>>8,a>>16,a>>24
 .func enc(iv, v)
 .return (iv & 0xffffff00) | ((v & 15) << 4) | ((v >> 4) & 15)
 .endfunc
-.func g2(w, n, c)
+.func g2(w)
 .return [0x5a, 0xa5, w & 0xff, (w >> 8) & 0xff]
 .endfunc

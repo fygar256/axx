@@ -86,7 +86,7 @@ lazy-sb ms-sb
   c1 42 = c2 42 = and c1 60 = c2 60 = and or c1 62 = c2 62 = and or
   c1 60 = c2 61 = and or c1 62 = c2 61 = and or c1 61 = c2 61 = and or
   c1 33 = c2 61 = and or c1 38 = c2 38 = and or c1 124 = c2 124 = and or ;
-: op1? ( c -- f ) s" +-*/%&|^~<>!()[]:,=" rot has-ch? ;
+: op1? ( c -- f ) s" +-*/%&|^~<>!()[]:,=?" rot has-ch? ;
 
 : lex-num ( a u i -- i' ) { a u i }
   a i + c@ 48 = i 1+ u < and if
@@ -103,11 +103,34 @@ lazy-sb ms-sb
   begin j u < if a j + c@ mini-name-char? else false then while j 1+ to j repeat
   j i 1+ = if ps-err-head s" stray '.'" mb+ mini-throw then
   3 a i + j i - supper pstr tk-add  j ;
+\ 診断に出す、本体の項の綴り (束の項は $slot などに戻す)
+: core-text ( a u -- a' u' ) { a u }
+  u 3 < if a u exit then
+  a u 0 33 33 at2? 0= if a u exit then
+  u 3 > if a 3 + c@ 33 = if s" $stop" exit then then
+  a 2 + c@ vliw-term  a 3 + u 3 - sconcat ;
+\ 束の項 $count $slot $order $stop と、段を選ぶ $slot(1)。n は綴りの長さ、ta tu は内部の綴り
+: lex-term ( a u i n ta tu -- i' ) { a u i n ta tu } 0 0 { v nd }
+  i n + { i2 }
+  a u i2 sp-at { j }
+  tu 4 = if true else a u j g-at 40 <> then if 4 ta tu tk-add i2 exit then
+  a u j 1+ sp-at to j
+  begin nd 4 < if a u j g-at digc? else false then while
+    v 10 * a j + c@ 48 - + to v  nd 1+ to nd  j 1+ to j
+  repeat
+  a u j sp-at to j
+  nd 1 < nd 3 > or v 255 > or a u j g-at 41 <> or if
+    ps-err-head s" the level of '" mb+ a i + n mb+ s" (...)' must be a number from 0 to 255" mb+ mini-throw
+  then
+  4  ta tu s" (" sconcat v n>s sconcat s" )" sconcat pstr  tk-add
+  j 1+ ;
 : lex-dollar ( a u i -- i' ) { a u i }
   i 1+ u < if a i 1+ + c@ dup 36 = swap 46 = or else false then if
     4 a i + 2 tk-add  i 2 + exit
   then
-  ps-err-head s" '$' must be written '$$' (location counter) or '$.' (start of the next instruction)" mb+ mini-throw 0 ;
+  a u i g-term { n ta tu }
+  n if a u i n ta tu lex-term exit then
+  ps-err-head s" '$' must be written '$$' (location counter), '$.' (start of the next instruction), $count, $slot, $order or $stop" mb+ mini-throw 0 ;
 : lex-hash ( a u i -- i' ) { a u i }
   i 1+ { j }
   begin j u < if a j + c@ dup aln? over 95 = or over 46 = or swap 36 = or else false then while j 1+ to j repeat
@@ -136,6 +159,7 @@ lazy-sb ms-sb
 1 constant E-NUM  2 constant E-STR  3 constant E-CORE 4 constant E-VAR  5 constant E-ARR  6 constant E-CALL
 7 constant E-LEN  8 constant E-TOSTR 9 constant E-CHR 10 constant E-TOINT 11 constant E-INDEX 12 constant E-SLICE
 13 constant E-UN  14 constant E-BIN
+18 constant E-COND  19 constant E-BYTES  20 constant E-CAPT  21 constant E-NAMED
 
 : en-new! ( kind -- e ) { k } ENSZ allocate throw { e } e ENSZ erase k e ! e ;
 : ef ( e i -- addr ) 1+ cells + ;
@@ -149,6 +173,7 @@ variable xp-i  variable xp-depth
 : tok-desc ( -- ) xp-peek-kind case
     0 of s" 'end of line'" mb+ endof
     1 of xp-i @ tk-q q>dec mb+ endof
+    4 of xp-peek-s core-text repr1 mb+ endof
     5 of 39 mb-c xp-peek-s mb+ 39 mb-c endof
     drop xp-peek-s repr1 mb+
   endcase ;
@@ -162,16 +187,62 @@ defer xp-or
 : xp-bin ( opid l r -- e ) { opid l r } E-BIN en-new! { e } opid e 0 ef ! l e 1 ef ! r e 2 ef ! e ;
 : xp-un ( opc c -- e ) { opc c } E-UN en-new! { e } opc e 0 ef ! c e 1 ef ! e ;
 
+\ 長さ n の並び arr の後ろに e を足す (64 個ごとに伸ばす)
+: xl-add ( e n arr -- arr' ) { e n arr }
+  n 0> n 63 and 0= and if arr n 64 + cells resize throw to arr then
+  e arr n cells + !  arr ;
 : xp-list ( -- n ptr )                           \ カンマ区切りの式 (閉じ括弧の手前まで)
   64 pcells { arr } 0 { n }
   s" )" xp-at-op? 0= if
-    xp-or arr n cells + !  n 1+ to n
-    begin s" ," xp-eat-op while
-      n 64 >= if ps-err-head s" too many arguments" mb+ xp-fail then
-      xp-or arr n cells + !  n 1+ to n
-    repeat
+    begin
+      xp-or n arr xl-add to arr  n 1+ to n
+    s" ," xp-eat-op 0= until
   then
   n arr ;
+\ .call の引数 1 つ。`名前=式` は E-NAMED。prev は前の引数が名前つきか
+: xp-callarg ( prev -- e ) { prev }
+  xp-i @ 1+ ntok @ < if
+    xp-i @ tk-kind 2 = xp-i @ 1+ tk-kind 6 = and xp-i @ 1+ tk-s s" =" str=cs and
+  else false then if
+    xp-peek-s pstr { na nu } 2 xp-i +!
+    xp-or { x }
+    E-NAMED en-new! { e }  na nu e 0 ef s!  x e 2 ef !  e exit
+  then
+  prev if ps-err-head s" a positional argument cannot follow a named one" mb+ xp-fail then
+  xp-or ;
+: xp-callargs ( -- n ptr )                       \ .call 名前( の後ろの引数を ) まで
+  64 pcells { arr } 0 { n } false { nmd }
+  s" )" xp-at-op? 0= if
+    begin
+      nmd xp-callarg { e }
+      e @ E-NAMED = to nmd
+      e n arr xl-add to arr  n 1+ to n
+    s" ," xp-eat-op 0= until
+  then
+  s" )" xp-expect-op  n arr ;
+\ 綴りを調べる語 .islabel・.islinked・.exp か。違えば 0、そうなら種類 (l k e の文字)
+: cap-fn ( i -- c | 0 ) { i }
+  i tk-kind 3 <> if 0 exit then
+  i tk-s { a u }
+  a u s" .ISLABEL" str=cs if 108 exit then
+  a u s" .ISLINKED" str=cs if 107 exit then
+  a u s" .EXP" str=cs if 101 exit then
+  0 ;
+: xp-capt ( c -- e ) { c }                       \ .islabel(式) など
+  1 xp-i +!  s" (" xp-expect-op  xp-or { x }  s" )" xp-expect-op
+  E-CAPT en-new! { e }  x e 0 ef !  c e 1 ef !  e ;
+: xp-bytes ( be -- e ) { be }                    \ .le(式, 式)・.be(式, 式)
+  1 xp-i +!  s" (" xp-expect-op  xp-or { x }  s" ," xp-expect-op  xp-or { y }  s" )" xp-expect-op
+  E-BYTES en-new! { e }  x e 0 ef !  y e 1 ef !  be e 2 ef !  e ;
+: xp-array ( -- e )                              \ [式, ...] ([ は消費済み)
+  64 pcells { arr } 0 { n }
+  s" ]" xp-at-op? 0= if
+    begin
+      xp-or n arr xl-add to arr  n 1+ to n
+    s" ," xp-eat-op 0= until
+  then
+  s" ]" xp-expect-op
+  E-ARR en-new! { e }  n e 0 ef !  arr e 1 ef !  e ;
 
 : xp-primary ( -- e ) xp-peek-kind { k }
   k 5 = if xp-peek-s E-STR en-new! { e } e 0 ef s! 1 xp-i +! e exit then
@@ -186,25 +257,21 @@ defer xp-or
       1 xp-i +!  s" (" xp-expect-op xp-or { c } s" )" xp-expect-op
       kind en-new! { e } c e 0 ef ! e exit
     then
+    da du s" .LE" str=cs if 0 xp-bytes exit then
+    da du s" .BE" str=cs if 1 xp-bytes exit then
+    xp-i @ cap-fn ?dup if xp-capt exit then
     da du s" .CALL" str=cs if
       1 xp-i +!
       xp-peek-kind 2 <> if ps-err-head s" '.call' needs a function name" mb+ xp-fail then
       xp-peek-s pstr { na nu } 1 xp-i +!
-      s" (" xp-expect-op xp-list { n arr } s" )" xp-expect-op
+      s" (" xp-expect-op xp-callargs { n arr }
       E-CALL en-new! { e } na nu e 0 ef s! n e 2 ef ! arr e 3 ef ! e exit
     then
     ps-err-head da du slower repr1 mb+ s"  cannot be used in an expression" mb+ xp-fail
   then
   k 6 = xp-peek-s s" (" str=cs and if 1 xp-i +! xp-or s" )" xp-expect-op exit then
   k 6 = xp-peek-s s" [" str=cs and if
-    1 xp-i +!
-    64 pcells { arr } 0 { n }
-    s" ]" xp-at-op? 0= if
-      xp-or arr n cells + !  n 1+ to n
-      begin s" ," xp-eat-op while xp-or arr n cells + !  n 1+ to n repeat
-    then
-    s" ]" xp-expect-op
-    E-ARR en-new! { e } n e 0 ef ! arr e 1 ef ! e exit
+    1 xp-i +!  xp-array exit
   then
   ps-err-head s" expected a value, found " mb+ tok-desc xp-fail 0 ;
 
@@ -271,6 +338,10 @@ bind xp-unary-impl xp-unary
   begin s" &&" xp-at-op? while 1 xp-i +! 2 swap xp-not xp-bin repeat ;
 : xp-or-impl ( -- e ) xp-enter xp-and
   begin s" ||" xp-at-op? while 1 xp-i +! 1 swap xp-and xp-bin repeat
+  s" ?" xp-eat-op if                             \ 条件 ? 式 : 式 (右結合)
+    { co }  xp-or { x }  s" :" xp-expect-op  xp-or { y }
+    E-COND en-new! { e }  co e 0 ef !  x e 1 ef !  y e 2 ef !  e
+  then
   -1 xp-depth +! ;
 bind xp-or-impl xp-or
 

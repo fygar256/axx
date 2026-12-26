@@ -502,7 +502,7 @@
 .return
 .endif
 v = v & 0xffffffff
-.if sym .then
+.if .islabel(sym) .then
 w = .call sethi(rd, v)
 .call ew(w)
 w = .call orlo(rd, rd, v)
@@ -531,7 +531,7 @@ w = .call orlo(rd, rd, v)
 .raise 3
 .return
 .endif
-.if sym .then
+.if .islabel(sym) .then
 w = .call sethi(rd, v)
 .call ew(w)
 w = .call orlo(rd, rd, v)
@@ -568,7 +568,7 @@ w = .call orlo(rd, rd, v)
 .return
 .endif
 v = ((v & 0xffffffffffffffff) ^ 0x8000000000000000) - 0x8000000000000000
-.if sym .then
+.if .islabel(sym) .then
 w = .call sethi(rd, v)
 .call ew(w)
 w = .call orlo(rd, rd, v)
@@ -1627,11 +1627,11 @@ UNIMP !v :: v<0||v>0x3fffff;3 :: .call w4(v&0x3fffff)
 // or HI22 + LO10 + HH22 + HM10 (setx) against the symbol with its
 /* addend (the extra relocations of .reloc), as GNU as and llvm-mc do */
 .reloc v = hi22 also=lo10@4
-SET !v,rd :: .call setuw(rd,v,.islabel(v))
-SETUW !v,rd :: .call setuw(rd,v,.islabel(v))
-SETSW !v,rd :: .call setsw(rd,v,.islabel(v))
+SET !v,rd :: .call setuw(rd,v,v)
+SETUW !v,rd :: .call setuw(rd,v,v)
+SETSW !v,rd :: .call setsw(rd,v,v)
 .reloc v = hi22 also=lo10@4,hh22@8,hm10@12
-SETX !v,rt,rd :: .call setx(rd,rt,v,.islabel(v))
+SETX !v,rt,rd :: .call setx(rd,rt,v,v)
 .clear reloc v
 
 // ===================================================================

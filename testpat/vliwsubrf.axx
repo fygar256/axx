@@ -21,9 +21,9 @@ P !a :: :: a :: 1
 F !f :: :: 0xc0|(f&0x3f) :: 2
 X !a :: :: 0x10|(a&15) :: 3
 W !a :: :: a,a>>8,a>>16,a>>24
-.func sf(w, n, c)
-.if c == 3 .then
+.func sf(w)
+.if $count == 3 .then
 w = ((w & 0xffff) << 16) | ((w >> 16) & 0xffff)
 .endif
-.return [0xee, (w & 0xff) | n, (w >> 8) & 0xff, (w >> 16) & 0xff, (w >> 24) & 0xff]
+.return [0xee, (w & 0xff) | $slot, (w >> 8) & 0xff, (w >> 16) & 0xff, (w >> 24) & 0xff]
 .endfunc

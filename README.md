@@ -83,7 +83,7 @@ Put string templates in the output field and declare `.textmode`, and a pattern 
 
 ### VLIW, EPIC and any word size
 
-Two declarations, `.vliw` (attributes listed by name, such as `.vliw bits=128 insn=41 template=5`) and `.epic`, handle VLIW machines, including the EPIC of Itanium (IA-64, `itanium.axx`); `.epic` index sets and orders, named index sets, scattered fields (`slots=`), nested bundles (`!!&` with `nest=`, Hexagon duplexes), the position and type of relocations inside a bundle (`reloc=`, for psABIs such as IA-64 and Xtensa FLIX), a format per bundle (`format=`), the count and position of each nesting level (`$count(n)`, `$slot(n)`, `$order(n)`) and look-ahead that writes a later bundle's information into an earlier one (`#>name`) are declared in the pattern file too. For `-o` on fields repacked by a function, axx calls the function again to find where each field goes. Word sizes from 1 to 64 bits are set with `.bits 12` and the like, covering bit-slice and 4-bit machines. Floating-point immediates from half to quad precision use `!F` / `!D` / `!Q`.
+Two declarations, `.vliw` (attributes listed by name, such as `.vliw bits=128 insn=41 template=5`) and `.epic`, handle VLIW machines, including the EPIC of Itanium (IA-64, `itanium.axx`); `.epic` index sets and orders, named index sets, scattered fields (`slots=`), nested bundles (`!!&` with `nest=`, Hexagon duplexes), the position and type of relocations inside a bundle (`reloc=`, for psABIs such as IA-64 and Xtensa FLIX), a format per bundle (`format=`), the count and position of each nesting level (`$count(n)`, `$slot(n)`, `$order(n)`) and look-ahead that writes a later bundle's information into an earlier one (`.global(name, k)`) are declared in the pattern file too. For `-o` on fields repacked by a function, axx calls the function again to find where each field goes. Word sizes from 1 to 64 bits are set with `.bits 12` and the like, covering bit-slice and 4-bit machines. Floating-point immediates from half to quad precision use `!F` / `!D` / `!Q`.
 
 ### Any processor, as long as its ISA is a one-to-one finite static transformation
 
@@ -137,7 +137,7 @@ make faxx                                                # or build ./faxx with 
 
 ### Testing
 
-`test1` assembles every pattern file / source pair with caxx and paxx, 405 runs on each side, and compares the results with `cmp`. Besides the `-b` images it compares ELF objects (`-o`, ELF64 and ELF32), DWARF (`-g`), listings (`-v`), translated text (`-V`) and the diagnostics on standard error, including the `_err.s` files of lines a pattern file must refuse and the `_edge.s` files of lines at the edges of the ranges.
+`test1` assembles every pattern file / source pair with caxx and paxx, 409 runs on each side, and compares the results with `cmp`. Besides the `-b` images it compares ELF objects (`-o`, ELF64 and ELF32), DWARF (`-g`), listings (`-v`), translated text (`-V`) and the diagnostics on standard error, including the `_err.s` files of lines a pattern file must refuse and the `_edge.s` files of lines at the edges of the ranges.
 
 The two implementations are also checked against each other by differential fuzzing; the disagreements found that way are kept in `regress.axx` and `regress*.s`.
 

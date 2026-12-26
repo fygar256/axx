@@ -402,6 +402,11 @@ caxx $TP/gramerr.axx $TS/gram.s -b b402 2> b402e
 caxx $TP/clrmap.axx $TS/clrmap.s -b b403
 caxx $TP/clrmap.axx $TS/clrmap_err.s -b b404 2> b404e
 caxx $TP/clrmap_err.axx $TS/clrmap.s -b b405 2> b405e
+# ミニ言語のデータの扱いと、.sub の値の並び。
+caxx $TP/minisym.axx $TS/minisym.s -v > b406 2> b406e
+caxx $TP/sublist.axx $TS/sublist.s -v > b407 2> b407e
+caxx $TP/minisymerr.axx $TS/minisymerr.s -b b408 2> b408e
+caxx $TP/sublistr.axx $TS/sublistr.s -o b409
 
 # 中核 16 組を他のオプションでも突き合わせる。-b だけでは ELF 出力・DWARF・
 # リスティング・テキスト出力の経路が一度も比較されない。
@@ -826,6 +831,10 @@ paxx $TP/gramerr.axx $TS/gram.s -b a402 2> a402e
 paxx $TP/clrmap.axx $TS/clrmap.s -b a403
 paxx $TP/clrmap.axx $TS/clrmap_err.s -b a404 2> a404e
 paxx $TP/clrmap_err.axx $TS/clrmap.s -b a405 2> a405e
+paxx $TP/minisym.axx $TS/minisym.s -v > a406 2> a406e
+paxx $TP/sublist.axx $TS/sublist.s -v > a407 2> a407e
+paxx $TP/minisymerr.axx $TS/minisymerr.s -b a408 2> a408e
+paxx $TP/sublistr.axx $TS/sublistr.s -o a409
 
 paxx $P/4004.axx $S/4004.s -o a31
 paxx $P/z80.axx $S/z80.s -o a32
@@ -1206,6 +1215,12 @@ check a402e b402e
 check a403 b403
 check a404e b404e
 check a405e b405e
+check a406 b406
+check a406e b406e
+check a407 b407
+check a407e b407e
+check a408e b408e
+check a409 b409
 
 if [ $FAIL -eq 0 ]; then
     echo "test all passed"

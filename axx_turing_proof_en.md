@@ -41,8 +41,8 @@ The properties the proof uses, with the documents and code that support them, ar
 | --- | --- | --- |
 | P1 | Reading an array out of range, or at a negative index, returns 0 and leaves the array unchanged | MINI.md "Values and arrays", axx.py lines 6874–6877 |
 | P2 | `a[i] = v` with i ≥ length pads with 0 and extends the array to length i+1 | MINI.md, axx.py `_store` (line 7008) |
-| P3 | Sequential semantics of `.while`, `.if`, `.break`, assignment and `.call` (a condition is false only when it is 0) | MINI.md "Statements" and "Expressions and operators", axx.py `_exec` (line 7084) |
-| P4 | `.exp(x)` passes the spelling that capture variable x picked up from the source, as a string | MINI.md, Technical_Manual.md section 3.18 |
+| P3 | Sequential semantics of `.while`, `.if`, `.break`, assignment and `.call` (a condition is false only when it is 0, an empty string or an empty array) | MINI.md "Statements" and "Expressions and operators", axx.py `_exec` (line 7084) |
+| P4 | For a capture variable x passed to a function, `.exp(x)` is the spelling x picked up from the source, as a string | MINI.md, Technical_Manual.md section 3.18 |
 | P5 | An array returned by a function called from `binary_list` becomes output, one element per word | MINI.md "Return values", axx.py around line 7420 |
 | P6 | Each `.call` creates a new interpreter `MiniInterp` and keeps no state across calls | axx.py line 7411 |
 | P7 | Exceeding a limit makes that line an error, and no output file is written | MINI.md "Runaway guards", axx.py `_tick` (line 7043), caxx.c line 10658 |
@@ -67,10 +67,13 @@ Given one universal machine, any partial computable function f can be computed o
 
 **Theorem 1.** The pattern file U = `utm.axx` in Appendix A satisfies (U1) and (U2). Hence axx is Turing complete.
 
-U consists of one pattern line and two functions.
+U consists of one pattern line and three functions; `tm`, shown below, only takes the spellings out and passes them to `utm`.
 
 ```
-TM !d,!x :: .call utm(.exp(d),.exp(x))
+TM !d,!x :: .call tm(d,x)
+.func tm(d,x)
+.return .call utm(.exp(d),.exp(x))
+.endfunc
 ```
 
 `nums(s)` turns a `+`-separated decimal string into an array of integers. `utm(d, x)` builds the rule table `rules` and the tape, runs the machine one step at a time, and returns the tape when it halts. The tape is held in two arrays: address p ≥ 0 is `rt[p]`, and address p < 0 is `lt[-p-1]`.
@@ -120,7 +123,7 @@ If M halts after t steps, the return value of `utm` equals out(M, x).
 | Component | Sufficient value |
 | --- | --- |
 | S (statements) | (11 + 3r)(t + 1) + c·(｜⟨δ⟩｜ + ｜⟨x⟩｜ + ℓ + ρ + 1), c a small constant |
-| D (nesting) | 3 (`.call utm` → `nums`) |
+| D (nesting) | 4 (`tm` → `utm` → `nums`) |
 | A (array length) | max(5r, ℓ + ρ + 1) + 1 |
 | E (output words) | ℓ + ρ + 1 |
 | B (integer width) | 2^(B−2) > max(t, 10N) |
@@ -182,10 +185,13 @@ Moreover, building P_M from M is a simple embedding of a string and is computabl
 
 ### Theorem 3 (one input per line)
 
-**Construction.** P_M is the functions `nums` and `utm` of Appendix A plus the line below, where ⟨δ⟩ is M's rule table embedded as a string literal.
+**Construction.** P_M is the functions `nums` and `utm` of Appendix A plus the pattern line and the function below, where ⟨δ⟩ is M's rule table embedded as a string literal.
 
 ```
-IN !x :: .call utm("⟨δ⟩",.exp(x))
+IN !x :: .call in(x)
+.func in(x)
+.return .call utm("⟨δ⟩",.exp(x))
+.endfunc
 ```
 
 enc(w) is the single line `IN ⟨w⟩`, and dec is the identity.
@@ -318,7 +324,10 @@ In a pattern file, a `//` at the start of a line makes the line a comment. No co
 //   <input>  symbols joined with '+' (the head starts on the first symbol); 0 for a blank tape
 // Output:    the tape on halting, from the leftmost to the rightmost non-blank cell (one word per cell)
 
-TM !d,!x :: .call utm(.exp(d),.exp(x))
+TM !d,!x :: .call tm(d,x)
+.func tm(d,x)
+.return .call utm(.exp(d),.exp(x))
+.endfunc
 
 // "12+0+7" -> [12, 0, 7]
 .func nums(s)
@@ -529,7 +538,7 @@ The file contains no comments, so `!include "tm.inc"` works on both the source s
 
 ## Appendix C: inc_file.axx (P_M for Theorem 4, M = add 1 to a binary number)
 
-Only the beginning is shown; the rest is identical to Appendix A from `.func nums` onward. `inc_line.axx` for Theorem 3 replaces these two pattern lines and `acc`/`fin` with the single line `IN !x :: .call utm("…",.exp(x))`.
+Only the beginning is shown; the rest is identical to Appendix A from `.func nums` onward. `inc_line.axx` for Theorem 3 replaces these two pattern lines and `acc`/`fin` with the `IN` pattern line and the function `in` of Theorem 3.
 
 ```
 // P_M for M = binary increment, reading the whole source file through $$

@@ -4,12 +4,12 @@
 .bits 8 big
 .vliw bits=64 insn=8 template=8 side=left mode=var
 .let fmt=0
-.func setfmt(n)
+.func setfmt()
 .global fmt
-fmt = n
+fmt = $count
 .endfunc
-.epic 0 => (#>fmt<<4)|1
-.epic 0,0 => (#>fmt<<4)|2
-.epic 0,0,0 => (#>fmt<<4)|3
-A !a :: .call setfmt($count),a
-B !a :: .call setfmt($count),#>(2)fmt,a
+.epic 0 => (.global(fmt, 1)<<4)|1
+.epic 0,0 => (.global(fmt, 1)<<4)|2
+.epic 0,0,0 => (.global(fmt, 1)<<4)|3
+A !a :: .call setfmt(),a
+B !a :: .call setfmt(),.global(fmt, 2),a

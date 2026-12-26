@@ -13,5 +13,5 @@ n = v
 .endif
 .return []
 .endfunc
-P !a :: .call setn(a),a,.call pad(#>n)
+P !a :: .call setn(a),a,.call pad(.global(n, 1))
 J !a :: 0x4a,a

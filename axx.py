@@ -80,7 +80,7 @@ class ExprCaps:
 
 CAPS_PAT = ExprCaps('pattern', patvars=True, vliw=True)
 CAPS_ASM = ExprCaps('assembly')
-CAPS_MINI = ExprCaps('mini language')
+CAPS_MINI = ExprCaps('mini language', vliw=True)
 
 # 内部表現の 1 文字: `[[` `]]`（省略可能グループ）、`!S{{表}}` の差し込みの前後
 # （caxx.c の SUB_OPEN_CHAR / SUB_CLOSE_CHAR）、ソース行の VLIW 区切り `!!` と終端 `!!!!`。
@@ -836,10 +836,41 @@ def _dot_kw(s):
     return StringUtils.upper(t[:j])
 
 
-def _parse_func_header(l):
-    """`.func` のヘッダを読み、(関数名, 引数名のリスト, エラー文言か None) を返す。
+def _sub_index_end(t, i):
+    """t[i] の `[` に対応する `]` の次の位置（無ければ -1）。"""
+    depth = 0
+    while i < len(t):
+        depth += (t[i] == '[') - (t[i] == ']')
+        i += 1
+        if depth == 0:
+            return i
+    return -1
 
-    書式は `.func 名前(引数, ...)`（引数が無ければ `()` は省ける）。
+
+def _split_top(t, sep=','):
+    """t を、文字列と括弧の外の sep で割る（caxx.c の split_top_end() と同じ数え方）。"""
+    out, b, i, depth = [], 0, 0, 0
+    while i < len(t):
+        c = t[i]
+        if c == '"':
+            i = _dq_end(t, i)
+            continue
+        if c in '([':
+            depth += 1
+        elif c in ')]':
+            depth -= 1
+        elif c == sep and depth <= 0:
+            out.append(t[b:i])
+            b = i + 1
+        i += 1
+    out.append(t[b:])
+    return out
+
+
+def _parse_func_header(l):
+    """`.func` のヘッダを読み、(関数名, 引数の綴りのリスト, エラー文言か None) を返す。
+
+    書式は `.func 名前(引数, 引数=既定値, ...)`（引数が無ければ `()` は省ける）。
     """
     t = l.strip()
     i = 1
@@ -864,7 +895,7 @@ def _parse_func_header(l):
     if t[e + 1:].strip():
         return nm, [], (f" error - '.func': trailing text after ')': "
                         f"{t[e + 1:].strip()!r}")
-    return nm, [p.strip() for p in t[k + 1:e].split(',') if p.strip()], None
+    return nm, [p.strip() for p in _split_top(t[k + 1:e]) if p.strip()], None
 
 
 # ミニ言語の入れ子の開き／閉じキーワード（`.endfunc` がどれを閉じるかを数える）。
@@ -875,12 +906,18 @@ _MINI_CLOSE = frozenset(('.ENDIF', '.NEXT', '.ENDWHILE'))
 class _MiniFunc:
     """ミニ言語の関数 1 個（`.func` 〜 `.endfunc`）。名前の解決は内側から外側へたどる。"""
 
-    __slots__ = ('name', 'params', 'lines', 'body', 'parent', 'children',
+    # params 引数の名前 / deftext・defaults 既定値の綴りと構文木（無ければ None）/
+    # valued 引数の値を本体が読むか（`.islabel(p)`・`.islinked(p)`・`.exp(p)` だけなら False）。
+    __slots__ = ('name', 'params', 'deftext', 'defaults', 'valued', 'lines', 'body', 'parent', 'children',
                  'file', 'line', 'depth')
 
     def __init__(self, name, params, parent, file, line):
         self.name = name
-        self.params = params
+        cut = [p.partition('=') for p in params]
+        self.params = [c[0].strip() for c in cut]
+        self.deftext = [c[2].strip() if c[1] else None for c in cut]
+        self.defaults = [None] * len(cut)
+        self.valued = [True] * len(cut)
         self.lines = []
         self.body = None
         self.parent = parent
@@ -1651,9 +1688,9 @@ def _la_thaw(v):
 
 
 class _LookAhead:
-    """`#>名前`（`#>(k)名前`）の先読み: ミニ言語のグローバル 名前 の、k 行あと（k を省けば 1）の行を組んだ直後の値。
+    """`.global(名前, k)` の先読み: ミニ言語のグローバル 名前 の、k 行あとの行を組んだ直後の値。
 
-    names はパターンファイルの `#>` が読むグローバルの名前、cur はこのパスの行ごとの値（行を組んだ直後）、
+    names はパターンファイルの `.global(名前, k)`（内部の綴りは `#>`）が読むグローバルの名前、cur はこのパスの行ごとの値（行を組んだ直後）、
     prev は前のパス（パス 1 の前の反復か、パス 2 なら最後の反復）の値、count はこのパスで数えた行の数、
     line は組んでいる行の番号。行はラベルを除いて空でないソースの行（命令・束・`.db` など）を数える。
     パス 1 は、ラベルの番地とこの値が前の反復と同じになるまで繰り返す。caxx.c の LookAhead と同じ。
@@ -2252,6 +2289,8 @@ class AssemblerState:
         self.vars_undef = {}
         self.vars_float = {}
         self.vars_text = {}
+        # `.sub` の並び（値が 2 つ以上か、文字列か `.call`）を受けた変数: (並びの綴り, 数だけか)。
+        self.vars_sub = {}
 
         self._mini_suspects = set()         # ミニ言語の綴り間違いの疑い（MiniInterp._tick）
 
@@ -2295,7 +2334,7 @@ class AssemblerState:
         self.mini_let_init: dict = {}
         self.mini_globals: dict = {}
         self.mini_line_snap = None
-        # `#>名前`（`#>(k)名前`）の先読み（_LookAhead）。
+        # `.global(名前, k)` の先読み（_LookAhead）。
         self.lookahead = _LookAhead()
         self.errors: list = list(ERRORS)
         self.section_ranges: list = []
@@ -3588,6 +3627,7 @@ class VariableManager:
             return
         st = self.state
         st.varnames.add(c)
+        st.vars_sub.pop(c, None)
         if isinstance(v, Decimal):
             st.vars[c] = int(v) if v.is_finite() and v == v.to_integral_value() else float(v)
         elif isinstance(v, float) and not v.is_integer():
@@ -3952,15 +3992,18 @@ class ExpressionEvaluator:
         return self._sec_rel_pc(st.pc_instr_start if st._in_binary_list else st.pc)
 
     def _mini_global_value(self, name, s, idx):
-        """パターンファイルの式の `#名前`（`#名前[添字]`）でミニ言語のグローバルを読む。返り値は (値, 次の位置)。
+        """パターンファイルの式の `.global(名前)`（`.global(名前)[添字]`）でミニ言語のグローバルを読む。
 
-        数ならその値、配列なら `[添字]` の要素（範囲外は 0、ミニ言語の `a[i]` と同じ）。文字列と、
-        添字の無い配列はエラーで 0。caxx.c の mini_global_factor() と同じ。
+        内部の綴りは `#<名前`。返り値は (値, 次の位置)。数ならその値、配列なら `[添字]` の要素（範囲外は 0、
+        ミニ言語の `a[i]` と同じ）。文字列と、添字の無い配列はエラーで 0。caxx.c の mini_global_factor() と同じ。
         """
-        return self._mini_value_at('#' + name, self.state.mini_globals[name], s, idx)
+        if name not in self.state.mini_globals:
+            self.state.diag(f" error - '.global({name})': no .let global named '{name}'.", set_error=True)
+            return 0, idx
+        return self._mini_value_at(f'.global({name})', self.state.mini_globals[name], s, idx)
 
     def _mini_value_at(self, label, v, s, idx):
-        """`#名前`・`#>名前` の値 v を読む（配列なら s[idx] からの `[添字]` の要素）。label は診断の綴り。"""
+        """`.global(名前)` の値 v を読む（配列なら s[idx] からの `[添字]` の要素）。label は診断の綴り。"""
         st = self.state
         if isinstance(v, list):
             if not (idx < len(s) and s[idx] == '['):
@@ -3973,6 +4016,9 @@ class ExpressionEvaluator:
                 st.diag(f" error - '{label}[': missing ']'.", set_error=True)
             k = int(iv)
             v = v[k] if 0 <= k < len(v) else 0
+            if isinstance(v, list):
+                st.diag(f" error - '{label}' is an array global; write '{label}[index]'.", set_error=True)
+                return 0, idx
         if isinstance(v, int):
             # ミニ言語は 256 ビットの符号なしの表現で持つので、式へは符号付きで渡す（-2 が
             # 2**256-2 として読まれ、`#n<0` が偽になっていた）。caxx.c・Faxx と同じ。
@@ -3981,9 +4027,14 @@ class ExpressionEvaluator:
         return 0, idx
 
     def _mini_ahead_value(self, s, idx):
-        """パターンファイルの式の `#>名前`・`#>(k)名前`（idx は `>` の次）: グローバル 名前 の、k 行あと（k を
-        省けば 1）の行を組んだ直後の値（_LookAhead.value()。前のパスの値）。返り値は (値, 次の位置)。
-        caxx.c の mini_ahead_factor() と同じ。
+        """パターンファイルの式の `.global(名前, k)` の値と次の位置（idx は内部の綴り `#>(k)名前` の `>` の次）。"""
+        v, label, idx = self.mini_ahead_ref(s, idx)
+        return (0, idx) if v is None else self._mini_value_at(label, v, s, idx)
+
+    def mini_ahead_ref(self, s, idx):
+        """`.global(名前, k)`: グローバル 名前 の、k 行あとの行を組んだ直後の値（_LookAhead.value()。前のパスの値）。
+
+        返り値は (値か None, 診断の綴り, 次の位置)。caxx.c の mini_ahead_ref() と同じ。
         """
         st = self.state
         k = 1
@@ -3992,23 +4043,23 @@ class ExpressionEvaluator:
             if idx < len(s) and s[idx] == ')':
                 idx += 1
             else:
-                st.diag(" error - '#>(': missing ')'.", set_error=True)
+                st.diag(" error - '.global': missing ')'.", set_error=True)
             k = 0 if _undef(kv) else int(kv)
         h = idx
         _t, idx = self.parser.get_symbol_word(s, idx)
         name = s[h:idx]
         if name not in st.mini_globals:
-            st.diag(f" error - '#>{name}': no .let global named '{name}'.", set_error=True)
-            return 0, idx
+            st.diag(f" error - '.global({name})': no .let global named '{name}'.", set_error=True)
+            return None, '', idx
         if k < 1:
-            st.diag(f" error - '#>({k}){name}': the number of lines ahead must be 1 or more.", set_error=True)
-            return 0, idx
+            st.diag(f" error - '.global({name}, {k})': the number of lines ahead must be 1 or more.", set_error=True)
+            return None, '', idx
         v = st.lookahead.value(name, k)
         if v is None:
             # 値が無ければ（最初の反復、後ろに行が無い）、いまの値と同じ種類の空の値（数なら 0）。
             cur = st.mini_globals[name]
-            v = [] if isinstance(cur, list) else '' if isinstance(cur, str) else 0
-        return self._mini_value_at('#>' + name, v, s, idx)
+            v = [] if isinstance(cur, list) else b'' if isinstance(cur, bytes) else 0
+        return v, f'.global({name}, {k})', idx
 
     def _brace_inner_int(self, t):
         """enflt{} / endbl{} の中身を整数モードで読む。返り値は (値, 未定義を含んだか)。"""
@@ -4090,17 +4141,16 @@ class ExpressionEvaluator:
             x = self._sec_rel_pc(st.pc_instr_end)
         elif s[idx] == '#' and s[idx + 1:idx + 2] == '>' and st.expcaps.patvars:
             x, idx = self._mini_ahead_value(s, idx + 2)
+        elif s[idx] == '#' and s[idx + 1:idx + 2] == '<' and st.expcaps.patvars:
+            _hs = idx + 2
+            _t, idx = self.parser.get_symbol_word(s, _hs)
+            x, idx = self._mini_global_value(s[_hs:idx], s, idx)
         elif s[idx] == '#':
             _hs = idx + 1
             t, idx = self.parser.get_symbol_word(s, idx + 1)
             arr = st.arrsymbols.get(t)
-            # パターンファイルの式（error_patterns・binary_list・ディレクティブ）では、`.set` に
-            # 無い名前はミニ言語のグローバル（`.let`）を読む（caxx.c の factor() と同じ）。
             _gn = s[_hs:idx]
-            if (st.expcaps.patvars and arr is None and _gn in st.mini_globals
-                    and self.symbol_manager.get(t) == ""):
-                x, idx = self._mini_global_value(_gn, s, idx)
-            elif arr is not None and idx < n and s[idx] == '[':
+            if arr is not None and idx < n and s[idx] == '[':
                 iv, idx = self.expression_pat(s, idx + 1)
                 if idx < len(s) and s[idx] == ']':
                     idx += 1
@@ -4118,7 +4168,11 @@ class ExpressionEvaluator:
             else:
                 x = self.symbol_manager.get(t)
                 if x == "":
-                    st.diag(f" error - undefined symbol: '#{t}'", set_error=True)
+                    if st.expcaps.patvars and _gn in st.mini_globals:
+                        st.diag(f" error - '#{_gn}': '{_gn}' is a .let global; write '.global({_gn})'.",
+                                set_error=True)
+                    else:
+                        st.diag(f" error - undefined symbol: '#{t}'", set_error=True)
                     x = 0
         elif StringUtils.q(s, '0b', idx):
             idx += 2
@@ -4188,6 +4242,15 @@ class ExpressionEvaluator:
             elif ((st.tpl_opvars is not None or st.vliw.opv_cur is not None)
                   and s[idx + vnl:idx + vnl + 1] == '['):
                 x, idx = self._tpl_opvar(ch, s, idx + vnl + 1)
+            elif ch in st.vars_sub:
+                idx += vnl
+                if s[idx:idx + 1] == '[':
+                    t, idx = self.sub_item(ch, s, idx)
+                    x = self.sub_num(ch, t)
+                elif st.vars_sub[ch][1]:
+                    x = self._patvar_read(ch)
+                else:
+                    st.diag(f" error - '{ch}' is the list of a '.sub' entry; write '{ch}[index]'.", set_error=True)
             else:
                 x = self._patvar_read(ch)
                 idx += vnl
@@ -4199,6 +4262,51 @@ class ExpressionEvaluator:
                 idx = self._ref_type_suffix(w, s, idx)
 
         return x, StringUtils.skipspc(s, idx)
+
+    def sub_item(self, ch, s, idx):
+        """`変数[添字]`（idx は `[`）: `.sub` の並びの 1 つの綴りと次の位置（範囲の外は '0'）。caxx.c の sub_item() と同じ。"""
+        st = self.state
+        k, idx = self.expression_pat(s, idx + 1)
+        if s[idx:idx + 1] == ']':
+            idx += 1
+        else:
+            st.diag(f" error - '{ch}[': missing ']'.", set_error=True)
+        items = [x.strip() for x in _split_top(self.sub_expand(ch)) if x.strip()]
+        return items[int(k)] if 0 <= k < len(items) else '0', idx
+
+    def sub_num(self, ch, t):
+        """`.sub` の並びの 1 つの綴り t の数。文字列と `.call` は数にならない。"""
+        if _SUB_NONNUM.match(t):
+            self.state.diag(f" error - '{ch}[index]': {t!r} has no numeric value.", set_error=True)
+            return 0
+        return self.expression_pat(t, 0)[0]
+
+    def sub_expand(self, s, depth=0):
+        """出力の並び s の、`.sub` の並びを受けた変数だけの要素（`r`・`r[0]`）を、その並びの綴りに開く。
+
+        その場に並びを書いたのと同じに出る（文字列・`.call`・-o の参照も）。前の `;` は並びの全部の要素に掛かる。
+        caxx.c の sub_expand() と同じ。
+        """
+        st = self.state
+        if not st.vars_sub or depth > PatternMatcher._SUB_MAX_DEPTH:
+            return s
+        out = []
+        for el in _split_top(s.rstrip(chr(0))):
+            t = el.strip()
+            pre = t[:len(t) - len(t.lstrip(';'))]
+            t = t[len(pre):].strip()
+            n = PatternMatcher._var_name_at(t, 0)
+            if n and t[:n] in st.vars_sub:
+                if n == len(t):
+                    r = self.sub_expand(st.vars_sub[t][0], depth + 1)
+                elif t[n] == '[' and _sub_index_end(t, n) == len(t) and st.tpl_opvars is None and st.vliw.opv_cur is None:
+                    r = self.sub_item(t[:n], t + chr(0), n)[0]
+                else:
+                    out.append(el)
+                    continue
+                el = ','.join(pre + x.strip() for x in _split_top(r)) if pre else r
+            out.append(el)
+        return ','.join(out)
 
     def _ref_type_suffix(self, w, s, idx):
         """ラベル w の直後の `@型名`（参照ごとのリロケーション型）を読み、次の位置を返す。
@@ -6539,6 +6647,27 @@ def _expects_expr(t, idx):
     return idx < len(t) and t[idx] == '!'
 
 
+_SUB_NONNUM = re.compile(r'"|;|@@\[|\.call(?![0-9A-Za-z_])', re.A | re.I)
+
+
+def _names_word(text, w):
+    """text の文字列の外に、語 w があるか。"""
+    i = 0
+    while i < len(text):
+        if text[i] == '"':
+            i = _dq_end(text, i)
+        elif text[i] in _WORD_CHARS:
+            j = i
+            while j < len(text) and text[j] in _WORD_CHARS:
+                j += 1
+            if text[i:j] == w:
+                return True
+            i = j
+        else:
+            i += 1
+    return False
+
+
 class PatternMatcher:
     """アセンブリ行とパターンの命令欄を照合する。
 
@@ -7106,15 +7235,39 @@ class PatternMatcher:
             for vt, binds in self._sub_variants(nt, depth + 1):
                 yield vt, ((var, ent_val),) + binds
 
+    def _sub_bind(self, var, text):
+        """サブ表エントリの値を変数に束縛する。
+
+        値が並び（2 つ以上か、文字列・`.call`・`@@[]`・`;`）なら、その綴りも覚える（_sub_expand() が使う）。
+        数だけの並びは、式の中では 1 つの値に詰めた数として読める。caxx.c の pat_sub_bind() と同じ。
+        """
+        st = self.state
+        items = [x.strip() for x in _split_top(text) if x.strip()]
+        inner = st.vars_sub.get(items[0]) if len(items) == 1 else None
+        num = all(not _SUB_NONNUM.match(x) and st.vars_sub.get(x, ('', True))[1] for x in items)
+        v, bad = self._sub_value(text) if num else (0, False)
+        self.var_manager.put(var, v)
+        if bad:
+            return
+        if inner is not None:
+            st.vars_sub[var] = inner
+        elif len(items) > 1 or not num:
+            if _names_word(text, var):
+                st.diag(f" error - .sub: the value list {text.strip()!r} reads {var!r}, the variable that receives it; "
+                        f"use another name.", set_error=True)
+                return
+            st.vars_sub[var] = (text.strip(), num)
+
     def _sub_value(self, expr_text):
         """サブ表エントリの値リストを 1 つの値に（2 つ以上なら先頭を上位に `.bits` 幅ずつ詰める）。
 
         要素の後ろに残った文字（`0x02,\\0x02` の `\\0x02`）や欠けた因子（`1+`）は binary_list と同じく
-        誤りにする（黙って捨てない）。caxx.c の pat_sub_value() と同じ。
+        誤りにする（黙って捨てない）。返り値は (値, 誤りがあったか)。caxx.c の pat_sub_value() と同じ。
         """
         st = self.state
         s = expr_text + chr(0)
         idx = 0
+        bad = False
         vals = []
         while idx < len(s) and s[idx] != chr(0):
             if s[idx] == ',':
@@ -7123,26 +7276,26 @@ class PatternMatcher:
             el = idx
             st.expr_missing = False
             v, idx = self.expr_eval.expression_pat(s, idx)
-            _pat_missing(st, '.sub', s[el:idx])
+            bad |= _pat_missing(st, '.sub', s[el:idx])
             vals.append(v)
             if idx < len(s) and s[idx] == ',':
                 idx += 1
                 continue
-            _pat_trailing(st, '.sub', 'an element', s, idx)
+            bad |= _pat_trailing(st, '.sub', 'an element', s, idx)
             break
         if len(vals) <= 1:
-            return vals[0] if vals else 0
+            return (vals[0] if vals else 0), bad
         bts = self.state.bts if self.state.bts > 0 else 8
         acc = 0
         for v in vals:
             acc = (acc << bts) | (int(v) & ((1 << bts) - 1))
-        return acc
+        return acc, bad
 
     def _try_save(self):
         """照合の試行の前の、変数の束縛と -o のラベル参照を写し取る。"""
         st = self.state
         e = st.elf
-        return (dict(st.vars), dict(st.vars_undef), dict(st.vars_float), dict(st.vars_text),
+        return (dict(st.vars), dict(st.vars_undef), dict(st.vars_float), dict(st.vars_text), dict(st.vars_sub),
                 len(e.label_refs_seen), dict(e.var_to_label), dict(e.insn_reloc_hint),
                 dict(e.ref_rtypes))
 
@@ -7150,7 +7303,7 @@ class PatternMatcher:
         """失敗した試行のぶんを巻き戻す（当たらなかった選択肢が出力に化けないように）。"""
         st = self.state
         e = st.elf
-        st.vars, st.vars_undef, st.vars_float, st.vars_text, n, e.var_to_label, \
+        st.vars, st.vars_undef, st.vars_float, st.vars_text, st.vars_sub, n, e.var_to_label, \
             e.insn_reloc_hint, e.ref_rtypes = saved
         del e.label_refs_seen[n:]
 
@@ -7161,7 +7314,7 @@ class PatternMatcher:
             if self.match0_brackets(s, vt):
                 spans = self._sub_spans
                 for var, ent_val in reversed(binds):
-                    self.var_manager.put(var, self._sub_value(ent_val))
+                    self._sub_bind(var, ent_val)
                 for k, (var, _ent_val) in enumerate(binds):
                     sp = spans.get(chr(ord('0') + k))
                     if sp is None:
@@ -7305,18 +7458,71 @@ class PatGrammar:
 
     # ---- パターン行 ----
 
+    _GLOBAL_RE = re.compile(r'\.global[ \t]*\(')
+    _OLDCAP_RE = re.compile(r'\.(islabel|islinked|exp)[ \t]*\(', re.I)
+    _CALL_RE = re.compile(r'\.call[ \t]+(\w+)[ \t]*\(', re.A | re.I)
+    _OLDARG_RE = re.compile(r'(\$(?:count|slot|order|stop))[ \t]*(?:\([^()]*\))?$')
+
     @classmethod
-    def expr(cls, t):
-        """式の欄。`$count` などを内部の綴りにする（文字列の中は `{{ }}` の中だけ）。"""
-        if '$' not in t and '!!' not in t:
+    def _end(cls, t, i):
+        """t[i] の `(` に対応する `)` の位置（無ければ -1。文字列は飛ばす）。"""
+        depth = 0
+        while i < len(t):
+            q = StringUtils.quoted_span(t, i)
+            if q:
+                i += q
+                continue
+            if t[i] == '(':
+                depth += 1
+            elif t[i] == ')':
+                depth -= 1
+                if depth == 0:
+                    return i
+            i += 1
+        return -1
+
+    @classmethod
+    def global_(cls, t, i):
+        """t[i] の `(` から始まる `.global(名前)`・`.global(名前, 式)` を (内部の綴り, 次の位置) にする。"""
+        e = cls._end(t, i)
+        a = _split_top(t[i + 1:e]) if e >= 0 else []
+        nm = a[0].strip() if a else ''
+        if len(a) not in (1, 2) or not re.fullmatch('[A-Za-z_][A-Za-z0-9_]*', nm) or (len(a) == 2 and not a[1].strip()):
+            raise PatSyntaxError(".global: write '.global(NAME)' or '.global(NAME, LINES)'.")
+        return ('#<' + nm if len(a) == 1 else f'#>({cls.expr(a[1].strip())}){nm}'), e + 1
+
+    @classmethod
+    def callargs(cls, t):
+        """出力の欄の `.call 名前(引数, ...)` に、束の項だけの引数（旧記法）が無いか調べる。"""
+        i = 0
+        while i < len(t):
+            q = StringUtils.quoted_span(t, i)
+            m = cls._CALL_RE.match(t, i) if t[i] == '.' else None
+            if not m:
+                i += q or 1
+                continue
+            e = cls._end(t, m.end() - 1)
+            for a in _split_top(t[m.end():e if e >= 0 else len(t)]):
+                a = re.sub(r'^[ \t]*\w+[ \t]*=(?!=)', '', a, flags=re.A).strip()
+                if a[:1] == '$' and cls._OLDARG_RE.match(a):
+                    raise PatSyntaxError(f"'.call {m[1]}': passing '{a}' as an argument is the old notation; "
+                                         f"read '{a}' inside the function.")
+            i = m.end()
+
+    @classmethod
+    def expr(cls, t, tpl=False, echo=False):
+        """式の欄。`$count`・`.global(n)` などを内部の綴りにする（文字列の中は `{{ }}` の中だけ、tpl は真。
+
+        echo が真（`.echo` の引数）なら文字列はそのまま。"""
+        if '$' not in t and '!!' not in t and '#' not in t and '.' not in t:
             return t
         out, i, n = [], 0, len(t)
         while i < n:
             q = StringUtils.quoted_span(t, i)
             if q:
                 s = t[i:i + q]
-                if q > 3 and s[0] == '"':
-                    s = re.sub(r'\{\{.*?\}\}', lambda m: cls.expr(m[0]), s)
+                if q > 3 and s[0] == '"' and not echo:
+                    s = re.sub(r'\{\{.*?\}\}', lambda m: cls.expr(m[0], True), s)
                 out.append(s)
                 i += q
                 continue
@@ -7327,6 +7533,15 @@ class PatGrammar:
             elif t.startswith('$$', i):
                 out.append('$$')
                 i += 2
+            elif t[i] == '.' and (m := cls._GLOBAL_RE.match(t, i)):
+                x, i = cls.global_(t, m.end() - 1)
+                out.append(x)
+            elif t[i] == '.' and not tpl and (m := cls._OLDCAP_RE.match(t, i)):
+                w = m[1].translate(_ALOWER)
+                raise PatSyntaxError(f"'.{w}(x)' in an argument is the old notation; pass 'x' and write "
+                                     f"'.{w}(NAME)' inside the function.")
+            elif t[i] == '#' and t[i + 1:i + 2] in ('>', '<'):
+                raise PatSyntaxError("'#>name' is the old notation; write '.global(NAME, LINES)'.")
             elif t.startswith('!!', i):
                 raise PatSyntaxError("'!!' is the old notation; write $count, $slot, $order or $stop.")
             else:
@@ -7381,6 +7596,9 @@ class PatGrammar:
         f0 = fields[0].strip().translate(_ALOWER)
         if f0[:1] == '.' and (f0 in _PAT_DIRECTIVE_HANDLERS or f0 in ('.sub', '.endsub')):
             raise PatSyntaxError(f"'{f0}' is a directive and cannot be an instruction.")
+        for f in fields[1:]:
+            if '$' in f:
+                cls.callargs(f)
         return [cls.instruction(fields[0])] + [cls.expr(f) for f in fields[1:]]
 
     # ---- ディレクティブ ----
@@ -7504,10 +7722,8 @@ class PatGrammar:
     @classmethod
     def d_vliw(cls, r):
         # 式を書けるのは `reloc=` だけ
-        a = [cls._TERM_RE.sub(lambda m: cls.TERMS[m[0]], tok) if k == 'reloc' else tok
-             for tok, k, _v in cls.attrs(r)]
-        if any(tok[:6].translate(_ALOWER) == 'reloc=' and '!!' in tok for tok, _k, _v in cls.attrs(r)):
-            cls.expr('!!')
+        a = [tok[:6] + tok[6:].replace(v, cls.expr(v), 1) if k == 'reloc' and v else tok
+             for tok, k, v in cls.attrs(r)]
         return ['.vliw', '', ' '.join(a)]
 
     @classmethod
@@ -7660,7 +7876,11 @@ class PatternFileReader:
                     diag(f" error - '.echo' cannot be written inside "
                          f"'.sub {cur_sub}'.", set_error=True)
                     continue
-                _args = l.strip()[5:]
+                try:
+                    _args = PatGrammar.expr(l.strip()[5:], echo=True)
+                except PatSyntaxError as e:
+                    diag(f" error - {_mfile}:{_mln}: {e}", set_error=True)
+                    continue
                 _it, _err = _echo_items_cached(_args)
                 if _err is not None:
                     diag(f" error - '.echo': {_err}", set_error=True)
@@ -7764,12 +7984,21 @@ class PatternFileReader:
                      f"and '_': {_nm!r}", set_error=True)
                 _nm = None
             else:
+                _dflt = False
                 for _p in _ps:
-                    if not _is_sub_name(_p):
-                        diag(f" error - '.func {_nm}': bad parameter name {_p!r}",
+                    _pn, _eq, _d = _p.partition('=')
+                    _pn = _pn.strip()
+                    if not _is_sub_name(_pn):
+                        diag(f" error - '.func {_nm}': bad parameter name {_pn!r}",
                              set_error=True)
                         _nm = None
                         break
+                    if _dflt and not _eq:
+                        diag(f" error - '.func {_nm}': parameter {_pn!r} needs a default value, because the one "
+                             f"before it has one.", set_error=True)
+                        _nm = None
+                        break
+                    _dflt = bool(_eq)
             if _nm is not None:
                 _fn_obj = _MiniFunc(_nm, _ps, parent, fn, mln)
                 target = parent.children if parent else self.funcs
@@ -7855,7 +8084,11 @@ class PatternFileReader:
         def walk(table):
             for f in table.values():
                 try:
+                    pos = (f.file, f.line)
+                    f.defaults = [None if d is None else _MiniExprParser(_mini_lex(d, pos), pos).parse()
+                                  for d in f.deftext]
                     f.body = MiniParser(f).parse_body()
+                    f.valued = [_mini_param_valued(f, p) for p in f.params]
                 except MiniLangError as e:
                     diag(f" error - {e}", set_error=True)
                     f.body = []
@@ -7971,13 +8204,38 @@ def _mini_stack():
         sys.setrecursionlimit(saved)
 
 
+def _mini_flat(v):
+    """値を出力の語の並びにする（配列は要素ごと、文字列は 1 バイト 1 ワード。入れ子も順に）。"""
+    if isinstance(v, list):
+        return [w for e in v for w in _mini_flat(e)]
+    return list(v) if isinstance(v, bytes) else [v]
+
+
+def _mini_leaves(v):
+    """値の、配列でない要素の並び（入れ子も順に。文字列は 1 つのまま）。"""
+    return [w for e in v for w in _mini_leaves(e)] if isinstance(v, list) else [v]
+
+
+def _mini_copy(v):
+    """値の写し（配列は入れ子ごと複製、文字列は共有。拾った綴りは残す）。caxx.c の mini_val_copy() と同じ。"""
+    if isinstance(v, list):
+        r = [_mini_copy(e) if isinstance(e, list) else e for e in v]
+        return _captured(r, v.text) if type(v) is _CapturedList else r
+    return v if isinstance(v, bytes) or type(v) is _Captured else _mini_wrap(v)
+
+
+def _mini_plain(v):
+    """拾った綴りを落とした値。"""
+    if isinstance(v, list):
+        return [_mini_plain(e) for e in v]
+    return int(v) if type(v) is _Captured else bytes(v) if type(v) is _CapturedBytes else v
+
+
 def _mini_words(words, ret):
     """関数が出したワードの後ろに返り値を足す（配列は要素ごと、文字列（の要素）は 1 バイト 1 ワード）。"""
     if ret is None:
         return words
-    if isinstance(ret, list):
-        ret = [w for e in ret for w in (e if isinstance(e, bytes) else (e,))]
-    return words + (list(ret) if isinstance(ret, (list, bytes)) else [ret])
+    return words + _mini_flat(ret)
 
 
 # 入れ子の上限: ミニ言語の式と文（caxx.c の MINI_EXPR_MAX_DEPTH / MINI_BLOCK_MAX_DEPTH）、
@@ -8004,8 +8262,68 @@ def _mini_signed(v):
 
 # ミニ言語の字句（2 文字の演算子を先に試す）。
 _MINI_OPS2 = ('**', '<<', '>>', '<=', '>=', '==', '!=', '&&', '||')
-_MINI_OPS1 = frozenset('+-*/%&|^~<>!()[]:,=')
+_MINI_OPS1 = frozenset('+-*/%&|^~<>!()[]:,=?')
 _MINI_ESC = {'\\': '\\', '"': '"', 'n': '\n', 't': '\t'}
+
+
+# 束の項の綴り（内部の綴り → パターンファイルの綴り）と、字句。
+_MINI_TERM = {'!!!': '$count', '!!#': '$slot', '!!@': '$order', '!!!!': '$stop'}
+_MINI_TERM_RE = re.compile(r'\$(count|slot|order|stop)(?![A-Za-z0-9_])')
+_MINI_LEVEL_RE = re.compile(r'[ \t]*\([ \t]*([0-9]{1,3})[ \t]*\)')
+
+
+def _mini_core_text(t):
+    """診断に出す、本体の項の綴り（束の項は `$slot` などに戻す）。"""
+    n = 4 if t.startswith('!!!!') else 3
+    return _MINI_TERM[t[:n]] + t[n:] if t.startswith('!!') else t
+
+
+class _Captured(int):
+    """パターン変数が拾った値。綴り text を持ち歩く（代入・引数・返り値で運ばれ、計算すると普通の数になる）。"""
+
+    text = ''
+
+
+class _CapturedList(list):
+    """綴りを持つ配列（`.sub` の並びを拾った変数。要素を書き換えると綴りは無くなる）。"""
+
+    text = None
+
+
+class _CapturedBytes(bytes):
+    """綴りを持つ文字列。"""
+
+    text = None
+
+
+def _captured(v, text):
+    """値 v に綴り text を付ける。"""
+    c = _CapturedList(v) if isinstance(v, list) else _CapturedBytes(v) if isinstance(v, bytes) else _Captured(_mini_wrap(v))
+    c.text = text
+    return c
+
+
+_MINI_CAP_FN = {'.ISLABEL': 'islabel', '.ISLINKED': 'islinked', '.EXP': 'exp'}
+
+
+def _mini_param_valued(f, p):
+    """引数 p の値を関数 f が読むか（綴りを調べるだけなら False。その引数の値は計算しない）。
+
+    内側の関数は `.nonlocal p` があれば読むとみなす。caxx.c の mini_param_valued() と同じ。
+    """
+    def reads(text, pos):
+        toks = _mini_lex(text, pos)
+        return any(t == ('name', p) and not (i >= 2 and toks[i - 1] == ('op', '(') and toks[i - 2][0] == 'dot'
+                                             and toks[i - 2][1] in _MINI_CAP_FN and toks[i + 1:i + 2] == [('op', ')')])
+                   for i, t in enumerate(toks))
+
+    def inner(g):
+        return any(_dot_kw(t) == '.NONLOCAL' and reads(t, (fn, ln)) for t, fn, ln in g.lines) or any(
+            inner(c) for c in g.children.values())
+
+    return (any(reads(d, (f.file, f.line)) for d in f.deftext if d is not None)
+            or any(reads(t, (fn, ln)) for t, fn, ln in f.lines)
+            or any(inner(c) for c in f.children.values()))
 
 
 def _mini_dec(v):
@@ -8058,10 +8376,21 @@ def _mini_lex(text, pos):
             toks.append(('dot', StringUtils.upper(t[i:j])))
             i = j
         elif c == '$':
+            m = _MINI_TERM_RE.match(t, i)
+            if m:
+                # 束の項。`$slot(1)` は段 1 の値。
+                v, i = PatGrammar.TERMS[m[0]], m.end()
+                j = StringUtils.skipspc(t, i)
+                if v != '!!!!' and t[j:j + 1] == '(':
+                    m2 = _MINI_LEVEL_RE.match(t, i)
+                    if not m2 or int(m2[1]) > 255:
+                        raise MiniLangError(f"{where}: the level of '{m[0]}(...)' must be a number from 0 to 255")
+                    v, i = f'{v}({int(m2[1])})', m2.end()
+                toks.append(('core', v))
+                continue
             if t[i:i + 2] not in ('$$', '$.'):
-                raise MiniLangError(f"{where}: '$' must be written "
-                                    f"'$$' (location counter) or '$.' "
-                                    f"(start of the next instruction)")
+                raise MiniLangError(f"{where}: '$' must be written '$$' (location counter), '$.' "
+                                    f"(start of the next instruction), $count, $slot, $order or $stop")
             toks.append(('core', t[i:i + 2]))
             i += 2
         elif c == '#':
@@ -8113,7 +8442,7 @@ def _mini_tok_repr(k, v):
         return str(v)
     if k == 'str':
         return repr(v.decode('utf-8', 'surrogateescape'))
-    return repr(v)
+    return repr(_mini_core_text(v) if k == 'core' else v)
 
 
 class _MiniExprParser:
@@ -8178,6 +8507,24 @@ class _MiniExprParser:
         self.expect_op(close)
         return items
 
+    def callargs(self):
+        """`.call 名前(` の後ろの引数の並びを `)` まで読む。`名前=式` は ('named', 名前, 式)。"""
+        items = []
+        if not self.at_op(')'):
+            while True:
+                k, v = self.peek()
+                if k == 'name' and self.toks[self.i + 1:self.i + 2] == [('op', '=')]:
+                    self.i += 2
+                    items.append(('named', v, self.or_()))
+                elif items and items[-1][0] == 'named':
+                    self.fail("a positional argument cannot follow a named one")
+                else:
+                    items.append(self.or_())
+                if not self.eat_op(','):
+                    break
+        self.expect_op(')')
+        return items
+
     def parse(self):
         """式を 1 個解析する（後ろに何か残ればエラー）。"""
         e = self.or_()
@@ -8196,8 +8543,13 @@ class _MiniExprParser:
         return e
 
     def or_(self):
+        """式の一番外: `||` の並びと、条件式 `条件 ? 式 : 式`（右結合）。"""
         self.enter()
         e = self._binlevel(self.and_, ('||',))
+        if self.eat_op('?'):
+            a = self.or_()
+            self.expect_op(':')
+            e = ('cond', e, a, self.or_())
         self.depth -= 1
         return e
 
@@ -8286,6 +8638,20 @@ class _MiniExprParser:
                 e = self.or_()
                 self.expect_op(')')
                 return (self._BUILTINS[v], e)
+            if v in ('.LE', '.BE'):
+                self.i += 1
+                self.expect_op('(')
+                e = self.or_()
+                self.expect_op(',')
+                n = self.or_()
+                self.expect_op(')')
+                return ('bytes', v == '.BE', e, n)
+            if v in _MINI_CAP_FN:
+                self.i += 1
+                self.expect_op('(')
+                e = self.or_()
+                self.expect_op(')')
+                return ('captext', _MINI_CAP_FN[v], e)
             if v == '.CALL':
                 self.i += 1
                 k2, v2 = self.peek()
@@ -8293,7 +8659,7 @@ class _MiniExprParser:
                     self.fail("'.call' needs a function name")
                 self.i += 1
                 self.expect_op('(')
-                return ('callexpr', v2, self.arglist(')'))
+                return ('callexpr', v2, self.callargs())
             self.fail(f"{v.translate(_ALOWER)!r} cannot be used in an expression")
         if k == 'op' and v == '(':
             self.i += 1
@@ -8431,6 +8797,9 @@ class MiniParser:
             raise MiniLangError(f"{f}:{ln}: range() takes 1 to 3 arguments, got {len(args)}")
         return var, 'for', args
 
+    # `+=` などの複合代入に使える演算子
+    _COMPOUND = frozenset(('+', '-', '*', '/', '%', '**', '<<', '>>', '&', '|', '^'))
+
     def _simple(self, text, pos):
         """単純文 1 個を解析する。代入、`.emit`、`.echo`、`.raise`、`.return` など。"""
         f, ln = pos
@@ -8495,7 +8864,14 @@ class MiniParser:
         name = v
         p = _MiniExprParser(toks[1:], pos)
         idx = None
-        if p.at_op('['):
+        ixb = p.i
+        path = []
+        while p.at_op('['):
+            # `名前[i][j]... = 値` は、前の添字で配列をたどり、最後の添字の所へ書く。
+            if idx is not None:
+                if idx[0] == 'slicetarget':
+                    raise MiniLangError(f"{f}:{ln}: an index cannot follow a slice in an assignment")
+                path.append(idx)
             p.i += 1
             lo = None if p.at_op(':') else p.or_()
             if p.eat_op(':'):
@@ -8505,7 +8881,23 @@ class MiniParser:
             else:
                 idx = lo
             p.expect_op(']')
+        k2, op = p.peek()
+        if k2 == 'op' and op in self._COMPOUND and p.toks[p.i + 1:p.i + 2] == [('op', '=')]:
+            # `名前 += 式` は `名前 = 名前 + (式)`。
+            if idx is not None and idx[0] == 'slicetarget':
+                raise MiniLangError(f"{f}:{ln}: '{op}=' cannot be used on a slice")
+            if ('dot', '.CALL') in p.toks[ixb:p.i]:
+                raise MiniLangError(f"{f}:{ln}: '.call' cannot be used in the index of '{op}='")
+            val = _MiniExprParser(p.toks[p.i + 2:], pos).parse()
+            cur = ('var', name)
+            for x in path + ([] if idx is None else [idx]):
+                cur = ('index', cur, x)
+            if path:
+                idx = ('path', path, idx)
+            return ('assign', name, idx, ('bin', op, cur, val), pos)
         p.expect_op('=')
+        if path:
+            idx = ('path', path, idx)
         rest = p.toks[p.i:]
         if rest and rest[0] == ('dot', '.CALL'):
             fname, args = self._call_tail(rest, pos)
@@ -8521,7 +8913,7 @@ class MiniParser:
         name = toks[1][1]
         p = _MiniExprParser(toks[2:], pos)
         p.expect_op('(')
-        args = p.arglist(')')
+        args = p.callargs()
         if not p.at_end():
             raise MiniLangError(f"{f}:{ln}: unexpected text after '.call'")
         return name, args
@@ -8529,7 +8921,7 @@ class MiniParser:
 
 def _mini_gcopy(d):
     """ミニ言語のグローバルの表の写し（配列は複製、数と文字列は共有）。caxx.c の mini_globals_copy()。"""
-    return {k: (list(v) if isinstance(v, list) else v) for k, v in d.items()}
+    return {k: (_mini_copy(v) if isinstance(v, list) else v) for k, v in d.items()}
 
 
 def _mini_err(pos, msg):
@@ -8554,6 +8946,7 @@ class MiniInterp:
     MAX_DEPTH = 128
     MAX_EMIT = 1 << 20
     MAX_ARRAY = 1 << 20
+    MAX_NEST = 64
 
     def __init__(self, state, expr_eval=None):
         self.state = state
@@ -8571,23 +8964,17 @@ class MiniInterp:
     def _is_str(v):
         return isinstance(v, bytes)
 
-    @classmethod
-    def _copy(cls, v):
-        """値を複製する（配列はコピー、文字列は共有）。"""
-        if cls._is_arr(v):
-            return list(v)
-        return v if cls._is_str(v) else _mini_wrap(v)
+    _copy = staticmethod(_mini_copy)
 
     @classmethod
-    def _echo_value(cls, v):
-        """`.echo` に出す形（配列は `[1, "ab", 3]`、NUL は `\\0`）。caxx.c の mini_echo_text() と同じ。"""
+    def _echo_value(cls, v, elem=False):
+        """`.echo`・`.str` に出す形（配列は `[1, "ab", [3]]`、NUL は `\\0`）。caxx.c の mini_echo_text() と同じ。"""
         if cls._is_arr(v):
-            return b'[' + b', '.join(
-                b'"' + e.replace(b'\0', b'\\0') + b'"' if cls._is_str(e)
-                else str(_mini_signed(e)).encode('ascii') for e in v) + b']'
+            return b'[' + b', '.join(cls._echo_value(e, True) for e in v) + b']'
         if cls._is_str(v):
-            return v.replace(b'\0', b'\\0')
-        return _mini_signed(v)
+            t = v.replace(b'\0', b'\\0')
+            return b'"' + t + b'"' if elem else t
+        return _mini_dec(v)
 
     @staticmethod
     def _echo_out(parts):
@@ -8610,11 +8997,24 @@ class MiniInterp:
             raise _mini_err(pos, f"{what} must be a number, not a string")
         return _mini_wrap(v)
 
-    def _need_elem(self, v, pos):
-        """配列の要素にできる値（整数か文字列）を要求する。"""
-        if self._is_arr(v):
-            raise _mini_err(pos, "an array element must be a number or a string, not an array")
-        return v if self._is_str(v) else _mini_wrap(v)
+    def _truth(self, e, pos):
+        """式を評価して条件として読む（0・空の文字列・空の配列が偽）。"""
+        v = self.eval(e, pos)
+        return bool(v) if self._is_arr(v) or self._is_str(v) else _mini_wrap(v) != 0
+
+    def _check_nest(self, v, pos, depth=1):
+        """配列 v の入れ子の深さ（MAX_NEST まで）と要素の総数（MAX_ARRAY まで）を検査し、総数を返す。"""
+        if depth > self.MAX_NEST:
+            raise _mini_err(pos, f"arrays nest too deeply (more than {self.MAX_NEST} levels)")
+        n = len(v)
+        for x in v:
+            if n > self.MAX_ARRAY:
+                break
+            if self._is_arr(x):
+                n += self._check_nest(x, pos, depth + 1)
+        if n > self.MAX_ARRAY:
+            raise _mini_err(pos, f"array longer than the maximum length {self.MAX_ARRAY}")
+        return n
 
     def _need_strlen(self, n, pos):
         """作った文字列の長さを検査する（配列と同じ上限）。"""
@@ -8628,9 +9028,9 @@ class MiniInterp:
     _INT_DIGITS = {10: b'0123456789', 16: b'0123456789abcdefABCDEF', 2: b'01'}
 
     def _to_int(self, v, pos):
-        """`.int(文字列)`（空白・符号・`0x` / `0b`・`_` を受ける）。caxx.c の mini_str_to_int() と同じ。"""
+        """`.int(値)`: 文字列を整数に、配列は要素ごと（空白・符号・`0x` / `0b`・`_` を受ける）。caxx.c の mini_str_to_int() と同じ。"""
         if self._is_arr(v):
-            raise _mini_err(pos, "'.int' needs a number or a string")
+            return [self._to_int(x, pos) for x in v]
         if not self._is_str(v):
             return _mini_wrap(v)
         t = v.strip(b' \t')
@@ -8659,7 +9059,7 @@ class MiniInterp:
     def _core_eval(self, text, pos):
         """本体の式評価器に委ねる（ラベル・`$$`・`#記号`）。未定義由来の値は 0。"""
         if self.expr_eval is None:
-            raise _mini_err(pos, f"{text!r} is not available here")
+            raise _mini_err(pos, f"{_mini_core_text(text)!r} is not available here")
         v, _ = self.expr_eval.expression_caps(text, 0, CAPS_MINI)
         return 0 if _is_undef_derived(v) else _mini_wrap(v)
 
@@ -8695,6 +9095,9 @@ class MiniInterp:
         fr = self._frame_for(name)
         if fr is None:
             raise _mini_err(pos, f"'.nonlocal {name}' found no enclosing definition of {name!r}")
+        if fr['vars'] is self.state.mini_globals:
+            # グローバルは行をまたぐので、綴りは持ち越さない。
+            value = _mini_plain(value)
         fr['vars'][name] = value
 
     def _seq(self, e, pos, what):
@@ -8718,13 +9121,28 @@ class MiniInterp:
         if k == 'var':
             return self._get(e[1], pos)
         if k == 'arr':
-            return [self._need_elem(self.eval(x, pos), pos) for x in e[1]]
+            v = [self.eval(x, pos) for x in e[1]]
+            if any(self._is_arr(x) for x in v):
+                self._check_nest(v, pos)
+            return v
         if k == 'callexpr':
-            fn = self._lookup(e[1], pos)
-            ret = self.call(fn, [self.eval(a, pos) for a in e[2]], pos)
-            if ret is None:
-                raise _mini_err(pos, f"{e[1]!r} returned no value; give it a '.return <expression>'")
-            return ret
+            return self._invoke(e[1], e[2], pos, True)
+        if k == 'cond':
+            return self.eval(e[2] if self._truth(e[1], pos) else e[3], pos)
+        if k == 'bytes':
+            v = self.eval(e[2], pos)
+            n = self._sint(e[3], pos, 'a byte count')
+            if not 0 <= n <= 32:
+                raise _mini_err(pos, f"'{'.be' if e[1] else '.le'}' needs a byte count from 0 to 32")
+            r = []
+            for x in _mini_leaves(v):
+                b = self._need_int(x, pos, 'an operand').to_bytes(32, 'big')[32 - n:]
+                r.extend(b if e[1] else b[::-1])
+            if len(r) > self.MAX_ARRAY:
+                raise _mini_err(pos, f"array longer than the maximum length {self.MAX_ARRAY}")
+            return r
+        if k == 'captext':
+            return self._captext(e[1], self.eval(e[2], pos), pos)
         if k == 'len':
             v = self.eval(e[1], pos)
             if not self._is_arr(v) and not self._is_str(v):
@@ -8733,13 +9151,11 @@ class MiniInterp:
         if k == 'tostr':
             v = self.eval(e[1], pos)
             if self._is_arr(v):
-                raise _mini_err(pos, "'.str' needs a number or a string")
+                v = self._echo_value(v)
+                self._need_strlen(len(v), pos)
             return v if self._is_str(v) else _mini_dec(v)
         if k == 'chr':
-            c = self._sint(e[1], pos, "'.chr' argument")
-            if c < 0 or c > 255:
-                raise _mini_err(pos, "'.chr' needs a value from 0 to 255")
-            return bytes((c,))
+            return self._chr(self.eval(e[1], pos), pos)
         if k == 'toint':
             return self._to_int(self.eval(e[1], pos), pos)
         if k == 'index':
@@ -8754,37 +9170,101 @@ class MiniInterp:
             lo = max(0, min(lo, n))
             return base[lo:max(lo, min(hi, n))]
         if k == 'un':
-            op = e[1]
-            v = self._need_int(self.eval(e[2], pos), pos, 'an operand')
-            if op == '-':
-                return _mini_wrap(-_mini_signed(v))
-            if op == '+':
-                return v
-            if op == '~':
-                return _mini_wrap(~v)
-            return 1 if _mini_signed(v) == 0 else 0
+            if e[1] == '!':
+                return 0 if self._truth(e[2], pos) else 1
+            return self._unop(e[1], self.eval(e[2], pos), pos)
         if k == 'bin':
             return self._binop(e, pos)
         raise _mini_err(pos, "bad expression")
 
+    def _chr(self, v, pos):
+        """`.chr(値)`: 0〜255 の 1 バイトの文字列。文字列はそのまま、配列は要素の順につなぐ。"""
+        if self._is_arr(v):
+            r = b''.join([self._chr(x, pos) for x in v])
+            self._need_strlen(len(r), pos)
+            return r
+        if self._is_str(v):
+            return bytes(v)
+        c = _mini_signed(v)
+        if c < 0 or c > 255:
+            raise _mini_err(pos, "'.chr' needs a value from 0 to 255")
+        return bytes((c,))
+
+    def _unop(self, op, v, pos):
+        """単項 `-` `+` `~`（配列は要素ごと）。"""
+        if self._is_arr(v):
+            return [self._unop(op, x, pos) for x in v]
+        v = self._need_int(v, pos, 'an operand')
+        return _mini_wrap(-_mini_signed(v)) if op == '-' else _mini_wrap(~v) if op == '~' else v
+
+    def _captext(self, what, v, pos):
+        """`.islabel(値)`・`.islinked(値)`・`.exp(値)`: 値が持つ、パターン変数が拾った綴りを調べる。
+
+        配列は、`.exp` なら綴りの配列、ほかはどれかの要素が当たれば 1。
+        """
+        if self._is_arr(v) and getattr(v, 'text', None) is None:
+            r = [self._captext(what, x, pos) for x in v]
+            return r if what == 'exp' else int(any(r))
+        if getattr(v, 'text', None) is None:
+            raise _mini_err(pos, f"'.{what}' needs a value captured by a pattern variable; pass the variable itself to "
+                                 f"'.call', not an expression")
+        if what == 'exp':
+            return _mb(v.text)
+        st = self.state
+        if what == 'islabel':
+            return int(_captext_has_label(st, v.text))
+        return int(bool(st.elf.objfile) and _captext_has_linked_label(st, v.text))
+
+    def _kind(self, v):
+        return 'an array' if self._is_arr(v) else 'a string' if self._is_str(v) else 'a number'
+
+    def _equal(self, a, b):
+        """値が同じか（種類の違うものは同じにならない。配列は要素ごと）。"""
+        if self._is_arr(a) and self._is_arr(b):
+            return len(a) == len(b) and all(self._equal(x, y) for x, y in zip(a, b))
+        if self._is_arr(a) or self._is_arr(b) or self._is_str(a) != self._is_str(b):
+            return False
+        return a == b if self._is_str(a) else _mini_wrap(a) == _mini_wrap(b)
+
+    def _order(self, a, b, pos):
+        """大小を -1・0・1 で返す（数は符号つき、文字列はバイト順、配列は要素の辞書式）。"""
+        if self._is_arr(a) and self._is_arr(b):
+            for x, y in zip(a, b):
+                c = self._order(x, y, pos)
+                if c:
+                    return c
+            a, b = len(a), len(b)
+        elif self._is_arr(a) or self._is_arr(b) or self._is_str(a) != self._is_str(b):
+            raise _mini_err(pos, f"cannot order {self._kind(a)} against {self._kind(b)}")
+        elif not self._is_str(a):
+            a, b = _mini_signed(a), _mini_signed(b)
+        return (a > b) - (a < b)
+
     def _binop(self, e, pos):
-        """二項演算（`/` と `%` は C と同じゼロ方向の切り捨て）。"""
+        """二項演算。`&&` と `||` は短絡し、ほかは両辺を評価して _binval() に渡す。"""
         op = e[1]
         if op in ('&&', '||'):
-            left = self._sint(e[2], pos, 'an operand') != 0
+            left = self._truth(e[2], pos)
             if left == (op == '||'):
                 return int(left)
-            return 1 if self._sint(e[3], pos, 'an operand') != 0 else 0
+            return int(self._truth(e[3], pos))
         a = self.eval(e[2], pos)
-        b = self.eval(e[3], pos)
+        return self._binval(op, a, self.eval(e[3], pos), pos)
+
+    def _binval(self, op, a, b, pos):
+        """値どうしの二項演算（`/` と `%` は C と同じゼロ方向の切り捨て）。caxx.c の mini_binval() と同じ。
+
+        `==` などの比較はどの種類の値にも使える。配列は、`+` が連結（相手が配列でなければ要素 1 つとして）、
+        `*` がくり返し、ほかの演算は要素ごと（相手が数なら全部の要素に）。
+        """
+        if op in ('==', '!='):
+            return int(self._equal(a, b) == (op == '=='))
+        if op in ('<', '<=', '>', '>='):
+            return int(_MINI_CMP[op](self._order(a, b, pos), 0))
+        if self._is_arr(a) or self._is_arr(b):
+            return self._arr_binop(op, a, b, pos)
         if self._is_str(a) or self._is_str(b):
             return self._str_binop(op, a, b, pos)
-        if op == '+' and self._is_arr(a) and self._is_arr(b):
-            # 配列どうしの `+` はつないだ新しい配列（caxx.c の mini_eval() の MX_BIN と同じ）。
-            r = a + b
-            if len(r) > self.MAX_ARRAY:
-                raise _mini_err(pos, f"array longer than the maximum length {self.MAX_ARRAY}")
-            return r
         a = self._need_int(a, pos, 'an operand')
         b = self._need_int(b, pos, 'an operand')
         sa, sb = _mini_signed(a), _mini_signed(b)
@@ -8820,13 +9300,33 @@ class MiniInterp:
             return a | b
         if op == '^':
             return a ^ b
-        return 1 if _MINI_CMP[op](sa, sb) else 0
+        raise _mini_err(pos, "bad expression")
+
+    def _arr_binop(self, op, a, b, pos):
+        """少なくとも片方が配列の二項演算（_binval() を参照）。"""
+        aa, ba = self._is_arr(a), self._is_arr(b)
+        if op == '+':
+            r = (a if aa else [a]) + (b if ba else [b])
+        elif op == '*':
+            v, n = (a, b) if aa else (b, a)
+            if (aa and ba) or self._is_str(n):
+                raise _mini_err(pos, "an array can only be repeated by a number")
+            n = max(0, _mini_signed(n))
+            if len(v) * n > self.MAX_ARRAY:
+                raise _mini_err(pos, f"array longer than the maximum length {self.MAX_ARRAY}")
+            r = v * (n if v else 0)
+        else:
+            if aa and ba and len(a) != len(b):
+                raise _mini_err(pos, f"the arrays of '{op}' have different lengths ({len(a)} and {len(b)})")
+            return [self._binval(op, x, y, pos) for x, y in zip(a if aa else [a] * len(b), b if ba else [b] * len(a))]
+        if len(r) > self.MAX_ARRAY or any(self._is_arr(x) for x in r):
+            self._check_nest(r, pos)
+        return r
 
     def _str_binop(self, op, a, b, pos):
-        """片方でも文字列のときの二項演算。caxx.c の mini_str_binop() と同じ。
+        """片方でも文字列のときの二項演算（配列は無い）。caxx.c の mini_str_binop() と同じ。
 
-        `+` は連結（整数は 10 進にして）、`*` は繰り返し、`==` `!=` は種類も含めた一致、
-        `<` などはバイト順の辞書式比較。
+        `+` は連結（整数は 10 進にして）、`*` は繰り返し。
         """
         if op == '+':
             r = self._text_of(a, pos) + self._text_of(b, pos)
@@ -8841,29 +9341,21 @@ class MiniInterp:
                 return b''
             self._need_strlen(len(t) * n, pos)
             return t * n
-        if op in ('==', '!='):
-            if self._is_arr(a) or self._is_arr(b):
-                raise _mini_err(pos, "an operand must be a number, not an array")
-            eq = self._is_str(a) and self._is_str(b) and a == b
-            return 1 if eq == (op == '==') else 0
-        if op in ('<', '<=', '>', '>='):
-            if not (self._is_str(a) and self._is_str(b)):
-                raise _mini_err(pos, "cannot order a string against a number")
-            return 1 if _MINI_CMP[op](a, b) else 0
         raise _mini_err(pos, f"an operand of '{op}' must be a number, not a string")
 
     def _bound(self, e, default, pos):
         """切り出しの境界を 1 つ読む（省略なら default）。"""
         return default if e is None else self._sint(e, pos, 'a slice bound')
 
-    def _store_slice(self, name, lo_e, hi_e, v, pos):
-        """`名前[lo:hi] = 値` — lo から hi の手前を置き換える（境界は切り詰め、`lo == hi` は挿入）。
+    def _store_slice(self, name, cur, lo_e, hi_e, v, pos):
+        """`名前[lo:hi] = 値` — lo から hi の手前を置き換えた値を返す（境界は切り詰め、`lo == hi` は挿入）。
 
+        cur は書き換える値（None なら変数の値）。
         文字列には文字列を、配列には配列を書く。caxx.c の mini_store_slice() と同じ規則である。
         """
         lo = self._bound(lo_e, None, pos)
         hi = self._bound(hi_e, None, pos)
-        cur = self._get(name, pos)
+        cur = self._get(name, pos) if cur is None else cur
         if not self._is_arr(cur) and not self._is_str(cur):
             raise _mini_err(pos, f"{name!r} is not an array or a string")
         n = len(cur)
@@ -8877,45 +9369,76 @@ class MiniInterp:
         else:
             if not self._is_arr(v):
                 raise _mini_err(pos, "an array slice can only be given an array")
-            r = cur[:lo] + list(v) + cur[hi:]
+            r = cur[:lo] + _mini_copy(v) + cur[hi:]
             if len(r) > self.MAX_ARRAY:
                 raise _mini_err(pos, f"array longer than the maximum length {self.MAX_ARRAY}")
-        self._set(name, r, pos)
+        return r
 
     def _store(self, name, idx, v, pos):
         """変数か配列要素へ代入する（配列は上限まで伸ばす）。caxx.c の mini_store() と同じ。
 
-        文字列の 1 バイトには 0〜255 の整数か 1 バイトの文字列を書き、末尾より先なら NUL で伸ばす。
+        `名前[i][j]... = 値` は前の添字で配列をたどる。配列の中の配列は変数ごとに別の写しなので、その場で書く。
         """
         if idx is None:
-            self._set(name, self._copy(v), pos)
+            self._set(name, _mini_copy(v), pos)
             return
+        if idx[0] != 'path':
+            self._set(name, self._store_at(name, None, idx, v, pos), pos)
+            return
+        cur = self._get(name, pos)
+        for e in idx[1]:
+            i = self._sint(e, pos, 'an index')
+            up = cur
+            cur = up[i] if self._is_arr(up) and 0 <= i < len(up) else 0
+            if not self._is_arr(cur) and not self._is_str(cur):
+                raise _mini_err(pos, f"{name!r} has no array or string at index {i}")
+        up[i] = self._store_at(name, cur, idx[2], v, pos)
+        top = self._get(name, pos)
+        if type(top) is _CapturedList:
+            top.text = None
+        self._check_nest(top, pos)
+        self._set(name, top, pos)
+
+    def _store_at(self, name, cur, idx, v, pos):
+        """値 cur（None なら変数 name の値）の idx の所を v にした値を返す（配列はその場で書き換える）。
+
+        文字列の 1 バイトには 0〜255 の整数か 1 バイトの文字列を書き、末尾より先なら NUL で伸ばす。
+        """
+        top = cur is None
         if idx[0] == 'slicetarget':
-            self._store_slice(name, idx[1], idx[2], v, pos)
-            return
+            r = self._store_slice(name, cur, idx[1], idx[2], v, pos)
+            if top and self._is_arr(r) and self._is_arr(v) and any(self._is_arr(x) for x in v):
+                self._check_nest(r, pos)
+            return r
         i = self._sint(idx, pos, 'an index')
         if i < 0:
             raise _mini_err(pos, f"negative index {i} in assignment")
         if i >= self.MAX_ARRAY:
             raise _mini_err(pos, f"array index {i} exceeds the maximum length {self.MAX_ARRAY}")
-        elem = self._need_elem(v, pos)
-        arr = self._get(name, pos)
+        arr = self._get(name, pos) if top else cur
         if self._is_str(arr):
-            if self._is_str(elem):
-                b = elem[0] if len(elem) == 1 else -1
+            if self._is_arr(v):
+                b = -1
+            elif self._is_str(v):
+                b = v[0] if len(v) == 1 else -1
             else:
-                b = _mini_signed(elem)
+                b = _mini_signed(v)
             if not 0 <= b <= 255:
                 raise _mini_err(pos, "a byte of a string must be a value from 0 to 255 or a one-byte string")
             if i >= len(arr):
                 arr = arr + b'\0' * (i + 1 - len(arr))
-            self._set(name, arr[:i] + bytes((b,)) + arr[i + 1:], pos)
-            return
+            return arr[:i] + bytes((b,)) + arr[i + 1:]
         if not self._is_arr(arr):
             raise _mini_err(pos, f"{name!r} is not an array or a string")
+        v = _mini_copy(v)       # `m[3] = m` は伸ばす前の m
+        if type(arr) is _CapturedList:
+            arr.text = None
         if i >= len(arr):
             arr.extend([0] * (i + 1 - len(arr)))
-        arr[i] = elem
+        arr[i] = v
+        if top and self._is_arr(v):
+            self._check_nest(arr, pos)
+        return arr
 
     def _tick(self, pos):
         """実行した文を 1 つ数え、上限を超えたらエラー。caxx.c の mini_tick() と同じ。
@@ -8953,7 +9476,8 @@ class MiniInterp:
     def _invoke(self, fname, args, pos, need_value):
         """関数を名前で探して呼ぶ。need_value なら値の無い戻りをエラーにする。"""
         fn = self._lookup(fname, pos)
-        ret = self.call(fn, [self.eval(a, pos) for a in args], pos)
+        names = [a[1] if a[0] == 'named' else None for a in args]
+        ret = self.call(fn, [self.eval(a[2] if a[0] == 'named' else a, pos) for a in args], pos, names)
         if need_value and ret is None:
             raise _mini_err(pos, f"{fname!r} returned no value; give it a '.return <expression>'")
         return ret
@@ -8971,25 +9495,19 @@ class MiniInterp:
             self._store(name, idx, self._invoke(fname, args, pos, True), pos)
         elif kind == 'emit':
             for x in st[1]:
-                v = self.eval(x, pos)
-                # 文字列は 1 バイト 1 ワード、配列は要素ごと（caxx.c の MS_EMIT と同じ）。
-                if self._is_arr(v):
-                    ws = [w for e in v for w in (e if self._is_str(e) else (e,))]
-                elif self._is_str(v):
-                    ws = v
-                else:
-                    ws = (v,)
+                ws = _mini_flat(self.eval(x, pos))
                 for w in ws:
                     if len(self.out) >= self.MAX_EMIT:
                         raise _mini_err(pos, f"'.emit' produced more than {self.MAX_EMIT} words")
                     self.out.append(w)
         elif kind == 'raise':
             v = self.eval(st[1], pos)
-            if self._is_arr(v) or self._is_str(v):
-                raise _mini_err(pos, "'.raise' needs a number, not "
-                                     + ("an array" if self._is_arr(v) else "a string"))
-            if self._reporting():
-                lo = int(v) & 0xFFFFFFFFFFFFFFFF
+            for w in _mini_leaves(v):
+                if self._is_str(w):
+                    raise _mini_err(pos, "'.raise' needs a number, not a string")
+                if not self._reporting():
+                    continue
+                lo = int(w) & 0xFFFFFFFFFFFFFFFF
                 code = lo - (1 << 64) if lo >> 63 else lo
                 print(f"Line {self.state.ln} Error code {code} ", end="", file=sys.stderr)
                 if 0 <= code < len(self.state.errors):
@@ -9029,10 +9547,10 @@ class MiniInterp:
                 top['global'].add(nm)
         elif kind == 'if':
             _, cond, then_b, else_b, _ = st
-            self.exec_block(then_b if self._sint(cond, pos, 'a condition') != 0 else else_b)
+            self.exec_block(then_b if self._truth(cond, pos) else else_b)
         elif kind == 'while':
             _, cond, body, _ = st
-            while self._sint(cond, pos, 'a condition') != 0:
+            while self._truth(cond, pos):
                 self._tick(pos)
                 if not self._loop_body(body):
                     break
@@ -9053,10 +9571,10 @@ class MiniInterp:
         elif kind == 'forin':
             _, var, expr, body, _ = st
             arr = self.eval(expr, pos)
-            if not self._is_arr(arr):
-                raise _mini_err(pos, f"'.for {var} in' needs an array")
+            if not self._is_arr(arr) and not self._is_str(arr):
+                raise _mini_err(pos, f"'.for {var} in' needs an array or a string")
             # 写しを回るので、本体で配列を書き換えても順番は変わらない。
-            for elem in list(arr):
+            for elem in _mini_copy(arr):
                 self._tick(pos)
                 self._set(var, self._copy(elem), pos)
                 if not self._loop_body(body):
@@ -9076,15 +9594,45 @@ class MiniInterp:
             raise _mini_err(pos, f"no function named {name!r}")
         return fn
 
-    def call(self, func, args, pos):
-        """関数を 1 回呼ぶ（新しいスコープを積み、入れ子の深さを検査する）。"""
+    @staticmethod
+    def _bind(func, args, names, pos):
+        """引数を {引数名: 値} に割り当てる（names は名前つきの引数の名前、位置の引数は None）。
+
+        既定値はここでは入れない。caxx.c の mini_bind_args() と同じ検査・同じ順。
+        """
+        np = len(func.params)
+        npos = sum(nm is None for nm in names)
+        req = sum(d is None for d in func.defaults)
+        if npos > np or (npos < req and npos == len(args)):
+            raise _mini_err(pos, f"{func.name!r} takes {np if req == np else f'{req} to {np}'} argument(s), "
+                                 f"got {npos}")
+        got = dict(zip(func.params, args[:npos]))
+        for nm, v in zip(names[npos:], args[npos:]):
+            if nm not in func.params:
+                raise _mini_err(pos, f"{func.name!r} has no parameter {nm!r}")
+            if nm in got:
+                raise _mini_err(pos, f"{func.name!r} got the argument {nm!r} twice")
+            got[nm] = v
+        for nm, d in zip(func.params, func.defaults):
+            if nm not in got and d is None:
+                raise _mini_err(pos, f"{func.name!r} needs the argument {nm!r}")
+        return got
+
+    def call(self, func, args, pos, names=None):
+        """関数を 1 回呼ぶ（新しいスコープを積み、入れ子の深さを検査する）。
+
+        省いた引数の既定値は、書いた順に、呼ばれた関数の枠で評価する（前の引数を読める）。
+        """
         if len(self.frames) >= self.MAX_DEPTH:
             raise _mini_err(pos, f"call nesting deeper than {self.MAX_DEPTH}; assuming runaway recursion")
-        if len(args) != len(func.params):
-            raise _mini_err(pos, f"{func.name!r} takes {len(func.params)} argument(s), got {len(args)}")
-        self.frames.append({'vars': {nm: self._copy(v) for nm, v in zip(func.params, args)},
-                            'nonlocal': set(), 'global': set(), 'func': func})
+        got = self._bind(func, args, names or [None] * len(args), pos)
+        fr = {'vars': {nm: self._copy(v) for nm, v in got.items()},
+              'nonlocal': set(), 'global': set(), 'func': func}
+        self.frames.append(fr)
         try:
+            for nm, d in zip(func.params, func.defaults):
+                if nm not in got:
+                    fr['vars'][nm] = self._copy(self.eval(d, (func.file, func.line)))
             self.exec_block(func.body or [])
         except _MiniReturn as r:
             return r.value
@@ -9092,13 +9640,13 @@ class MiniInterp:
             self.frames.pop()
         return None
 
-    def run(self, func, args, pos):
+    def run(self, func, args, pos, names=None):
         """`.call` の入口。関数を走らせ、(出力ワードの並び, 戻り値) を返す。"""
         self.out = []
         self.steps = 0
         self.frames = []
         self.fallback_names = set()
-        ret = self.call(func, args, pos)
+        ret = self.call(func, args, pos, names)
         return self.out, ret
 
 
@@ -9291,12 +9839,12 @@ class ObjectGenerator:
             self._mini_diag(f" error - '.call': no function named {name!r} "
                             f"(define it with '.func {name}(...) ... .endfunc').")
             return [], idx
-        args = self._mini_args(arg_text + chr(0), name, False)
+        args, names = self._mini_call_args(fn, arg_text + chr(0), name)
         if args is None:
             return [], idx
         try:
             with _mini_stack():
-                words, ret = MiniInterp(self.state, self.expr_eval).run(fn, args, (fn.file, fn.line))
+                words, ret = MiniInterp(self.state, self.expr_eval).run(fn, args, (fn.file, fn.line), names)
         except MiniLangError as e:
             self._mini_diag(f" error - {e}")
             return [], idx
@@ -9320,69 +9868,45 @@ class ObjectGenerator:
                 k += 1
         return k
 
-    @staticmethod
-    def _mini_is_call(t, a, kw, word_chars):
-        """t[a] から `kw(`（大文字小文字は問わない。kw の直後が語の続きなら別の名前）が始まるか。"""
-        k = a + len(kw)
-        if StringUtils.upper(t[a:k]) != kw or (k < len(t) and t[k] in word_chars):
-            return False
-        k = StringUtils.skipspc(t, k)
-        return k < len(t) and t[k] == '('
+    def _mini_call_args(self, fn, tz, name):
+        """`.call` の引数の並びを読む。返り値は (値の並び, 名前つきの引数の名前の並び。位置の引数は None)。
 
-    @staticmethod
-    def _mini_is_islabel(t, a):
-        return ObjectGenerator._mini_is_call(t, a, '.ISLABEL', _WORD_CHARS)
-
-    @staticmethod
-    def _mini_is_islinked(t, a):
-        return ObjectGenerator._mini_is_call(t, a, '.ISLINKED', _WORD_CHARS)
-
-    @staticmethod
-    def _mini_is_exp(t, a):
-        return ObjectGenerator._mini_is_call(t, a, '.EXP', _WORD_CHARS)
-
-    def _captext_has_label(self, txt):
-        """綴りがラベル（再配置を持たない `.equ` は除く）か未定義の名前を含むか。caxx.c の captext_has_label()。"""
-        return _captext_has_label(self.state, txt)
-
-    def _mini_var_arg(self, t, a, kwlen, what, name):
-        """`.islabel(変数)` / `.exp(変数)` の変数名を読む。返り値は (変数名, 次の位置) か (None, 末尾)。"""
-        k = StringUtils.skipspc(t, a + kwlen) + 1
-        e = t.find(')', k)
-        nm = t[k:e].strip(' \t') if e >= 0 else ''
-        if e < 0 or not nm or PatternMatcher._var_name_at(nm, 0) != len(nm):
-            self._mini_diag(f" error - '.call {name}': '{what}' needs '{what}(variable)'.")
-            return None, len(t)
-        if nm not in self.state.varnames:
-            self._mini_diag(f" error - '{nm}' is not a pattern variable; "
-                            f"'{what}({nm})' needs '{nm}' captured in the "
-                            f"instruction field.")
-            return None, len(t)
-        return nm, e + 1
-
-    def _mini_arg_islabel(self, t, a, name):
-        """`.islabel(変数)` — 捕捉した綴りがラベルを含めば 1。caxx.c の mini_arg_islabel() と同じ。"""
-        nm, e = self._mini_var_arg(t, a, 8, '.islabel', name)
-        if nm is None:
-            return None, e
-        return (1 if self._captext_has_label(self.state.vars_text.get(nm, '')) else 0), e
-
-    def _mini_arg_islinked(self, t, a, name):
-        """`.islinked(変数)` — -o で、捕捉した綴りが値をリンカが決めるラベル（外部か別の
-        セクション）を含めば 1。-b では 0。caxx.c の mini_arg_islabel_k() と同じ。"""
-        nm, e = self._mini_var_arg(t, a, 9, '.islinked', name)
-        if nm is None:
-            return None, e
-        st = self.state
-        txt = st.vars_text.get(nm, '')
-        return (1 if st.elf.objfile and _captext_has_linked_label(st, txt) else 0), e
-
-    def _mini_arg_exp(self, t, a, name):
-        """`.exp(変数)` — 捕捉した綴りの文字列（`{{.exp(変数)}}` と同じ）。caxx.c の mini_arg_exp() と同じ。"""
-        nm, e = self._mini_var_arg(t, a, 4, '.exp', name)
-        if nm is None:
-            return None, e
-        return _mb(self.state.vars_text.get(nm, '')), e
+        失敗は (None, None)。綴りを調べるだけの引数（fn.valued が偽）は、値を計算しない。
+        caxx.c の mini_call_args() と同じ。
+        """
+        out, names = [], []
+        a = 0
+        while True:
+            a = StringUtils.skipspc(tz, a)
+            if a >= len(tz) or tz[a] == chr(0):
+                break
+            if tz[a] == ',':
+                a += 1
+                continue
+            nm = None
+            k = a
+            while tz[k] in _WORD_CHARS:
+                k += 1
+            e = StringUtils.skipspc(tz, k)
+            if k > a and tz[e] == '=' and tz[e + 1] != '=':
+                nm = tz[a:k]
+                a = StringUtils.skipspc(tz, e + 1)
+            elif names and names[-1] is not None:
+                self._mini_diag(f" error - '.call {name}': a positional argument cannot follow a named one.")
+                return None, None
+            pi = fn.params.index(nm) if nm in fn.params else len(out) if nm is None else -1
+            v, a = self._mini_arg_one(tz, a, name, False,
+                                      not 0 <= pi < len(fn.params) or fn.valued[pi])
+            if v is None:
+                return None, None
+            out.append(v)
+            names.append(nm)
+            a = StringUtils.skipspc(tz, a)
+            if a < len(tz) and tz[a] == ',':
+                a += 1
+                continue
+            break
+        return out, names
 
     def _mini_symname_at(self, t, a, table):
         """t[a] からの引数が table のシンボル名 1 つだけ（後ろが `,` か終わり）なら (名前, 次の位置)。
@@ -9444,26 +9968,21 @@ class ObjectGenerator:
                 out.append(c)
                 k += 1
 
-    def _mini_arg_one(self, t, a, name, in_array):
+    def _mini_arg_one(self, t, a, name, in_array, valued=True):
         """`.call` の引数を 1 つ読む。返り値は (値, 次の位置)、失敗は (None, _)。caxx.c の mini_arg_one()。
 
-        `[...]` 配列（配列の中には書けない）、`"..."` 文字列、`.exp(変数)`、`.islabel(変数)`、
-        文字列シンボル・配列シンボルの名前 1 つ、それ以外はパターン層の式。
+        `[...]` 配列（入れ子にできる。in_array はその段）、`"..."` 文字列、文字列シンボル・配列シンボルの
+        名前 1 つ、それ以外はパターン層の式。パターン変数 1 つだけなら、値に拾った綴りを付ける
+        （valued が偽なら値は計算せず、綴りだけを渡す）。
         """
-        nested = f" error - '.call {name}': an array element cannot be an array."
         if t[a] == '[':
-            if in_array:
-                self._mini_diag(nested)
+            if in_array >= MiniInterp.MAX_NEST:
+                self._mini_diag(f" error - '.call {name}': arrays nest too deeply (more than "
+                                f"{MiniInterp.MAX_NEST} levels).")
                 return None, len(t)
-            return self._mini_arg_array(t, a, name)
+            return self._mini_arg_array(t, a, name, in_array + 1)
         if t[a] == '"':
             return self._mini_arg_str(t, a, name)
-        if self._mini_is_exp(t, a):
-            return self._mini_arg_exp(t, a, name)
-        if self._mini_is_islabel(t, a):
-            return self._mini_arg_islabel(t, a, name)
-        if self._mini_is_islinked(t, a):
-            return self._mini_arg_islinked(t, a, name)
         hit = self._mini_strsym_at(t, a)
         if hit is not None:
             key, a = hit
@@ -9472,21 +9991,67 @@ class ObjectGenerator:
         hit = self._mini_symname_at(t, a, self.state.arrsymbols)
         if hit is not None:
             key, a = hit
-            if in_array:
-                self._mini_diag(nested)
-                return None, len(t)
             return self._mini_arrsym_value(key, name), a
+        w = self._mini_whole_global(t, a)
+        if w is not None:
+            return w
+        n = PatternMatcher._var_name_at(t, a)
+        e = StringUtils.skipspc(t, a + n)
+        if n and t[a:a + n] in self.state.vars_sub:
+            # `.sub` の並び: 丸ごとは配列（文字列 1 つなら文字列）、`r[0]` はその要素。
+            sub, idx = None, _sub_index_end(t, a + n) if t[a + n] == '[' else -1
+            if t[e] in (',', chr(0)):
+                sub = self.expr_eval.sub_expand(t[a:a + n])
+            elif idx > 0 and t[StringUtils.skipspc(t, idx)] in (',', chr(0)):
+                sub, e = self.expr_eval.sub_item(t[a:a + n], t, a + n)
+            if sub is not None:
+                if idx < 0 and not valued:
+                    return _captured(0, self.state.vars_text.get(t[a:a + n], '')), e
+                v = self._mini_args(sub + chr(0), name, in_array + 1)
+                if v is None:
+                    return None, len(t)
+                if len(_split_top(sub)) == 1 and len(v) == 1:
+                    v = v[0]
+                return (v if idx > 0 else _captured(v, self.state.vars_text.get(t[a:a + n], ''))), e
+        cap = self.state.vars_text.get(t[a:a + n], '') if (
+            n and t[e] in (',', chr(0)) and t[a:a + n] in self.state.varnames) else None
+        if cap is not None and not valued:
+            return _captured(0, cap), e
         v, a = self.expr_eval.expression_pat(t, a)
-        return _mini_wrap(0 if _is_undef_derived(v) else v), a
+        v = _mini_wrap(0 if _is_undef_derived(v) else v)
+        return (v if cap is None else _captured(v, cap)), a
 
-    def _mini_arg_array(self, t, a, name):
+    def _mini_whole_global(self, t, a):
+        """t[a] からが配列か文字列のグローバル 1 つだけ（`.global(名前)`。後ろが `,` か終わり）なら (値の写し, 次の位置)。
+
+        `.call` の引数と binary_list の要素で、添字なしの配列を丸ごと使うため。caxx.c の mini_whole_global() と同じ。
+        """
+        if t[a:a + 2] not in ('#<', '#>'):
+            return None
+        k = a + 2
+        if t[a + 1] == '>':
+            k = self._mini_close(t, k)[0] + 1
+        e = k
+        while e < len(t) and t[e] in _WORD_CHARS:
+            e += 1
+        z = StringUtils.skipspc(t, e)
+        cur = self.state.mini_globals.get(t[k:e])
+        if not isinstance(cur, (list, bytes)) or (z < len(t) and t[z] not in (',', chr(0))):
+            return None
+        if t[a + 1] == '>':
+            cur = self.expr_eval.mini_ahead_ref(t, a + 2)[0]
+            if cur is None:
+                return 0, z
+        return _mini_copy(cur), z
+
+    def _mini_arg_array(self, t, a, name, depth):
         """`[e1, e2, ...]` の引数を配列に（要素の書き方は _mini_arg_one と同じ）。"""
-        k, depth = self._mini_close(t, a)
-        if depth != 0 or k >= len(t) or t[k] != ']':
+        k, bal = self._mini_close(t, a)
+        if bal != 0 or k >= len(t) or t[k] != ']':
             self._mini_diag(f" error - '.call {name}': unbalanced '[' in the "
                             f"argument list.")
             return None, len(t)
-        out = self._mini_args(t[a + 1:k] + chr(0), name, True)
+        out = self._mini_args(t[a + 1:k] + chr(0), name, depth)
         return (None, len(t)) if out is None else (out, k + 1)
 
     _TXT_CONVS = (('float', 3), ('hex', 0), ('dec', 1), ('bin', 2))
@@ -9938,7 +10503,8 @@ class ObjectGenerator:
         e = st.elf
         txtacc = []
         dispacc = []
-        s, z = self.e_p(s)
+        s, z = self.e_p(self.expr_eval.sub_expand(s))
+        s = self.expr_eval.sub_expand(s)            # `@@[n, r]` の中
         s = self.replace_percent_with_index(s) + chr(0)
         idx = 0
         objl = []
@@ -9970,6 +10536,10 @@ class ObjectGenerator:
                 elif StringUtils.upper(s[idx:idx + 5]) == '.CALL' and (
                         idx + 5 >= len(s) or s[idx + 5] not in _WORD_CHARS):
                     idx = self._obj_call_elem(s, idx, objl, txtacc, dispacc, skip)
+                elif (w := self._mini_whole_global(s, qs)) is not None:
+                    # 配列か文字列のグローバルは、丸ごと（要素ごと、1 バイトごとに）出す。
+                    ws, idx = _mini_flat(w[0]), w[1]
+                    objl += [] if skip(ws == [0]) else ws
                 else:
                     idx = self._obj_expr_elem(s, idx, objl, skip)
                 if idx < len(s) and s[idx] == ',':
@@ -14183,7 +14753,7 @@ class Assembler:
     def _clear_vars(self):
         """パターン変数の束縛を消す。"""
         st = self.state
-        st.vars, st.vars_undef, st.vars_float, st.vars_text = {}, {}, {}, {}
+        st.vars, st.vars_undef, st.vars_float, st.vars_text, st.vars_sub = {}, {}, {}, {}, {}
 
     _MATCH_EXC = (ArithmeticError, KeyError, IndexError, ValueError,
                   TypeError, AttributeError, OverflowError, struct.error)
@@ -14423,11 +14993,11 @@ class Assembler:
         return 0, out, True, idx
 
     def _sub_call(self, fn, w):
-        """入れ子の束の値 w で `func=` の関数 fn を (値, !!#, !!!) で呼び、出したワード（返り値も）を返す。"""
+        """入れ子の束の値 w で `func=` の関数 fn を (値) で呼び、出したワード（返り値も）を返す。"""
         st = self.state
         f = st.func_defs[fn]
         with _mini_stack():
-            words, ret = MiniInterp(st, self.expr_eval).run(f, [w, st.vliw.slot, st.vliw.cnt], (f.file, f.line))
+            words, ret = MiniInterp(st, self.expr_eval).run(f, [w], (f.file, f.line))
         return [_mini_wrap(v) for v in _mini_words(words, ret)]
 
     def _sub_order(self, line, start, level, decl):
@@ -14756,7 +15326,8 @@ class Assembler:
                         'vars_undef': dict(st.vars_undef),
                         'vars_float': dict(st.vars_float),
                         'vars_text': dict(st.vars_text),
-                        'refs':  st.elf.label_refs_seen[saved[4]:],
+                        'vars_sub': dict(st.vars_sub),
+                        'refs':  st.elf.label_refs_seen[saved[5]:],
                         'v2l':   dict(st.elf.var_to_label),
                         'hint':  dict(st.elf.insn_reloc_hint),
                         'rrt':   dict(st.elf.ref_rtypes),
@@ -14788,6 +15359,7 @@ class Assembler:
         st.vars_undef = dict(best['vars_undef'])
         st.vars_float = dict(best['vars_float'])
         st.vars_text = dict(best['vars_text'])
+        st.vars_sub = dict(best['vars_sub'])
         st.elf.label_refs_seen.extend(best['refs'])
         st.elf.var_to_label = dict(best['v2l'])
         st.elf.insn_reloc_hint = dict(best['hint'])

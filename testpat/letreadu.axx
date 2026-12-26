@@ -6,10 +6,10 @@
 n = n + 1
 w[0] = w[0] + 1
 .endfunc
-CNT :: :: .call cnt(),#n,#n*2+#K,#X
-W !e :: #n>2;7 :: #w[e],#w[9],#k
+CNT :: :: .call cnt(),.global(n),.global(n)*2+#K,#X
+W !e :: .global(n)>2;7 :: .global(w)[e],.global(w)[9],#k
 .let k=99
 .let w=[10,20,30]
 .let n=0
-.set X = #n*16
+.set X = .global(n)*16
 .set K = 5

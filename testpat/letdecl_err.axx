@@ -2,7 +2,7 @@
 .let a=1
 .let b=
 .let c=zz
-.let d=[1,[2]]
+.let d=[1]-[2,3]
 .let e=$$
 .let f=a+
 .let 9=1

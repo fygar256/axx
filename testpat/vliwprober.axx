@@ -18,6 +18,6 @@ J !t :: :: t&0xff,((t>>8)&0x0f)|0x50,0x60,0x70 :: 1
 .clear reloc t
 L !a :: :: a,a>>8,a>>16,a>>24 :: 2
 W !a :: a,a>>8,a>>16,a>>24
-.func lit(w, n, c)
+.func lit(w)
 .return [0xee,(w>>32)&0xff,(w>>40)&0xff,(w>>48)&0xff,(w>>56)&0xff,0xdd,w&0xff,(w>>8)&0xff,(w>>16)&0xff,(w>>24)&0xff]
 .endfunc

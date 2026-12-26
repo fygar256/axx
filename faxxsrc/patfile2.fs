@@ -2,7 +2,6 @@
 
 decimal
 
-defer pat-repr ( a u -- a' u' )                  \ Python の repr (dirs2.fs で束ねる)
 : fld! ( a u i -- ) { a u i } a i cells fld-a + !  u i cells fld-u + ! ;
 
 : store-row ( -- ) nflds @ { n }
@@ -157,8 +156,8 @@ defer pat-parse ( a u -- )                       \ 1 行を欄にする (gram.fs
 bind split-fields pat-parse
 defer check-sub-refs ( -- )                       \ .sub の参照の検査 (読み込み時に一度)
 : check-sub-refs-nn61 ; bind check-sub-refs-nn61 check-sub-refs
-defer echo-validate ( a u -- )                   \ .echo の引数を検査 (誤りは診断)
-: echo-validate-nn62 2drop ; bind echo-validate-nn62 echo-validate
+defer echo-validate ( a u -- a' u' )             \ .echo の引数を内部の綴りにして検査 (文法の誤りは gerr-a gerr-u)
+: echo-validate-nn62 ; bind echo-validate-nn62 echo-validate
 : pat-line ( a u fa fu ln -- ) { a u fa fu ln }
   a u reduce-spaces { ra ru }
   ra ru dot-kw { ka ku }
@@ -175,8 +174,11 @@ defer echo-validate ( a u -- )                   \ .echo の引数を検査 (誤
     then
     6 nflds !  6 0 do 0 0 i fld! loop
     s" .echo" 0 fld!
-    ra ru trim 5 /string 1 fld!
-    1 fld@ echo-validate
+    0 gerr-u !
+    ra ru trim 5 /string echo-validate 1 fld!
+    gerr-u @ if
+      mb-reset s"  error - " mb+ fa fu mb+ s" :" mb+ ln mb-n s" : " mb+ gerr-a @ gerr-u @ mb+ mb-get diag-e exit
+    then
     store-row exit
   then
   ra ru lstrip { sa su }

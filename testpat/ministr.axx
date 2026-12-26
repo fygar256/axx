@@ -11,12 +11,12 @@
 //    - `.str` `.chr` `.int` の変換
 //    - `.emit(文字列)` と文字列の返り値が 1 バイト 1 ワードになること
 //    - `.echo` が文字列をそのまま出し、NUL を `\0` と書くこと
-//    - `.call f(x,.exp(x))` で、パターン変数が捕捉した綴りを文字列として
+//    - `.call f(x)` と `.exp(x)` で、パターン変数が捕捉した綴りを文字列として
 //      渡せること
 //    - `.call f(10,msg)` で、文字列シンボル `.set msg = "..."` を
 //      文字列として渡せること（逃げ記号は `"..."` と直接書いたときと同じ）
 //    - 配列の要素に文字列を入れられること（リテラル・代入・切り出し・
-//      `binary_list` からの `["..", .exp(x), 名前]`・返り値・`.echo` の体裁）
+//      `binary_list` からの `["..", x, 名前]`・返り値・`.echo` の体裁）
 //    - `.for 変数 in 配列` が要素を順に回すこと（`.continue` / `.break`、
 //      本体で配列を書き換えても回る順番が変わらないこと、空の配列）
 //    - `s[i] = 値` で文字列の 1 バイトを書き換えられること（整数か 1 バイトの
@@ -94,11 +94,11 @@ a = [1, 2]
 .set RA = 1
 .set RB = 2
 .check r = RA,RB
-SPELL !x, r :: .call spell(x, .exp(x), .exp( r ))
-.func spell(v, s, t)
-.echo(v, s, t, .len(s))
-.emit(.len(s))
-.return s + "/" + t
+SPELL !x, r :: .call spell(x, r)
+.func spell(v, t)
+.echo(v, .exp(v), .exp(t), .len(.exp(v)))
+.emit(.len(.exp(v)))
+.return .exp(v) + "/" + .exp(t)
 .endfunc
 
 /*  文字列シンボルの名前 1 つだけの引数は、その文字列になる。 */
@@ -110,8 +110,9 @@ NAMED !n :: .call named(n, msg, MSG)
 .endfunc
 
 /*  配列の要素は整数か文字列。返した配列は、文字列の要素を 1 バイト 1 ワードで出す。 */
-SARR !n :: .call sarr(n, ["ab", n, .exp(n), msg])
+SARR !n :: .call sarr(n, ["ab", n, n, msg])
 .func sarr(n, a)
+a[2] = .exp(a[2])
 a[5] = "z" + n
 b = a[1:3]
 .echo(a, .len(a), a[0] + a[4], b)

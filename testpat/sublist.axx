@@ -1,0 +1,72 @@
+// sublist.axx -- .sub の値の並び（3.7.2 節）。sublist.s で組む。
+// 当たった項目の値の並びは配列として変数に入る。変数だけの要素はその場に並びを書いたのと同じに出て、
+// r[i] は i 番目、.call f(r) は配列、.exp は綴り。数 1 つの項目はその数のまま。
+.bits 8
+.set S0 = 0x50
+.set A1 = 1
+.let cnt = 0
+
+.sub sub1
+R1,R2 :: :: 0x01,0x02
+R2,R3 :: :: 0x02,0x03
+R4,R5 :: :: 0x04,0x05
+.endsub
+.sub sub2
+A1,A2,!e :: :: "B1,B2",e
+A2,A3,!e :: :: "B2,B3",e
+A3,A4,!e :: :: "B3,B4",e
+.endsub
+MOV !S[sub2]r :: r
+MOV !S[sub1]r :: 0xf0,r,0xf1
+
+// 混ぜた表: 文字列 1 つ、数 1 つ、.call、繰り返し、`;`
+.sub mix
+S         :: "str"
+N         :: 0x77
+C!x       :: .call two(x)
+D!x       :: .call two(x),"-",x
+P!x       :: @@[3,x+%%]
+Z!x       :: ;x,;0,9
+E!x       :: "v={{.hex(x)}}",x
+.endsub
+.func two(v)
+.global cnt
+cnt += 1
+.return [v, [v + 1]]
+.endfunc
+OUT !S[mix]r        :: r,0xff,.global(cnt)
+REP !S[sub1]r       :: @@[2,r]
+DROP !S[sub1]r      :: ;;r,;r,0xff
+
+// 添字と、数だけの並びの式（先頭を上位に詰めた数）
+IDX !S[sub1]r       :: r[1]>4;5 :: r[0],r[1]*2,r[2],r>>8,(r&0xff)+1,r[r[0]-1]
+STR !S[sub2]r       :: r[0],r[1],r[1]>>4
+
+// 入れ子の表
+.sub outer
+X!S[sub1]i          :: i
+Y!S[sub1]i,!S[sub1]j :: i,"/",j
+Z!S[in1]k           :: 0x40|k,k
+.endsub
+.sub in1
+0 :: 8
+1 :: 9
+.endsub
+NEST !S[outer]o     :: o,0xee
+NESTI !S[outer]o    :: o[0],o[1]
+
+// 関数へ
+.func show(r, s)
+.echo(r, .len(r), .exp(r), s)
+r[0] = 0xaa
+.return r
+.endfunc
+.func spell(r)
+.return .exp(r)
+.endfunc
+.func lab(r)
+.return .islabel(r)
+.endfunc
+FN !S[sub1]r        :: .call show(r, r[1])
+FS !S[sub2]r        :: .call show(r, r[0]),.call lab(r),.call spell(r)
+FO !S[outer]o       :: .call show(o, 0)

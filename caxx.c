@@ -80,7 +80,9 @@ static void m_echo_write(char *const *items, int n);
 
 /* パターン変数 1 個ぶんの束縛。is_undef は未定義ラベル由来、is_float は
    浮動小数点として捕らえた値、text_off は `!L` が覚えたソースの綴りの位置。 */
-typedef struct { uint256_t val; int is_undef; int is_float; int text_off; } PatVar;
+/* sub は、`.sub` の並び（値が 2 つ以上か、文字列・`.call` など）を受けた変数の、並びの綴り（無ければ NULL。
+   表の綴りを指し、解放しない）。sub_num は並びが数だけか。 */
+typedef struct { uint256_t val; int is_undef; int is_float; int text_off; const char *sub; int sub_num; } PatVar;
 /* 束縛の写し 1 つ。写すのは、写した時点で名前のある n 個だけ（vars_load() で戻す）。 */
 typedef struct { PatVar *v; int n, cap; } VarSnap;
 
@@ -812,19 +814,17 @@ static int is_sub_name(const char *s){
 }
 
 
-/* ミニ言語の値。整数・配列・文字列のどれか。文字列は UTF-8 のバイトの並びで、
-   NUL も入りうるので長さを別に持つ。配列の要素は整数か文字列で、文字列の
-   要素があるときだけ astr / alen を持つ（astr[i] が NULL なら arr[i] が整数）。 */
-typedef struct {
+/* ミニ言語の値。整数・配列・文字列のどれか。文字列は UTF-8 のバイトの並びで、NUL も入りうるので長さを
+   別に持つ。配列の要素もそのまま値で、配列の中に配列も書ける。値は代入や引数で丸ごと写る。 */
+typedef struct MiniVal {
     int        is_arr;
     int        is_str;
     uint256_t  num;
-    uint256_t *arr;
-    unsigned char **astr;
-    int       *alen;
-    int        n, cap;
+    struct MiniVal *items;
+    int        n, room;
     unsigned char *str;
     int        slen;
+    const char *cap;     /* パターン変数が拾った綴り（無ければ NULL。st->captext の中を指し、解放しない） */
 } MiniVal;
 
 typedef enum {
@@ -832,7 +832,11 @@ typedef enum {
     MX_CALL,
     MX_STR,
     MX_CORE,
-    MX_TOSTR, MX_CHR, MX_TOINT
+    MX_TOSTR, MX_CHR, MX_TOINT,
+    MX_COND,             /* a ? b : c */
+    MX_BYTES,            /* `.le(a, b)`・`.be(a, b)`（op が "B" なら .be） */
+    MX_CAPTEXT,          /* `.islabel(a)`・`.islinked(a)`・`.exp(a)`（op が "l"・"k"・"e"） */
+    MX_NAMED             /* `.call` の名前つきの引数 name=a */
 } MXKind;
 
 typedef struct MExpr {
@@ -855,6 +859,8 @@ typedef struct MStmt {
     char          *name;
     char          *fname;
     MExpr         *idx;
+    MExpr        **path;      /* `名前[i][j] = 値` の、最後より前の添字 */
+    int            npath;
     MExpr         *val;
     MExpr        **args;
     int            nargs;
@@ -872,6 +878,9 @@ typedef struct MiniFunc {
     char             *name;
     char            **params;
     int               nparams;
+    char            **deftext;    /* 引数の既定値の綴り（無ければ NULL）と構文木 */
+    MExpr           **defaults;
+    unsigned char    *valued;     /* 引数の値を本体が読むか（綴りを調べるだけなら 0） */
     char            **lines;
     char            **lfiles;
     int              *llines;
@@ -3468,7 +3477,7 @@ typedef struct {
 
 static const ExprCaps CAPS_PAT  = { "pattern",       1, 1, 1, 1, 1 };
 static const ExprCaps CAPS_ASM  = { "assembly",      0, 0, 1, 1, 1 };
-static const ExprCaps CAPS_MINI = { "mini language", 0, 0, 1, 1, 1 };
+static const ExprCaps CAPS_MINI = { "mini language", 0, 1, 1, 1, 1 };
 
 static const char *ERRORS_TABLE[] = {
     "",
@@ -5290,7 +5299,7 @@ static void state_init(AsmState *st) {
     sv_init(&st->fnstack);
     is_init(&st->lnstack);
     for(int i=0;i<NVARS;i++){ st->vars[i].val=u256_zero(); st->vars[i].is_undef=0;
-                              st->vars[i].text_off=-1; }
+                              st->vars[i].text_off=-1; st->vars[i].sub=NULL; }
     st->snaps = NULL; st->nsnaps = 0; st->csnaps = 0;
     st->tpl_snaps = NULL; st->tpl_n = -1;
     st->opv_on = 0; st->opv_base = 0; st->opv_full = -1; st->opv_fwd = 0; st->opv_n = 0;
@@ -6498,7 +6507,7 @@ static void vars_load(AsmState *st, const PatVar *v, int n){
     memcpy(st->vars, v, (size_t)n * sizeof(st->vars[0]));
     for(int i = n; i < g_nvars; i++){
         st->vars[i].val = u256_zero(); st->vars[i].is_undef = 0;
-        st->vars[i].is_float = 0; st->vars[i].text_off = -1;
+        st->vars[i].is_float = 0; st->vars[i].text_off = -1; st->vars[i].sub = NULL;
     }
 }
 
@@ -6543,6 +6552,7 @@ static void vars_clear_all(AsmState *st){
         st->vars[sl].val      = u256_zero();
         st->vars[sl].is_undef = 0;
         st->vars[sl].text_off = -1;
+        st->vars[sl].sub = NULL;
         g_vtouched[sl] = 0;
     }
     g_vtouched_n  = 0;
@@ -6603,6 +6613,7 @@ static void var_slot_put_tagged(AsmState *st, int slot, uint256_t v, int is_unde
     if(slot<0||slot>=NVARS) return;
     var_note_write(st, slot);
     st->vars[slot].val=v; st->vars[slot].is_undef=is_undef; st->vars[slot].is_float=st->exp_typ_float;
+    st->vars[slot].sub = NULL;
 }
 /* 変数に値を束縛する。 */
 static void var_slot_put(AsmState *st, int slot, uint256_t v){
@@ -7875,6 +7886,8 @@ static void elf_note_var_ref(AsmState *st, int vi, uint256_t x){
 /* テンプレートの式の `変数[k]`（idx は変数名の頭、vnl はその長さ）。束の書いた順 k 番目の命令を組んだ
    直後の変数を、ふつうの変数と同じ規則で読む。k が束の命令の数の外ならエラーで 0。
    axx.py の ExpressionEvaluator._tpl_opvar() と同じ。 */
+static char *sub_item(Assembler *asmb, int slot, const char *s, int *pidx);
+static uint256_t sub_num(Assembler *asmb, const char *name, const char *t);
 static uint256_t expr_tpl_opvar(Assembler *asmb, const char *s, int idx, int vnl, int *idx_out){
     AsmState *st = &asmb->st;
     char *name = malloc((size_t)vnl + 1);
@@ -8013,6 +8026,16 @@ static uint256_t expr_factor1(Assembler *asmb, const char *s, int idx, int *idx_
     else if(st->expcaps->patvars && idx + 1 < slen && s[idx] == '#' && s[idx+1] == '>'){
         x = mini_ahead_factor(asmb, s, slen, &idx);
     }
+    else if(st->expcaps->patvars && idx + 1 < slen && s[idx] == '#' && s[idx+1] == '<'){
+        char tb[512], gn[512]; size_t tsz;
+        int hs = idx + 2;
+        char *t = axx_word_buf(s, hs, tb, sizeof(tb), &tsz);
+        idx = axx_get_symbol_word(s, hs, st->swordchars, t, tsz);
+        if(t != tb) free(t);
+        snprintf(gn, sizeof(gn), "%.*s", idx - hs, s + hs);
+        x = mini_global_factor(asmb, gn, s, slen, &idx);
+        if(asmb->st.exp_typ_float) x=double_to_u256(u256_int_to_double(x));
+    }
     else if(axx_q(s,slen,"#",idx)){
         idx++;
         char tbuf[512]; size_t tsz;
@@ -8022,15 +8045,10 @@ static uint256_t expr_factor1(Assembler *asmb, const char *s, int idx, int *idx_
         uint256_t sv;
         char akey[512]; axx_strupr_to(akey,t,sizeof(akey));
         struct ArrSym *ar = arrsym_get(st, akey);
-        /* パターンファイルの式（error_patterns・binary_list・ディレクティブ）では、`.set` に
-           無い名前はミニ言語のグローバル（`.let`）を読む（axx.py の factor() と同じ）。 */
         char gname[512];
         { int gl = idx - hs; if(gl > (int)sizeof(gname)-1) gl = (int)sizeof(gname)-1;
           memcpy(gname, s + hs, (size_t)gl); gname[gl] = '\0'; }
-        if(st->expcaps->patvars && !ar && mini_global_exists(gname) && !symbol_get(st,t,&sv)){
-            x = mini_global_factor(asmb, gname, s, slen, &idx);
-        }
-        else if(ar && idx < slen && s[idx]=='['){
+        if(ar && idx < slen && s[idx]=='['){
             int io2;
             uint256_t ixv = expr_expression_pat(asmb, s, idx+1, &io2);
             idx = io2;
@@ -8054,7 +8072,9 @@ static uint256_t expr_factor1(Assembler *asmb, const char *s, int idx, int *idx_
         }
         else if(symbol_get(st,t,&sv)) x=sv;
         else {
-            axx_diagf(1, 0, " error - undefined symbol: '#%s'\n", t);
+            if(st->expcaps->patvars && mini_global_exists(gname))
+                axx_diagf(1, 0, " error - '#%s': '%s' is a .let global; write '.global(%s)'.\n", gname, gname, gname);
+            else axx_diagf(1, 0, " error - undefined symbol: '#%s'\n", t);
             x=u256_zero();
         }
         if(t!=tbuf) free(t);
@@ -8294,6 +8314,20 @@ static uint256_t expr_factor1(Assembler *asmb, const char *s, int idx, int *idx_
             return x;
         }
         int vslot = var_slot(s+idx, _vnl, _is_assign);
+        if(!_is_assign && vslot >= 0 && st->vars[vslot].sub && (s[idx+_vnl]=='[' || !st->vars[vslot].sub_num)){
+            /* `.sub` の並びを受けた変数: `r[i]` は i 番目の数。文字列の混じる並びは添字なしでは読めない。 */
+            const char *_vn = var_slot_name(vslot);
+            idx += _vnl;
+            x = u256_zero();
+            if(s[idx]=='['){
+                char *_it = sub_item(asmb, vslot, s, &idx);
+                x = sub_num(asmb, _vn, _it);
+                free(_it);
+            }
+            else axx_diagf(1, 0, " error - '%s' is the list of a '.sub' entry; write '%s[index]'.\n", _vn, _vn);
+            *idx_out = axx_skipspc(s, idx);
+            return x;
+        }
         if(_is_assign){
             int _assign_prior_eul = st->error_undefined_label;
             st->error_undefined_label = 0;
@@ -12624,11 +12658,122 @@ static int pat_find_sub_ref(const char *t, int start, int *end, char *name, size
     return -1;
 }
 
+static int split_top_end(const char *t, int i, int e);
+typedef struct { char *s; size_t n, cap; } GBuf;
+static void gb_add(GBuf *b, const char *p, size_t n);
+static char *g_strip(const char *p, size_t n);
+
+/* 並びの 1 つの綴り t が、数でないもの（文字列・`.call`・`@@[]`・`;`）で始まるか。 */
+static int sub_nonnum(const char *t){
+    return t[0] == '"' || t[0] == ';' || strncmp(t, "@@[", 3) == 0
+           || (strncasecmp(t, ".call", 5) == 0 && !isalnum((unsigned char)t[5]) && t[5] != '_');
+}
+/* t の全体が変数の名前 1 つなら、その番号（無ければ -1）。 */
+static int sub_var_only(const char *t){
+    int n = var_name_len(t);
+    return n > 0 && !t[n] ? var_slot(t, n, 0) : -1;
+}
+/* t の文字列の外に、語 w があるか。 */
+static int sub_names_word(const char *t, const char *w){
+    size_t wl = strlen(w);
+    for(int i = 0; t[i]; ){
+        int q = axx_quoted_span(t, i);
+        if(q && t[i] == '"'){ i += q; continue; }
+        int j = i;
+        while(isalnum((unsigned char)t[j]) || t[j] == '_') j++;
+        if((size_t)(j - i) == wl && memcmp(t + i, w, wl) == 0) return 1;
+        i = j > i ? j : i + 1;
+    }
+    return 0;
+}
+/* `変数[添字]`（*pidx は `[`）: `.sub` の並びの 1 つの綴り（範囲の外は "0"。free する）。*pidx は次の位置。
+   axx.py の sub_item() と同じ。 */
+static char *sub_expand(Assembler *asmb, const char *s, int depth);
+static char *sub_item(Assembler *asmb, int slot, const char *s, int *pidx){
+    int io;
+    char nm[512];
+    snprintf(nm, sizeof(nm), "%s", var_slot_name(slot));
+    uint256_t kv = expr_expression_pat(asmb, s, *pidx + 1, &io);
+    if(s[io] == ']') io++;
+    else axx_diagf(1, 0, " error - '%s[': missing ']'.\n", nm);
+    *pidx = io;
+    char *l = sub_expand(asmb, nm, 0), *r = NULL;
+    int e = (int)strlen(l);
+    int64_t k = u256_is_neg256(kv) ? -1 : u256_nonneg_gt_i64(kv, INT32_MAX) ? INT32_MAX : u256_to_i64(kv);
+    for(int a = 0; a <= e && k >= 0; ){
+        int z = split_top_end(l, a, e);
+        char *x = g_strip(l + a, (size_t)(z - a));
+        if(x[0] && k-- == 0) r = x; else free(x);
+        a = z + 1;
+    }
+    free(l);
+    return r ? r : strdup("0");
+}
+/* `.sub` の並びの 1 つの綴り t の数。文字列と `.call` は数にならない。 */
+static uint256_t sub_num(Assembler *asmb, const char *name, const char *t){
+    int io;
+    if(sub_nonnum(t)){
+        size_t rz = strlen(t) * 4 + 8;
+        char *rp = malloc(rz);
+        if(!rp){ perror("malloc"); exit(1); }
+        m_pyrepr(t, rp, rz);
+        axx_diagf(1, 0, " error - '%s[index]': %s has no numeric value.\n", name, rp);
+        free(rp);
+        return u256_zero();
+    }
+    return expr_expression_pat(asmb, t, 0, &io);
+}
+/* 出力の並び s の、`.sub` の並びを受けた変数だけの要素（`r`・`r[0]`）を、その並びの綴りに開く（free する）。
+   その場に並びを書いたのと同じに出る。前の `;` は並びの全部の要素に掛かる。axx.py の sub_expand() と同じ。 */
+static char *sub_expand(Assembler *asmb, const char *s, int depth){
+    AsmState *st = &asmb->st;
+    int any = 0;
+    for(int i = 0; i < g_nvars && !any; i++) any = st->vars[i].sub != NULL;
+    if(!any || depth > SUB_MAX_DEPTH) return strdup(s);
+    GBuf b = { NULL, 0, 0 };
+    int e = (int)strlen(s);
+    for(int a = 0; a <= e; ){
+        int z = split_top_end(s, a, e);
+        char *t = g_strip(s + a, (size_t)(z - a)), *r = NULL, *v = t;
+        while(*v == ';') v++;
+        int np = (int)(v - t);
+        while(*v == ' ' || *v == '\t') v++;
+        int n = var_name_len(v), slot = n > 0 ? var_slot(v, n, 0) : -1;
+        if(slot >= 0 && st->vars[slot].sub){
+            if(!v[n]) r = sub_expand(asmb, st->vars[slot].sub, depth + 1);
+            else if(v[n] == '[' && st->tpl_n < 0 && !st->opv_on){
+                int q = n, d = 0;
+                do { d += (v[q] == '[') - (v[q] == ']'); q++; } while(d > 0 && v[q]);
+                if(d == 0 && !v[q]){ q = n; r = sub_item(asmb, slot, v, &q); }
+            }
+        }
+        if(a) gb_add(&b, ",", 1);
+        if(!r) gb_add(&b, s + a, (size_t)(z - a));
+        else if(!np) gb_add(&b, r, strlen(r));
+        else {
+            int re = (int)strlen(r);
+            for(int ra = 0; ra <= re; ){
+                int rz = split_top_end(r, ra, re);
+                char *x = g_strip(r + ra, (size_t)(rz - ra));
+                if(ra) gb_add(&b, ",", 1);
+                gb_add(&b, t, (size_t)np);
+                gb_add(&b, x, strlen(x));
+                free(x);
+                ra = rz + 1;
+            }
+        }
+        free(r); free(t);
+        a = z + 1;
+    }
+    if(!b.s) return strdup("");
+    return b.s;
+}
+
 /* サブ表エントリの値リストを 1 つの値にまとめる。2 要素以上なら最初が
    最上位になるよう `.bits` 幅ずつ詰める。要素の後ろに残った文字（`0x02,\\0x02` の
    `\\0x02`）や欠けた因子（`1+`）は binary_list と同じく誤りにする（黙って捨てない）。
-   読めない要素も 0 として数える。axx.py の _sub_value() と同じ。 */
-static uint256_t pat_sub_value(Assembler *asmb, const char *expr){
+   読めない要素も 0 として数える。誤りがあれば *bad に立てる。axx.py の _sub_value() と同じ。 */
+static uint256_t pat_sub_value(Assembler *asmb, const char *expr, int *bad){
     AsmState *st=&asmb->st;
     int bts = st->bts > 0 ? st->bts : 8;
     uint256_t mask = u256_sub(u256_shl(u256_one(), bts), u256_one());
@@ -12642,17 +12787,53 @@ static uint256_t pat_sub_value(Assembler *asmb, const char *expr){
         st->expr_missing = 0;
         uint256_t v = expr_expression_pat(asmb, expr, idx, &io);
         if(io > idx) idx = io;
-        pat_missing(st, ".sub", expr + el, idx - el);
+        *bad |= pat_missing(st, ".sub", expr + el, idx - el);
         if(count==0) first = v;
         acc = u256_or(u256_shl(acc, bts), u256_and(v, mask));
         count++;
         if(idx < slen && expr[idx]==','){ idx++; continue; }
-        pat_trailing(st, ".sub", "an element", expr, idx, NULL);
+        *bad |= pat_trailing(st, ".sub", "an element", expr, idx, NULL);
         break;
     }
     if(count==0) return u256_zero();
     if(count==1) return first;
     return acc;
+}
+
+/* サブ表エントリの値を変数に束縛する。値が並びなら、その綴りも覚える（sub_expand() が使う）。数だけの並びは、
+   式の中では 1 つの値に詰めた数として読める。axx.py の _sub_bind() と同じ。 */
+static void pat_sub_bind(Assembler *asmb, int slot, const char *text){
+    AsmState *st = &asmb->st;
+    int n = 0, num = 1, inner = -1, e = (int)strlen(text);
+    for(int a = 0; a <= e; ){
+        int z = split_top_end(text, a, e);
+        char *x = g_strip(text + a, (size_t)(z - a));
+        if(x[0]){
+            int v = sub_var_only(x);
+            if(v >= 0 && !st->vars[v].sub) v = -1;
+            inner = n++ ? -1 : v;
+            if(sub_nonnum(x) || (v >= 0 && !st->vars[v].sub_num)) num = 0;
+        }
+        free(x);
+        a = z + 1;
+    }
+    const char *isub = inner >= 0 ? st->vars[inner].sub : NULL;
+    int bad = 0;
+    var_slot_put(st, slot, num ? pat_sub_value(asmb, text, &bad) : u256_zero());
+    if(bad || slot < 0 || slot >= NVARS) return;
+    if(!isub && n <= 1 && num) return;
+    if(!isub && sub_names_word(text, var_slot_name(slot))){
+        char *x = g_strip(text, strlen(text)), *rp = malloc(strlen(x) * 4 + 8), vr[600];
+        if(!rp){ perror("malloc"); exit(1); }
+        m_pyrepr(x, rp, strlen(x) * 4 + 8);
+        m_pyrepr(var_slot_name(slot), vr, sizeof(vr));
+        axx_diagf(1, 0, " error - .sub: the value list %s reads %s, the variable that receives it; use another name.\n",
+                  rp, vr);
+        free(rp); free(x);
+        return;
+    }
+    st->vars[slot].sub = isub ? isub : text;
+    st->vars[slot].sub_num = num;
 }
 
 typedef struct { int var; const char *val; } SubBind;
@@ -12675,7 +12856,7 @@ static int pat_match0_subs(Assembler *asmb, const char *s, const char *t,
             int spans[SUB_MAX_DEPTH][2];
             memcpy(spans, g_sub_span, sizeof(spans));
             for(int k=nbinds-1;k>=0;k--)
-                var_slot_put(&asmb->st, binds[k].var, pat_sub_value(asmb, binds[k].val));
+                pat_sub_bind(asmb, binds[k].var, binds[k].val);
             for(int k=0;k<nbinds;k++){
                 if(spans[k][0] < 0) cap_text_clear(&asmb->st, binds[k].var);
                 else cap_text_set(&asmb->st, binds[k].var, s, spans[k][0], spans[k][1], '\0');
@@ -12961,7 +13142,9 @@ enum {
     MINI_MAX_DEPTH = 128,
     MINI_MAX_EMIT  = 1 << 20,
     MINI_MAX_ARRAY = 1 << 20,
-    MINI_MAX_TOK   = 1024
+    MINI_MAX_TOK   = 1024,
+    MINI_MAX_PARAMS = 64,
+    MINI_MAX_NEST = 64
 };
 
 typedef enum { MT_END, MT_NUM, MT_NAME, MT_DOT, MT_OP, MT_STR, MT_CORE } MTKind;
@@ -13033,16 +13216,10 @@ static char *mini_echo_text(MiniVal *v);
 
 /* 値を解放する（配列・文字列なら中身ごと）。 */
 static void mini_val_free(MiniVal *v){
-    if(v->arr) free(v->arr);
-    if(v->astr){
-        for(int i = 0; i < v->n; i++) free(v->astr[i]);
-        free(v->astr);
-        free(v->alen);
-    }
-    v->astr = NULL; v->alen = NULL;
-    v->arr = NULL; v->n = v->cap = 0; v->is_arr = 0;
-    if(v->str) free(v->str);
-    v->str = NULL; v->slen = 0; v->is_str = 0;
+    for(int i = 0; i < v->n; i++) mini_val_free(&v->items[i]);
+    free(v->items);
+    free(v->str);
+    memset(v, 0, sizeof(*v));
 }
 
 /* 数値の値を作る。 */
@@ -13062,116 +13239,117 @@ static MiniVal mini_strval(const void *p, int n){
     return v;
 }
 
-/* 値を複製する。配列と文字列はコピーとして渡る。 */
+/* 値を複製する（配列は入れ子ごと）。 */
 static MiniVal mini_val_copy(const MiniVal *src){
+    if(src->is_str){
+        MiniVal t = mini_strval(src->str, src->slen);
+        t.cap = src->cap;
+        return t;
+    }
     MiniVal v; memset(&v, 0, sizeof(v));
-    if(src->is_str) return mini_strval(src->str, src->slen);
     v.is_arr = src->is_arr;
     v.num = src->num;
-    if(src->is_arr && src->n > 0){
-        v.arr = mini_alloc((size_t)src->n * sizeof(uint256_t));
-        memcpy(v.arr, src->arr, (size_t)src->n * sizeof(uint256_t));
-        v.n = v.cap = src->n;
-        if(src->astr){
-            v.astr = mini_alloc((size_t)src->n * sizeof(unsigned char*));
-            v.alen = mini_alloc((size_t)src->n * sizeof(int));
-            for(int i = 0; i < src->n; i++){
-                if(!src->astr[i]) continue;
-                v.astr[i] = mini_alloc((size_t)src->alen[i] + 1);
-                if(src->alen[i] > 0) memcpy(v.astr[i], src->astr[i], (size_t)src->alen[i]);
-                v.alen[i] = src->alen[i];
-            }
-        }
+    v.cap = src->cap;
+    if(src->n > 0){
+        v.items = mini_alloc((size_t)src->n * sizeof(MiniVal));
+        v.n = v.room = src->n;
+        for(int i = 0; i < src->n; i++) v.items[i] = mini_val_copy(&src->items[i]);
     }
     return v;
 }
 
-/* 配列を必要な長さまで伸ばす（上限あり）。 */
+/* 拾った綴りを落とす。 */
+static void mini_val_plain(MiniVal *v){
+    v->cap = NULL;
+    for(int i = 0; i < v->n; i++) mini_val_plain(&v->items[i]);
+}
+
+/* 空の配列を作る。 */
+static MiniVal mini_arr_new(void){
+    MiniVal v; memset(&v, 0, sizeof(v));
+    v.is_arr = 1;
+    return v;
+}
+
+/* 配列を必要な長さまで伸ばす。増えた所は 0。 */
 static void mini_arr_reserve(MiniVal *v, int want){
-    if(want <= v->cap) return;
-    int cap = v->cap ? v->cap : 8;
-    while(cap < want) cap *= 2;
-    uint256_t *na = realloc(v->arr, (size_t)cap * sizeof(uint256_t));
+    if(want <= v->room) return;
+    int room = v->room ? v->room : 8;
+    while(room < want) room *= 2;
+    MiniVal *na = realloc(v->items, (size_t)room * sizeof(MiniVal));
     if(!na){ perror("realloc"); exit(1); }
-    v->arr = na;
-    if(v->astr){
-        unsigned char **ns = realloc(v->astr, (size_t)cap * sizeof(unsigned char*));
-        int *nl = realloc(v->alen, (size_t)cap * sizeof(int));
-        if(!ns || !nl){ perror("realloc"); exit(1); }
-        for(int i = v->cap; i < cap; i++){ ns[i] = NULL; nl[i] = 0; }
-        v->astr = ns; v->alen = nl;
-    }
-    v->cap = cap;
+    memset(na + v->room, 0, (size_t)(room - v->room) * sizeof(MiniVal));
+    v->items = na;
+    v->room = room;
 }
 
-/* 配列の i 番目に値を置く。e は消費する（文字列ならその中身を引き取る）。
-   i は確保済みの範囲であること。 */
-static void mini_arr_put(MiniVal *v, int i, MiniVal e){
-    if(e.is_str){
-        if(!v->astr){
-            int c = v->cap > 0 ? v->cap : 1;
-            v->astr = mini_alloc((size_t)c * sizeof(unsigned char*));
-            v->alen = mini_alloc((size_t)c * sizeof(int));
+/* 配列の後ろに値を足す。e は消費する。 */
+static void mini_arr_push(MiniVal *v, MiniVal e){
+    mini_arr_reserve(v, v->n + 1);
+    v->items[v->n++] = e;
+}
+
+/* 配列 v の lo から hi の手前の写しを dst の後ろに足す。 */
+static void mini_arr_add(MiniVal *dst, const MiniVal *v, int lo, int hi){
+    mini_arr_reserve(dst, dst->n + (hi - lo));
+    for(int i = lo; i < hi; i++) mini_arr_push(dst, mini_val_copy(&v->items[i]));
+}
+
+/* 値を出力の語の並びにして out に足す（配列は要素ごと、文字列は 1 バイト 1 ワード。入れ子も順に）。
+   語が max を超えたら 0（max が負なら上限なし）。axx.py の _mini_flat() と同じ。 */
+static int mini_flat(const MiniVal *v, IntVec *out, long max){
+    if(v->is_arr){
+        for(int i = 0; i < v->n; i++) if(!mini_flat(&v->items[i], out, max)) return 0;
+        return 1;
+    }
+    int n = v->is_str ? v->slen : 1;
+    for(int i = 0; i < n; i++){
+        if(max >= 0 && out->len >= max) return 0;
+        iv_push(out, v->is_str ? u256_from_u64(v->str[i]) : v->num);
+    }
+    return 1;
+}
+
+/* 値を `.echo`・`.str` の形で b に足す（文字列の NUL は `\\0`、配列の要素の文字列は `"` で囲む）。 */
+static void mini_echo_add(char **b, size_t *len, size_t *room, const MiniVal *v, int elem){
+    size_t need = v->is_str ? (size_t)v->slen * 2 + 8 : 104;
+    if(*len + need > *room){
+        *room = (*len + need) * 2;
+        *b = realloc(*b, *room);
+        if(!*b){ perror("realloc"); exit(1); }
+    }
+    if(v->is_arr){
+        (*b)[(*len)++] = '[';
+        for(int i = 0; i < v->n; i++){
+            if(i){ (*b)[(*len)++] = ','; (*b)[(*len)++] = ' '; }
+            mini_echo_add(b, len, room, &v->items[i], 1);
         }
-        free(v->astr[i]);
-        v->astr[i] = e.str;
-        v->alen[i] = e.slen;
-        v->arr[i] = u256_zero();
-        return;
-    }
-    if(v->astr){ free(v->astr[i]); v->astr[i] = NULL; v->alen[i] = 0; }
-    v->arr[i] = e.num;
-    mini_val_free(&e);
-}
-
-/* 配列の i 番目の値を複製して返す。 */
-static MiniVal mini_arr_get(const MiniVal *v, int i){
-    if(v->astr && v->astr[i]) return mini_strval(v->astr[i], v->alen[i]);
-    return mini_num(v->arr[i]);
-}
-
-/* `.echo` に出す形に整える。文字列の NUL は `\0` と書いて出す。配列は
-   `[1, "ab", 3]` の形で、文字列の要素だけ `"` で囲む。
-   axx.py の MiniInterp._echo_value() と同じ体裁である。 */
-static char *mini_echo_text(MiniVal *v){
-    if(v->is_str){
-        char *b = mini_alloc((size_t)v->slen * 2 + 1);
-        size_t len = 0;
+        (*b)[(*len)++] = ']';      /* 要素が呼んだあとも、下の余りで足りる */
+    } else if(v->is_str){
+        if(elem) (*b)[(*len)++] = '"';
         for(int i = 0; i < v->slen; i++){
-            if(v->str[i] == 0){ b[len++] = '\\'; b[len++] = '0'; }
-            else b[len++] = (char)v->str[i];
+            if(v->str[i] == 0){ (*b)[(*len)++] = '\\'; (*b)[(*len)++] = '0'; }
+            else (*b)[(*len)++] = (char)v->str[i];
         }
-        b[len] = 0;
-        return b;
-    }
-    if(!v->is_arr){
+        if(elem) (*b)[(*len)++] = '"';
+    } else {
         char cb[96]; u256_to_pydec(v->num, cb, sizeof(cb));
-        return mini_strdup(cb);
-    }
-    size_t cap = (size_t)v->n * 98 + 4;
-    if(v->astr)
-        for(int i = 0; i < v->n; i++)
-            if(v->astr[i]) cap += (size_t)v->alen[i] * 2 + 2;
-    char *b = mini_alloc(cap);
-    size_t len = 0;
-    b[len++] = '[';
-    for(int i = 0; i < v->n; i++){
-        if(i){ b[len++] = ','; b[len++] = ' '; }
-        if(v->astr && v->astr[i]){
-            b[len++] = '"';
-            for(int q = 0; q < v->alen[i]; q++){
-                if(v->astr[i][q] == 0){ b[len++] = '\\'; b[len++] = '0'; }
-                else b[len++] = (char)v->astr[i][q];
-            }
-            b[len++] = '"';
-            continue;
-        }
-        char cb[96]; u256_to_pydec(v->arr[i], cb, sizeof(cb));
         size_t l = strlen(cb);
-        memcpy(b + len, cb, l); len += l;
+        memcpy(*b + *len, cb, l); *len += l;
     }
-    b[len++] = ']';
-    b[len] = 0;
+    if(*len + 104 > *room){
+        *room = (*len + 104) * 2;
+        *b = realloc(*b, *room);
+        if(!*b){ perror("realloc"); exit(1); }
+    }
+    (*b)[*len] = 0;
+}
+
+/* `.echo` に出す形の文字列（配列は `[1, "ab", [3]]`）。axx.py の MiniInterp._echo_value() と同じ体裁である。 */
+static char *mini_echo_text(MiniVal *v){
+    char *b = NULL;
+    size_t len = 0, room = 0;
+    mini_echo_add(&b, &len, &room, v, 0);
     return b;
 }
 
@@ -13206,6 +13384,18 @@ static void minilex_ensure(MiniLexBuf *b, int len){
         b->text = realloc(b->text, b->tsz);
         if(!b->text){ perror("realloc"); exit(1); }
     }
+}
+
+static size_t g_term(const char *p, const char **in);
+static const char *vliw_term_name(char what);
+
+/* 診断に出す、本体の項の綴り（束の項は `$slot` などに戻す）。返した文字列は次の呼び出しまで有効。 */
+static const char *mini_core_text(const char *t){
+    static char b[64];
+    if(t[0] != '!' || t[1] != '!') return t;
+    if(t[2] == '!' && t[3] == '!') return "$stop";
+    snprintf(b, sizeof(b), "%s%s", vliw_term_name(t[2]), t + 3);
+    return b;
 }
 
 /* ミニ言語の 1 行をトークンに割る。位置も覚える。 */
@@ -13252,13 +13442,38 @@ static int mini_lex(MiniCtx *c, const char *t, MiniLexBuf *b){
             n++; i = j; continue;
         }
         if(ch == '$'){
+            const char *in;
+            size_t tl = g_term(t + i, &in);
+            if(tl){
+                /* 束の項。`$slot(1)` は段 1 の値。 */
+                char lv[16] = "";
+                int st0 = i;
+                i += (int)tl;
+                int j = axx_skipspc(t, i);
+                if(strcmp(in, "!!!!") != 0 && t[j] == '('){
+                    int v = 0, nd = 0;
+                    j = axx_skipspc(t, j + 1);
+                    while(isdigit((unsigned char)t[j]) && nd < 4){ v = v * 10 + (t[j] - '0'); j++; nd++; }
+                    j = axx_skipspc(t, j);
+                    if(nd < 1 || nd > 3 || v > 255 || t[j] != ')')
+                        mini_fail(c, "the level of '%.*s(...)' must be a number from 0 to 255", (int)tl, t + st0);
+                    snprintf(lv, sizeof(lv), "(%d)", v);
+                    i = j + 1;
+                }
+                out[n].k = MT_CORE;
+                MLX_BEGIN();
+                for(const char *q = in; *q; q++) MLX_PUT(*q);
+                for(const char *q = lv; *q; q++) MLX_PUT(*q);
+                MLX_END();
+                n++; continue;
+            }
             if(t[i+1] == '$' || t[i+1] == '.'){
                 out[n].k = MT_CORE;
                 MLX_BEGIN(); MLX_PUT(t[i]); MLX_PUT(t[i+1]); MLX_END();
                 n++; i += 2; continue;
             }
-            mini_fail(c, "'$' must be written '$$' (location counter) or '$.' "
-                         "(start of the next instruction)");
+            mini_fail(c, "'$' must be written '$$' (location counter), '$.' "
+                         "(start of the next instruction), $count, $slot, $order or $stop");
         }
         if(ch == '#'){
             int j = i + 1;
@@ -13319,7 +13534,7 @@ static int mini_lex(MiniCtx *c, const char *t, MiniLexBuf *b){
             }
             if(hit) continue;
         }
-        if(strchr("+-*/%&|^~<>!()[]:,=", ch)){
+        if(strchr("+-*/%&|^~<>!()[]:,=?", ch)){
             out[n].k = MT_OP;
             MLX_BEGIN(); MLX_PUT(ch); MLX_END();
             n++; i++; continue;
@@ -13383,9 +13598,10 @@ static char *mxp_tokdesc(MXP *p){
         u256_to_pydec(tk->num, b, 96);
         return b;
     }
-    size_t sz = strlen(tk->s) * 4 + 8;
+    const char *ts = tk->k == MT_CORE ? mini_core_text(tk->s) : tk->s;
+    size_t sz = strlen(ts) * 4 + 8;
     char *b = mini_alloc(sz);
-    m_pyrepr(tk->s, b, sz);
+    m_pyrepr(ts, b, sz);
     return b;
 }
 
@@ -13400,6 +13616,42 @@ static void mxp_expect(MXP *p, const char *op){
 }
 
 static int mxp_end(MXP *p){ return p->i >= p->n; }
+
+/* `.call 名前(` の後ろの引数の並びを `)` まで読む。`名前=式` は MX_NAMED。axx.py の callargs() と同じ。 */
+static void mxp_callargs(MXP *p, MExpr ***outv, int *outn){
+    int cap = 0;
+    *outv = NULL; *outn = 0;
+    if(!mxp_is_op(p, ")")){
+        do {
+            MExpr *e;
+            if(!mxp_end(p) && p->t[p->i].k == MT_NAME && p->i + 1 < p->n && p->t[p->i+1].k == MT_OP
+               && strcmp(p->t[p->i+1].s, "=") == 0){
+                e = mx_new(MX_NAMED);
+                e->name = mini_strdup(p->t[p->i].s);
+                p->i += 2;
+                e->a = mxp_or(p);
+            } else {
+                if(*outn && (*outv)[*outn - 1]->k == MX_NAMED)
+                    mini_fail(p->c, "a positional argument cannot follow a named one");
+                e = mxp_or(p);
+            }
+            if(*outn >= cap){
+                cap = cap ? cap * 2 : 8;
+                *outv = realloc(*outv, (size_t)cap * sizeof(MExpr*));
+                if(!*outv){ perror("realloc"); exit(1); }
+            }
+            (*outv)[(*outn)++] = e;
+        } while(mxp_eat(p, ","));
+    }
+    mxp_expect(p, ")");
+}
+
+/* 綴りを調べる語 `.islabel`・`.islinked`・`.exp` か（axx.py の _MINI_CAP_FN）。違えば NULL、そうなら名前。 */
+static const char *mini_cap_fn(const MTok *t){
+    if(t->k != MT_DOT) return NULL;
+    return strcmp(t->s, ".ISLABEL") == 0 ? ".islabel" : strcmp(t->s, ".ISLINKED") == 0 ? ".islinked"
+         : strcmp(t->s, ".EXP") == 0 ? ".exp" : NULL;
+}
 
 /* 項そのもの。数値、名前、括弧、配列リテラル、`.call`、組み込み。 */
 static MExpr *mxp_primary(MXP *p){
@@ -13421,6 +13673,27 @@ static MExpr *mxp_primary(MXP *p){
             mxp_expect(p, ")");
             return e;
         }
+        if(strcmp(tk->s, ".LE") == 0 || strcmp(tk->s, ".BE") == 0){
+            MExpr *e = mx_new(MX_BYTES);
+            strcpy(e->op, tk->s[1] == 'B' ? "B" : "L");
+            p->i++;
+            mxp_expect(p, "(");
+            e->a = mxp_or(p);
+            mxp_expect(p, ",");
+            e->b = mxp_or(p);
+            mxp_expect(p, ")");
+            return e;
+        }
+        if(mini_cap_fn(tk)){
+            const char *w = mini_cap_fn(tk);
+            MExpr *e = mx_new(MX_CAPTEXT);
+            strcpy(e->op, w[1] == 'e' ? "e" : w[4] == 'a' ? "l" : "k");
+            p->i++;
+            mxp_expect(p, "(");
+            e->a = mxp_or(p);
+            mxp_expect(p, ")");
+            return e;
+        }
         if(strcmp(tk->s, ".CALL") == 0){
             p->i++;
             if(p->i >= p->n || p->t[p->i].k != MT_NAME)
@@ -13429,18 +13702,7 @@ static MExpr *mxp_primary(MXP *p){
             e->name = mini_strdup(p->t[p->i].s);
             p->i++;
             mxp_expect(p, "(");
-            int cap = 0;
-            if(!mxp_is_op(p, ")")){
-                do {
-                    if(e->nitems >= cap){
-                        cap = cap ? cap * 2 : 8;
-                        e->items = realloc(e->items, (size_t)cap * sizeof(MExpr*));
-                        if(!e->items){ perror("realloc"); exit(1); }
-                    }
-                    e->items[e->nitems++] = mxp_or(p);
-                } while(mxp_eat(p, ","));
-            }
-            mxp_expect(p, ")");
+            mxp_callargs(p, &e->items, &e->nitems);
             return e;
         }
         { size_t _n = strlen(tk->s);
@@ -13600,7 +13862,7 @@ static MExpr *mxp_and(MXP *p){
     return e;
 }
 
-/* `||`。 */
+/* 式の一番外: `||` の並びと、条件式 `条件 ? 式 : 式`（右結合）。 */
 static MExpr *mxp_or(MXP *p){
     mxp_enter(p);
     MExpr *e = mxp_and(p);
@@ -13608,6 +13870,13 @@ static MExpr *mxp_or(MXP *p){
         p->i++;
         MExpr *b = mx_new(MX_BIN);
         strcpy(b->op, "||"); b->a = e; b->b = mxp_and(p);
+        e = b;
+    }
+    if(mxp_eat(p, "?")){
+        MExpr *b = mx_new(MX_COND);
+        b->a = e; b->b = mxp_or(p);
+        mxp_expect(p, ":");
+        b->c = mxp_or(p);
         e = b;
     }
     p->c->pdepth--;
@@ -13724,7 +13993,8 @@ static void ms_call_tail(MiniCtx *c, MTok *toks, int n, char **namep,
     if(n < 2 || toks[1].k != MT_NAME) mini_fail(c, "'.call' needs a function name");
     *namep = mini_strdup(toks[1].s);
     MXP ep; ep.t = toks + 2; ep.n = n - 2; ep.i = 0; ep.c = c;
-    mxp_arglist(&ep, argv, argn);
+    mxp_expect(&ep, "(");
+    mxp_callargs(&ep, argv, argn);
     if(!mxp_end(&ep)) mini_fail(c, "unexpected text after '.call'");
 }
 
@@ -13821,7 +14091,14 @@ static MStmt *msp_simple(MSP *p, int li){
         MStmt *s = ms_new(MS_ASSIGN, p, li);
         s->name = mini_strdup(toks[0].s);
         MXP ep; ep.t = toks + 1; ep.n = n - 1; ep.i = 0; ep.c = c;
-        if(mxp_is_op(&ep, "[")){
+        while(mxp_is_op(&ep, "[")){
+            /* `名前[i][j]... = 値` は、前の添字で配列をたどり、最後の添字の所へ書く。 */
+            if(s->idx){
+                if(s->idx->k == MX_SLICE && !s->idx->a) mini_fail(c, "an index cannot follow a slice in an assignment");
+                s->path = realloc(s->path, (size_t)(s->npath + 1) * sizeof(MExpr*));
+                if(!s->path){ perror("realloc"); exit(1); }
+                s->path[s->npath++] = s->idx;
+            }
             ep.i++;
             MExpr *lo = mxp_is_op(&ep, ":") ? NULL : mxp_or(&ep);
             if(mxp_eat(&ep, ":")){
@@ -13834,6 +14111,24 @@ static MStmt *msp_simple(MSP *p, int li){
                 s->idx = lo;
             }
             mxp_expect(&ep, "]");
+        }
+        if(ep.i + 1 < ep.n && ep.t[ep.i].k == MT_OP && ep.t[ep.i+1].k == MT_OP
+           && strcmp(ep.t[ep.i+1].s, "=") == 0
+           && (strcmp(ep.t[ep.i].s, "**") == 0 || strcmp(ep.t[ep.i].s, "<<") == 0 || strcmp(ep.t[ep.i].s, ">>") == 0
+               || (!ep.t[ep.i].s[1] && strchr("+-*/%&|^", ep.t[ep.i].s[0])))){
+            /* `名前 += 式` は `名前 = 名前 + (式)`。添字は書くときと読むときに 1 回ずつ評価する。 */
+            const char *op = ep.t[ep.i].s;
+            if(s->idx && s->idx->k == MX_SLICE && !s->idx->a) mini_fail(c, "'%s=' cannot be used on a slice", op);
+            for(int q = 0; q < ep.i; q++)
+                if(ep.t[q].k == MT_DOT && strcmp(ep.t[q].s, ".CALL") == 0)
+                    mini_fail(c, "'.call' cannot be used in the index of '%s='", op);
+            MXP xp; xp.t = toks; xp.n = ep.i + 1; xp.i = 0; xp.c = c;
+            MExpr *cur = mxp_full(&xp);
+            MXP vp; vp.t = ep.t + ep.i + 2; vp.n = ep.n - ep.i - 2; vp.i = 0; vp.c = c;
+            MExpr *b = mx_new(MX_BIN);
+            strcpy(b->op, op); b->a = cur; b->b = mxp_full(&vp);
+            s->val = b;
+            return s;
         }
         mxp_expect(&ep, "=");
         MTok *rt = ep.t + ep.i;
@@ -13987,6 +14282,41 @@ static MiniLexBuf *mini_tokbuf(void){
     return &buf;
 }
 
+/* 1 行の綴り text に、変数 p の値を読む所があるか（`.islabel(p)` などは数えない）。 */
+static int mini_reads(MiniCtx *c, const char *text, const char *p, MiniLexBuf *b){
+    int n = mini_lex(c, text, b);
+    MTok *t = b->tok;
+    for(int i = 0; i < n; i++)
+        if(t[i].k == MT_NAME && strcmp(t[i].s, p) == 0
+           && !(i >= 2 && t[i-1].k == MT_OP && strcmp(t[i-1].s, "(") == 0 && mini_cap_fn(&t[i-2])
+                && i + 1 < n && t[i+1].k == MT_OP && strcmp(t[i+1].s, ")") == 0)) return 1;
+    return 0;
+}
+/* 内側の関数 f かその中に `.nonlocal p` があるか。 */
+static int mini_inner_reads(MiniCtx *c, MiniFunc *f, const char *p, MiniLexBuf *b){
+    char kw[32];
+    for(int i = 0; i < f->nlines; i++){
+        mini_dotkw(f->lines[i], kw, sizeof(kw));
+        if(strcmp(kw, ".NONLOCAL") != 0) continue;
+        c->file = f->lfiles[i]; c->line = f->llines[i];
+        if(mini_reads(c, f->lines[i], p, b)) return 1;
+    }
+    for(int i = 0; i < f->nchildren; i++) if(mini_inner_reads(c, f->children[i], p, b)) return 1;
+    return 0;
+}
+/* 引数 p の値を関数 f が読むか（綴りを調べるだけなら 0。その引数の値は計算しない）。
+   axx.py の _mini_param_valued() と同じ。 */
+static int mini_param_valued(MiniCtx *c, MiniFunc *f, const char *p, MiniLexBuf *b){
+    c->file = f->file; c->line = f->line;
+    for(int i = 0; i < f->nparams; i++) if(f->deftext[i] && mini_reads(c, f->deftext[i], p, b)) return 1;
+    for(int i = 0; i < f->nlines; i++){
+        c->file = f->lfiles[i]; c->line = f->llines[i];
+        if(mini_reads(c, f->lines[i], p, b)) return 1;
+    }
+    for(int i = 0; i < f->nchildren; i++) if(mini_inner_reads(c, f->children[i], p, b)) return 1;
+    return 0;
+}
+
 /* `.func` の本文を文の構文木にする。 */
 static int mini_compile_func(MiniFunc *f, char **errout){
     MiniCtx c;
@@ -14000,11 +14330,17 @@ static int mini_compile_func(MiniFunc *f, char **errout){
         return 0;
     }
     MSP p; p.f = f; p.i = 0; p.c = &c; p.tok = tokbuf; p.loopdepth = 0; p.nest = 0;
+    for(int i = 0; i < f->nparams; i++){
+        if(!f->deftext[i]) continue;
+        MXP dp; dp.n = mini_lex(&c, f->deftext[i], tokbuf); dp.t = tokbuf->tok; dp.i = 0; dp.c = &c;
+        f->defaults[i] = mxp_full(&dp);
+    }
     msp_block(&p, NULL, NULL, NULL, &f->body, &f->nbody);
     if(p.i < f->nlines){
         c.file = f->lfiles[p.i]; c.line = f->llines[p.i];
         mini_fail(&c, "'%s' has no matching opener", f->lines[p.i]);
     }
+    for(int i = 0; i < f->nparams; i++) f->valued[i] = (unsigned char)mini_param_valued(&c, f, f->params[i], tokbuf);
     return 1;
 }
 
@@ -14030,7 +14366,7 @@ static int mini_global_exists(const char *name){
     return mini_find(&g_mini_globals, name) != NULL;
 }
 
-/* `#名前`・`#>名前` の値 v を読む（配列なら s[*idx] からの `[添字]` の要素。範囲外は 0、ミニ言語の `a[i]` と
+/* `.global(名前)` の値 v を読む（配列なら s[*idx] からの `[添字]` の要素。範囲外は 0、ミニ言語の `a[i]` と
    同じ）。文字列と、添字の無い配列はエラーで 0。label は診断の綴り。axx.py の _mini_value_at() と同じ。 */
 static uint256_t mini_value_factor(Assembler *asmb, const char *label, const MiniVal *v, const char *s, int slen,
                                    int *idx){
@@ -14049,12 +14385,17 @@ static uint256_t mini_value_factor(Assembler *asmb, const char *label, const Min
             axx_diagf(1, 0, " error - '%s[': missing ']'.\n", label);
         int64_t k = u256_to_i64(ixv);
         if(k < 0 || k >= v->n) return u256_zero();
-        if(v->astr && v->astr[k]){
+        if(v->items[k].is_arr){
+            if(should_report_errors(st))
+                axx_diagf(1, 0, " error - '%s' is an array global; write '%s[index]'.\n", label, label);
+            return u256_zero();
+        }
+        if(v->items[k].is_str){
             if(should_report_errors(st))
                 axx_diagf(1, 0, " error - '%s' is a string and has no numeric value.\n", label);
             return u256_zero();
         }
-        return v->arr[k];
+        return v->items[k].num;
     }
     if(v->is_str){
         if(should_report_errors(st))
@@ -14064,16 +14405,21 @@ static uint256_t mini_value_factor(Assembler *asmb, const char *label, const Min
     return v->num;
 }
 
-/* パターンファイルの式の `#名前`（`#名前[添字]`）でミニ言語のグローバルを読む。*idx は名前の後ろ。
-   axx.py の _mini_global_value() と同じ。 */
+/* パターンファイルの式の `.global(名前)`（`.global(名前)[添字]`。内部の綴りは `#<名前`）でミニ言語の
+   グローバルを読む。*idx は名前の後ろ。axx.py の _mini_global_value() と同じ。 */
 static uint256_t mini_global_factor(Assembler *asmb, const char *name, const char *s, int slen, int *idx){
     MiniBind *b = mini_find(&g_mini_globals, name);
-    char label[520];
-    snprintf(label, sizeof(label), "#%s", name);
+    if(!b){
+        if(should_report_errors(&asmb->st))
+            axx_diagf(1, 0, " error - '.global(%s)': no .let global named '%s'.\n", name, name);
+        return u256_zero();
+    }
+    char label[600];
+    snprintf(label, sizeof(label), ".global(%s)", name);
     return mini_value_factor(asmb, label, &b->v, s, slen, idx);
 }
 
-/* `#>名前`（`#>(k)名前`）の先読み: ミニ言語のグローバル 名前 の、k 行あと（k を省けば 1）の行を組んだ直後の
+/* `.global(名前, k)`（内部の綴りは `#>(k)名前`）の先読み: ミニ言語のグローバル 名前 の、k 行あと（k を省けば 1）の行を組んだ直後の
    値（axx.py の _LookAhead）。names はパターンファイルの `#>` が読むグローバルの名前、cur はこのパスの行ごとの
    値（行 i の名前 j は [i * nnames + j]）、prev は前のパス（パス 1 の前の反復か、パス 2 なら最後の反復）の値、
    count はこのパスで数えた行の数、line は組んでいる行の番号。行はラベルを除いて空でないソースの行を数える。
@@ -14131,32 +14477,23 @@ static void la_key_put(unsigned char **b, size_t *n, size_t *c, const void *p, s
     memcpy(*b + *n, p, len);
     *n += len;
 }
+static void la_key_val(unsigned char **b, size_t *n, size_t *c, const MiniVal *v){
+    char tag = v->is_str ? 's' : v->is_arr ? 'a' : 'n';
+    la_key_put(b, n, c, &tag, 1);
+    if(v->is_str){
+        la_key_put(b, n, c, &v->slen, sizeof(v->slen));
+        if(v->slen) la_key_put(b, n, c, v->str, (size_t)v->slen);
+    } else if(v->is_arr){
+        la_key_put(b, n, c, &v->n, sizeof(v->n));
+        for(int q = 0; q < v->n; q++) la_key_val(b, n, c, &v->items[q]);
+    } else la_key_put(b, n, c, &v->num, sizeof(uint256_t));
+}
 static unsigned char *la_key(size_t *len){
     unsigned char *b = NULL;
     size_t n = 0, c = 0;
     int total = g_la.ncur * g_la.nnames;
     la_key_put(&b, &n, &c, &total, sizeof(total));
-    for(int i = 0; i < total; i++){
-        const MiniVal *v = &g_la.cur[i];
-        char tag = v->is_str ? 's' : v->is_arr ? 'a' : 'n';
-        la_key_put(&b, &n, &c, &tag, 1);
-        if(v->is_str){
-            la_key_put(&b, &n, &c, &v->slen, sizeof(v->slen));
-            if(v->slen) la_key_put(&b, &n, &c, v->str, (size_t)v->slen);
-        } else if(v->is_arr){
-            la_key_put(&b, &n, &c, &v->n, sizeof(v->n));
-            for(int q = 0; q < v->n; q++){
-                if(v->astr && v->astr[q]){
-                    la_key_put(&b, &n, &c, "s", 1);
-                    la_key_put(&b, &n, &c, &v->alen[q], sizeof(int));
-                    if(v->alen[q]) la_key_put(&b, &n, &c, v->astr[q], (size_t)v->alen[q]);
-                } else {
-                    la_key_put(&b, &n, &c, "n", 1);
-                    la_key_put(&b, &n, &c, &v->arr[q], sizeof(uint256_t));
-                }
-            }
-        } else la_key_put(&b, &n, &c, &v->num, sizeof(uint256_t));
-    }
+    for(int i = 0; i < total; i++) la_key_val(&b, &n, &c, &g_la.cur[i]);
     *len = n;
     return b;
 }
@@ -14193,10 +14530,10 @@ static void la_scan_text(const char *t){
     }
 }
 
-/* パターンファイルの式の `#>名前`・`#>(k)名前`（*pidx は `#` の位置）: グローバル 名前 の、k 行あと（k を省けば
-   1）の行を組んだ直後の値（前のパスの値。無ければ、いまの値と同じ種類の空の値）。axx.py の
-   _mini_ahead_value() と同じ。 */
-static uint256_t mini_ahead_factor(Assembler *asmb, const char *s, int slen, int *pidx){
+/* パターンファイルの式の `.global(名前, k)`（内部の綴りは `#>(k)名前`。*pidx は `#` の位置）: グローバル 名前 の、k 行あと（k を省けば
+   1）の行を組んだ直後の値（前のパスの値。無ければ、いまの値と同じ種類の空の値）を *out に、診断の綴りを label に
+   置く。誤りなら 0。axx.py の mini_ahead_ref() と同じ。 */
+static int mini_ahead_ref(Assembler *asmb, const char *s, int slen, int *pidx, MiniVal *out, char *label, size_t labsz){
     AsmState *st = &asmb->st;
     int idx = *pidx + 2;
     int64_t k = 1;
@@ -14205,7 +14542,7 @@ static uint256_t mini_ahead_factor(Assembler *asmb, const char *s, int slen, int
         uint256_t kv = expr_expression_pat(asmb, s, idx + 1, &io);
         idx = io;
         if(idx < slen && s[idx] == ')') idx++;
-        else if(should_report_errors(st)) axx_diagf(1, 0, " error - '#>(': missing ')'.\n");
+        else if(should_report_errors(st)) axx_diagf(1, 0, " error - '.global': missing ')'.\n");
         k = u256_is_undef(kv) ? 0 : u256_is_neg256(kv) ? (int64_t)u256_to_i64(kv)
             : u256_nonneg_gt_i64(kv, INT32_MAX) ? INT32_MAX : u256_to_i64(kv);
     }
@@ -14219,27 +14556,58 @@ static uint256_t mini_ahead_factor(Assembler *asmb, const char *s, int slen, int
       memcpy(name, s + hs, (size_t)gl); name[gl] = '\0'; }
     *pidx = idx;
     if(!mini_global_exists(name)){
-        if(should_report_errors(st)) axx_diagf(1, 0, " error - '#>%s': no .let global named '%s'.\n", name, name);
-        return u256_zero();
+        if(should_report_errors(st)) axx_diagf(1, 0, " error - '.global(%s)': no .let global named '%s'.\n", name, name);
+        return 0;
     }
     if(k < 1){
         if(should_report_errors(st))
-            axx_diagf(1, 0, " error - '#>(%lld)%s': the number of lines ahead must be 1 or more.\n", (long long)k, name);
-        return u256_zero();
+            axx_diagf(1, 0, " error - '.global(%s, %lld)': the number of lines ahead must be 1 or more.\n", name, (long long)k);
+        return 0;
     }
-    char label[520];
-    snprintf(label, sizeof(label), "#>%s", name);
+    snprintf(label, labsz, ".global(%s, %lld)", name, (long long)k);
     const MiniVal *v = la_value(la_index(name), k);
-    MiniVal empty;
-    memset(&empty, 0, sizeof(empty));
-    if(!v){
-        /* 値が無ければ（最初の反復、後ろに行が無い）、いまの値と同じ種類の空の値（数なら 0） */
-        const MiniVal *cur = &mini_find(&g_mini_globals, name)->v;
-        empty.is_arr = cur->is_arr;
-        empty.is_str = cur->is_str;
-        v = &empty;
+    if(v){ *out = mini_val_copy(v); return 1; }
+    /* 値が無ければ（最初の反復、後ろに行が無い）、いまの値と同じ種類の空の値（数なら 0） */
+    const MiniVal *cur = &mini_find(&g_mini_globals, name)->v;
+    memset(out, 0, sizeof(*out));
+    out->is_arr = cur->is_arr;
+    out->is_str = cur->is_str;
+    return 1;
+}
+static uint256_t mini_ahead_factor(Assembler *asmb, const char *s, int slen, int *pidx){
+    MiniVal v;
+    char label[600];
+    if(!mini_ahead_ref(asmb, s, slen, pidx, &v, label, sizeof(label))) return u256_zero();
+    uint256_t x = mini_value_factor(asmb, label, &v, s, slen, pidx);
+    mini_val_free(&v);
+    return x;
+}
+/* t[a] からが配列か文字列のグローバル 1 つだけ（`.global(名前)`。後ろが `,` か終わり）なら、値の写しを *out に、
+   次の位置を *end に置いて 1。`.call` の引数と binary_list の要素で、添字なしの配列を丸ごと使うため。
+   axx.py の _mini_whole_global() と同じ。 */
+static int mini_whole_global(Assembler *asmb, const char *t, int a, MiniVal *out, int *end){
+    if(t[a] != '#' || (t[a+1] != '<' && t[a+1] != '>')) return 0;
+    int k = a + 2;
+    if(t[a+1] == '>'){
+        int depth = 0;
+        for(; t[k]; k++){
+            if(t[k] == '(') depth++;
+            else if(t[k] == ')' && --depth == 0){ k++; break; }
+        }
     }
-    return mini_value_factor(asmb, label, v, s, slen, pidx);
+    int e = k;
+    while(isalnum((unsigned char)t[e]) || t[e] == '_') e++;
+    char name[512];
+    if(e - k >= (int)sizeof(name)) return 0;
+    memcpy(name, t + k, (size_t)(e - k)); name[e - k] = 0;
+    MiniBind *b = mini_find(&g_mini_globals, name);
+    *end = axx_skipspc(t, e);
+    if(!b || !(b->v.is_arr || b->v.is_str) || (t[*end] && t[*end] != ',')) return 0;
+    if(t[a+1] == '<'){ *out = mini_val_copy(&b->v); return 1; }
+    char label[600];
+    int i2 = a;
+    if(!mini_ahead_ref(asmb, t, (int)strlen(t), &i2, out, label, sizeof(label))) *out = mini_num(u256_zero());
+    return 1;
 }
 static int g_mini_line_snap_set;
 /* 読んだ `.let` の本文（`.let` の後ろ）と位置。 */
@@ -14264,7 +14632,7 @@ typedef struct {
 static MiniVal mini_eval(MiniRun *r, MExpr *e);
 static void mini_exec_block(MiniRun *r, MStmt **body, int n);
 static MiniFunc *mini_lookup(MiniRun *r, const char *name);
-static void mini_call_func(MiniRun *r, MiniFunc *f, MiniVal *args, int nargs);
+static void mini_call_func(MiniRun *r, MiniFunc *f, MiniVal *args, int nargs, const char *const *names);
 
 static void mini_at(MiniRun *r, MStmt *s){ r->c.file = s->file; r->c.line = s->line; }
 
@@ -14333,9 +14701,58 @@ static int mini_str_cmp(const MiniVal *a, const MiniVal *b){
     return (a->slen > b->slen) - (a->slen < b->slen);
 }
 
-/* 片方でも文字列のときの二項演算。a と b は消費する。`+` は連結（整数は
-   符号付き 10 進にしてつなぐ）、`*` は繰り返し、`==` `!=` は種類も含めた
-   一致、`<` などはバイト順の辞書式比較。
+static void mini_need_arrlen(MiniRun *r, long long n){
+    if(n > MINI_MAX_ARRAY) mini_fail(&r->c, "array longer than the maximum length %d", MINI_MAX_ARRAY);
+}
+
+/* 配列 v の入れ子の深さと要素の総数を検査し、総数を返す。axx.py の MiniInterp._check_nest() と同じ。 */
+static long long mini_check_nest(MiniRun *r, const MiniVal *v, int depth){
+    if(depth > MINI_MAX_NEST) mini_fail(&r->c, "arrays nest too deeply (more than %d levels)", MINI_MAX_NEST);
+    long long n = v->n;
+    for(int i = 0; i < v->n && n <= MINI_MAX_ARRAY; i++)
+        if(v->items[i].is_arr) n += mini_check_nest(r, &v->items[i], depth + 1);
+    mini_need_arrlen(r, n);
+    return n;
+}
+static int mini_has_arr(const MiniVal *v){
+    for(int i = 0; i < v->n; i++) if(v->items[i].is_arr) return 1;
+    return 0;
+}
+
+/* 条件として読む（0・空の文字列・空の配列が偽）。v は消費する。 */
+static int mini_truth(MiniVal v){
+    int t = v.is_arr ? v.n > 0 : v.is_str ? v.slen > 0 : !u256_is_zero(v.num);
+    mini_val_free(&v);
+    return t;
+}
+
+/* 値が同じか（種類の違うものは同じにならない。配列は要素ごと）。 */
+static int mini_equal(const MiniVal *a, const MiniVal *b){
+    if(a->is_arr != b->is_arr || a->is_str != b->is_str) return 0;
+    if(a->is_str) return mini_str_cmp(a, b) == 0;
+    if(!a->is_arr) return u256_eq(a->num, b->num);
+    if(a->n != b->n) return 0;
+    for(int i = 0; i < a->n; i++) if(!mini_equal(&a->items[i], &b->items[i])) return 0;
+    return 1;
+}
+
+static const char *mini_kind(const MiniVal *v){ return v->is_arr ? "an array" : v->is_str ? "a string" : "a number"; }
+
+/* 大小を負・0・正で返す（数は符号つき、文字列はバイト順、配列は要素の辞書式）。 */
+static int mini_order(MiniRun *r, const MiniVal *a, const MiniVal *b){
+    if(a->is_arr != b->is_arr || a->is_str != b->is_str)
+        mini_fail(&r->c, "cannot order %s against %s", mini_kind(a), mini_kind(b));
+    if(a->is_str) return mini_str_cmp(a, b);
+    if(!a->is_arr) return u256_lt_signed(a->num, b->num) ? -1 : u256_gt_signed(a->num, b->num);
+    for(int i = 0; i < a->n && i < b->n; i++){
+        int c = mini_order(r, &a->items[i], &b->items[i]);
+        if(c) return c;
+    }
+    return (a->n > b->n) - (a->n < b->n);
+}
+
+/* 片方でも文字列のときの二項演算（配列は無い）。a と b は消費する。`+` は連結（整数は
+   符号付き 10 進にしてつなぐ）、`*` は繰り返し。
    axx.py の MiniInterp._str_binop() と同じ規則である。 */
 static MiniVal mini_str_binop(MiniRun *r, const char *op, MiniVal a, MiniVal b){
     if(strcmp(op, "+") == 0){
@@ -14359,7 +14776,6 @@ static MiniVal mini_str_binop(MiniRun *r, const char *op, MiniVal a, MiniVal b){
         }
         MiniVal t = a.is_str ? a : b;
         MiniVal nv = a.is_str ? b : a;
-        if(nv.is_arr) mini_val_free(&t);
         uint256_t nn = mini_need_num(r, nv, "a repeat count");
         long long cnt = mini_to_ll_sat(nn);
         if(cnt <= 0){ mini_val_free(&t); return mini_strval("", 0); }
@@ -14379,27 +14795,6 @@ static MiniVal mini_str_binop(MiniRun *r, const char *op, MiniVal a, MiniVal b){
         mini_val_free(&t);
         return v;
     }
-    if(strcmp(op, "==") == 0 || strcmp(op, "!=") == 0){
-        if(a.is_arr || b.is_arr){
-            mini_val_free(&a); mini_val_free(&b);
-            mini_fail(&r->c, "an operand must be a number, not an array");
-        }
-        int eq = a.is_str && b.is_str && mini_str_cmp(&a, &b) == 0;
-        mini_val_free(&a); mini_val_free(&b);
-        return mini_num(mini_bool(eq == (op[0] == '=')));
-    }
-    if(strcmp(op, "<") == 0 || strcmp(op, "<=") == 0
-       || strcmp(op, ">") == 0 || strcmp(op, ">=") == 0){
-        if(!(a.is_str && b.is_str)){
-            mini_val_free(&a); mini_val_free(&b);
-            mini_fail(&r->c, "cannot order a string against a number");
-        }
-        int c = mini_str_cmp(&a, &b);
-        mini_val_free(&a); mini_val_free(&b);
-        int res = op[0] == '<' ? (op[1] == '=' ? c <= 0 : c < 0)
-                               : (op[1] == '=' ? c >= 0 : c > 0);
-        return mini_num(mini_bool(res));
-    }
     mini_val_free(&a); mini_val_free(&b);
     mini_fail(&r->c, "an operand of '%s' must be a number, not a string", op);
     return mini_num(u256_zero());
@@ -14409,10 +14804,6 @@ static MiniVal mini_str_binop(MiniRun *r, const char *op, MiniVal a, MiniVal b){
    桁区切りの `_` を受け付ける。v は消費する。
    axx.py の MiniInterp._to_int() と同じ規則である。 */
 static uint256_t mini_str_to_int(MiniRun *r, MiniVal v){
-    if(v.is_arr){
-        mini_val_free(&v);
-        mini_fail(&r->c, "'.int' needs a number or a string");
-    }
     if(!v.is_str) return v.num;
     int b = 0, e = v.slen;
     const unsigned char *t = v.str;
@@ -14482,7 +14873,7 @@ static MiniBind *mini_bind_new(MiniFrame *fr, const char *name){
 /* 本体の式評価器に委譲する（ラベル・`$$`・`#記号` を読むため）。未定義ラベル
    由来の値は 0 にして、巨大な番兵をミニ言語の演算へ流し込まない。 */
 static uint256_t mini_core_eval(MiniRun *r, const char *text){
-    if(!r->asmb || r->letmode) mini_fail(&r->c, "'%s' is not available here", text);
+    if(!r->asmb || r->letmode) mini_fail(&r->c, "'%s' is not available here", mini_core_text(text));
     int io = 0;
     uint256_t v = expr_expression_caps(r->asmb, text, 0, &CAPS_MINI, &io);
     if(u256_is_undef_derived(v)) return u256_zero();
@@ -14551,6 +14942,7 @@ static void mini_set(MiniRun *r, const char *name, MiniVal v){
     MiniBind *b = mini_find(fr, name);
     if(!b) b = mini_bind_new(fr, name);
     else mini_val_free(&b->v);
+    if(fr == &g_mini_globals) mini_val_plain(&v);     /* グローバルは行をまたぐので、綴りは持ち越さない */
     b->v = v;
 }
 
@@ -14598,60 +14990,228 @@ static uint256_t mini_binop(MiniRun *r, const char *op, uint256_t a, uint256_t b
     if(strcmp(op, "&") == 0) return u256_and(a, b);
     if(strcmp(op, "|") == 0) return u256_or(a, b);
     if(strcmp(op, "^") == 0) return u256_xor(a, b);
-    if(strcmp(op, "<") == 0)  return mini_bool(u256_lt_signed(a, b));
-    if(strcmp(op, ">") == 0)  return mini_bool(u256_gt_signed(a, b));
-    if(strcmp(op, "<=") == 0) return mini_bool(u256_le_signed(a, b));
-    if(strcmp(op, ">=") == 0) return mini_bool(u256_ge_signed(a, b));
-    if(strcmp(op, "==") == 0) return mini_bool(u256_eq(a, b));
-    return mini_bool(!u256_eq(a, b));
+    mini_fail(&r->c, "bad expression");
+    return u256_zero();
+}
+
+static MiniVal mini_binval(MiniRun *r, const char *op, MiniVal a, MiniVal b);
+
+/* 少なくとも片方が配列の二項演算: `+` は連結（配列でない側は要素 1 つ）、`*` はくり返し、ほかは要素ごと。
+   a と b は消費する。axx.py の MiniInterp._arr_binop() と同じ。 */
+static MiniVal mini_arr_binop(MiniRun *r, const char *op, MiniVal a, MiniVal b){
+    MiniVal v = mini_arr_new();
+    if(strcmp(op, "+") == 0){
+        if(a.is_arr){ v = a; v.cap = NULL; if(!b.is_arr) mini_arr_push(&v, b); }
+        else mini_arr_push(&v, a);
+        if(b.is_arr){
+            mini_need_arrlen(r, (long long)v.n + b.n);
+            mini_arr_reserve(&v, v.n + b.n);
+            for(int i = 0; i < b.n; i++) v.items[v.n++] = b.items[i];
+            free(b.items);
+        }
+        if(v.n > MINI_MAX_ARRAY || mini_has_arr(&v)) mini_check_nest(r, &v, 1);
+        return v;
+    }
+    if(strcmp(op, "*") == 0){
+        MiniVal t = a.is_arr ? a : b, nv = a.is_arr ? b : a;
+        if(nv.is_arr || nv.is_str) mini_fail(&r->c, "an array can only be repeated by a number");
+        long long cnt = mini_to_ll_sat(nv.num);
+        if(cnt < 0 || t.n == 0) cnt = 0;
+        if(t.n && cnt > MINI_MAX_ARRAY / t.n) mini_need_arrlen(r, (long long)MINI_MAX_ARRAY + 1);
+        for(long long i = 0; i < cnt; i++) mini_arr_add(&v, &t, 0, t.n);
+        mini_val_free(&t);
+        if(mini_has_arr(&v)) mini_check_nest(r, &v, 1);
+        return v;
+    }
+    if(a.is_arr && b.is_arr && a.n != b.n)
+        mini_fail(&r->c, "the arrays of '%s' have different lengths (%d and %d)", op, a.n, b.n);
+    int n = a.is_arr ? a.n : b.n;
+    mini_arr_reserve(&v, n);
+    for(int i = 0; i < n; i++)
+        mini_arr_push(&v, mini_binval(r, op, mini_val_copy(a.is_arr ? &a.items[i] : &a),
+                                      mini_val_copy(b.is_arr ? &b.items[i] : &b)));
+    mini_val_free(&a); mini_val_free(&b);
+    return v;
+}
+
+/* 値どうしの二項演算。a と b は消費する。axx.py の MiniInterp._binval() と同じ。 */
+static MiniVal mini_binval(MiniRun *r, const char *op, MiniVal a, MiniVal b){
+    int eq = strcmp(op, "==") == 0;
+    if(eq || strcmp(op, "!=") == 0){
+        int same = mini_equal(&a, &b);
+        mini_val_free(&a); mini_val_free(&b);
+        return mini_num(mini_bool(same == eq));
+    }
+    if((op[0] == '<' || op[0] == '>') && op[1] != op[0]){
+        int c = mini_order(r, &a, &b), res = op[0] == '<' ? c < 0 : c > 0;
+        if(op[1] == '=' && c == 0) res = 1;
+        mini_val_free(&a); mini_val_free(&b);
+        return mini_num(mini_bool(res));
+    }
+    if(a.is_arr || b.is_arr) return mini_arr_binop(r, op, a, b);
+    if(a.is_str || b.is_str) return mini_str_binop(r, op, a, b);
+    return mini_num(mini_binop(r, op, a.num, b.num));
+}
+
+/* 単項 `-` `+` `~`（配列は要素ごと）。v は消費する。 */
+static MiniVal mini_unop(MiniRun *r, char op, MiniVal v){
+    if(v.is_arr){
+        v.cap = NULL;
+        for(int i = 0; i < v.n; i++) v.items[i] = mini_unop(r, op, v.items[i]);
+        return v;
+    }
+    uint256_t a = mini_need_num(r, v, "an operand");
+    return mini_num(op == '-' ? u256_neg(a) : op == '~' ? u256_not(a) : a);
+}
+
+/* `.int(値)`: 文字列を整数に、配列は要素ごと。v は消費する。 */
+static MiniVal mini_to_int(MiniRun *r, MiniVal v){
+    if(v.is_arr){
+        v.cap = NULL;
+        for(int i = 0; i < v.n; i++) v.items[i] = mini_to_int(r, v.items[i]);
+        return v;
+    }
+    return v.is_str ? mini_num(mini_str_to_int(r, v)) : v;
+}
+
+/* `.chr(値)` の文字列を out の後ろに足す: 0〜255 の数は 1 バイト、文字列はそのまま、配列は要素の順に。 */
+static void mini_chr_add(MiniRun *r, const MiniVal *v, MiniVal *out){
+    if(v->is_arr){
+        for(int i = 0; i < v->n; i++) mini_chr_add(r, &v->items[i], out);
+        return;
+    }
+    if(!v->is_str && (u256_is_neg256(v->num) || u256_nonneg_gt_i64(v->num, 255)))
+        mini_fail(&r->c, "'.chr' needs a value from 0 to 255");
+    int n = v->is_str ? v->slen : 1;
+    mini_need_strlen(r, (long long)out->slen + n);
+    if(out->slen + n >= out->room){           /* 文字列の room は str の大きさ */
+        out->room = (out->slen + n + 8) * 2;
+        out->str = realloc(out->str, (size_t)out->room);
+        if(!out->str){ perror("realloc"); exit(1); }
+    }
+    if(v->is_str) memcpy(out->str + out->slen, v->str, (size_t)n);
+    else out->str[out->slen] = (unsigned char)u256_to_u64(v->num);
+    out->slen += n;
+}
+
+/* `.le(値, n)`・`.be(値, n)`: 数を n バイトに割って out に足す（配列は要素の順に）。 */
+static void mini_bytes_add(MiniRun *r, const MiniVal *v, int n, int be, MiniVal *out){
+    if(v->is_arr){
+        for(int i = 0; i < v->n; i++) mini_bytes_add(r, &v->items[i], n, be, out);
+        return;
+    }
+    if(v->is_str) mini_fail(&r->c, "an operand must be a number, not a string");
+    mini_need_arrlen(r, (long long)out->n + n);
+    for(int i = 0; i < n; i++){
+        int k = be ? n - 1 - i : i;
+        mini_arr_push(out, mini_num(u256_from_u64((v->num.w[k / 8] >> (8 * (k % 8))) & 0xff)));
+    }
+}
+
+static int captext_has_label(AsmState *st, const char *txt);
+static int captext_has_linked_label(AsmState *st, const char *txt);
+
+/* `.islabel(値)`・`.islinked(値)`・`.exp(値)`（op が 'l'・'k'・'e'）: 値が持つ、パターン変数が拾った綴りを調べる。
+   配列は、`.exp` なら綴りの配列、ほかはどれかの要素が当たれば 1。axx.py の MiniInterp._captext() と同じ。 */
+static MiniVal mini_captext(MiniRun *r, char op, const MiniVal *v){
+    if(v->is_arr && !v->cap){
+        MiniVal a = mini_arr_new();
+        int any = 0;
+        for(int i = 0; i < v->n; i++){
+            MiniVal x = mini_captext(r, op, &v->items[i]);
+            if(op == 'e') mini_arr_push(&a, x);
+            else if(!u256_is_zero(x.num)) any = 1;
+        }
+        return op == 'e' ? a : mini_num(mini_bool(any));
+    }
+    if(!v->cap)
+        mini_fail(&r->c, "'.%s' needs a value captured by a pattern variable; pass the variable itself to "
+                  "'.call', not an expression", op == 'e' ? "exp" : op == 'l' ? "islabel" : "islinked");
+    AsmState *st = &r->asmb->st;
+    if(op == 'e') return mini_strval(v->cap, (int)strlen(v->cap));
+    return mini_num(mini_bool(op == 'l' ? captext_has_label(st, v->cap)
+                              : st->elf_objfile[0] && captext_has_linked_label(st, v->cap)));
 }
 
 /* 式の構文木を評価する。 */
+/* `.call` の引数の式を順に評価する。名前つきの引数があれば *names に名前の並びを作る（位置の引数は NULL）。 */
+static MiniVal *mini_args_eval(MiniRun *r, MExpr **items, int n, const char ***names){
+    MiniVal *vals = n ? mini_alloc((size_t)n * sizeof(MiniVal)) : NULL;
+    *names = NULL;
+    for(int i = 0; i < n; i++){
+        MExpr *e = items[i];
+        if(e->k == MX_NAMED){
+            if(!*names) *names = mini_alloc((size_t)n * sizeof(char *));
+            (*names)[i] = e->name;
+            e = e->a;
+        }
+        vals[i] = mini_eval(r, e);
+    }
+    return vals;
+}
+
 static MiniVal mini_eval(MiniRun *r, MExpr *e){
     switch(e->k){
+    case MX_NAMED: return mini_eval(r, e->a);
+    case MX_COND: return mini_eval(r, mini_truth(mini_eval(r, e->a)) ? e->b : e->c);
+    case MX_BYTES: {
+        MiniVal v = mini_eval(r, e->a);
+        uint256_t nv = mini_need_num(r, mini_eval(r, e->b), "a byte count");
+        int be = e->op[0] == 'B';
+        if(u256_is_neg256(nv) || u256_nonneg_gt_i64(nv, 32))
+            mini_fail(&r->c, "'%s' needs a byte count from 0 to 32", be ? ".be" : ".le");
+        MiniVal a = mini_arr_new();
+        mini_bytes_add(r, &v, (int)u256_to_u64(nv), be, &a);
+        mini_val_free(&v);
+        return a;
+    }
+    case MX_CAPTEXT: {
+        MiniVal v = mini_eval(r, e->a), x = mini_captext(r, e->op[0], &v);
+        mini_val_free(&v);
+        return x;
+    }
     case MX_STR:
         return mini_strval(e->name, (int)strlen(e->name));
     case MX_TOSTR: {
         MiniVal v = mini_eval(r, e->a);
-        if(v.is_arr){ mini_val_free(&v); mini_fail(&r->c, "'.str' needs a number or a string"); }
         if(v.is_str) return v;
+        if(v.is_arr){
+            char *t = mini_echo_text(&v);
+            mini_val_free(&v);
+            size_t n = strlen(t);
+            mini_need_strlen(r, (long long)n);
+            v = mini_strval(t, (int)n);
+            free(t);
+            return v;
+        }
         return mini_dec(v.num);
     }
     case MX_CHR: {
-        uint256_t c = mini_need_num(r, mini_eval(r, e->a), "'.chr' argument");
-        if(u256_is_neg256(c) || u256_nonneg_gt_i64(c, 255))
-            mini_fail(&r->c, "'.chr' needs a value from 0 to 255");
-        unsigned char ch = (unsigned char)u256_to_u64(c);
-        return mini_strval(&ch, 1);
+        MiniVal v = mini_eval(r, e->a), t = mini_strval("", 0);
+        t.room = 1;
+        mini_chr_add(r, &v, &t);
+        t.room = 0;
+        mini_val_free(&v);
+        return t;
     }
-    case MX_TOINT:
-        return mini_num(mini_str_to_int(r, mini_eval(r, e->a)));
+    case MX_TOINT: return mini_to_int(r, mini_eval(r, e->a));
     case MX_CORE: return mini_num(mini_core_eval(r, e->name));
     case MX_NUM: return mini_num(e->num);
     case MX_VAR: return mini_get(r, e->name);
     case MX_ARRLIT: {
-        MiniVal v; memset(&v, 0, sizeof(v));
-        v.is_arr = 1;
-        mini_arr_reserve(&v, e->nitems > 0 ? e->nitems : 1);
-        for(int i = 0; i < e->nitems; i++){
-            MiniVal ev = mini_eval(r, e->items[i]);
-            if(ev.is_arr){
-                mini_val_free(&ev); mini_val_free(&v);
-                mini_fail(&r->c, "an array element must be a number or a string, "
-                          "not an array");
-            }
-            v.n++;
-            mini_arr_put(&v, v.n - 1, ev);
-        }
+        MiniVal v = mini_arr_new();
+        for(int i = 0; i < e->nitems; i++) mini_arr_push(&v, mini_eval(r, e->items[i]));
+        if(mini_has_arr(&v)) mini_check_nest(r, &v, 1);
         return v;
     }
     case MX_CALL: {
         MiniFunc *f = mini_lookup(r, e->name);
-        MiniVal *vals = e->nitems ? mini_alloc((size_t)e->nitems * sizeof(MiniVal)) : NULL;
-        for(int i = 0; i < e->nitems; i++) vals[i] = mini_eval(r, e->items[i]);
+        const char **names = NULL;
+        MiniVal *vals = mini_args_eval(r, e->items, e->nitems, &names);
         const char *sfile = r->c.file;
         int sline = r->c.line;
-        mini_call_func(r, f, vals, e->nitems);
+        mini_call_func(r, f, vals, e->nitems, names);
+        free(names);
         for(int i = 0; i < e->nitems; i++) mini_val_free(&vals[i]);
         free(vals);
         r->c.file = sfile; r->c.line = sline;
@@ -14685,7 +15245,7 @@ static MiniVal mini_eval(MiniRun *r, MExpr *e){
         if(b.is_str)
             out = mini_num((i < 0 || i >= b.slen) ? u256_zero() : u256_from_u64(b.str[i]));
         else
-            out = (i < 0 || i >= b.n) ? mini_num(u256_zero()) : mini_arr_get(&b, (int)i);
+            out = (i < 0 || i >= b.n) ? mini_num(u256_zero()) : mini_val_copy(&b.items[i]);
         mini_val_free(&b);
         return out;
     }
@@ -14708,60 +15268,23 @@ static MiniVal mini_eval(MiniRun *r, MExpr *e){
             mini_val_free(&b);
             return sv;
         }
-        MiniVal v; memset(&v, 0, sizeof(v));
-        v.is_arr = 1;
-        if(hi > lo){
-            mini_arr_reserve(&v, (int)(hi - lo));
-            for(long long i = lo; i < hi; i++){
-                v.n++;
-                mini_arr_put(&v, v.n - 1, mini_arr_get(&b, (int)i));
-            }
-        }
+        MiniVal v = mini_arr_new();
+        mini_arr_add(&v, &b, (int)lo, (int)hi);
         mini_val_free(&b);
         return v;
     }
-    case MX_UN: {
-        uint256_t a = mini_need_num(r, mini_eval(r, e->a), "an operand");
-        if(strcmp(e->op, "-") == 0) return mini_num(u256_neg(a));
-        if(strcmp(e->op, "+") == 0) return mini_num(a);
-        if(strcmp(e->op, "~") == 0) return mini_num(u256_not(a));
-        return mini_num(mini_bool(u256_is_zero(a)));
-    }
+    case MX_UN:
+        if(e->op[0] == '!') return mini_num(mini_bool(!mini_truth(mini_eval(r, e->a))));
+        return mini_unop(r, e->op[0], mini_eval(r, e->a));
     case MX_BIN: {
-        if(strcmp(e->op, "&&") == 0){
-            uint256_t a = mini_need_num(r, mini_eval(r, e->a), "an operand");
-            if(u256_is_zero(a)) return mini_num(u256_zero());
-            uint256_t b = mini_need_num(r, mini_eval(r, e->b), "an operand");
-            return mini_num(mini_bool(!u256_is_zero(b)));
-        }
-        if(strcmp(e->op, "||") == 0){
-            uint256_t a = mini_need_num(r, mini_eval(r, e->a), "an operand");
-            if(!u256_is_zero(a)) return mini_num(u256_one());
-            uint256_t b = mini_need_num(r, mini_eval(r, e->b), "an operand");
-            return mini_num(mini_bool(!u256_is_zero(b)));
+        int land = strcmp(e->op, "&&") == 0;
+        if(land || strcmp(e->op, "||") == 0){
+            int a = mini_truth(mini_eval(r, e->a));
+            if(a != land) return mini_num(mini_bool(a));
+            return mini_num(mini_bool(mini_truth(mini_eval(r, e->b))));
         }
         MiniVal av = mini_eval(r, e->a);
-        MiniVal bv = mini_eval(r, e->b);
-        if(av.is_str || bv.is_str) return mini_str_binop(r, e->op, av, bv);
-        if(strcmp(e->op, "+") == 0 && av.is_arr && bv.is_arr){
-            /* 配列どうしの `+` はつないだ新しい配列。axx.py の MiniInterp._binop() と同じ。 */
-            long long nn = (long long)av.n + bv.n;
-            if(nn > MINI_MAX_ARRAY){
-                mini_val_free(&av); mini_val_free(&bv);
-                mini_fail(&r->c, "array longer than the maximum length %d", MINI_MAX_ARRAY);
-            }
-            MiniVal v; memset(&v, 0, sizeof(v));
-            v.is_arr = 1;
-            if(nn > 0) mini_arr_reserve(&v, (int)nn);
-            for(int i = 0; i < av.n; i++){ v.n++; mini_arr_put(&v, v.n - 1, mini_arr_get(&av, i)); }
-            for(int i = 0; i < bv.n; i++){ v.n++; mini_arr_put(&v, v.n - 1, mini_arr_get(&bv, i)); }
-            mini_val_free(&av); mini_val_free(&bv);
-            return v;
-        }
-        if(av.is_arr) mini_val_free(&bv);
-        uint256_t a = mini_need_num(r, av, "an operand");
-        uint256_t b = mini_need_num(r, bv, "an operand");
-        return mini_num(mini_binop(r, e->op, a, b));
+        return mini_binval(r, e->op, av, mini_eval(r, e->b));
     }
     }
     mini_fail(&r->c, "bad expression");
@@ -14798,52 +15321,45 @@ static MiniFunc *mini_lookup(MiniRun *r, const char *name){
     return NULL;
 }
 
-static void mini_call_func(MiniRun *r, MiniFunc *f, MiniVal *args, int nargs);
+static void mini_call_func(MiniRun *r, MiniFunc *f, MiniVal *args, int nargs, const char *const *names);
+
+/* 書き換える値: cur が NULL なら変数の値。無い変数はここで誤りになる（添字を評価したあと）。 */
+static MiniVal *mini_target(MiniRun *r, MStmt *s, MiniVal *cur){
+    if(!cur) cur = &mini_ref(r, s->name)->v;
+    if(!cur->is_arr && !cur->is_str) mini_fail(&r->c, "'%s' is not an array or a string", s->name);
+    return cur;
+}
 
 /* `名前[lo:hi] = 値` — lo から hi の手前までを値で置き換える。境界は読み出しの
    `[lo:hi]` と同じく範囲に切り詰め、`lo == hi` ならその位置への挿入になる。値の
    長さが違えば全体の長さが変わる。文字列には文字列を、配列には配列を書く。
    v は消費する。axx.py の MiniInterp._store_slice() と同じ規則である。 */
-static void mini_store_slice(MiniRun *r, MStmt *s, MiniVal v){
+static void mini_store_slice(MiniRun *r, MStmt *s, MiniVal *cur, MiniVal v){
     int has_lo = s->idx->b != NULL, has_hi = s->idx->c != NULL;
-    long long lo = 0, hi = 0;
-    if(has_lo){
-        MiniVal bv = mini_eval(r, s->idx->b);
-        if(bv.is_arr || bv.is_str) mini_val_free(&v);
-        lo = mini_to_ll_sat(mini_need_num(r, bv, "a slice bound"));
-    }
-    if(has_hi){
-        MiniVal bv = mini_eval(r, s->idx->c);
-        if(bv.is_arr || bv.is_str) mini_val_free(&v);
-        hi = mini_to_ll_sat(mini_need_num(r, bv, "a slice bound"));
-    }
-    MiniBind *b = mini_ref(r, s->name);
-    if(!b->v.is_arr && !b->v.is_str){
-        mini_val_free(&v);
-        mini_fail(&r->c, "'%s' is not an array or a string", s->name);
-    }
-    long long n = b->v.is_str ? b->v.slen : b->v.n;
-    if(!has_lo) lo = 0;
+    long long lo = has_lo ? mini_to_ll_sat(mini_need_num(r, mini_eval(r, s->idx->b), "a slice bound")) : 0;
+    long long hi = has_hi ? mini_to_ll_sat(mini_need_num(r, mini_eval(r, s->idx->c), "a slice bound")) : 0;
+    int top = cur == NULL;
+    cur = mini_target(r, s, cur);
+    long long n = cur->is_str ? cur->slen : cur->n;
     if(lo < 0) lo = 0;
     if(lo > n) lo = n;
     if(!has_hi) hi = n;
     if(hi < lo) hi = lo;
     if(hi > n) hi = n;
-    if(b->v.is_str){
+    if(cur->is_str){
         if(!v.is_str){
             mini_val_free(&v);
             mini_fail(&r->c, "a string slice can only be given a string");
         }
         long long nl = lo + v.slen + (n - hi);
-        if(nl > MINI_MAX_ARRAY) mini_val_free(&v);
         mini_need_strlen(r, nl);
         unsigned char *ns = mini_alloc((size_t)nl + 1);
-        memcpy(ns, b->v.str, (size_t)lo);
+        memcpy(ns, cur->str, (size_t)lo);
         if(v.slen > 0) memcpy(ns + lo, v.str, (size_t)v.slen);
-        memcpy(ns + lo + v.slen, b->v.str + hi, (size_t)(n - hi));
-        free(b->v.str);
-        b->v.str = ns;
-        b->v.slen = (int)nl;
+        memcpy(ns + lo + v.slen, cur->str + hi, (size_t)(n - hi));
+        free(cur->str);
+        cur->str = ns;
+        cur->slen = (int)nl;
         mini_val_free(&v);
         return;
     }
@@ -14851,26 +15367,23 @@ static void mini_store_slice(MiniRun *r, MStmt *s, MiniVal v){
         mini_val_free(&v);
         mini_fail(&r->c, "an array slice can only be given an array");
     }
-    long long nl = lo + v.n + (n - hi);
-    if(nl > MINI_MAX_ARRAY){
-        mini_val_free(&v);
-        mini_fail(&r->c, "array longer than the maximum length %d", MINI_MAX_ARRAY);
-    }
-    MiniVal na; memset(&na, 0, sizeof(na));
-    na.is_arr = 1;
-    mini_arr_reserve(&na, nl > 0 ? (int)nl : 1);
-    for(long long i = 0; i < lo; i++){ na.n++; mini_arr_put(&na, na.n - 1, mini_arr_get(&b->v, (int)i)); }
-    for(int i = 0; i < v.n; i++){ na.n++; mini_arr_put(&na, na.n - 1, mini_arr_get(&v, i)); }
-    for(long long i = hi; i < n; i++){ na.n++; mini_arr_put(&na, na.n - 1, mini_arr_get(&b->v, (int)i)); }
-    mini_val_free(&v);
-    mini_val_free(&b->v);
-    b->v = na;
+    mini_need_arrlen(r, lo + v.n + (n - hi));
+    int nested = mini_has_arr(&v);
+    MiniVal na = mini_arr_new();
+    mini_arr_reserve(&na, (int)(lo + v.n + (n - hi)));
+    for(long long i = 0; i < n; i++) if(i >= lo && i < hi) mini_val_free(&cur->items[i]);
+    for(long long i = 0; i < lo; i++) na.items[na.n++] = cur->items[i];
+    for(int i = 0; i < v.n; i++) na.items[na.n++] = v.items[i];
+    for(long long i = hi; i < n; i++) na.items[na.n++] = cur->items[i];
+    free(v.items);
+    free(cur->items);
+    *cur = na;
+    if(top && nested) mini_check_nest(r, cur, 1);
 }
 
-/* 変数か配列要素へ代入する。配列は必要なら伸ばす。 */
-static void mini_store(MiniRun *r, MStmt *s, MiniVal v){
-    if(!s->idx){ mini_set(r, s->name, v); return; }
-    if(s->idx->k == MX_SLICE && !s->idx->a){ mini_store_slice(r, s, v); return; }
+/* 値 cur（NULL なら変数の値）の s->idx の所を v にする。v は消費する。axx.py の MiniInterp._store_at() と同じ。 */
+static void mini_store_at(MiniRun *r, MStmt *s, MiniVal *cur, MiniVal v){
+    if(s->idx->k == MX_SLICE && !s->idx->a){ mini_store_slice(r, s, cur, v); return; }
     uint256_t iv = mini_need_num(r, mini_eval(r, s->idx), "an index");
     if(u256_is_neg256(iv)){
         char nb[96]; u256_to_pydec(iv, nb, sizeof(nb));
@@ -14883,48 +15396,72 @@ static void mini_store(MiniRun *r, MStmt *s, MiniVal v){
         mini_fail(&r->c, "array index %s exceeds the maximum length %d",
                   nb, MINI_MAX_ARRAY);
     }
-    long long i = mini_to_ll(r, iv);
-    if(v.is_arr){
-        mini_val_free(&v);
-        mini_fail(&r->c, "an array element must be a number or a string, not an array");
-    }
-    MiniBind *b = mini_ref(r, s->name);
-    if(b->v.is_str){
+    int i = (int)mini_to_ll(r, iv), top = cur == NULL;
+    cur = mini_target(r, s, cur);
+    if(cur->is_str){
         /* 文字列の 1 バイトを書き換える。値は 0〜255 の整数か 1 バイトの文字列で、
-           末尾より先なら NUL で埋めて伸ばす。axx.py の MiniInterp._store() と同じ規則。 */
-        int ok = 1;
+           末尾より先なら NUL で埋めて伸ばす。 */
+        int ok = !v.is_arr;
         unsigned char byte = 0;
         if(v.is_str){
             if(v.slen == 1) byte = v.str[0]; else ok = 0;
-        } else if(u256_is_neg256(v.num) || u256_nonneg_gt_i64(v.num, 255)){
-            ok = 0;
-        } else {
-            byte = (unsigned char)u256_to_u64(v.num);
+        } else if(ok){
+            ok = !u256_is_neg256(v.num) && !u256_nonneg_gt_i64(v.num, 255);
+            if(ok) byte = (unsigned char)u256_to_u64(v.num);
         }
         mini_val_free(&v);
         if(!ok)
             mini_fail(&r->c, "a byte of a string must be a value from 0 to 255 or "
                       "a one-byte string");
-        if(i >= b->v.slen){
-            unsigned char *ns = realloc(b->v.str, (size_t)i + 2);
+        if(i >= cur->slen){
+            unsigned char *ns = realloc(cur->str, (size_t)i + 2);
             if(!ns){ perror("realloc"); exit(1); }
-            memset(ns + b->v.slen, 0, (size_t)(i + 2 - b->v.slen));
-            b->v.str = ns;
-            b->v.slen = (int)i + 1;
+            memset(ns + cur->slen, 0, (size_t)(i + 2 - cur->slen));
+            cur->str = ns;
+            cur->slen = i + 1;
         }
-        b->v.str[i] = byte;
+        cur->str[i] = byte;
         return;
     }
-    if(!b->v.is_arr){
-        mini_val_free(&v);
-        mini_fail(&r->c, "'%s' is not an array or a string", s->name);
+    if(i >= cur->n){
+        mini_arr_reserve(cur, i + 1);
+        cur->n = i + 1;
     }
-    if(i >= b->v.n){
-        mini_arr_reserve(&b->v, (int)i + 1);
-        for(int q = b->v.n; q <= (int)i; q++) b->v.arr[q] = u256_zero();
-        b->v.n = (int)i + 1;
+    mini_val_free(&cur->items[i]);
+    cur->items[i] = v;
+    if(top && v.is_arr) mini_check_nest(r, cur, 1);
+}
+
+/* 変数か配列要素へ代入する（配列は必要なら伸ばす）。`名前[i][j]... = 値` は前の添字で配列をたどる。
+   v は消費する。axx.py の MiniInterp._store() と同じ。 */
+static void mini_store(MiniRun *r, MStmt *s, MiniVal v){
+    if(!s->idx){ mini_set(r, s->name, v); return; }
+    int glob = mini_find(&g_mini_globals, s->name) != NULL;
+    if(!s->npath) mini_store_at(r, s, NULL, v);
+    else {
+        long long at[MINI_MAX_NEST];
+        MiniVal *cur = &mini_ref(r, s->name)->v;
+        for(int k = 0; k < s->npath; k++){
+            uint256_t iv = mini_need_num(r, mini_eval(r, s->path[k]), "an index");
+            /* 添字の式の中の `.call` が変数を書き換えうるので、たどり直す */
+            at[k] = mini_to_ll_sat(iv);
+            cur = &mini_ref(r, s->name)->v;
+            for(int q = 0; q <= k; q++)
+                cur = cur->is_arr && at[q] >= 0 && at[q] < cur->n ? &cur->items[at[q]] : NULL;
+            if(!cur || (!cur->is_arr && !cur->is_str)){
+                char nb[96]; u256_to_pydec(iv, nb, sizeof(nb));
+                mini_val_free(&v);
+                mini_fail(&r->c, "'%s' has no array or string at index %s", s->name, nb);
+            }
+        }
+        mini_store_at(r, s, cur, v);
+        mini_check_nest(r, &mini_ref(r, s->name)->v, 1);
     }
-    mini_arr_put(&b->v, (int)i, v);
+    mini_ref(r, s->name)->v.cap = NULL;       /* 書き換えた配列・文字列は綴りを持たない */
+    if(glob){
+        int found;
+        if(mini_frame_for(r, s->name, &found) == &g_mini_globals) mini_val_plain(&mini_ref(r, s->name)->v);
+    }
 }
 
 /* 返り値を捨てる。 */
@@ -14957,16 +15494,38 @@ static int mini_append_inplace(MiniRun *r, MStmt *s){
     MiniBind *b = mini_find(fr, s->name);
     if(!b || !b->v.is_arr) return 0;
     MiniVal bv = mini_eval(r, e->b);
-    if(!bv.is_arr){ mini_val_free(&bv); return 0; }
-    long long nn = (long long)b->v.n + bv.n;
+    long long nn = (long long)b->v.n + (bv.is_arr ? bv.n : 1);
     if(nn > MINI_MAX_ARRAY){
         mini_val_free(&bv);
         mini_fail(&r->c, "array longer than the maximum length %d", MINI_MAX_ARRAY);
     }
-    if(nn > 0) mini_arr_reserve(&b->v, (int)nn);
-    for(int i = 0; i < bv.n; i++){ b->v.n++; mini_arr_put(&b->v, b->v.n - 1, mini_arr_get(&bv, i)); }
-    mini_val_free(&bv);
+    int nested = bv.is_arr ? mini_has_arr(&bv) : 0;
+    b->v.cap = NULL;
+    if(fr == &g_mini_globals) mini_val_plain(&bv);
+    if(bv.is_arr){
+        mini_arr_reserve(&b->v, (int)nn);
+        for(int i = 0; i < bv.n; i++) b->v.items[b->v.n++] = bv.items[i];
+        free(bv.items);
+    } else mini_arr_push(&b->v, bv);
+    if(nested || (nn > MINI_MAX_ARRAY / 2 && mini_has_arr(&b->v))) mini_check_nest(r, &b->v, 1);
     return 1;
+}
+
+/* `.raise 値`: 番号の誤りを報告する（配列は要素ごと）。 */
+static void mini_raise(MiniRun *r, const MiniVal *v){
+    if(v->is_arr){
+        for(int i = 0; i < v->n; i++) mini_raise(r, &v->items[i]);
+        return;
+    }
+    if(v->is_str) mini_fail(&r->c, "'.raise' needs a number, not a string");
+    if(!r->asmb || !should_report_errors(&r->asmb->st) || r->asmb->st.pass1_size_mode) return;
+    AsmState *st = &r->asmb->st;
+    int64_t tc = u256_to_i64(v->num);
+    fprintf(stderr, "Line %d Error code %lld ", (int)st->ln, (long long)tc);
+    if(tc >= 0 && tc < st->errors.len)
+        fprintf(stderr, "%s", st->errors.data[tc]);
+    fprintf(stderr, ": \n");
+    st->had_error = 1;
 }
 
 /* 文 1 個を実行する。 */
@@ -14981,63 +15540,18 @@ static void mini_exec(MiniRun *r, MStmt *s){
     case MS_EMIT:
         for(int i = 0; i < s->nargs; i++){
             MiniVal ev = mini_eval(r, s->args[i]);
-            if(ev.is_arr){
-                /* 配列は要素ごとに出し、文字列の要素は 1 バイト 1 ワード。
-                   axx.py の MiniInterp._exec() の 'emit' と同じ。 */
-                for(int k = 0; k < ev.n; k++){
-                    int ns = (ev.astr && ev.astr[k]) ? ev.alen[k] : 1;
-                    for(int q = 0; q < ns; q++){
-                        if(r->out.len >= MINI_MAX_EMIT){
-                            mini_val_free(&ev);
-                            mini_fail(&r->c, "'.emit' produced more than %d words",
-                                      MINI_MAX_EMIT);
-                        }
-                        iv_push(&r->out, (ev.astr && ev.astr[k])
-                                         ? u256_from_u64(ev.astr[k][q]) : ev.arr[k]);
-                    }
-                }
+            /* 配列は要素ごと、文字列は 1 バイト 1 ワード。 */
+            if(!mini_flat(&ev, &r->out, MINI_MAX_EMIT)){
                 mini_val_free(&ev);
-                continue;
-            }
-            if(ev.is_str){
-                /* 文字列は 1 バイトを 1 ワードとして出す。 */
-                for(int q = 0; q < ev.slen; q++){
-                    if(r->out.len >= MINI_MAX_EMIT){
-                        mini_val_free(&ev);
-                        mini_fail(&r->c, "'.emit' produced more than %d words",
-                                  MINI_MAX_EMIT);
-                    }
-                    iv_push(&r->out, u256_from_u64(ev.str[q]));
-                }
-                mini_val_free(&ev);
-                continue;
-            }
-            uint256_t x = ev.num;
-            if(r->out.len >= MINI_MAX_EMIT)
                 mini_fail(&r->c, "'.emit' produced more than %d words", MINI_MAX_EMIT);
-            iv_push(&r->out, x);
+            }
+            mini_val_free(&ev);
         }
         return;
     case MS_RAISE: {
         MiniVal ev = mini_eval(r, s->val);
-        if(ev.is_arr){
-            mini_val_free(&ev);
-            mini_fail(&r->c, "'.raise' needs a number, not an array");
-        }
-        if(ev.is_str){
-            mini_val_free(&ev);
-            mini_fail(&r->c, "'.raise' needs a number, not a string");
-        }
-        if(r->asmb && should_report_errors(&r->asmb->st)
-           && !r->asmb->st.pass1_size_mode){
-            AsmState *st = &r->asmb->st;
-            int64_t tc = u256_to_i64(ev.num);
-            fprintf(stderr, "Line %d Error code %lld ", (int)st->ln, (long long)tc);
-            if(tc >= 0 && tc < st->errors.len)
-                fprintf(stderr, "%s", st->errors.data[tc]);
-            fprintf(stderr, ": \n");
-            st->had_error = 1;
-        }
+        mini_raise(r, &ev);
+        mini_val_free(&ev);
         return;
     }
     case MS_ECHO: {
@@ -15056,10 +15570,11 @@ static void mini_exec(MiniRun *r, MStmt *s){
     }
     case MS_CALL: {
         MiniFunc *f = mini_lookup(r, s->name);
-        MiniVal *vals = s->nargs ? mini_alloc((size_t)s->nargs * sizeof(MiniVal)) : NULL;
-        for(int i = 0; i < s->nargs; i++) vals[i] = mini_eval(r, s->args[i]);
+        const char **names;
+        MiniVal *vals = mini_args_eval(r, s->args, s->nargs, &names);
         mini_at(r, s);
-        mini_call_func(r, f, vals, s->nargs);
+        mini_call_func(r, f, vals, s->nargs, names);
+        free(names);
         for(int i = 0; i < s->nargs; i++) mini_val_free(&vals[i]);
         free(vals);
         mini_drop_ret(r);
@@ -15067,10 +15582,11 @@ static void mini_exec(MiniRun *r, MStmt *s){
     }
     case MS_CALLASSIGN: {
         MiniFunc *f = mini_lookup(r, s->fname);
-        MiniVal *vals = s->nargs ? mini_alloc((size_t)s->nargs * sizeof(MiniVal)) : NULL;
-        for(int i = 0; i < s->nargs; i++) vals[i] = mini_eval(r, s->args[i]);
+        const char **names;
+        MiniVal *vals = mini_args_eval(r, s->args, s->nargs, &names);
         mini_at(r, s);
-        mini_call_func(r, f, vals, s->nargs);
+        mini_call_func(r, f, vals, s->nargs, names);
+        free(names);
         for(int i = 0; i < s->nargs; i++) mini_val_free(&vals[i]);
         free(vals);
         mini_at(r, s);
@@ -15139,16 +15655,14 @@ static void mini_exec(MiniRun *r, MStmt *s){
         return;
     }
     case MS_IF: {
-        uint256_t cv = mini_need_num(r, mini_eval(r, s->val), "a condition");
-        if(!u256_is_zero(cv)) mini_exec_block(r, s->body, s->nbody);
+        if(mini_truth(mini_eval(r, s->val))) mini_exec_block(r, s->body, s->nbody);
         else mini_exec_block(r, s->body2, s->nbody2);
         return;
     }
     case MS_WHILE:
         for(;;){
             mini_at(r, s);
-            uint256_t cv = mini_need_num(r, mini_eval(r, s->val), "a condition");
-            if(u256_is_zero(cv)) break;
+            if(!mini_truth(mini_eval(r, s->val))) break;
             mini_tick(r);
             mini_exec_block(r, s->body, s->nbody);
             if(r->returning) return;
@@ -15158,15 +15672,15 @@ static void mini_exec(MiniRun *r, MStmt *s){
     case MS_FOR: {
         if(s->val){
             MiniVal arr = mini_eval(r, s->val);
-            if(!arr.is_arr){
+            if(!arr.is_arr && !arr.is_str){
                 mini_val_free(&arr);
-                mini_fail(&r->c, "'.for %s in' needs an array", s->name);
+                mini_fail(&r->c, "'.for %s in' needs an array or a string", s->name);
             }
             /* 回り始める前に写しを取る。本体で配列を書き換えても回る順番は変わらない。 */
-            for(int i = 0; i < arr.n; i++){
+            for(int i = 0; i < (arr.is_str ? arr.slen : arr.n); i++){
                 mini_at(r, s);
                 mini_tick(r);
-                mini_set(r, s->name, mini_arr_get(&arr, i));
+                mini_set(r, s->name, arr.is_str ? mini_num(u256_from_u64(arr.str[i])) : mini_val_copy(&arr.items[i]));
                 mini_exec_block(r, s->body, s->nbody);
                 if(r->returning) break;
                 if(r->loopctl){ int lc = r->loopctl; r->loopctl = 0; if(lc == 1) break; }
@@ -15256,13 +15770,36 @@ static void mini_globals_copy(MiniFrame *dst, const MiniFrame *src){
     }
 }
 
-/* 関数を 1 回呼ぶ。新しいスコープを積み、入れ子の深さを検査する。 */
-static void mini_call_func(MiniRun *r, MiniFunc *f, MiniVal *args, int nargs){
+/* 引数を割り当てる: 引数 i に渡った args の番号を at[i] に置く（渡らなければ -1）。names は名前つきの引数の
+   名前（位置の引数は NULL。names が NULL なら全部が位置の引数）。axx.py の MiniInterp._bind() と同じ検査・同じ順。 */
+static void mini_bind_args(MiniRun *r, MiniFunc *f, int nargs, const char *const *names, int *at){
+    int np = f->nparams, npos = 0, req = 0;
+    while(npos < nargs && !(names && names[npos])) npos++;
+    for(int i = 0; i < np; i++){ at[i] = -1; if(!f->deftext[i]) req++; }
+    if(npos > np || (npos < req && npos == nargs)){
+        if(req == np) mini_fail(&r->c, "'%s' takes %d argument(s), got %d", f->name, np, npos);
+        mini_fail(&r->c, "'%s' takes %d to %d argument(s), got %d", f->name, req, np, npos);
+    }
+    for(int i = 0; i < nargs; i++){
+        int k = i;
+        if(i >= npos){
+            for(k = 0; k < np && strcmp(f->params[k], names[i]) != 0; k++) ;
+            if(k == np) mini_fail(&r->c, "'%s' has no parameter '%s'", f->name, names[i]);
+            if(at[k] >= 0) mini_fail(&r->c, "'%s' got the argument '%s' twice", f->name, names[i]);
+        }
+        at[k] = i;
+    }
+    for(int i = 0; i < np; i++)
+        if(at[i] < 0 && !f->deftext[i]) mini_fail(&r->c, "'%s' needs the argument '%s'", f->name, f->params[i]);
+}
+
+/* 関数を 1 回呼ぶ。省いた引数の既定値は、書いた順に、呼ばれた関数の枠で評価する（前の引数を読める）。 */
+static void mini_call_func(MiniRun *r, MiniFunc *f, MiniVal *args, int nargs, const char *const *names){
     if(r->nframes >= MINI_MAX_DEPTH)
         mini_fail(&r->c, "call nesting deeper than %d; assuming runaway recursion",
                   MINI_MAX_DEPTH);
-    if(nargs != f->nparams)
-        mini_fail(&r->c, "'%s' takes %d argument(s), got %d", f->name, f->nparams, nargs);
+    int at[MINI_MAX_PARAMS];
+    mini_bind_args(r, f, nargs, names, at);
     if(r->nframes >= r->cframes){
         r->cframes = r->cframes ? r->cframes * 2 : 16;
         r->frames = realloc(r->frames, (size_t)r->cframes * sizeof(MiniFrame));
@@ -15272,9 +15809,13 @@ static void mini_call_func(MiniRun *r, MiniFunc *f, MiniVal *args, int nargs){
     MiniFrame *fr = &r->frames[r->nframes++];
     memset(fr, 0, sizeof(*fr));
     fr->func = f;
-    for(int i = 0; i < nargs; i++){
-        MiniBind *b = mini_bind_new(fr, f->params[i]);
-        b->v = mini_val_copy(&args[i]);
+    for(int i = 0; i < f->nparams; i++)
+        if(at[i] >= 0){ MiniBind *b = mini_bind_new(fr, f->params[i]); b->v = mini_val_copy(&args[at[i]]); }
+    for(int i = 0; i < f->nparams; i++){
+        if(at[i] >= 0) continue;
+        r->c.file = f->file; r->c.line = f->line;
+        MiniVal v = f->defaults[i] ? mini_eval(r, f->defaults[i]) : mini_num(u256_zero());
+        mini_bind_new(&r->frames[r->nframes - 1], f->params[i])->v = v;   /* 評価で枠の並びが動きうる */
     }
     mini_exec_block(r, f->body, f->nbody);
     r->returning = 0;
@@ -15298,6 +15839,8 @@ static void mini_expr_free(MExpr *e){
 static void mini_stmt_free(MStmt *s){
     if(!s) return;
     mini_expr_free(s->idx);
+    for(int i = 0; i < s->npath; i++) mini_expr_free(s->path[i]);
+    free(s->path);
     mini_expr_free(s->val);
     for(int i = 0; i < s->nargs; i++) mini_expr_free(s->args[i]);
     free(s->args);
@@ -15321,8 +15864,8 @@ static void mini_func_free(MiniFunc *f){
     free(f->body);
     for(int i = 0; i < f->nlines; i++){ free(f->lines[i]); free(f->lfiles[i]); }
     free(f->lines); free(f->lfiles); free(f->llines);
-    for(int i = 0; i < f->nparams; i++) free(f->params[i]);
-    free(f->params);
+    for(int i = 0; i < f->nparams; i++){ free(f->params[i]); free(f->deftext[i]); mini_expr_free(f->defaults[i]); }
+    free(f->params); free(f->deftext); free(f->defaults); free(f->valued);
     free(f->name); free(f->file);
     free(f);
 }
@@ -15435,9 +15978,20 @@ static MiniFunc *mini_func_new(Assembler *asmb, MiniFunc *parent, const char *na
 
 /* 関数に引数名を 1 つ足す。 */
 static void mini_func_addparam(MiniFunc *f, const char *p){
-    f->params = realloc(f->params, (size_t)(f->nparams + 1) * sizeof(char*));
-    if(!f->params){ perror("realloc"); exit(1); }
-    f->params[f->nparams++] = mini_strdup(p);
+    size_t n = (size_t)f->nparams + 1;
+    const char *eq = strchr(p, '=');            /* `名前=既定値` */
+    size_t nl = eq ? (size_t)(eq - p) : strlen(p);
+    f->params = realloc(f->params, n * sizeof(char*));
+    f->deftext = realloc(f->deftext, n * sizeof(char*));
+    f->defaults = realloc(f->defaults, n * sizeof(MExpr*));
+    f->valued = realloc(f->valued, n);
+    if(!f->params || !f->deftext || !f->defaults || !f->valued){ perror("realloc"); exit(1); }
+    while(nl > 0 && isspace((unsigned char)p[nl-1])) nl--;
+    f->params[n-1] = elf_dupn(p, nl);
+    f->deftext[n-1] = eq ? mini_strdup(eq + 1) : NULL;
+    f->defaults[n-1] = NULL;
+    f->valued[n-1] = 1;
+    f->nparams++;
 }
 
 /* 関数本体に行を 1 つ足す。 */
@@ -15529,18 +16083,6 @@ static MiniVal mini_arg_str(const char *t, int a, int *out_i, int *ok,
     return v;
 }
 
-/* t[a] から `.islabel(`（w が ".ISLINKED" なら `.islinked(`）が始まるか。 */
-static int mini_is_islabel_w(const char *t, int a, const char *w){
-    int n = (int)strlen(w);
-    for(int i = 0; i < n; i++) if(axx_upper_char(t[a+i]) != w[i]) return 0;
-    int k = a + n;
-    if(isalnum((unsigned char)t[k]) || t[k] == '_') return 0;
-    k = axx_skipspc(t, k);
-    return t[k] == '(';
-}
-static int mini_is_islabel(const char *t, int a){ return mini_is_islabel_w(t, a, ".ISLABEL"); }
-static int mini_is_islinked(const char *t, int a){ return mini_is_islabel_w(t, a, ".ISLINKED"); }
-
 /* 綴りがラベルを含むか。数・文字定数・文字列・`$$` / `$.`・`#記号`・パターンの
    記号は飛ばし、ラベル（再配置を持たない `.equ` は除く）か、まだ定義されていない
    名前（前方参照のラベル）があれば 1。式は評価しない。
@@ -15587,99 +16129,6 @@ static int captext_has_label(AsmState *st, const char *txt){
     return 0;
 }
 
-/* `.islabel(変数)` — その変数が捕捉した綴りがラベルを含めば 1、含まなければ 0。
-   ラベルなら決まった長さの命令列を選ぶ疑似命令（SPARC の set、setx）に使う。
-   linked が真なら `.islinked(変数)` — `-o` で、綴りが値をリンカが決めるラベル（外部か
-   別のセクション。captext_has_linked_label()）を含めば 1。`-b` では 0。
-   axx.py の ObjectGenerator._mini_arg_islabel() と同じ規則である。 */
-static MiniVal mini_arg_islabel_k(Assembler *asmb, const char *t, int a, int *out_i, int *ok,
-                                  const char *name, int quiet, int linked){
-    AsmState *st = &asmb->st;
-    int len = (int)strlen(t);
-    const char *what = linked ? ".islinked" : ".islabel";
-    int k = axx_skipspc(t, a + (linked ? 9 : 8)) + 1;
-    const char *cp = strchr(t + k, ')');
-    *ok = 0;
-    *out_i = len;
-    int b = k, e = cp ? (int)(cp - t) : k;
-    while(b < e && (t[b] == ' ' || t[b] == '\t')) b++;
-    while(e > b && (t[e-1] == ' ' || t[e-1] == '\t')) e--;
-    int nl = e - b;
-    if(!cp || nl == 0 || var_name_len(t + b) != nl){
-        if(!quiet)
-            axx_diagf(1, 0, " error - '.call %s': '%s' needs '%s(variable)'.\n", name, what, what);
-        return mini_num(u256_zero());
-    }
-    char nm[512];
-    if(nl >= (int)sizeof(nm)) nl = (int)sizeof(nm) - 1;
-    memcpy(nm, t + b, (size_t)nl); nm[nl] = 0;
-    int slot = var_slot(nm, nl, 0);
-    if(slot < 0){
-        if(!quiet)
-            axx_diagf(1, 0, " error - '%s' is not a pattern variable; '%s(%s)' "
-                       "needs '%s' captured in the instruction field.\n", nm, what, nm, nm);
-        return mini_num(u256_zero());
-    }
-    int off = st->vars[slot].text_off;
-    const char *txt = (off < 0 || off >= st->captext_len) ? "" : st->captext + off;
-    *ok = 1;
-    *out_i = (int)(cp - t) + 1;
-    int r = linked ? (st->elf_objfile[0] && captext_has_linked_label(st, txt))
-                   : captext_has_label(st, txt);
-    return mini_num(u256_from_u64(r ? 1 : 0));
-}
-static MiniVal mini_arg_islabel(Assembler *asmb, const char *t, int a, int *out_i, int *ok,
-                                const char *name, int quiet){
-    return mini_arg_islabel_k(asmb, t, a, out_i, ok, name, quiet, 0);
-}
-
-/* t[a] から `.exp(` が始まるか。`.expx` のような別の名前は除く。 */
-static int mini_is_exp(const char *t, int a){
-    static const char *w = ".EXP";
-    for(int i = 0; i < 4; i++) if(axx_upper_char(t[a+i]) != w[i]) return 0;
-    int k = a + 4;
-    if(isalnum((unsigned char)t[k]) || t[k] == '_') return 0;
-    k = axx_skipspc(t, k);
-    return t[k] == '(';
-}
-
-/* `.exp(変数)` と書かれた引数を、その変数が捕捉した綴りの文字列にする。綴りは
-   `{{.exp(変数)}}` が出すものと同じ。
-   axx.py の ObjectGenerator._mini_arg_exp() と同じ規則である。 */
-static MiniVal mini_arg_exp(Assembler *asmb, const char *t, int a, int *out_i, int *ok,
-                            const char *name, int quiet){
-    AsmState *st = &asmb->st;
-    int len = (int)strlen(t);
-    int k = axx_skipspc(t, a + 4) + 1;
-    const char *cp = strchr(t + k, ')');
-    *ok = 0;
-    *out_i = len;
-    int b = k, e = cp ? (int)(cp - t) : k;
-    while(b < e && (t[b] == ' ' || t[b] == '\t')) b++;
-    while(e > b && (t[e-1] == ' ' || t[e-1] == '\t')) e--;
-    int nl = e - b;
-    if(!cp || nl == 0 || var_name_len(t + b) != nl){
-        if(!quiet)
-            axx_diagf(1, 0, " error - '.call %s': '.exp' needs '.exp(variable)'.\n", name);
-        return mini_num(u256_zero());
-    }
-    char nm[512];
-    if(nl >= (int)sizeof(nm)) nl = (int)sizeof(nm) - 1;
-    memcpy(nm, t + b, (size_t)nl); nm[nl] = 0;
-    int slot = var_slot(nm, nl, 0);
-    if(slot < 0){
-        if(!quiet)
-            axx_diagf(1, 0, " error - '%s' is not a pattern variable; '.exp(%s)' "
-                       "needs '%s' captured in the instruction field.\n", nm, nm, nm);
-        return mini_num(u256_zero());
-    }
-    int off = st->vars[slot].text_off;
-    const char *txt = (off < 0 || off >= st->captext_len) ? "" : st->captext + off;
-    *ok = 1;
-    *out_i = (int)(cp - t) + 1;
-    return mini_strval(txt, (int)strlen(txt));
-}
-
 /* t[a] からの引数が文字列シンボルの名前 1 つだけなら、その値を返して *out_i を
    次の位置にする。`.set 名前 = "..."` の名前で、後ろが `,` か引数の終わりの
    ときだけ当たる。式の一部（`msg+1` など）は今までどおり式として読む。
@@ -15710,7 +16159,7 @@ static const char *mini_strsym_at(AsmState *st, const char *t, int a, int *out_i
 }
 
 static MiniVal mini_arg_one(Assembler *asmb, char *t, int a, int *out_i, int *ok,
-                            const char *name, int quiet, int in_array);
+                            const char *name, int quiet, int in_array, int valued);
 
 /* 配列シンボル（`.set 名前 = [...]`）を引数の配列にする。数の項目は整数、
    `"..."` と裸の名前の項目は文字列（`{{名前[i]}}` が出すもの）で、文字列は
@@ -15737,9 +16186,7 @@ static MiniVal mini_arrsym_value(const struct ArrSym *ar, int *ok, const char *n
             if(u256_is_undef_derived(x)) x = u256_zero();
             e = mini_num(x);
         }
-        mini_arr_reserve(&v, v.n + 1);
-        v.n++;
-        mini_arr_put(&v, v.n - 1, e);
+        mini_arr_push(&v, e);
     }
     *ok = 1;
     return v;
@@ -15749,19 +16196,18 @@ static MiniVal mini_arrsym_value(const struct ArrSym *ar, int *ok, const char *n
    書き方は引数 1 つと同じ（mini_arg_one）。
    axx.py の ObjectGenerator._mini_arg_array() と同じ規則である。 */
 static MiniVal mini_arg_array(Assembler *asmb, char *t, int a, int *out_i, int *ok,
-                              const char *name, int quiet){
-    MiniVal v; memset(&v, 0, sizeof(v));
-    v.is_arr = 1;
+                              const char *name, int quiet, int depth){
+    MiniVal v = mini_arr_new();
     *ok = 0;
     int len = (int)strlen(t);
-    int depth = 0, k = a;
+    int bal = 0, k = a;
     while(k < len){
         if(t[k] == '"'){ k = mini_skip_str(t, k, len); continue; }
-        if(t[k] == '(' || t[k] == '[') depth++;
-        else if(t[k] == ')' || t[k] == ']'){ depth--; if(depth == 0) break; }
+        if(t[k] == '(' || t[k] == '[') bal++;
+        else if(t[k] == ')' || t[k] == ']'){ bal--; if(bal == 0) break; }
         k++;
     }
-    if(depth != 0 || k >= len || t[k] != ']'){
+    if(bal != 0 || k >= len || t[k] != ']'){
         if(!quiet)
             axx_diagf(1, 0, " error - '.call %s': unbalanced '[' in the "
                        "argument list.\n", name);
@@ -15775,7 +16221,7 @@ static MiniVal mini_arg_array(Assembler *asmb, char *t, int a, int *out_i, int *
         if(!t[i]) break;
         if(t[i] == ','){ i++; continue; }
         int io, eok;
-        MiniVal e = mini_arg_one(asmb, t, i, &io, &eok, name, quiet, 1);
+        MiniVal e = mini_arg_one(asmb, t, i, &io, &eok, name, quiet, depth, 1);
         if(!eok){
             mini_val_free(&e);
             mini_val_free(&v);
@@ -15784,9 +16230,7 @@ static MiniVal mini_arg_array(Assembler *asmb, char *t, int a, int *out_i, int *
             return v;
         }
         i = io;
-        mini_arr_reserve(&v, v.n + 1);
-        v.n++;
-        mini_arr_put(&v, v.n - 1, e);
+        mini_arr_push(&v, e);
         i = axx_skipspc(t, i);
         if(t[i] == ','){ i++; continue; }
         break;
@@ -15797,29 +16241,25 @@ static MiniVal mini_arg_array(Assembler *asmb, char *t, int a, int *out_i, int *
     return v;
 }
 
-/* `.call` の引数を 1 つ読む。`[...]` は配列、`"..."` は文字列、`.exp(変数)` は
-   捕捉した綴り、文字列シンボルの名前 1 つはその文字列、それ以外はパターン層の
-   式。配列の要素も同じ規則で読むが、配列の中に配列は書けない。失敗したら
+/* `.call` の引数を 1 つ読む。`[...]` は配列、`"..."` は文字列、文字列シンボルの名前 1 つは
+   その文字列、それ以外はパターン層の式。パターン変数 1 つだけなら、値に拾った綴りを付ける
+   （valued が 0 なら値は計算せず、綴りだけを渡す）。配列の要素も同じ規則で読むが、配列の中に配列は書けない。失敗したら
    *ok を 0 にして診断する。
    axx.py の ObjectGenerator._mini_arg_one() と同じ規則である。 */
 static MiniVal mini_arg_one(Assembler *asmb, char *t, int a, int *out_i, int *ok,
-                            const char *name, int quiet, int in_array){
+                            const char *name, int quiet, int in_array, int valued){
     AsmState *st = &asmb->st;
     *ok = 0;
     if(t[a] == '['){
-        if(in_array){
+        if(in_array >= MINI_MAX_NEST){
             if(!quiet)
-                axx_diagf(1, 0, " error - '.call %s': an array element cannot be "
-                           "an array.\n", name);
+                axx_diagf(1, 0, " error - '.call %s': arrays nest too deeply (more than %d levels).\n", name, MINI_MAX_NEST);
             *out_i = (int)strlen(t);
             return mini_num(u256_zero());
         }
-        return mini_arg_array(asmb, t, a, out_i, ok, name, quiet);
+        return mini_arg_array(asmb, t, a, out_i, ok, name, quiet, in_array + 1);
     }
     if(t[a] == '"') return mini_arg_str(t, a, out_i, ok, name, quiet);
-    if(mini_is_exp(t, a)) return mini_arg_exp(asmb, t, a, out_i, ok, name, quiet);
-    if(mini_is_islabel(t, a)) return mini_arg_islabel(asmb, t, a, out_i, ok, name, quiet);
-    if(mini_is_islinked(t, a)) return mini_arg_islabel_k(asmb, t, a, out_i, ok, name, quiet, 1);
     int e;
     const char *sv = mini_strsym_at(st, t, a, &e);
     if(sv){
@@ -15838,15 +16278,70 @@ static MiniVal mini_arg_one(Assembler *asmb, char *t, int a, int *out_i, int *ok
         int e2 = mini_symname_at(t, a, key, sizeof(key));
         struct ArrSym *ar = e2 >= 0 ? arrsym_get(st, key) : NULL;
         if(ar){
-            if(in_array){
-                if(!quiet)
-                    axx_diagf(1, 0, " error - '.call %s': an array element cannot be "
-                               "an array.\n", name);
-                *out_i = (int)strlen(t);
-                return mini_num(u256_zero());
-            }
             *out_i = e2;
             return mini_arrsym_value(ar, ok, name, quiet);
+        }
+    }
+    {
+        MiniVal gv;
+        int ge;
+        if(mini_whole_global(asmb, t, a, &gv, &ge)){ *out_i = ge; *ok = 1; return gv; }
+    }
+    const char *cap = NULL;
+    int vn = var_name_len(t + a), ve = axx_skipspc(t, a + vn);
+    int vs = vn > 0 ? var_slot(t + a, vn, 0) : -1;
+    if(vs >= 0 && st->vars[vs].sub){
+        /* `.sub` の並び: 丸ごとは配列（文字列 1 つなら文字列）、`r[0]` はその要素。 */
+        int off = st->vars[vs].text_off, one = 0, q = a + vn, d = 0;
+        const char *vc = (off < 0 || off >= st->captext_len) ? "" : st->captext + off;
+        char *l = NULL;
+        if(t[ve] == ',' || !t[ve]){
+            if(!valued){
+                MiniVal cv = mini_num(u256_zero());
+                cv.cap = vc;
+                *out_i = ve;
+                *ok = 1;
+                return cv;
+            }
+            l = sub_expand(asmb, var_slot_name(vs), 0);
+        } else if(t[q] == '['){
+            do { d += (t[q] == '[') - (t[q] == ']'); q++; } while(d > 0 && t[q]);
+            q = axx_skipspc(t, q);
+            if(d == 0 && (t[q] == ',' || !t[q])){ one = 1; ve = a + vn; l = sub_item(asmb, vs, t, &ve); }
+        }
+        if(l){
+            size_t ll = strlen(l);
+            char *w = mini_alloc(ll + 3);
+            w[0] = '['; memcpy(w + 1, l, ll); w[ll + 1] = ']'; w[ll + 2] = 0;
+            int io, single = split_top_end(l, 0, (int)ll) == (int)ll;
+            MiniVal v = mini_arg_array(asmb, w, 0, &io, ok, name, quiet, in_array + 1);
+            free(w); free(l);
+            *out_i = *ok ? ve : (int)strlen(t);
+            if(*ok && single && v.n == 1){
+                MiniVal x = v.items[0];
+                v.n = 0;
+                mini_val_free(&v);
+                v = x;
+            }
+            if(!one) v.cap = vc;
+            return v;
+        }
+    }
+    if(vn > 0 && (t[ve] == ',' || !t[ve])){
+        char nm[512];
+        int nl = vn < (int)sizeof(nm) ? vn : (int)sizeof(nm) - 1;
+        memcpy(nm, t + a, (size_t)nl); nm[nl] = 0;
+        int slot = var_slot(nm, nl, 0);
+        if(slot >= 0){
+            int off = st->vars[slot].text_off;
+            cap = (off < 0 || off >= st->captext_len) ? "" : st->captext + off;
+            if(!valued){
+                MiniVal cv = mini_num(u256_zero());
+                cv.cap = cap;
+                *out_i = ve;
+                *ok = 1;
+                return cv;
+            }
         }
     }
     int io;
@@ -15854,7 +16349,9 @@ static MiniVal mini_arg_one(Assembler *asmb, char *t, int a, int *out_i, int *ok
     if(u256_is_undef_derived(v)) v = u256_zero();
     *out_i = io;
     *ok = 1;
-    return mini_num(v);
+    MiniVal rv = mini_num(v);
+    rv.cap = cap;
+    return rv;
 }
 
 /* `.call 名前(引数, ...)` を実行し、生まれたワード列を積む。引数は呼び出し側の
@@ -15923,16 +16420,34 @@ static int mini_call_binary(Assembler *asmb, const char *s, int idx_in, IntVec *
     }
 
     MiniVal *args = NULL;
+    char **names = NULL;      /* 名前つきの引数の名前（位置の引数は NULL） */
     int nargs = 0, cargs = 0;
     int a = 0, alen = (int)strlen(argtext);
     while(1){
         a = axx_skipspc(argtext, a);
         if(a >= alen || !argtext[a]) break;
         if(argtext[a] == ','){ a++; continue; }
-        int io, aok;
-        MiniVal av = mini_arg_one(asmb, argtext, a, &io, &aok, name, quiet, 0);
+        int io, aok = 1, pi = nargs;
+        char *nm = NULL;
+        MiniVal av;
+        int nk = a;
+        while(isalnum((unsigned char)argtext[nk]) || argtext[nk] == '_') nk++;
+        int ne = axx_skipspc(argtext, nk);
+        if(nk > a && argtext[ne] == '=' && argtext[ne+1] != '='){
+            nm = elf_dupn(argtext + a, (size_t)(nk - a));
+            a = axx_skipspc(argtext, ne + 1);
+            for(pi = 0; pi < f->nparams && strcmp(f->params[pi], nm) != 0; pi++) ;
+        } else if(nargs && names[nargs-1]){
+            if(!quiet) axx_diagf(1, 0, " error - '.call %s': a positional argument cannot follow a named one.\n", name);
+            aok = 0;
+            av = mini_num(u256_zero());
+        }
+        if(aok) av = mini_arg_one(asmb, argtext, a, &io, &aok, name, quiet, 0, pi >= f->nparams || f->valued[pi]);
         if(!aok){
             mini_val_free(&av);
+            free(nm);
+            for(int i = 0; i < nargs; i++) free(names[i]);
+            free(names);
             for(int i = 0; i < nargs; i++) mini_val_free(&args[i]);
             free(args);
             free(argtext);
@@ -15943,8 +16458,10 @@ static int mini_call_binary(Assembler *asmb, const char *s, int idx_in, IntVec *
         if(nargs >= cargs){
             cargs = cargs ? cargs * 2 : 8;
             args = realloc(args, (size_t)cargs * sizeof(MiniVal));
-            if(!args){ perror("realloc"); exit(1); }
+            names = realloc(names, (size_t)cargs * sizeof(char*));
+            if(!args || !names){ perror("realloc"); exit(1); }
         }
+        names[nargs] = nm;
         args[nargs++] = av;
         a = axx_skipspc(argtext, a);
         if(a < alen && argtext[a] == ','){ a++; continue; }
@@ -15960,21 +16477,12 @@ static int mini_call_binary(Assembler *asmb, const char *s, int idx_in, IntVec *
     r.c.line = f->line;
     r.c.jb_active = 1;
     if(setjmp(r.c.jb) == 0){
-        mini_call_func(&r, f, args, nargs);
+        mini_call_func(&r, f, args, nargs, (const char *const *)names);
         for(int i = 0; i < r.out.len; i++) iv_push(objl, r.out.data[i]);
         if(r.has_ret){
-            /* 配列は要素ごとに、文字列の要素は 1 バイト 1 ワードで出す。 */
-            if(r.retval.is_arr)
-                for(int i = 0; i < r.retval.n; i++){
-                    if(r.retval.astr && r.retval.astr[i])
-                        for(int q = 0; q < r.retval.alen[i]; q++)
-                            iv_push(objl, u256_from_u64(r.retval.astr[i][q]));
-                    else
-                        iv_push(objl, r.retval.arr[i]);
-                }
-            else if(r.retval.is_str){
-                for(int i = 0; i < r.retval.slen; i++)
-                    iv_push(objl, u256_from_u64(r.retval.str[i]));
+            /* 配列は要素ごとに、文字列は 1 バイト 1 ワードで出す。 */
+            mini_flat(&r.retval, objl, -1);
+            if(r.retval.is_str){
                 int tn = 0;
                 while(tn < r.retval.slen && r.retval.str[tn]) tn++;
                 *rettxt = malloc((size_t)tn + 1);
@@ -15982,8 +16490,6 @@ static int mini_call_binary(Assembler *asmb, const char *s, int idx_in, IntVec *
                 if(tn) memcpy(*rettxt, r.retval.str, (size_t)tn);
                 (*rettxt)[tn] = 0;
             }
-            else
-                iv_push(objl, r.retval.num);
         }
     } else {
         if(!quiet) axx_diagf(1, 0, " error - %s\n", r.c.err ? r.c.err : "?");
@@ -16006,6 +16512,24 @@ static char *pat_trim(char *s){
     size_t n = strlen(p);
     while(n > 0 && isspace((unsigned char)p[n-1])) p[--n] = '\0';
     return p;
+}
+
+/* t[i] から、文字列と括弧の外の `,` の位置（無ければ e）。axx.py の _split_top() と同じ数え方。 */
+static int split_top_end(const char *t, int i, int e){
+    int depth = 0;
+    while(i < e){
+        char c = t[i];
+        if(c == '"'){
+            for(i++; i < e && t[i] != '"'; i++) if(t[i] == '\\' && i + 1 < e) i++;
+            i++;
+            continue;
+        }
+        if(c == '(' || c == '[') depth++;
+        else if(c == ')' || c == ']') depth--;
+        else if(c == ',' && depth <= 0) break;
+        i++;
+    }
+    return i < e ? i : e;
 }
 
 static int parse_func_header(const char *l, char *name, size_t nsz,
@@ -16068,7 +16592,7 @@ static int parse_func_header(const char *l, char *name, size_t nsz,
     int q = k + 1;
     while(q < e){
         int st2 = q;
-        while(q < e && t[q] != ',') q++;
+        q = split_top_end(t, q, e);
         int en = q;
         while(st2 < en && isspace((unsigned char)t[st2])) st2++;
         while(en > st2 && isspace((unsigned char)t[en-1])) en--;
@@ -16121,7 +16645,6 @@ static char *map_subst_index(const char *expr, const char *var, int i){
      ディレクティブ  .名前 [対象] [= 値] [性質=値 ...] [=> 式]
    文字列の外に `::` のある行がパターン行で、`::` はほかの意味に使わない。内部の行の形は、照合器・式の
    評価器・ディレクティブの処理が読むもので、文法には現れない。axx.py の PatGrammar と同じ規則である。 */
-typedef struct { char *s; size_t n, cap; } GBuf;
 typedef struct { char **f; int n, cap; char *err; } GLine;     /* err は誤りの文言（無ければ NULL） */
 
 static void gb_add(GBuf *b, const char *p, size_t n){
@@ -16219,8 +16742,83 @@ static const char *vliw_term_name(char what){
 static void g_old_term(GLine *g){
     gl_err(g, "'!!' is the old notation; write $count, $slot, $order or $stop.", "", "");
 }
-/* 式 t の n 文字を、`$count` などを内部の綴りにして b に足す（文字列の中は `{{ }}` の中だけ）。 */
-static void g_expr_to(GLine *g, GBuf *b, const char *t, size_t n){
+/* t の i から、語 w（小文字）と空白と `(` が続けば `(` の位置、無ければ 0。大文字・小文字は fold なら区別しない。 */
+static size_t g_word_paren(const char *t, size_t i, size_t n, const char *w, int fold){
+    size_t l = strlen(w);
+    if(i + l >= n || (fold ? strncasecmp(t + i, w, l) : strncmp(t + i, w, l)) != 0) return 0;
+    for(i += l; i < n && (t[i] == ' ' || t[i] == '\t'); i++) ;
+    return i < n && t[i] == '(' ? i : 0;
+}
+/* t[i] の `(` に対応する `)` の位置（無ければ n。文字列は飛ばす）。 */
+static size_t g_close(const char *t, size_t i, size_t n){
+    int depth = 0;
+    while(i < n){
+        int q = axx_quoted_span(t, (int)i);
+        if(q){ i += (size_t)q; continue; }
+        if(t[i] == '(') depth++;
+        else if(t[i] == ')' && --depth == 0) return i;
+        i++;
+    }
+    return n;
+}
+static void g_expr_to(GLine *g, GBuf *b, const char *t, size_t n, int tpl, int echo);
+/* t[i] の `(` から始まる `.global(名前)`・`.global(名前, 式)` を内部の綴りにして b に足す。返り値は次の位置。 */
+static size_t g_global(GLine *g, GBuf *b, const char *t, size_t i, size_t n){
+    size_t e = g_close(t, i, n), c = e < n ? (size_t)split_top_end(t, (int)i + 1, (int)e) : i + 1;
+    char *nm = g_strip(t + i + 1, c - i - 1), *k = c < e && e < n ? g_strip(t + c + 1, e - c - 1) : NULL;
+    int ok = e < n && nm[0] && !isdigit((unsigned char)nm[0]) && (!k || k[0])
+             && (!k || (size_t)split_top_end(t, (int)c + 1, (int)e) == e);
+    for(const char *p = nm; *p; p++) if(!g_word((unsigned char)*p)) ok = 0;
+    if(!ok) gl_err(g, ".global: write '.global(NAME)' or '.global(NAME, LINES)'.", "", "");
+    else if(k){ gb_str(b, "#>("); g_expr_to(g, b, k, strlen(k), 0, 0); gb_str(b, ")"); gb_str(b, nm); }
+    else { gb_str(b, "#<"); gb_str(b, nm); }
+    free(nm); free(k);
+    return e + 1;
+}
+/* 出力の欄の `.call 名前(引数, ...)` に、束の項だけの引数（旧記法）が無いか調べる。axx.py の PatGrammar.callargs()。 */
+static void g_callargs(GLine *g, const char *t){
+    size_t n = strlen(t);
+    for(size_t i = 0; i < n; ){
+        int q = axx_quoted_span(t, (int)i);
+        size_t j = i + 5, w;
+        if(q || strncasecmp(t + i, ".call", 5) != 0 || (t[j] != ' ' && t[j] != '\t')){ i += q ? (size_t)q : 1; continue; }
+        while(t[j] == ' ' || t[j] == '\t') j++;
+        for(w = j; g_word((unsigned char)t[w]); w++) ;
+        size_t p = w;
+        while(t[p] == ' ' || t[p] == '\t') p++;
+        if(w == j || t[p] != '('){ i++; continue; }
+        int e = (int)g_close(t, p, n);
+        for(int a = (int)p + 1; a <= e; ){
+            int z = split_top_end(t, a, e);
+            char *x = g_strip(t + a, (size_t)(z - a)), *v = x;
+            while(g_word((unsigned char)*v)) v++;
+            char *eq = v;
+            while(*eq == ' ' || *eq == '\t') eq++;
+            v = v > x && *eq == '=' && eq[1] != '=' ? eq + 1 : x;
+            while(*v == ' ' || *v == '\t') v++;
+            const char *in;
+            size_t l = *v == '$' ? g_term(v, &in) : 0;
+            if(l){
+                size_t r = l;
+                while(v[r] == ' ' || v[r] == '\t') r++;
+                if(v[r] == '('){ size_t m = strcspn(v + r + 1, "()"); r = v[r+1+m] == ')' ? r + m + 2 : r; }
+                if(!v[r]){
+                    GBuf m = { NULL, 0, 0 };
+                    gb_str(&m, "'.call "); gb_add(&m, t + j, w - j); gb_str(&m, "': passing '"); gb_str(&m, v);
+                    gb_str(&m, "' as an argument is the old notation; read '"); gb_str(&m, v);
+                    gl_err(g, m.s, "' inside the function.", "");
+                    free(m.s);
+                }
+            }
+            free(x);
+            a = z + 1;
+        }
+        i = p + 1;
+    }
+}
+/* 式 t の n 文字を、`$count`・`.global(n)` などを内部の綴りにして b に足す（文字列の中は `{{ }}` の中だけで、
+   そこでは tpl が真。echo が真（`.echo` の引数）なら文字列はそのまま）。 */
+static void g_expr_to(GLine *g, GBuf *b, const char *t, size_t n, int tpl, int echo){
     for(size_t i = 0; i < n; ){
         const char *in;
         size_t k;
@@ -16228,14 +16826,14 @@ static void g_expr_to(GLine *g, GBuf *b, const char *t, size_t n){
         if((size_t)q > n - i) q = 0;
         if(q){
             size_t e = i + (size_t)q;
-            if(q > 3 && t[i] == '"'){
+            if(q > 3 && t[i] == '"' && !echo){
                 while(i < e){
                     size_t z = i;
                     if(t[i] == '{' && i + 1 < e && t[i+1] == '{')
                         for(z = i + 2; z < e && !(t[z] == '}' && z + 1 < e && t[z+1] == '}'); z++) ;
                     if(z > i && z < e){
                         gb_add(b, "{{", 2);
-                        g_expr_to(g, b, t + i + 2, z - i - 2);
+                        g_expr_to(g, b, t + i + 2, z - i - 2, 1, 0);
                         gb_add(b, "}}", 2);
                         i = z + 2;
                     }
@@ -16247,6 +16845,21 @@ static void g_expr_to(GLine *g, GBuf *b, const char *t, size_t n){
         }
         else if(t[i] == '$' && (k = g_term(t + i, &in)) != 0 && k <= n - i){ gb_str(b, in); i += k; }
         else if(t[i] == '$' && i + 1 < n && t[i+1] == '$'){ gb_add(b, "$$", 2); i += 2; }
+        else if(t[i] == '.' && (k = g_word_paren(t, i, n, ".global", 0)) != 0){ i = g_global(g, b, t, k, n); if(g->err) return; }
+        else if(t[i] == '.' && !tpl && (g_word_paren(t, i, n, ".islabel", 1) || g_word_paren(t, i, n, ".islinked", 1)
+                                        || g_word_paren(t, i, n, ".exp", 1))){
+            const char *w = g_word_paren(t, i, n, ".exp", 1) ? "exp" : g_word_paren(t, i, n, ".islabel", 1) ? "islabel" : "islinked";
+            GBuf m = { NULL, 0, 0 };
+            gb_str(&m, "(x)' in an argument is the old notation; pass 'x' and write '."); gb_str(&m, w);
+            gb_str(&m, "(NAME)' inside the function.");
+            gl_err(g, "'.", w, m.s);
+            free(m.s);
+            return;
+        }
+        else if(t[i] == '#' && i + 1 < n && (t[i+1] == '>' || t[i+1] == '<')){
+            gl_err(g, "'#>name' is the old notation; write '.global(NAME, LINES)'.", "", "");
+            return;
+        }
         else if(t[i] == '!' && i + 1 < n && t[i+1] == '!'){ g_old_term(g); return; }
         else gb_add(b, t + i++, 1);
     }
@@ -16254,7 +16867,7 @@ static void g_expr_to(GLine *g, GBuf *b, const char *t, size_t n){
 static char *g_expr(GLine *g, const char *t){
     GBuf b = { NULL, 0, 0 };
     gb_add(&b, "", 0);
-    g_expr_to(g, &b, t, strlen(t));
+    g_expr_to(g, &b, t, strlen(t), 0, 0);
     return b.s;
 }
 
@@ -16339,7 +16952,7 @@ static void g_pattern(GLine *g, const char *line){
             if(g->err) break;
             gl_put(g, g_instruction(g, fb));
         }
-        else gl_put(g, g_expr(g, fb));
+        else { gl_put(g, g_expr(g, fb)); if(strchr(fb, '$')) g_callargs(g, fb); }
         if(g->err || idx >= (int)strlen(line)) break;
     }
     free(fb);
@@ -16380,15 +16993,15 @@ static void g_vliw(GLine *g, const char *r){
     gb_add(&b, "", 0);
     elf_attrs_read(&at, r);
     for(int i = 0; i < at.n; i++){
-        const char *in, *p = at.a[i].tok;
-        int rel = strcmp(at.a[i].key, "reloc") == 0;      /* 式を書けるのは `reloc=` だけ */
-        if(rel && at.a[i].val && strstr(p, "!!")) g_old_term(g);
+        const char *p = at.a[i].tok, *v = at.a[i].val;
         if(i) gb_str(&b, " ");
-        while(*p){
-            size_t k = rel && *p == '$' ? g_term(p, &in) : 0;
-            if(k){ gb_str(&b, in); p += k; }
-            else gb_add(&b, p++, 1);
+        if(v && *v && strcmp(at.a[i].key, "reloc") == 0){  /* 式を書けるのは `reloc=` だけ */
+            const char *vp = strstr(p + 6, v);
+            gb_add(&b, p, (size_t)(vp - p));
+            g_expr_to(g, &b, v, strlen(v), 0, 0);
+            gb_str(&b, vp + strlen(v));
         }
+        else gb_str(&b, p);
     }
     elf_attrs_free(&at);
     gl_lit(g, "");
@@ -16732,7 +17345,7 @@ static void readpat(Assembler *asmb, const char *fn){
                                    (int)(sizeof(func_stack)/sizeof(func_stack[0])));
                         continue;
                     }
-                    enum { FUNC_PARAM_MAX = 64 };
+                    enum { FUNC_PARAM_MAX = MINI_MAX_PARAMS };
                     size_t FUNC_NAME_MAX = strlen(line) + 1;
                     char *nmbuf = malloc(FUNC_NAME_MAX);
                     if(!nmbuf){ perror("malloc"); exit(1); }
@@ -16757,15 +17370,24 @@ static void readpat(Assembler *asmb, const char *fn){
                         free(_nr);
                         ok = 0;
                     } else {
+                        int dflt = 0;
                         for(int q=0;q<nparam;q++){
-                            char *pn = pbuf + (size_t)q*FUNC_NAME_MAX;
+                            char *p1 = pbuf + (size_t)q*FUNC_NAME_MAX;
+                            char *eq = strchr(p1, '=');
+                            char *pn = g_strip(p1, eq ? (size_t)(eq - p1) : strlen(p1));
+                            char _pr[600]; m_pyrepr(pn, _pr, sizeof(_pr));
                             if(!is_sub_name(pn)){
-                                char _pr[600]; m_pyrepr(pn, _pr, sizeof(_pr));
                                 axx_diagf(1, 0, " error - '.func %s': bad parameter "
                                            "name %s\n", nmbuf, _pr);
                                 ok = 0;
-                                break;
+                            } else if(dflt && !eq){
+                                axx_diagf(1, 0, " error - '.func %s': parameter %s needs a default value, because "
+                                          "the one before it has one.\n", nmbuf, _pr);
+                                ok = 0;
                             }
+                            free(pn);
+                            if(!ok) break;
+                            dflt = eq != NULL;
                         }
                     }
                     MiniFunc *parent = nfunc_stack ? func_stack[nfunc_stack-1] : NULL;
@@ -16846,16 +17468,26 @@ static void readpat(Assembler *asmb, const char *fn){
                                "'.sub %s'.\n", cur_sub->name);
                     continue;
                 }
-                int ea = axx_skipspc(line, 0) + 5;
+                GLine eg = { NULL, 0, 0, NULL };
+                GBuf ea = { NULL, 0, 0 };
+                gb_add(&ea, "", 0);
+                { const char *e0 = line + axx_skipspc(line, 0) + 5;
+                  g_expr_to(&eg, &ea, e0, strlen(e0), 0, 1); }
+                if(eg.err){
+                    axx_diagf(1, 0, " error - %s:%d: %s\n", expfile[li], expln[li], eg.err);
+                    free(ea.s); gl_free(&eg);
+                    continue;
+                }
                 EchoItem *eiv = NULL;
                 int ein = 0;
                 char ebuf[512];
-                const char *eerr = echo_items_parse(line + ea, &eiv, &ein,
+                const char *eerr = echo_items_parse(ea.s, &eiv, &ein,
                                                     ebuf, sizeof(ebuf));
                 if(eerr) axx_diagf(1, 0, " error - '.echo': %s\n", eerr);
                 PatEntry *pe = pv_push_blank(&asmb->st.pat);
                 pat_set(pe, 0, ".echo");
-                pat_set(pe, 1, line + ea);
+                pat_set(pe, 1, ea.s);
+                free(ea.s);
                 pe->echo_items  = eiv;
                 pe->echo_nitems = ein;
                 continue;
@@ -18170,7 +18802,13 @@ static char *txt_template_inner(const char *q){
    二重引用符ならテキストテンプレート（UTF-8 の 1 バイトが 1 ワード。ワード幅を
    超えるバイトは警告して切る）、`.call` ならミニ言語、空ならアラインメント、
    ほかは式。頭の `;` は値が 0 のとき飛ばし、`;;` は評価して捨てる。 */
+static void makeobj_list(Assembler *asmb, const char *s_in, IntVec *objl);
 static void makeobj(Assembler *asmb, const char *s_in, IntVec *objl){
+    char *x = sub_expand(asmb, s_in, 0);        /* `.sub` の並びを受けた変数を開いてから出す */
+    makeobj_list(asmb, x, objl);
+    free(x);
+}
+static void makeobj_list(Assembler *asmb, const char *s_in, IntVec *objl){
     AsmState *st=&asmb->st;
     iv_clear(objl);
 
@@ -18229,6 +18867,7 @@ static void makeobj(Assembler *asmb, const char *s_in, IntVec *objl){
     for(int vi=0;vi<saved_nvars;vi++) free(saved_vtl[vi].label_name);
     free(saved_vtl); free(saved_vars);
     if(is_empty){ free(ep_buf); free(txtacc.b); free(dispacc.b); return; }
+    { char *x = sub_expand(asmb, ep_buf, 0); free(ep_buf); ep_buf = x; }      /* `@@[n, r]` の中 */
 
     size_t s_cap = strlen(ep_buf) + 64;
     char *s = NULL;
@@ -18353,6 +18992,22 @@ static void makeobj(Assembler *asmb, const char *s_in, IntVec *objl){
             if(s[idx]==','){ idx++; continue; }
             pat_trailing(st, "binary_list", "an element", s, idx, NULL);
             break;
+        }
+        {
+            /* 配列か文字列のグローバルは、丸ごと（要素ごと、1 バイトごとに）出す。 */
+            MiniVal gv;
+            int ge;
+            if(mini_whole_global(asmb, s, axx_skipspc(s, idx), &gv, &ge)){
+                IntVec gw; iv_init(&gw);
+                mini_flat(&gv, &gw, -1);
+                mini_val_free(&gv);
+                if(!(drop || (semicolon && gw.len == 1 && u256_is_zero(gw.data[0]))))
+                    for(int q = 0; q < gw.len; q++) iv_push(objl, gw.data[q]);
+                iv_free(&gw);
+                idx = ge;
+                if(s[idx]==','){ idx++; continue; }
+                break;
+            }
         }
         int cur_widx = st->elf_widx_base + objl->len;
         st->elf_current_word_idx = cur_widx;
@@ -18867,11 +19522,11 @@ static int sub_field_vm(uint256_t fmask, int iw, int d0, int ibyte, int little, 
    同じくこの段の語の中のマスクへ移す。語は出力 out の最後の (ビット数 + 7) / 8 ワードで、関数が
    出したときは欄のビットが w と同じかを確かめる。perm は k 番目のスロットに置いた命令、base0 は
    このスロットの（外の）ワード位置。移せなければ 0。 */
-/* 入れ子のバンドルの関数 f を (w, !!#, !!!) で呼び、.emit と返り値の語を out に足す（axx.py の
+/* 入れ子のバンドルの関数 f を (w) で呼び、.emit と返り値の語を out に足す（axx.py の
    Assembler._subbundle_body() の呼び出し）。誤りなら 0（quiet なら診断を出さない）。 */
 static int sub_call(Assembler *asmb, MiniFunc *f, uint256_t w, IntVec *out, int quiet){
     AsmState *st = &asmb->st;
-    MiniVal av[3] = { mini_num(w), mini_num(u256_from_i64(st->vslot)), mini_num(u256_from_i64(st->vcnt)) };
+    MiniVal av[1] = { mini_num(w) };
     MiniRun r;
     memset(&r, 0, sizeof(r));
     r.asmb = asmb;
@@ -18881,24 +19536,9 @@ static int sub_call(Assembler *asmb, MiniFunc *f, uint256_t w, IntVec *out, int 
     r.c.jb_active = 1;
     volatile int rok = 0;   /* longjmp をまたぐので volatile */
     if(setjmp(r.c.jb) == 0){
-        mini_call_func(&r, f, av, 3);
+        mini_call_func(&r, f, av, 1, NULL);
         for(int i = 0; i < r.out.len; i++) iv_push(out, r.out.data[i]);
-        if(r.has_ret){
-            /* 配列は要素ごとに、文字列の要素は 1 バイト 1 ワードで出す（`.call` と同じ）。 */
-            if(r.retval.is_arr)
-                for(int i = 0; i < r.retval.n; i++){
-                    if(r.retval.astr && r.retval.astr[i])
-                        for(int q = 0; q < r.retval.alen[i]; q++)
-                            iv_push(out, u256_from_u64(r.retval.astr[i][q]));
-                    else
-                        iv_push(out, r.retval.arr[i]);
-                }
-            else if(r.retval.is_str)
-                for(int i = 0; i < r.retval.slen; i++)
-                    iv_push(out, u256_from_u64(r.retval.str[i]));
-            else
-                iv_push(out, r.retval.num);
-        }
+        if(r.has_ret) mini_flat(&r.retval, out, -1);
         rok = 1;
     } else {
         if(!quiet && should_report_errors(st)) axx_diagf(1, 0, " error - %s\n", r.c.err ? r.c.err : "?");
@@ -18909,7 +19549,7 @@ static int sub_call(Assembler *asmb, MiniFunc *f, uint256_t w, IntVec *out, int 
     free(r.c.err);
     mini_drop_ret(&r);
     free(r.out.data);
-    for(int i = 0; i < 3; i++) mini_val_free(&av[i]);
+    for(int i = 0; i < 1; i++) mini_val_free(&av[i]);
     return rok;
 }
 
@@ -21854,7 +22494,7 @@ static void best_capture(AsmState *st, BestMatch *b, PatEntry *pat, int pln,
 
 /* 写しの i 番の変数。写したあとに名前のついた変数は、何も宣言・束縛されていない状態。 */
 static const BestVar *best_var(const BestMatch *b, int i){
-    static const BestVar none = { .var = { .text_off = -1 } };
+    static const BestVar none = { .var = { .text_off = -1, .sub = NULL } };
     return i < b->npv ? &b->pv[i] : &none;
 }
 
@@ -24065,7 +24705,7 @@ static int elf_call_func(AsmState *st, const char *dname, const char *fname,
     r.c.jb_active = 1;
     volatile int ok = 0;   /* longjmp をまたぐので volatile */
     if(setjmp(r.c.jb) == 0){
-        mini_call_func(&r, f, av, nargs);
+        mini_call_func(&r, f, av, nargs, NULL);
         if(r.has_ret && !r.retval.is_arr && !r.retval.is_str){ *out = r.retval.num; ok = 1; }
         else axx_diagf(1, 0, " error - %s: function '%s' must return a number.\n", dname, fname);
     } else {

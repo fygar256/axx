@@ -2,7 +2,7 @@
 
 decimal
 
-defer mini-call ( a u k semi drp -- k' )         \ .call。語を objl に足し、読み終えた位置を返す
+defer mini-call ( a u k semi drp -- k' )         \ .call (k が # なら、丸ごと出すグローバル。違えば -1)。語を objl に足し、読み終えた位置を返す
 : mini-call-nn50 2drop 2drop drop 1000000 ; bind mini-call-nn50 mini-call
 defer elf-word-begin ( -- )
 defer elf-word-drop ( -- )                       \ 出力しなかった語の参照記録を捨てる
@@ -165,6 +165,12 @@ lazy-sb txtacc  lazy-sb dispacc  variable txt-any
           s" binary_list" s" an element" a u k s" " pat-trailing drop  true to stp
         then
       else
+        -1 { wk }                                 \ 配列か文字列のグローバルは、丸ごと出す
+        qs u < if a qs + c@ 35 = if a u qs semi drp mini-call to wk then then
+        wk 0>= if
+          wk to k
+          k u < if a k + c@ 44 = else false then if k 1+ to k else true to stp then
+        else
         k 5 + u <= if a k + 5 supper s" .CALL" str=cs else false then
         a k 5 + + c@ corec? 0= k 5 + u >= or and if
           nobj @ { w0 }  elf-word-begin
@@ -186,6 +192,7 @@ lazy-sb txtacc  lazy-sb dispacc  variable txt-any
             s" binary_list" s" an element" a u k s" " pat-trailing drop  true to stp
           then
         then
+        then
       then
     then
   repeat ;
@@ -193,7 +200,9 @@ lazy-sb txtacc  lazy-sb dispacc  variable txt-any
 : makeobj ( a u -- )
   0 nobj !
   txtacc sb-clear  dispacc sb-clear  false txt-any !
+  0 sub-expand                                    \ .sub の並びを受けた変数を開いてから出す
   expand-binlist if 2drop exit then
+  0 sub-expand                                    \ @@[n, r] の中
   pct-replace
   undef-flag @ { prior }  false undef-flag !
   true in-binlist !

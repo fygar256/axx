@@ -221,7 +221,7 @@ The source-side `.include` does not pass through the macro layer, so `!include` 
 
 ### 6.1 Text templates
 
-In the current version, an element of binary_list can be a double-quoted string instead of an expression. Inside the string only the parts enclosed in `{{ }}` are evaluated: `{{e}}` (decimal), `{{.hex(e)}}`, `{{.bin(e)}}`, `{{.float(e)}}` (128-bit floating point, 34 significant digits), references to string and array symbols, and `{{.exp(x)}}`, which emits a captured variable exactly as it was spelled in the source. `{{.exp(x)}}` works for a variable captured by any form, and the same text can be passed to a function as a string with `.exp(x)` as an argument of the mini language's `.call`.
+In the current version, an element of binary_list can be a double-quoted string instead of an expression. Inside the string only the parts enclosed in `{{ }}` are evaluated: `{{e}}` (decimal), `{{.hex(e)}}`, `{{.bin(e)}}`, `{{.float(e)}}` (128-bit floating point, 34 significant digits), references to string and array symbols, and `{{.exp(x)}}`, which emits a captured variable exactly as it was spelled in the source. `{{.exp(x)}}` works for a variable captured by any form, and the same text can be read as a string inside a mini-language function with `.exp(x)`.
 
 ```
 MOV R!r,!e:: "LD R{{r}},0x{{.hex(e)}}"

@@ -711,7 +711,7 @@ MAXREFS cells lazy pr-from  MAXREFS cells lazy pr-to
     pr-ok @ if sr-used i q-bit if
       i pr-b !
       gl-probe-back-pre
-      q1 i qshl wq qxor vliw-slot @ vliw-cnt @ 2 vliw-hook
+      q1 i qshl wq qxor 2 vliw-hook
       nobj @ pr-n0 @ - pr-n0 @ = and if
         0 pr-nd !
         pr-n0 @ 0 ?do

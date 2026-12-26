@@ -3,18 +3,19 @@
 decimal
 
 \ .sub の値の並びを 1 つの値に (2 つ以上なら先頭を上位に .bits 幅ずつ詰める)。要素の後ろに残った
-\ 文字や欠けた因子は binary_list と同じく誤りにする (axx.py の _sub_value()、caxx.c の pat_sub_value())
+\ 文字や欠けた因子は binary_list と同じく誤りにする (axx.py の _sub_value()、caxx.c の pat_sub_value())。誤りがあれば sub-bad を立てる
+variable sub-bad
 : sub-value ( a u -- q ) { a u } 0 0 { idx el }
   16 QB * ar-alloc { vals }  0 { cnt }
   begin idx u < while
     a idx + c@ 44 = if idx 1+ to idx else
       idx to el  false expr-missing !
       a u idx expr-pat to idx { v }
-      s" .sub" a el + idx el - pat-missing drop
+      s" .sub" a el + idx el - pat-missing if true sub-bad ! then
       cnt 16 < if v vals cnt QB * + q! then
       cnt 1+ to cnt
       idx u < if a idx + c@ 44 = else false then if idx 1+ to idx else
-        s" .sub" s" an element" a u idx s" " pat-trailing drop  u to idx
+        s" .sub" s" an element" a u idx s" " pat-trailing if true sub-bad ! then  u to idx
       then
     then
   repeat
@@ -26,12 +27,51 @@ decimal
   cnt 16 min 0 ?do acc bw qshl vals i QB * + mask qand qor to acc loop
   acc ;
 
+\ サブ表エントリの値を変数に束縛する。値が並び (2 つ以上か、文字列・.call など) なら、その綴りも覚える
+\ (sub-expand が使う)。数だけの並びは、式の中では詰めた 1 つの数として読める (axx.py の _sub_bind()、
+\ caxx.c の pat_sub_bind())
+: names-word? ( a u wa wu -- f ) { a u wa wu } 0 0 { i j }   \ 文字列の外に語 w があるか
+  begin i u < while
+    a i + c@ 34 = if a u i quoted-span else 0 then { q }
+    q if i q + to i else
+      i to j
+      begin j u < if a j + c@ corec? else false then while j 1+ to j repeat
+      a i + j i - wa wu str=cs if true exit then
+      i 1+ j max to i
+    then
+  repeat
+  false ;
+: sub-bind ( slot a u -- ) { sl a u } 0 true -1 0 { n num inner st }
+  begin st u <= while
+    a st u split-end { z }
+    a st + z st - ws-strip { xa xu }
+    xu 0> if
+      xa xu varlen-at xu = if xa xu false vslot else -1 then { v }
+      v vsub? 0= if -1 to v then
+      n if -1 else v then to inner
+      n 1+ to n
+      xa xu sub-nonnum? if false to num then
+      v 0>= if v vsub-num? 0= if false to num then then
+    then
+    z 1+ to st
+  repeat
+  inner 0>= if inner vsub@ else 0 0 then { ia iu }
+  false sub-bad !
+  num if a u sub-value else q0 then { val }
+  sl val false exp-float @ vput
+  sub-bad @ sl 0< or if exit then
+  inner 0>= if ia iu num sl vsub! exit then
+  n 1 <= num and if exit then
+  a u sl vslot-name names-word? if
+    mb-reset s"  error - .sub: the value list " mb+ a u ws-strip repr1 mb+ s"  reads " mb+ sl vslot-name repr1 mb+
+    s" , the variable that receives it; use another name." mb+ mb-get diag-e
+  else a u num sl vsub! then ;
+
 : apply-binds ( -- )
   nbinds @ 0 ?do
     nbinds @ 1- i - { d }
     bind-va d cells + @ bind-vu d cells + @ true vslot { sl }
-    bind-ea d cells + @ bind-eu d cells + @ sub-value { v }
-    sl v false exp-float @ vput
+    sl bind-ea d cells + @ bind-eu d cells + @ sub-bind
   loop
   nbinds @ 0 ?do
     bind-va i cells + @ bind-vu i cells + @ true vslot { sl }

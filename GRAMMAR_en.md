@@ -103,8 +103,12 @@ Terms that only pattern files have:
 | `$order` | the position of this instruction after reordering (from 0) |
 | `$stop` | 1 when the bundle ends with a stop (after an index of `.epic`: a stop follows that instruction) |
 | `$count(n)` `$slot(n)` `$order(n)` | the values of nesting level n (0 is the outer bundle) |
-| `variable[k]` | the variable of the k-th instruction of the bundle |
+| `variable[k]` | the variable of the k-th instruction of the bundle; for a variable that received the list of a `.sub`, the k-th value of the list |
+| `.global(name)` `.global(name)[index]` | a `.let` global; an element or argument that is just this uses an array or a string whole |
+| `.global(name, k)` | the global just after the line k lines ahead is assembled (look-ahead) |
 | `%%` `%0` | the repetition number, and its reset to 0 |
+
+`$count`, `$slot`, `$order` and `$stop` can be read inside a `.func` too, so they are not passed as arguments.
 
 `$$` (the current address) and `$.` (the address of the next instruction) also work in sources.
 
@@ -182,7 +186,7 @@ In an index list `{1,2}` is a set and `$stop` a stop after that instruction.
 ### Functions
 
 ```
-.func name(arg, ...)           ; the () may be left out when there are no arguments
+.func name(arg, arg=default, ...)  ; the () may be left out when there are no arguments
 body                           ; the mini language (mini_en.md)
 .endfunc
 
@@ -235,6 +239,9 @@ python3 axxconv.py -i file...             # in place
 | `.passthru::off` | `.passthru off` (`.eol` and `.textmode` too) |
 | `!!x`, `!S[t]x`, `!Yset[x]` | `!Px`, `!S[t]x`, `!Y[set]x` |
 | `!!!`, `!!#`, `!!@`, `!!!!` (in pattern expressions) | `$count`, `$slot`, `$order`, `$stop` |
+| `.call f(x,.exp(x),.islabel(x),.islinked(x))` | `.call f(x)`; inside the function, `.exp(x)`, `.islabel(x)`, `.islinked(x)` |
+| `.call f($slot,$count)` | `.call f()`; inside the function, `$slot`, `$count` |
+| `#name` (a global) / `#>name` / `#>(k)name` | `.global(name)` / `.global(name, 1)` / `.global(name, k)` |
 | lines with an unclosed `/*` | `/* ... */`, or `//` at the start of the line |
 
 The notation of assembly sources (`!!`, `!!!!`, `!!&`, `label::type` and so on) has not changed.

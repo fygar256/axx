@@ -396,7 +396,7 @@ slot.
 3. The reordered instructions are deposited into the `nest=` slot masks and
    the template into the template mask, giving a value w of `<bits>` bits.
 4. Without a function, w is emitted as `(bits + 7) ÷ 8` bytes in the `.bits`
-   byte order. With one, `function(w, $slot, $count)` is called and the words of
+   byte order. With one, `function(w)` is called (it reads `$slot` and `$count` itself) and the words of
    `.emit` and the return value become the slot's words. The function is
    written in the mini language (`.func`) and can keep state across packets in
    globals (`.global`).
@@ -646,21 +646,21 @@ outer bundle's rule, and its write-back record gains that outer level.
 
 ---
 
-## 11. Look-ahead (`#>name`)
+## 11. Look-ahead (`.global(name, k)`)
 
 For machines such as TriMedia that write the format of the next instruction
-into the current one, a pattern expression may write `#>name` (`#>(k)name`) to
-read the mini-language global `name` as it is just after the next line (k
-lines ahead) is assembled.
+into the current one, a pattern expression may write `.global(name, k)` to
+read the mini-language global `name` as it is just after the line k lines ahead
+is assembled.
 
 ```
 .let fmt=0
-.func setfmt(n)
+.func setfmt()
 .global fmt
-fmt = n
+fmt = $count
 .endfunc
-.epic 0,0 => (#>fmt<<4)|2          /* the high 4 bits: the count of the next bundle */
-A !a :: .call setfmt($count),a
+.epic 0,0 => (.global(fmt,1)<<4)|2     /* the high 4 bits: the count of the next bundle */
+A !a :: .call setfmt(),a
 ```
 
 - Lines are the source lines not empty after their labels. With no such line
@@ -719,7 +719,7 @@ bundle) can now be written as declarations.
 | `vliwfmt.axx`, `vliwfmto.axx`, `vliwfmterr.axx` to `vliwfmterr3.axx` | `vliwfmt.s`, `vliwfmto.s`, `vliwfmt_err.s`, `vliwfmt_err2.s` | formats per bundle (outer and nested, `-o`), and their errors |
 | `vliwrelbig.axx`, `vliwrelbigl.axx` | `vliwrelbig.s` | REL in a 512-bit bundle (scattered masks too) |
 | `vliwprobe.axx`, `vliwprober.axx`, `vliwprobeerr.axx`, `vliwprobeerr2.axx` | `vliwprobe.s` | nested relocations through functions that move the bits of fields (RELA and REL), and their errors |
-| `vliwahead.axx`, `vliwaheadr.axx`, `vliwaheaderr.axx` | `vliwahead.s`, `vliwaheadr.s`, `vliwahead_err.s` | look-ahead `#>name` (instructions whose length changes too), and its errors |
+| `vliwahead.axx`, `vliwaheadr.axx`, `vliwaheaderr.axx` | `vliwahead.s`, `vliwaheadr.s`, `vliwahead_err.s` | look-ahead `.global(name, k)` (instructions whose length changes too), and its errors |
 | `vliwunord.axx` | `vliwunord.s` | several `.epic` lines and `format=` declarations under `.unordered` |
 | `hexagon.axx` | `hexagon_dup.s`, `hexagon_dup_err.s` | duplexes and their constant extenders (checked against llvm-mc) |
 

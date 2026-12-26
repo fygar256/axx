@@ -873,7 +873,7 @@ defer nest-unit ( a u idx lv -- idxs flag idx' )
     q0 swap idx exit
   then
   sb-trk? if gl-probe-pre then
-  w vliw-slot @ vliw-cnt @ 2 vliw-hook
+  w 2 vliw-hook
   dup sb-trk? and if drop sb-w sb-base0 @ vliw-subrel then
   q0 swap idx ;
 : subbundle ( a u idx lv -- idxs flag idx' ) { a u idx lv }

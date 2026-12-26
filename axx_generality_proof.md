@@ -102,10 +102,10 @@ M の 1 ステップは、`.while` の 1 周で実行される有限個の文に
 2. 各 i について、エラー欄が空のパターン行を 1 本置く。x_j は t_i の捕捉変数、G_i は補題 1 で g_i を実装した関数である。
 
 ```
-t_i :: :: .call G_i(.exp(x₁),…,.exp(x_k), x₁,…,x_k, $$)
+t_i :: :: .call G_i(x₁,…,x_k)
 ```
 
-`.exp(x)` はどの捕捉子で拾った変数にも使え、`$$` も `.call` の引数に書ける（マニュアル 3.18 節、MINI.md）。
+関数の中では、値 x_j のほかに、綴り `.exp(x_j)`（どの捕捉子で拾った変数でもよい）と `$$` を読める（マニュアル 3.15 節・3.18 節、MINI.md）。
 
 **主張。** ℓ ∈ dom f を axx が環境 σ のもとで組むとき、出力は f(ℓ, σ) になる。
 
@@ -197,8 +197,11 @@ RISC-V、MIPS、SPARC、PowerPC などの固定長の命令セットでは、H6 
 補題 2 の確認に使ったパターンファイルは次のとおりである。重なる 2 行目を足しても取り除いても、出力は変わらない。
 
 ```
-MOV A,!d :: .call h("MOV A,",.exp(d),d)
+MOV A,!d :: .call m(d)
 MOV A,5  :: .call h("MOV A,","5",5)
+.func m(d)
+.return .call h("MOV A,", .exp(d), d)
+.endfunc
 .func h(a,b,v)
 .return .call g(a+b, v)
 .endfunc

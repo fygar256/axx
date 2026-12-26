@@ -6,8 +6,8 @@
 .vliw nest=1 bits=32 insn=8 template=0x0f000000 slots=0x00ff0000,0x0000ff00 func=sw
 .epic {1,2},{1,2} order=sort => 0xe
 .epic 1,1,1 => 0x2
-.func sw(w, n, c)
-.return [(w & 0xff) | n, (w >> 8) & 0xff, (w >> 16) & 0xff, ((w >> 24) & 0xff) | (c << 4)]
+.func sw(w)
+.return [(w & 0xff) | $slot, (w >> 8) & 0xff, (w >> 16) & 0xff, ((w >> 24) & 0xff) | ($count << 4)]
 .endfunc
 X !a :: :: 0x10|(a&15) :: 1
 Y !a :: :: 0x20|(a&15) :: 2

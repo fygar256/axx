@@ -404,32 +404,25 @@ bind trk-has-refs? elf-has-refs?
 
 \ ---- vliw.fs の vliw-hook ----
 : refs-since? ( n0 -- f ) { n0 } false nrefs @ n0 max n0 ?do i ref@ ref-widx 0>= if drop true leave then loop ;
-\ `nest=` の関数を (値, !!#, !!!) で呼び、出したワードと返り値を objl に積む (axx.py の _subbundle())
+\ `nest=` の関数を (値) で呼び、出したワードと返り値を objl に積む (axx.py の _subbundle())
 variable vsub-quiet  false vsub-quiet !       \ 真なら関数の誤りの診断を出さない (sr-probe の試し)
-: vsub-call ( w slot cnt -- ok ) { w sl cn }
+: vsub-call ( w -- ok ) { w }
   VG-FN vgs VG-FNU vgs @ { fa fu }
   fa fu mfuncs om-find ?dup 0= if
     mb-reset s"  error - " mb+ sb-dname+ s" : no function named '" mb+ fa fu mb+ s" '." mb+ mb-get diag-e false exit
   then
   @ { fn }
   0 mia-top !
-  3 cells mi-alloc { args }
-  w mi-int args !  sl qn mi-int args cell+ !  cn qn mi-int args 2 cells + !
-  fn args 3 ['] mini-run catch dup X-MINI = if
-    drop vsub-quiet @ if false exit then
+  1 mi-args { args }
+  w mi-int args !
+  fn args 1 ['] mini-run catch dup X-MINI = if
+    2drop 2drop vsub-quiet @ if false exit then
     mb-reset s"  error - " mb+ merr-buf merr-u @ mb+ mb-get diag-e false exit
   then
   throw
   { ret }
   nout @ 0 ?do mout i QB * + obj+ loop
-  ret if
-    ret v-arr? if
-      ret ma-len 0 ?do
-        ret i ma-ref { el }
-        el v-str? if el v-str 0 ?do dup i + c@ obj-byte loop drop else el v-q obj+ then
-      loop
-    else ret v-str? if ret v-str 0 ?do dup i + c@ obj-byte loop drop else ret v-q obj+ then then
-  then
+  ret if ret obj-value then
   true ;
 : vliw-hook-impl ( ... op -- ... )
   case

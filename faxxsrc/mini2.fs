@@ -7,7 +7,11 @@ decimal
 : fnf ( f i -- addr ) cells + ;
 : mf-name ( f -- a u ) s@ ;
 : mf-np ( f -- n ) 2 fnf @ ;
-: mf-pname ( f i -- a u ) 2* cells swap 3 fnf @ + s@ ;
+: mf-param ( f i -- p ) 6 * cells swap 3 fnf @ + ;     \ 引数 1 つ: 名前 a u、既定値の綴り a u (無ければ 0)、その式、値を読むか
+: mf-pname ( f i -- a u ) mf-param s@ ;
+: mf-pdef ( f i -- a u ) mf-param 2 cells + s@ ;
+: mf-pexpr ( f i -- e|0 ) mf-param 4 cells + @ ;
+: mf-pvalued ( f i -- f ) mf-param 5 cells + @ ;
 : mf-parent ( f -- p ) 4 fnf @ ;
 : mf-children ( f -- om ) 5 fnf @ ;
 : mf-body ( f -- b|0 ) 10 fnf @ ;
@@ -41,18 +45,26 @@ variable fs-n
 : hdr-ident-end ( a u i -- j ) { a u i }
   begin i u < if a i + c@ mini-name-char? else false then while i 1+ to i repeat i ;
 : skip-sp-from ( a u i -- i' ) { a u i } begin i u < if a i + c@ dup 32 = swap 9 = or else false then while i 1+ to i repeat i ;
-create fh-pn 64 2 * cells allot
+create fh-pn 64 6 * cells allot
 variable fh-np  variable fh-name-a  variable fh-name-u  variable fh-err  variable fh-eu
 
 : fh-add-param ( a u -- )
   strip-st dup 0= if 2drop exit then
   fh-np @ 64 >= if 2drop fh-err @ 0= if s"  error - '.func': more than 64 parameters." pstr fh-eu ! fh-err ! then exit then
-  pstr fh-np @ 2 * cells fh-pn + s!  1 fh-np +! ;
+  { a u }                                          \ `名前=既定値`
+  fh-np @ 6 * cells fh-pn + { p }
+  a u 61 find-ch { q }
+  a q strip-st pstr p s!
+  q u < if a q 1+ + u q - 1- pstr else 0 0 then p 2 cells + s!
+  0 p 4 cells + !  true p 5 cells + !
+  1 fh-np +! ;
 : fh-split-params ( a u -- )                  \ カンマで割って strip して空は飛ばす
   { a u } 0 { st }
-  u 1+ 0 ?do
-    i u = if true else a i + c@ 44 = then if a st + i st - fh-add-param  i 1+ to st then
-  loop ;
+  begin st u < while
+    a st u split-end { z }
+    a st + z st - fh-add-param
+    z 1+ to st
+  repeat ;
 
 \ 名前・引数・エラーを fh-* に
 : parse-func-header ( a u -- ) strip-st { t n }
@@ -77,7 +89,7 @@ variable fh-np  variable fh-name-a  variable fh-name-u  variable fh-err  variabl
   t k 1+ + e k 1+ - fh-split-params ;
 
 \ ---- 文の構文木 ----
-12 cells constant SNSZ
+13 cells constant SNSZ
 1 constant S-ASSIGN  2 constant S-CALLASSIGN  3 constant S-EMIT  4 constant S-RAISE  5 constant S-ECHO
 6 constant S-CALL  7 constant S-BREAK  8 constant S-CONT  9 constant S-RETURN  10 constant S-NONLOCAL
 11 constant S-IF  12 constant S-WHILE  13 constant S-FOR  14 constant S-FORIN  15 constant S-ASSIGNSL
@@ -142,7 +154,7 @@ defer parse-mblock ( i enders -- blk i' )
   xp-start
   xp-peek-kind 2 <> if ps-err-head s" '.call' needs a function name" mb+ mini-throw then
   xp-peek-s pstr { na nu } 1 xp-i +!
-  s" (" xp-expect-op xp-list { n p } s" )" xp-expect-op
+  s" (" xp-expect-op xp-callargs { n p }
   xp-at-end? 0= if ps-err-head s" unexpected text after '.call'" mb+ mini-throw then
   na nu n p ;
 
@@ -194,29 +206,66 @@ defer parse-mblock ( i enders -- blk i' )
   va vu s" .GLOBAL" str=cs if S-GLOBAL s" .global" ps-dot-names exit then
   ps-err-head s" unknown statement " mb+ va vu slower repr1 mb+ mini-throw 0 ;
 
-\ 代入 `名前[添字] = 値` / `名前 = .call f(...)`
-: ps-assign ( -- s ) 0 tk-s pstr { na nu }
-  1 xp-start
-  0 { idx }
-  s" [" xp-at-op? if
+\ 複合代入の演算子の番号 (E-BIN の番号。違えば 0)
+: cmpd-op ( a u -- id ) { a u }
+  a u s" **" str=cs if 19 exit then
+  a u s" <<" str=cs if 12 exit then
+  a u s" >>" str=cs if 13 exit then
+  u 1 <> if 0 exit then
+  a c@ { c }
+  c 43 = 14 and  c 45 = 15 and or  c 42 = 16 and or  c 47 = 17 and or  c 37 = 18 and or
+  c 38 = 11 and or  c 124 = 9 and or  c 94 = 10 and or ;
+variable as-idx  variable as-path  variable as-np      \ 最後の添字、その前の添字の並びと数
+: slice-idx? ( e -- f ) dup if @ E-SLICET = then ;
+: ps-subscripts ( -- )                              \ 名前の後ろの [添字]... を as-idx・as-path に
+  0 as-idx !  0 as-path !  0 as-np !
+  begin s" [" xp-at-op? while
+    as-idx @ if
+      as-idx @ slice-idx? if ps-err-head s" an index cannot follow a slice in an assignment" mb+ mini-throw then
+      as-path @ 0= if 64 pcells as-path ! then
+      as-idx @ as-np @ as-path @ xl-add as-path !  1 as-np +!
+    then
     1 xp-i +!
     0 0 { lo hi }
     s" :" xp-at-op? 0= if xp-or to lo then
     s" :" xp-eat-op if
       s" ]" xp-at-op? 0= if xp-or to hi then
-      E-SLICET en-new! { sl } lo sl 0 ef ! hi sl 1 ef ! sl to idx
-    else lo to idx then
+      E-SLICET en-new! { sl } lo sl 0 ef ! hi sl 1 ef ! sl as-idx !
+    else lo as-idx ! then
     s" ]" xp-expect-op
+  repeat ;
+\ `名前 += 式` は `名前 = 名前 + (式)`。添字は書くときと読むときに 1 回ずつ評価する
+: ps-compound ( id -- e ) { id }
+  xp-i @ { p }  p tk-s { oa ou }  ntok @ { nt }
+  as-idx @ slice-idx? if ps-err-head s" '" mb+ oa ou mb+ s" =' cannot be used on a slice" mb+ mini-throw then
+  p 1 ?do
+    i tk-kind 3 = if i tk-s s" .CALL" str=cs else false then if
+      ps-err-head s" '.call' cannot be used in the index of '" mb+ oa ou mb+ s" ='" mb+ mini-throw
+    then
+  loop
+  p ntok !  0 xp-start xp-parse-all { cur-e }
+  nt ntok !  p 2 + xp-start xp-parse-all { rhs }
+  id cur-e rhs xp-bin ;
+: tk-op? ( i a u -- f ) { i a u } i ntok @ < if i tk-kind 6 = i tk-s a u str=cs and else false then ;
+\ 代入 `名前[添字]... = 値` / `名前 = .call f(...)` / `名前 += 値`
+: ps-assign ( -- s ) 0 tk-s pstr { na nu }
+  1 xp-start
+  ps-subscripts
+  as-idx @ as-path @ as-np @ { idx pth npt }
+  xp-peek-kind 6 = if xp-peek-s cmpd-op else 0 then { opid }
+  opid if xp-i @ 1+ s" =" tk-op? else false then if
+    opid ps-compound { cv }
+    S-ASSIGN make-sn { s0 }  na nu s0 0 sf s!  idx s0 2 sf !  cv s0 3 sf !  pth s0 7 sf !  npt s0 8 sf !  s0 exit
   then
   s" =" xp-expect-op
   xp-i @ { from }
   from ntok @ < if from tk-kind 3 = from tk-s s" .CALL" str=cs and else false then if
     from 1+ ps-call-tail { fa fu n p }
     S-CALLASSIGN make-sn { s }
-    na nu s 0 sf s!  idx s 2 sf !  fa fu s 3 sf s!  n s 5 sf !  p s 6 sf !  s exit
+    na nu s 0 sf s!  idx s 2 sf !  fa fu s 3 sf s!  n s 5 sf !  p s 6 sf !  pth s 7 sf !  npt s 8 sf !  s exit
   then
   xp-parse-all { val }
-  S-ASSIGN make-sn { s }  na nu s 0 sf s!  idx s 2 sf !  val s 3 sf !  s ;
+  S-ASSIGN make-sn { s }  na nu s 0 sf s!  idx s 2 sf !  val s 3 sf !  pth s 7 sf !  npt s 8 sf !  s ;
 
 : ps-simple ( i -- s ) { i }
   i ml-pos set-pos
@@ -326,6 +375,51 @@ variable if-d
   m sbt-finish i ;
 bind parse-mblock-impl parse-mblock
 
+\ ---- 引数の値を本体が読むか (綴りを調べるだけなら読まない。その引数の値は計算しない) ----
+\ axx.py の _mini_param_valued()、caxx.c の mini_param_valued() と同じ
+: mini-reads ( pa pu -- f ) { pa pu }              \ いまのトークンの並びに、変数 pa pu の値を読む所があるか
+  ntok @ 0 ?do
+    i tk-kind 2 = if i tk-s pa pu str=cs else false then if
+      i 2 >= if i 2 - cap-fn 0<> i 1- tk-s s" (" str=cs and else false then
+      i 1+ ntok @ < if i 1+ tk-kind 6 = i 1+ tk-s s" )" str=cs and else false then and
+      0= if true unloop exit then
+    then
+  loop false ;
+: mini-inner-reads ( pa pu f -- f ) { pa pu f }    \ 内側の関数に .nonlocal pa pu があるか
+  f 7 fnf @ 0 ?do
+    f i mf-line@ { la lu fa fu ln }
+    la lu dot-kw s" .NONLOCAL" str=cs if
+      la lu fa fu ln mini-lex  pa pu mini-reads if true unloop exit then
+    then
+  loop
+  f mf-children om-used 0 ?do
+    i f mf-children om-live? if
+      pa pu i f mf-children om-val @ recurse if true unloop exit then
+    then
+  loop false ;
+: param-valued? ( f pa pu -- f ) { f pa pu }
+  f mf-np 0 ?do
+    f i mf-pdef { da du }
+    da if da du f mf-file f mf-line mini-lex  pa pu mini-reads if true unloop exit then then
+  loop
+  f 7 fnf @ 0 ?do
+    f i mf-line@ mini-lex  pa pu mini-reads if true unloop exit then
+  loop
+  f mf-children om-used 0 ?do
+    i f mf-children om-live? if
+      pa pu i f mf-children om-val @ mini-inner-reads if true unloop exit then
+    then
+  loop false ;
+: parse-params ( f -- ) { f }
+  f mf-np 0 ?do
+    f i mf-pdef { da du }
+    da if
+      f mf-file f mf-line set-pos  da du f mf-file f mf-line mini-lex
+      0 xp-start xp-parse-all  f i mf-param 4 cells + !
+    then
+  loop
+  f mf-np 0 ?do f f i mf-pname param-valued?  f i mf-param 5 cells + ! loop ;
+
 \ ---- 関数の本体の構文解析 ----
 : parse-func-body ( f -- ) { f }
   f 6 fnf @ mp-ln-tab !  f 7 fnf @ mp-ln-n !
@@ -334,7 +428,8 @@ bind parse-mblock-impl parse-mblock
   ni mp-ln-n @ < if
     ni ml-pos mfail-pos s" '" mb+ ni ml-text strip-st mb+ s" ' has no matching opener" mb+ mini-throw
   then
-  b f 10 fnf ! ;
+  b f 10 fnf !
+  f parse-params ;
 
 : mini-text-report ( -- ) mb-reset s"  error - " mb+ merr-buf merr-u @ mb+ mb-get diag-e ;
 : walk-compile ( om -- ) { om }
@@ -342,7 +437,7 @@ bind parse-mblock-impl parse-mblock
     i om om-live? if
       i om om-val @ { f }
       f ['] parse-func-body catch dup X-MINI = if
-        drop mini-text-report  empty-block f 10 fnf !
+        2drop mini-text-report  empty-block f 10 fnf !
       else dup if throw else drop then then
       f mf-children recurse
     then
@@ -364,17 +459,22 @@ variable fr-fa variable fr-fu variable fr-ln
     mb-reset s"  error - '.func' needs a name made of letters, digits and '_': " mb+ fh-name-a @ fh-name-u @ repr1 mb+ mb-get diag-e
     parent dummy-func exit
   then
-  false { bad }
+  false false { bad dflt }
   fh-np @ 0 ?do
     bad 0= if
-      i 2 * cells fh-pn + s@ ident-name? 0= if
-        mb-reset s"  error - '.func " mb+ fh-name-a @ fh-name-u @ mb+ s" ': bad parameter name " mb+ i 2 * cells fh-pn + s@ repr1 mb+ mb-get diag-e
+      i 6 * cells fh-pn + s@ ident-name? 0= if
+        mb-reset s"  error - '.func " mb+ fh-name-a @ fh-name-u @ mb+ s" ': bad parameter name " mb+ i 6 * cells fh-pn + s@ repr1 mb+ mb-get diag-e
         true to bad
-      then
+      else dflt i 6 * 2 + cells fh-pn + s@ drop 0= and if
+        mb-reset s"  error - '.func " mb+ fh-name-a @ fh-name-u @ mb+ s" ': parameter " mb+ i 6 * cells fh-pn + s@ repr1 mb+
+        s"  needs a default value, because the one before it has one." mb+ mb-get diag-e
+        true to bad
+      then then
+      i 6 * 2 + cells fh-pn + s@ drop 0<> to dflt
     then
   loop
   bad if parent dummy-func exit then
-  fh-np @ 2 * 1 max cells pcells { pp }  fh-pn pp fh-np @ 2 * cells move
+  fh-np @ 6 * 1 max pcells { pp }  fh-pn pp fh-np @ 6 * cells move
   fh-name-a @ fh-name-u @ pp fh-np @ parent fr-fa @ fr-fu @ fr-ln @ mf-new { f }
   parent if parent mf-children else mfuncs then { tab }
   fh-name-a @ fh-name-u @ tab om-find if

@@ -441,7 +441,7 @@ the smallest such translator, handling only x86-64 `if a == b` … `endif`.
 .global n, st
 n = n + 1
 st = st + [n]
-.return "cmp " + a + ", " + b + "\n\tjne _L" + .str(n)
+.return "cmp " + .exp(a) + ", " + .exp(b) + "\n\tjne _L" + .str(n)
 .endfunc
 .func s_endif()
 .global st
@@ -450,7 +450,7 @@ l = st[t]
 st = st[0:t]
 .return "\n_L" + .str(l) + ":"
 .endfunc
-IF !La \=\= !Lb :: .call s_if(.exp(a),.exp(b))
+IF !La \=\= !Lb :: .call s_if(a,b)
 ENDIF           :: .call s_endif()
 ```
 
@@ -458,7 +458,7 @@ ENDIF           :: .call s_endif()
   source comments and indentation. Ordinary instructions such as `inc ebx` pass
   through untouched.
 - **`!La`** reads an expression and remembers its spelling as written.
-  `.exp(a)` returns that spelling, so `eax` and `0x10+4` come out as written.
+  Inside the function `.exp(a)` returns that spelling, so `eax` and `0x10+4` come out as written.
   Under `.textmode` an undefined name such as `eax` is not an error either.
 - **`\=\=`** is written so that the expression of `!La` stops there instead of
   reading on into `==` (a character with `\` matches the same character in the

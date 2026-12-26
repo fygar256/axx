@@ -70,6 +70,23 @@ F !x :: x+!!!
 G !x :: !!# :: x
 H !x :: "{{!!!}}"
 I !x :: "!!!",x
+K1 !x :: .call f(.islabel(x))
+K2 !x :: .call f(.exp(x),1)
+K3 !x :: .call f(.islinked(x))
+K4 !x :: .call f($slot)
+K5 !x :: x,#>n
+K6 !x :: x,#>(2)n
+K7 !x :: x,.global(n
+K8 !x :: x,.global()
+K9 !x :: x,.global(n,)
+KA !x :: x,.global(1)
+KB !x :: .call f(a=)
+.func fa(a=1, b)
+.return a
+.endfunc
+.func fc(a=)
+.return a
+.endfunc
 J x y
 NOP :: 0x90
 /* 閉じないコメント

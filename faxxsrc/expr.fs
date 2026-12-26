@@ -80,17 +80,17 @@ defer brace-eval ( kind -- q true | false )    \ flt dbl qad enflt endbl の波�
 defer loc-counter ( -- q )                     \ $$
 defer sec-rel-pc ( q -- q' )                   \ $. をセクション相対にする
 defer elf-note-var ( slot q -- )               \ -o の追跡 (変数の読み)
-defer gl-num-get ( a u -- q true | false )     \ パターンファイルの式の #名前 でミニ言語のグローバル (mini4.fs で束ねる)
+defer gl-num-get ( a u chk -- q | f )          \ .global(名前) (内部の綴りは #<名前) の値。chk が真なら、あるかだけ (mini4.fs で束ねる)
 defer ref-type-suffix ( a u -- )               \ ラベルの直後の @型名 (elf5.fs で束ねる)
 : label-get-value-nn12 ( a u -- q ) 2drop q0 ; bind label-get-value-nn12 label-get-value
 : sym-num-get-nn13 ( a u -- q true | false ) 2drop false ; bind sym-num-get-nn13 sym-num-get
 : arr-len-nn14 ( a u -- n ) 2drop -1 ; bind arr-len-nn14 arr-len
 : arr-item-num-nn15 ( a u i -- q kind ) drop 2drop q0 0 ; bind arr-item-num-nn15 arr-item-num
-: gl-num-get-nn81 ( a u -- q true | false ) 2drop false ; bind gl-num-get-nn81 gl-num-get
+: gl-num-get-nn81 ( a u chk -- q | f ) drop 2drop false ; bind gl-num-get-nn81 gl-num-get
 : ref-type-suffix-nn82 ( a u -- ) 2drop ; bind ref-type-suffix-nn82 ref-type-suffix
 variable sfx-a  variable sfx-u                 \ ref-type-suffix に渡すラベルの名前 (ccforth では 2>r を使わない)
 variable ref-sfx-off  false ref-sfx-off !      \ パターンが式の変数の直後に @ を書いている捕捉の中か (@型名 を読まない)
-\ #>名前・#>(k)名前 の先読み (axx.py の _LookAhead)。la-nn は #> が読むグローバルの数、la-count はこのパスで数えた
+\ .global(名前, k) (内部の綴りは #>(k)名前) の先読み (axx.py の _LookAhead)。la-nn は先読みするグローバルの数、la-count はこのパスで数えた
 \ 行の数、la-line は組んでいる行の番号。読むのは mini4.fs の gl-ahead-term-impl (ep は # の位置)
 variable la-nn  0 la-nn !  variable la-count  0 la-count !  variable la-line  -1 la-line !
 defer gl-ahead-term ( -- q )
@@ -289,6 +289,7 @@ variable fs-u
   then
   v ;
 
+defer pat-repr ( a u -- a' u' )                  \ Python の repr (dirs2.fs で束ねる)
 defer expr
 
 \ テンプレートの式の 変数[k] (a n は変数名)。束の書いた順 k 番目の命令を組んだ直後の変数を、ふつうの変数と
@@ -330,6 +331,123 @@ defer expr
   vswap snap-in
   x ;
 
+\ ---- .sub の値の並び (axx.py の sub_expand()・sub_item()・sub_num()、caxx.c の同名の関数) ----
+: split-end ( a i e -- z ) { a i e } 0 { dp }    \ i から、文字列と括弧の外の `,` の位置 (無ければ e)
+  begin i e < while
+    a i + c@ { c }
+    c 34 = if
+      i 1+ to i
+      begin i e < if a i + c@ 34 <> else false then while
+        a i + c@ 92 = i 1+ e < and if i 1+ to i then
+        i 1+ to i
+      repeat
+      i 1+ to i
+    else
+      c 44 = dp 0<= and if i exit then
+      c 40 = c 91 = or if dp 1+ to dp then
+      c 41 = c 93 = or if dp 1- to dp then
+      i 1+ to i
+    then
+  repeat
+  e ;
+: ws-strip ( a u -- a' u' )
+  begin dup 0> if over c@ dup 32 = swap 9 14 within or else false then while 1 /string repeat
+  begin dup 0> if 2dup + 1- c@ dup 32 = swap 9 14 within or else false then while 1- repeat ;
+: varlen-at ( a u -- n ) { a u } 1 { n }          \ 頭の変数の名前の長さ (無ければ 0)
+  u 0= if 0 exit then
+  a c@ lowc? 0= if 0 exit then
+  begin n u < if a n + c@ dup lowc? over digc? or swap 95 = or else false then while n 1+ to n repeat
+  n ;
+: sub-nonnum? ( a u -- f ) { a u }                \ 数でないもの (文字列・.call・@@[]・;) で始まるか
+  u 0= if false exit then
+  a c@ dup 34 = swap 59 = or if true exit then
+  a u s" @@[" starts? if true exit then
+  a u s" .CALL" starts-ci? 0= if false exit then
+  u 5 = if true else a 5 + c@ corec? 0= then ;
+variable sx-pv  variable sx-vl
+: sub-ctx ( a u pos -- oa ou op )                 \ 式の文脈を a u の pos に移し、元の文脈を返す
+  { a u pos }  ex-a @ ex-u @ ep @  a ex-a !  u ex-u !  pos ep ! ;
+: sub-unctx ( oa ou op -- ) ep ! ex-u ! ex-a ! ;
+: sub-expr ( -- q )                               \ ep からパターンの式を読む
+  caps-pat @ caps-vliw @ { opv ovl }
+  true caps-pat !  true caps-vliw !
+  expr
+  opv caps-pat !  ovl caps-vliw ! ;
+defer sub-expand ( a u depth -- a' u' )
+\ 変数[添字] (ep は [): 並びの 1 つの綴り (範囲の外は 0)
+: sub-item ( slot -- ta tu ) { sl }
+  1 adv  sub-expr { kv }
+  sl vslot-name { na nu }
+  cur 93 = if 1 adv else mb-reset s"  error - '" mb+ na nu mb+ s" [': missing ']'." mb+ mb-get xerr then
+  na nu 0 sub-expand { la lu }
+  kv q-neg? if -1 else kv 2147483647 q-nonneg-gt? if 2147483647 else kv @ then then { k }
+  0 { st }
+  begin st lu <= k 0>= and while
+    la st lu split-end { z }
+    la st + z st - ws-strip { xa xu }
+    xu 0> if
+      k 0= if xa xu exit then
+      k 1- to k
+    then
+    z 1+ to st
+  repeat
+  s" 0" ;
+: sub-num ( na nu ta tu -- q ) { na nu ta tu }    \ 並びの 1 つの綴りの数。文字列と .call は数にならない
+  ta tu sub-nonnum? if
+    mb-reset s"  error - '" mb+ na nu mb+ s" [index]': " mb+ ta tu pat-repr mb+ s"  has no numeric value." mb+ mb-get xerr
+    q0 exit
+  then
+  ta tu 0 sub-ctx { oa ou op }
+  sub-expr { v }
+  oa ou op sub-unctx  v ;
+: sub-term ( slot -- q ) { sl }                   \ 式の中の、並びを受けた変数 (ep は名前の後ろ)
+  sl vslot-name { na nu }
+  cur 91 = if na nu sl sub-item sub-num exit then
+  mb-reset s"  error - '" mb+ na nu mb+ s" ' is the list of a '.sub' entry; write '" mb+ na nu mb+ s" [index]'." mb+ mb-get xerr
+  q0 ;
+: bracket-end ( a u k -- q | -1 ) { a u k } 0 { dp }   \ k の [ に対応する ] の次 (無ければ -1)
+  begin
+    a k + c@ 91 = if dp 1+ to dp then
+    a k + c@ 93 = if dp 1- to dp then
+    k 1+ to k
+    dp 0> k u < and
+  while repeat
+  dp 0= if k else -1 then ;
+: sub-elem ( a u depth -- ra ru true | false ) { a u dp }   \ 並びを受けた変数だけの要素なら、その並び
+  a u varlen-at { n }
+  n 0= if false exit then
+  a n false vslot { sl }
+  sl vsub? 0= if false exit then
+  n u = if sl vsub@ dp 1+ sub-expand true exit then
+  a n + c@ 91 = tpl-n @ 0< and opv-on @ 0= and 0= if false exit then
+  a u n bracket-end u <> if false exit then
+  a u n sub-ctx { oa ou op }
+  sl sub-item { ra ru }
+  oa ou op sub-unctx  ra ru true ;
+: sub-semi ( pa pu ra ru sb -- ) { pa pu ra ru b } 0 { st }   \ 前の ; は並びの全部の要素に掛かる
+  begin st ru <= while
+    ra st ru split-end { z }
+    st if 44 b sb-c then
+    pa pu b sb+  ra st + z st - ws-strip b sb+
+    z 1+ to st
+  repeat ;
+: sub-expand-impl ( a u depth -- a' u' ) { a u dp }
+  sub-any @ 0= dp 8 > or if a u exit then
+  sb-new { b }  0 { st }
+  begin st u <= while
+    a st u split-end { z }
+    a st + z st - ws-strip { ta tu }
+    0 { np }
+    begin np tu < if ta np + c@ 59 = else false then while np 1+ to np repeat
+    st if 44 b sb-c then
+    ta np + tu np - ws-strip dp sub-elem if { ra ru }
+      np if ta np ra ru b sub-semi else ra ru b sb+ then
+    else a st + z st - b sb+ then
+    z 1+ to st
+  repeat
+  b sb$ sdup  b sb-free ;
+bind sub-expand-impl sub-expand
+
 : patvar-term ( n -- q ) { n } 0 0 0 0 0 { a sl x prior cu }
   ex-a @ ep @ + to a
   tpl-n @ 0>= opv-on @ or n ch 91 = and if a n tpl-opvar exit then
@@ -343,6 +461,8 @@ defer expr
     sl x cu exp-float @ vput
     x exit
   then
+  a n false vslot to sl
+  sl vsub? if n ch 91 = sl vsub-num? 0= or if n adv sl sub-term exit then then
   n adv
   a n false vslot to sl
   sl var-for-mode to x
@@ -369,12 +489,6 @@ defer expr
 : hash-term ( -- q )                               \ #name / #name[i]
   1 adv symword { ra ru }  ra ru supper { ta tu }
   ta tu arr-len { alen }
-  \ パターンファイルの式 (error_patterns・binary_list・ディレクティブ) では、.set に無い
-  \ 名前はミニ言語のグローバル (.let) を読む (axx.py の factor() と同じ)
-  caps-pat @ alen 0< and if
-    ta tu sym-num-get if exit then
-    ra ru gl-num-get if exit then
-  then
   alen 0>= cur 91 = and if
     caps-pat @ { sp }  true caps-pat !
     1 adv expr { iv }
@@ -396,7 +510,12 @@ defer expr
     exit
   then
   ta tu sym-num-get if exit then
-  mb-reset s"  error - undefined symbol: '#" mb+ ta tu mb+ s" '" mb+ mb-get xerr
+  caps-pat @ if ra ru true gl-num-get else false then if
+    mb-reset s"  error - '#" mb+ ra ru mb+ s" ': '" mb+ ra ru mb+ s" ' is a .let global; write '.global(" mb+ ra ru mb+ s" )'." mb+
+  else
+    mb-reset s"  error - undefined symbol: '#" mb+ ta tu mb+ s" '" mb+
+  then
+  mb-get xerr
   q0 ;
 
 : factor1 ( -- q )
@@ -415,6 +534,7 @@ defer expr
     int-or-float fin exit
   then
   cur 35 = 1 ch 62 = and caps-pat @ and if gl-ahead-term int-or-float fin exit then
+  cur 35 = 1 ch 60 = and caps-pat @ and if 2 adv symword false gl-num-get int-or-float fin exit then
   cur 35 = if hash-term int-or-float fin exit then
   s" 0b" qtxt? if 2 adv pbin int-or-float fin exit then
   s" 0x" qtxt? if 2 adv phex int-or-float fin exit then

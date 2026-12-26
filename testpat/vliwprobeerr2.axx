@@ -17,7 +17,7 @@ J !t :: :: t&0xff,((t>>8)&0x0f)|0x50,0x60,0x70 :: 1
 .clear reloc t
 L !a :: :: a,a>>8,a>>16,a>>24 :: 2
 W !a :: a,a>>8,a>>16,a>>24
-.func rot(w, n, c)
+.func rot(w)
 v = ((w << 4) | (w >> 60)) & 0xffffffffffffffff
 .return [v&0xff,(v>>8)&0xff,(v>>16)&0xff,(v>>24)&0xff,(v>>32)&0xff,(v>>40)&0xff,(v>>48)&0xff,(v>>56)&0xff]
 .endfunc

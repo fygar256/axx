@@ -13,4 +13,4 @@
 .set both = x|lo
 CALLDOT :: .call.call f()
 BSEND !n \ :: 0xb0,n
-NEG :: #n>2;7 :: (#n)&0xff,(#n<0),(#n>2)
+NEG :: .global(n)>2;7 :: (.global(n))&0xff,(.global(n)<0),(.global(n)>2)

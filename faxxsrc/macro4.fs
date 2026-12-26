@@ -80,6 +80,7 @@ bind m-do-include-impl m-do-include
   0 mp.outn mp!  0 mp.outcap mp!  0 mp.out mp!
   tab n ['] expand-body catch { rc }
   rc X-MERR = if
+    2drop
     merr-buf merr-u @ m-fail-report
     mp-state-reset
     0 mp.outn mp!

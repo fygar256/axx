@@ -338,7 +338,7 @@ r5 = add(r6,r7) !! r0 = add(r0,#1) !!& r1 = memw(r2+#4)
 3. 並べ替えた命令を `nest=` のスロットのマスクへ、テンプレートをテンプレートのマスクへ
    詰めて、`<ビット数>` の値 w を作ります。
 4. 関数を書いていなければ、w を `(ビット数 + 7) ÷ 8` バイトにして `.bits` のバイト順で出します。
-   関数を書いていれば、`関数(w, $slot, $count)` を呼び、`.emit` と返り値の語をそのスロットの語に
+   関数を書いていれば、`関数(w)` を呼び（`$slot` と `$count` は関数の中で読めます）、`.emit` と返り値の語をそのスロットの語に
    します。関数はミニ言語（`.func`）で書き、グローバル（`.global`）でパケットをまたぐ状態を
    持てます。
 
@@ -522,19 +522,19 @@ RELA の欄の消し方は、どの決め方でもパターンがそのスロッ
 
 ---
 
-## 11. 先読み（`#>名前`）
+## 11. 先読み（`.global(名前, k)`）
 
-TriMedia のように、次の命令の形式を今の命令に書く機種のために、パターンファイルの式で `#>名前`
-（`#>(k)名前`）と書くと、ミニ言語のグローバル 名前 の、次の行（k 行あと）を組んだ直後の値を読めます。
+TriMedia のように、次の命令の形式を今の命令に書く機種のために、パターンファイルの式で
+`.global(名前, k)` と書くと、ミニ言語のグローバル 名前 の、k 行あとを組んだ直後の値を読めます。
 
 ```
 .let fmt=0
-.func setfmt(n)
+.func setfmt()
 .global fmt
-fmt = n
+fmt = $count
 .endfunc
-.epic 0,0 => (#>fmt<<4)|2          /* 上位 4 ビットに次の束の命令の数 */
-A !a :: .call setfmt($count),a
+.epic 0,0 => (.global(fmt,1)<<4)|2     /* 上位 4 ビットに次の束の命令の数 */
+A !a :: .call setfmt(),a
 ```
 
 - 行はラベルを除いて空でないソースの行を数えます。後ろに行が無ければ 0 です。
@@ -588,7 +588,7 @@ A !a :: .call setfmt($count),a
 | `vliwfmt.axx`・`vliwfmto.axx`・`vliwfmterr.axx` 〜 `vliwfmterr3.axx` | `vliwfmt.s`・`vliwfmto.s`・`vliwfmt_err.s`・`vliwfmt_err2.s` | 束ごとの形式（外の束と入れ子、`-o`）と、その誤り |
 | `vliwrelbig.axx`・`vliwrelbigl.axx` | `vliwrelbig.s` | 512 ビットの束の REL（飛び飛びのマスクも） |
 | `vliwprobe.axx`・`vliwprober.axx`・`vliwprobeerr.axx`・`vliwprobeerr2.axx` | `vliwprobe.s` | 関数が欄のビットを動かす入れ子のリロケーション（RELA・REL）と、その誤り |
-| `vliwahead.axx`・`vliwaheadr.axx`・`vliwaheaderr.axx` | `vliwahead.s`・`vliwaheadr.s`・`vliwahead_err.s` | 先読み `#>名前`（長さが変わる命令も）と、その誤り |
+| `vliwahead.axx`・`vliwaheadr.axx`・`vliwaheaderr.axx` | `vliwahead.s`・`vliwaheadr.s`・`vliwahead_err.s` | 先読み `.global(名前, k)`（長さが変わる命令も）と、その誤り |
 | `vliwunord.axx` | `vliwunord.s` | `.unordered` の複数の `.epic` と`format=` の形式|
 | `hexagon.axx` | `hexagon_dup.s`・`hexagon_dup_err.s` | duplex と、その定数拡張子（llvm-mc と照合済み） |
 

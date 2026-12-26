@@ -20,7 +20,7 @@ decimal
   repeat
   -1 ;
 
-\ ---- 式: $count などを内部の綴りにする (文字列の中は {{ }} の中だけ) ----
+\ ---- 式: $count・.global(n) などを内部の綴りにする (文字列の中は {{ }} の中だけ) ----
 lazy-sb gx-b
 : g-term? ( a u k na nu -- f ) { a u k na nu }
   k nu + u > if false exit then
@@ -33,44 +33,141 @@ lazy-sb gx-b
   a u k s" $stop" g-term? if 5 s" !!!!" exit then
   0 0 0 ;
 : g-old-term ( -- ) s" '!!' is the old notation; write $count, $slot, $order or $stop." g-err ;
-: gx-dollar ( a u i -- n ) { a u i }              \ i の $ から 1 つ足し、読んだ長さを返す
-  a u i g-term { n ta tu }
-  n if ta tu gx-b sb+ n exit then
-  a u i 36 36 at2? if s" $$" gx-b sb+ 2 exit then
-  36 gx-b sb-c 1 ;
-defer gx-scan ( a u -- )
+: g-at ( a u i -- c ) { a u i } i u < if a i + c@ else 0 then ;
+\ i から語 w (大文字の綴り。fold なら大文字・小文字を区別しない、でなければ小文字だけ)・空白・( と続けば ( の位置、無ければ 0
+: g-wparen ( a u i wa wu fold -- p | 0 ) { a u i wa wu fold }
+  i wu + u >= if 0 exit then
+  a i + wu wa wu str=ci 0= if 0 exit then
+  fold 0= if a i + wu slower a i + wu str=cs 0= if 0 exit then then
+  i wu + to i
+  begin i u < if a i + c@ spc? else false then while i 1+ to i repeat
+  i u < if a i + c@ 40 = else false then if i else 0 then ;
+: g-close ( a u i -- e ) { a u i } 0 0 { dp q }    \ ( に対応する ) の位置 (無ければ u)
+  begin i u < while
+    a u i quoted-span to q
+    q 0> if i q + to i else
+      a i + c@ 40 = if dp 1+ to dp then
+      a i + c@ 41 = if dp 1- to dp  dp 0= if i exit then then
+      i 1+ to i
+    then
+  repeat
+  u ;
+: g-gname? ( a u -- f ) { a u }
+  u 0= if false exit then
+  a c@ digc? if false exit then
+  true u 0 ?do a i + c@ corec? 0= if drop false leave then loop ;
+defer gx-scan ( a u tpl echo -- )
+: gx-global ( a u i -- i' ) { a u i }             \ i の ( から始まる .global(名前)・.global(名前, 式)
+  a u i g-close { e }
+  e u < if a i 1+ e split-end else i 1+ then { c }
+  a i 1+ + c i - 1- ws-strip { na nu }
+  c e < e u < and { hask }
+  hask if a c 1+ + e c - 1- ws-strip else 0 0 then { ka ku }
+  e u < na nu g-gname? and { ok }
+  hask if ku 0= if false to ok then  a c 1+ e split-end e <> if false to ok then then
+  ok 0= if s" .global: write '.global(NAME)' or '.global(NAME, LINES)'." g-err u exit then
+  hask if s" #>(" gx-b sb+  ka ku false false gx-scan  41 gx-b sb-c  na nu gx-b sb+
+  else s" #<" gx-b sb+  na nu gx-b sb+ then
+  e 1+ ;
 : gx-str ( a u -- ) { a u } 0 0 { i z }           \ "..." の中
   begin i u < while
-    u to z
+    i to z
     a u i 123 123 at2? if
       i 2 + to z
       begin z u < if a u z 125 125 at2? 0= else false then while z 1+ to z repeat
     then
-    z u < if
-      s" {{" gx-b sb+  a i 2 + + z i - 2 - gx-scan  s" }}" gx-b sb+  z 2 + to i
+    z i > z u < and if
+      s" {{" gx-b sb+  a i 2 + + z i - 2 - true false gx-scan  s" }}" gx-b sb+  z 2 + to i
     else
       a i + c@ gx-b sb-c  i 1+ to i
     then
   repeat ;
-: gx-scan-impl ( a u -- ) { a u } 0 0 { i q }
-  begin i u < while
+: gx-capfn ( a u i -- wa wu | 0 0 ) { a u i }     \ 引数の .islabel(x)・.islinked(x)・.exp(x) (旧記法)
+  a u i s" .EXP" true g-wparen if s" exp" exit then
+  a u i s" .ISLABEL" true g-wparen if s" islabel" exit then
+  a u i s" .ISLINKED" true g-wparen if s" islinked" exit then
+  0 0 ;
+: gx-dot ( a u i tpl -- i' ) { a u i tpl }        \ i の . から
+  a u i s" .GLOBAL" false g-wparen { p }
+  p if a u p gx-global exit then
+  tpl if 0 0 else a u i gx-capfn then { wa wu }
+  wu if
+    s" '." wa wu sconcat s" (x)' in an argument is the old notation; pass 'x' and write '." sconcat
+    wa wu sconcat s" (NAME)' inside the function." sconcat g-err  u exit
+  then
+  46 gx-b sb-c  i 1+ ;
+: gx-one ( a u i tpl -- i' ) { a u i tpl }        \ 文字列でない所の 1 つを足す
+  a i + c@ { c }
+  c 36 = if
+    a u i g-term { n ta tu }
+    n if ta tu gx-b sb+ i n + exit then
+    a u i 36 36 at2? if s" $$" gx-b sb+ i 2 + exit then
+  then
+  c 46 = if a u i tpl gx-dot exit then
+  a u i 35 62 at2? a u i 35 60 at2? or if
+    s" '#>name' is the old notation; write '.global(NAME, LINES)'." g-err u exit
+  then
+  a u i 33 33 at2? if g-old-term u exit then
+  c gx-b sb-c  i 1+ ;
+: gx-scan-impl ( a u tpl echo -- ) { a u tpl echo } 0 0 { i q }
+  begin i u < gerr-u @ 0= and while
     a u i quoted-span to q
     q 0> if
-      a i + q  q 3 > a i + c@ 34 = and if gx-str else gx-b sb+ then
+      a i + q  q 3 > a i + c@ 34 = and echo 0= and if gx-str else gx-b sb+ then
       i q + to i
-    else
-      a u i 33 33 at2? if g-old-term exit then
-      a i + c@ 36 = if a u i gx-dollar i + to i else a i + c@ gx-b sb-c i 1+ to i then
-    then
+    else a u i tpl gx-one to i then
   repeat ;
 bind gx-scan-impl gx-scan
-: g-expr ( a u -- a' u' ) { a u }
-  a u 36 has-ch?  a u 33 has-ch? or 0= if a u exit then
-  gx-b sb-clear  a u gx-scan  gx-b sb$ sdup ;
+: g-expr ( a u -- a' u' ) gx-b sb-clear  false false gx-scan  gx-b sb$ sdup ;
+: g-echo ( a u -- a' u' ) gx-b sb-clear  false true gx-scan  gx-b sb$ sdup ;   \ .echo の引数
+\ 出力の欄の `.call 名前(引数, ...)` に、束の項だけの引数 (旧記法) が無いか調べる (axx.py の PatGrammar.callargs())
+: sp-at ( a u i -- i' ) { a u i } begin i u < if a i + c@ spc? else false then while i 1+ to i repeat i ;
+: word-at ( a u i -- i' ) { a u i } begin i u < if a i + c@ corec? else false then while i 1+ to i repeat i ;
+: g-termarg? ( a u -- f ) { a u }                 \ 全体が束の項 ($slot・$slot(1)) か
+  a u 0 g-term { n ta tu }
+  n 0= if false exit then
+  a u n sp-at { r }
+  r u >= if true exit then
+  a r + c@ 40 <> if false exit then
+  r 1+ { m }
+  begin m u < if a m + c@ dup 40 <> swap 41 <> and else false then while m 1+ to m repeat
+  m u < if a m + c@ 41 = else false then if m 1+ u = else false then ;
+: g-callarg ( a u na nu -- ) { a u na nu }        \ 引数 1 つ (na nu は関数の名前)
+  a u ws-strip to u to a
+  a u 0 word-at { v }
+  a u v sp-at { eq }
+  v 0> eq u < and if a eq + c@ 61 = a u eq 61 61 at2? 0= and else false then if
+    a u eq 1+ sp-at { b }  a b + to a  u b - to u
+  then
+  a u g-termarg? if
+    s" '.call " na nu sconcat s" ': passing '" sconcat a u sconcat
+    s" ' as an argument is the old notation; read '" sconcat a u sconcat s" ' inside the function." sconcat g-err
+  then ;
+: g-callargs ( a u -- ) { a u } 0 { i }
+  begin i u < while
+    a u i quoted-span { q }
+    q 0> if i q + to i else
+      i 1+ { nx }
+      i 6 + u <= if a i + 5 s" .CALL" str=ci a i 5 + + c@ spc? and else false then if
+        a u i 5 + sp-at { j }
+        a u j word-at { w }
+        a u w sp-at { p }
+        w j > if a u p g-at 40 = else false then if
+          a u p g-close { e }  p 1+ { b }
+          begin b e <= while
+            a b e split-end { z }
+            a b + z b - a j + w j - g-callarg
+            z 1+ to b
+          repeat
+          p 1+ to nx
+        then
+      then
+      nx to i
+    then
+  repeat ;
 
 \ ---- 命令: 捕捉 ![種類][[表]]変数 を内部の綴りにする ----
 lazy-sb gi-b
-: g-at ( a u i -- c ) { a u i } i u < if a i + c@ else 0 then ;
 : g-cap-sub ( a u i -- n ) { a u i } i 3 + { e }   \ !S[表] の長さ (続きが変数でなければ 0)
   begin a u e g-at corec? while e 1+ to e repeat
   e i 3 + =  a u e g-at 93 <> or  a u e 1+ g-at lowc? 0= or if 0 exit then
@@ -167,7 +264,9 @@ lazy-sb gi-b
   0 fld@ trim g-check-instr
   gerr-u @ if exit then
   0 fld@ g-instr 0 fld!
-  nflds @ 1 ?do gerr-u @ 0= if i fld@ g-expr i fld! then loop ;
+  nflds @ 1 ?do
+    gerr-u @ 0= if i fld@ { fa fu }  fa fu g-expr i fld!  gerr-u @ 0= if fa fu g-callargs then then
+  loop ;
 
 \ ---- ディレクティブ ----
 variable gn-a  variable gn-u                      \ 名前
@@ -229,18 +328,17 @@ variable gr-a  variable gr-u                      \ その後ろ
   then
   gn gf  0 0 gf  a u get-string sdup gf ;
 lazy-sb gv-b
-: g-vliw-rel ( a u -- ) { a u } 0 { i }           \ reloc= の値だけに式を書ける
-  a u s" !!" search nip nip if g-old-term then
-  begin i u < while
-    a u i g-term { n ta tu }
-    n if ta tu gv-b sb+  i n + to i else a i + c@ gv-b sb-c  i 1+ to i then
-  repeat ;
+: g-vliw-rel ( i -- ) { i }                       \ reloc= の値だけに式を書ける
+  i eat-tok i eat-val { ta tu va vu }
+  vu 0= if ta tu gv-b sb+ exit then
+  va ta - { k }
+  ta k gv-b sb+  va vu g-expr gv-b sb+  ta k + vu + tu k - vu - gv-b sb+ ;
 : g-vliw ( -- )
   gv-b sb-clear
   0 eat-n !  gr eat-read
   eat-n @ 0 ?do
     i if 32 gv-b sb-c then
-    i s" reloc" eat-is? if i eat-tok g-vliw-rel else i eat-tok gv-b sb+ then
+    i s" reloc" eat-is? if i g-vliw-rel else i eat-tok gv-b sb+ then
   loop
   gn gf  0 0 gf  gv-b sb$ sdup gf ;
 : g-attr-at ( a u p -- q | 0 ) { a u p }          \ p の空白の後ろが性質ならその位置

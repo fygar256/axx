@@ -72,8 +72,8 @@ above.
 All three are intended to produce **byte-identical output** for the same input.
 The bundled pattern files, test sources and the `test1` script exist to check
 exactly that for Paxx and Caxx: `test1` assembles all two hundred and
-seventy-five bundled pattern/source pairs with both and `cmp`s the results, four
-hundred and five runs on each side. Besides the `-b` images it compares the translated
+seventy-nine bundled pattern/source pairs with both and `cmp`s the results, four
+hundred and nine runs on each side. Besides the `-b` images it compares the translated
 text of `-V` (the `.textmode` pairs, `exprmiss.axx`, `regress.axx`), the `.echo`
 lines written to standard error (`echo.axx`, `ministr.axx`), the diagnostics of
 the `_err.s` files and of the regression tests, the ELF objects of the
@@ -681,7 +681,7 @@ In the `instruction` field:
 Not only `!L`: **whichever form captures a variable**, the variable remembers the
 **text as written in the source** along with its value. That text can be taken
 out as a string by the text template `{{.exp(x)}}` (section 3.18) and by `.exp(x)`
-as an argument of the mini language's `.call` (section 3.15). A lowercase
+in the mini language (section 3.15). A lowercase
 variable gives the name of the symbol that matched (`b`, `cx`), `!x` the
 expression read (`1+2*3`), `!E` the whole list (`a0-a2`); the table in section
 3.18, "Every capture remembers its text", lists every form.
@@ -1465,7 +1465,7 @@ referenced from `error_patterns` and `binary_list` by the bare letter, exactly
 like every other capture.
 
 ```
-MOV!S[sub1]x A,!e :: 0x01,x<<8,x,e<<8,e
+MOV!S[sub1]x A,!e :: 0x01,x,e<<8,e
 .sub sub1
 R1::0x01,0x01
 R2::0x02,0x02
@@ -1474,14 +1474,47 @@ R3::0x03,0x03
 ```
 
 ```
-movr1 a,0x22         -> 01 00 01 00 22
-movr2 a,0x33         -> 01 00 02 00 33
+movr1 a,0x22         -> 01 01 01 00 22
+movr2 a,0x33         -> 01 02 02 00 33
 ```
 
-A value list with more than one element is packed into a single value, the
-first element highest, `.bits` bits each — so `0x01,0x02` is `0x0102` at the
-default width. A single element is the value itself. As in `binary_list`
-(section 3.5), only `,` or the end of the field may follow an element: text left
+**A list of values is an array.** When the value is a single number, the variable is
+that number. When there are two or more values, or an element is a string, a
+`.call`, an `@@[]` or starts with `;`, the variable stands for the **list**.
+
+| Written | Meaning |
+|---|---|
+| `r` alone as a `binary_list` element | Emits what writing the list there would. `;r` and `;;r` apply to every element of the list, and the list opens inside `@@[2,r]` too |
+| `r[i]` | The i-th value (from 0), 0 when out of range. Using a string element in an expression is an error |
+| `.call f(r)` | Passed as an array (as a string when the list is one string). The captured text (`.exp(r)`) goes with it (section 3.15) |
+| `.call f(r[0])` | Only that element is passed (a string element as a string) |
+| `r` inside an expression | A list of numbers is packed into one value, the first element highest, `.bits` bits each (`0x01,0x02` is `0x0102` at the default width). A list holding a string or the like is an error; write `r[i]` |
+
+```
+.sub regs
+A1,A2,!e :: :: "B1,B2",e
+A2,A3,!e :: :: "B2,B3",e
+A3,A4,!e :: :: "B3,B4",e
+.endsub
+MOV !S[regs]r :: r
+LEN !S[regs]r :: .call count(r)
+.func count(r)
+.return .len(r)
+.endfunc
+```
+
+```
+mov a2,a3,0x99       -> 42 32 2c 42 33 99        ("B2,B3",0x99)
+len a2,a3,0x99       -> 02
+```
+
+The elements are written as in a `binary_list` (section 3.5), and under `-o` they
+get the same relocations as when the list is written in place. When the value of
+an entry that refers to another table is just `i` (the inner variable), the inner
+list becomes the list of the outer variable. A `.call` inside the list works in a
+`binary_list`, but such a list cannot be passed as an argument of `.call`.
+
+As in `binary_list`, only `,` or the end of the field may follow an element: text left
 over after an expression (`0x02,\0x02`) or a missing operand (`1+`) is an error
 (*.sub: unexpected text after an element: ...* / *.sub: an operand is missing in
 the expression ...*), reported when the entry is used.
@@ -3119,9 +3152,9 @@ comma-separated element like any other, so it can be mixed with plain values:
 MIX !e :: 0x90,.call rep(e),0xff
 ```
 
-An argument written `[e1, e2, ...]` is an **array**; its elements are pattern
-expressions too, and `"..."`, `.exp(variable)` or the name of a string symbol
-makes a string element. `[]` is the empty array.
+An argument written `[e1, e2, ...]` is an **array**. An element is written the same
+way as an argument: a number expression, `"..."`, the name of a string symbol, or
+another array. `[]` is the empty array.
 
 ```
 LOG !v :: .call table([0x11,0x22,v],3)
@@ -3134,16 +3167,30 @@ parenthesis inside the string does not split the arguments.
 MSG !n :: .call func1(n,"text")
 ```
 
-An argument written `.exp(variable)` is the **string** of text that pattern
-variable captured from the source. It is the same text the template
-`{{.exp(variable)}}` emits (section 3.18), and any capture form works.
+**A value carries the text of its variable.** When an argument is just a pattern
+variable, the text the variable captured from the source goes along with the
+value. Inside the function, `.exp(v)`, `.islabel(v)` and `.islinked(v)` examine it.
+Any capture form works.
 
 ```
-SPELL !x,r :: .call func1(x,.exp(x),.exp(r))     /* spell 1+2*3,rb → func1(7, "1+2*3", "rb") */
+SPELL !x,r :: .call spell(x,r)
+.func spell(x, r)
+.echo(x, .exp(x), .exp(r))        /* spell 1+2*3,rb -> 7 1+2*3 rb */
+.endfunc
 ```
 
-An argument written `.islabel(variable)` is the **number** 1 when the text that
-pattern variable captured names a label, and 0 when it does not. A label here is
+- `.exp(v)` is the text as a string, the same text the template
+  `{{.exp(variable)}}` emits (section 3.18).
+- The text follows the value through assignments, arguments, return values and
+  array elements. A computed value (`v+1`) and a literal have no text, and giving
+  one to these three is an error (*'.exp' needs a value captured by a pattern
+  variable; ...*). Storing a value in a global drops the text.
+- Given an array, `.exp` makes an array of texts, and the other two are 1 when any
+  element is.
+- A parameter whose text alone is examined, and whose value the body never reads,
+  is not evaluated.
+
+`.islabel(v)` is 1 when the text names a label, and 0 when it does not. A label here is
 one defined with `name:`, an external one, an `.equ` that carries a relocation
 type, or a name not defined yet (a forward reference); numbers, character
 constants, strings, `$$`, `#symbol`, pattern symbols and `.equ` constants do not
@@ -3154,26 +3201,41 @@ with the SPARC `set` and `setx`:
 
 ```
 .reloc v = hi22 also=lo10@4
-SET !v,rd :: .call setuw(rd,v,.islabel(v))   /* set ext,%o0 -> sethi %hi + or %lo */
+SET !v,rd :: .call setuw(rd,v)     /* set ext,%o0 -> sethi %hi + or %lo; the function tests .islabel(v) */
 .clear reloc v
 ```
 
-An argument written `.islinked(variable)` is, under `-o`, the **number** 1 when
-the text that pattern variable captured names a **label whose value the linker
-decides**, and 0 when it does not. Such labels are external ones (`.extern`,
+`.islinked(v)` is, under `-o`, 1 when the text names a **label whose value the
+linker decides**, and 0 when it does not. Such labels are external ones (`.extern`,
 `.weak`, `-i`) and labels of a section other than the one being assembled.
 Under `-b` axx decides the value of every label, so it is always 0. The test is
 the one by which `error_patterns` leaves a condition unjudged under `-o`
-(section 3.4). Where `error_patterns` skips, a function can tell the cases
-apart itself: check the range of a displacement computed from the current
-values only when axx decides it, or refuse a form that has no relocation type
-only when the linker does. `c6000.axx` refuses a bnop in a compact region whose
+(section 3.4). Use it to check the range of a displacement only when axx decides
+it, or to refuse a form that has no relocation type only when the linker does.
+`c6000.axx` refuses a bnop in a compact region whose
 target is a symbol the linker decides (GNU ld counts that field in 4-byte units,
 section 4.10).
 
+**Named arguments and default values.** A parameter written `name=default` may be
+left out by the caller, and a caller can name an argument with `name=expr` (after
+the positional ones).
+
 ```
-B !t :: .call br(t,.islinked(t))    /* 1 for b ext under -o; 0 for b local and under -b */
+.func ins(op, len=4, tail=[0]*len)
+.emit(op, len, tail)
+.endfunc
+A :: .call ins(1)                  /* 01 04 00 00 00 00 */
+B :: .call ins(1, len=2)           /* 01 02 00 00 */
+C :: .call ins(1, tail=[9])        /* 01 04 09 */
 ```
+
+The defaults of the omitted parameters are evaluated in order inside the called
+function, so they can read the parameters before them. A parameter after one with
+a default needs a default too. A missing argument, an unknown name and an argument
+given twice are errors.
+
+**The list of a `.sub`.** When the `r` of `!S[table]r` stands for a list of values
+(section 3.7.2), `.call f(r)` passes an array.
 
 An argument that is just the name of a string symbol (section 3.6,
 `.set name = "..."`) passes that **string**. It is read as if
@@ -3190,8 +3252,9 @@ MSG :: .call func1(10,msg)          /* func1(10, "text") */
 An argument that is just the name of an array symbol (section 3.6.1,
 `.set name = [...]`) passes that **array**. Numeric items become integers;
 `"..."` items and bare-name items (`AX` and so on) become strings — the same
-text `{{name[i]}}` emits. A string symbol of the same name is found first, and
-it cannot be written inside an array (`[regs]`).
+text `{{name[i]}}` emits. A string symbol of the same name is found first.
+It can be written inside an array too (`[regs]`). An argument that is just
+`.global(name)` passes the whole array or string of the global.
 
 ```
 .set regs = [AX,BX,0x10]
@@ -3208,18 +3271,19 @@ f(a)` runs the call and discards its output.
 | Statement | Meaning |
 |---|---|
 | `name = expression` | Assign to a local variable |
-| `name[index] = expression` | Assign to an array element |
+| `name[index] = expression` | Assign to an array element; `name[i][j] = …` may go any number of levels deep |
 | `name[lo:hi] = expression` | Replace a range: from `lo` up to but not including `hi`, with the right side (a string for a string, an array for an array). The length may change |
-| `.emit(e1, e2, ...)` | Append one word per integer to the output; a string one word per byte, an array element by element (a string element one word per byte) |
+| `name += expression` | `name = name + (expression)`. Any of `+ - * / % ** << >> & \| ^` may be followed by `=`; `name[i] += …` works too (not on a range) |
+| `.emit(e1, e2, ...)` | Append one word per integer to the output; a string one word per byte, an array element by element (nested arrays in order) |
 | `.echo(item, item, ...)` | Print strings and values to stderr — for debugging only, emits nothing |
-| `.raise <expr>` | Report an error whose error code is the value of `<expr>` |
+| `.raise <expr>` | Report an error whose error code is the value of `<expr>`; an array reports each element |
 | `.call name(args)` | Call another function |
 | `name = .call name(args)` | Call another function and assign its return value |
 | `... .call name(args) ...` | A call used as a term inside an expression — its value is the return value |
 | `.if <expr> .then` / `.elif <expr> .then` / `.else` / `.endif` | Conditional; `.elif` may repeat, `.else` is optional |
-| `.while(<expr>)` / `.endwhile` | Loop while the condition is non-zero |
+| `.while(<expr>)` / `.endwhile` | Loop while the condition is true |
 | `.for <name> in range(...)` / `.next` | Loop over `range(stop)`, `range(start, stop)` or `range(start, stop, step)` |
-| `.for <name> in <array>` / `.next` | Loop over the array's elements (integers or strings) from index 0. The array is copied before the loop starts, so changing it in the body does not change the elements visited |
+| `.for <name> in <value>` / `.next` | Loop over the elements of an array, or the bytes (numbers 0–255) of a string, from index 0. The value is copied before the loop starts, so changing it in the body does not change the elements visited |
 | `.nonlocal a, b` | Bind these names to the enclosing call instead of locally |
 | `.global a, b` | Bind these names to the globals made by `.let` (see "Globals" below) |
 | `.return` | Return from the function. May appear anywhere in the body (top level or inside `.if`/`.while`/`.for`), any number of times |
@@ -3292,10 +3356,27 @@ MOV !n :: .call mov(n)
 ```
 
 Values are 256-bit two's complement integers, the same as everywhere else in
-axx. Operators, from loosest to tightest: `||`, `&&`, `!`, comparisons
+axx. Operators, from loosest to tightest: `?:` (right associative), `||`, `&&`, `!`, comparisons
 (`== != < <= > >=`), `|`, `^`, `&`, `<< >>`, `+ -`, `* / %`, unary `- + ~`,
 `**`, subscript. `/` truncates toward zero and `%` takes the sign of the
 dividend. `>>` is arithmetic.
+
+A value is a number, a string or an array, and an array may hold arrays (up to 64
+levels deep). The operators and built-ins follow the same rules for every kind.
+
+- In a condition (`.if`, `.while`, `?:`, `!`, `&&`, `||`), `0`, `""` and `[]` are
+  false.
+- `+` is the sum of numbers, the concatenation of strings (a number is joined as
+  decimal) and the concatenation of arrays (a non-array side is joined as one
+  element). `*` repeats a string or an array a number of times.
+- `==` and `!=` compare the contents; values of different kinds are never equal.
+  `<` and the others are lexicographic for strings and arrays, and an error for
+  values of different kinds.
+- The other operators work on each element of an array (`[0x11,0x22] << 8` is
+  `[0x1100,0x2200]`). Two arrays must have the same length.
+- `.str`, `.int`, `.chr`, `.emit`, `.raise` and `.echo` take arrays too.
+- `.le(v, n)` and `.be(v, n)` split `v` into an array of `n` bytes (0–32), low byte
+  first / high byte first. `.emit(.le(x, 4))` emits four little-endian bytes.
 
 Four terms are handed to the assembler's own expression evaluator instead:
 `$$`, `$.`, `#name`, and a bare name that no local variable claims (read as a
@@ -3315,9 +3396,10 @@ d = target - $.
 .endfunc
 ```
 
-Pattern variables, `$count` and `$slot` are *not* available there: nothing has
-bound them while a `.func` body runs, so pass them in at the call site as
-`.call f(a,b)`. [Section 6.3](#63-what-is-available-where) has the full table.
+The bundle terms `$count`, `$slot`, `$order` and `$stop`, and `$slot(1)` and the like
+(section 4.5), are read directly inside a function. Pattern variables are *not*
+available there: nothing has bound them while a `.func` body runs, so pass them in
+at the call site as `.call f(a,b)`. [Section 6.3](#63-what-is-available-where) has the full table.
 A value derived from an undefined label comes through as 0, the same treatment
 `.call` arguments get, so a huge sentinel cannot blow up a loop count.
 
@@ -3569,10 +3651,10 @@ depend on how many times it runs:
 - If a `.call` stops with an error, its changes so far remain (the assembly
   fails).
 
-**Reading them in pattern-file expressions (`#name`).** In the expressions of
-`binary_list`, `error_patterns` and directives (such as `.set X = #n*16`),
-`#name` reads a global. An array global is read element by element with
-`#name[index]` (0 out of range, like `a[i]` in the mini language).
+**Reading them in pattern-file expressions (`.global(name)`).** In the expressions of
+`binary_list`, `error_patterns` and directives (such as `.set X = .global(n)*16`),
+`.global(name)` reads a global. An array global is read element by element with
+`.global(name)[index]` (0 out of range, like `a[i]` in the mini language).
 
 ```
 .let n=0
@@ -3581,12 +3663,13 @@ depend on how many times it runs:
 .global n
 n = n + 1
 .endfunc
-CNT :: :: .call cnt(),#n          /* the value after the .call (later in the same binary_list) */
-W !e :: #n>2;7 :: #w[e]
+CNT :: :: .call cnt(),.global(n)      /* the value after the .call (later in the same binary_list) */
+W !e :: .global(n)>2;7 :: .global(w)[e]
+ALL :: .global(w)                     /* 0a 14 1e */
 ```
 
-- `#name` already reads a `.set` symbol, and a `.set` of the same name
-  wins. A global is read only for a name that is not a `.set` symbol.
+- `#name` reads only `.set` symbols. With the name of a global it is an error that
+  points to `.global(name)`.
 - The value is the current one. `binary_list` is evaluated from left to right,
   so an element after a `.call` reads what the call wrote. A directive's
   expression is evaluated for each source line before that line's patterns
@@ -3595,24 +3678,24 @@ W !e :: #n>2;7 :: #w[e]
   `.func`, is evaluated in file order when the pattern file is read, so
   `.unordered` changes neither the initial values nor how they advance. A
   `.set` written before the `.let` can read it too.
-- A string global, and an array global without an index, are errors.
-- In an assembly source expression, `#name` still reads only `.set`
-  symbols.
+- When a `binary_list` element or a `.call` argument is just `.global(name)`, a
+  string or an array is used whole. A string, or an array without an index, in the
+  middle of an expression is an error.
+- An assembly source expression cannot read a global.
 
-**Reading a later line's value (look-ahead `#>name`).** `#>name` reads the
-global `name` as it is just after the **next line** has been assembled;
-`#>(k)name` reads it k lines ahead (k is an expression, 1 or more). This is for
-machines such as TriMedia that write the format of the next instruction into
-the current one.
+**Reading a later line's value (look-ahead `.global(name, k)`).** `.global(name, k)`
+reads the global `name` as it is just after the line **k lines ahead** (k is an
+expression, 1 or more) has been assembled. This is for machines such as TriMedia
+that write the format of the next instruction into the current one.
 
 ```
 .let fmt=0
-.func setfmt(n)
+.func setfmt()
 .global fmt
-fmt = n
+fmt = $count
 .endfunc
-.epic 0,0 => (#>fmt<<4)|2          /* the high 4 bits: the count of the next line's bundle */
-A !a :: .call setfmt($count),a        /* the count of its own bundle into fmt */
+.epic 0,0 => (.global(fmt,1)<<4)|2     /* the high 4 bits: the count of the next line's bundle */
+A !a :: .call setfmt(),a               /* the count of its own bundle into fmt */
 ```
 
 - Lines are the source lines that are not empty after their labels
@@ -3620,16 +3703,15 @@ A !a :: .call setfmt($count),a        /* the count of its own bundle into fmt */
   label does not count. With no such line ahead, the value is 0 (an array's
   elements are all 0).
 - The values come from the previous pass. Pass 1 repeats until, besides the
-  addresses of the labels, the per-line values of the globals read by `#>`
+  addresses of the labels, the per-line values of the globals read ahead
   equal those of the previous iteration (the first iteration reads 0), and
   pass 2 reads the last iteration's values. A look-ahead value may change the
   length of an instruction. Values that oscillate stop with an error, like
   oscillating labels.
-- An array is read as `#>name[index]`. A string, an array without an index, a
-  name with no `.let` and a k under 1 are errors.
-- It is used only in pattern file expressions and does not read `.set`
-  symbols. In interactive mode (no source file) there are no passes and it
-  reads 0.
+- An array element is read as `.global(name, k)[index]`. A name with no `.let` and
+  a k under 1 are errors.
+- It is used only in pattern file expressions. In interactive mode (no source
+  file) there are no passes and it reads 0.
 
 `vliwahead.axx` with `vliwahead.s`, `vliwaheadr.axx` (instructions whose length
 changes) with `vliwaheadr.s`, and the errors `vliwaheaderr.axx` with
@@ -3647,12 +3729,13 @@ that wrote this register":
 
 ```
 .let wr=[-1,-1,-1,-1]
-.func slot(k, r)
+.func slot(r)
 .global wr
-wr[k] = r
+wr[$slot] = r
 .endfunc
-.func use(k, r)
+.func use(r)
 .global wr
+k = $slot
 j = k - 1
 .while(j >= 0)
 .if wr[j] == r .then
@@ -3664,8 +3747,8 @@ j = j - 1
 .raise 9
 .return 0x80
 .endfunc
-SET r :: .call slot($slot,r),0x40|r
-USE r :: .call use($slot,r)
+SET r :: .call slot(r),0x40|r
+USE r :: .call use(r)
 ```
 
 ```
@@ -4141,13 +4224,13 @@ around it in the same way, and it joins up with `"..."` templates on the same li
 ```
 .textmode
 .func ld(d,s)
-.return "LD " + d + "," + s
+.return "LD " + .exp(d) + "," + .exp(s)
 .endfunc
 .func id(x)
-.return x
+.return .exp(x)
 .endfunc
-MOV r,r2  :: .call ld(.exp(r),.exp(r2))
-MVI r,!La :: "LD ",.call id(.exp(r)),",",.call id(.exp(a))
+MOV r,r2  :: .call ld(r,r2)
+MVI r,!La :: "LD ",.call id(r),",",.call id(a)
 ```
 
 ```
@@ -4459,8 +4542,8 @@ text.
   that is why empty lines appear in the output.
 - **Operands keep their spelling.** The sub table `.sub opd` (3.7.2) lists the
   operand shapes (`!La`, `[!La]` and `[!La]` with a size keyword), and
-  `!S[opd]a` captures the whole operand. `.exp(a)` returns the spelling as
-  written for any capture, and that is what the functions receive.
+  `!S[opd]a` captures the whole operand and passes it to the functions,
+  where `.exp(a)` returns the spelling as written for any capture.
 - **The per-operator patterns are generated by the macro layer.** The pairs of
   10 operators and 6 conditional constructs are generated with `!def` / `!while`
   (7). Its 23 lines expand into 77 patterns (`caxx structx64.axx -p out.axx`
@@ -4988,7 +5071,7 @@ r5 = add(r6,r7) !! r0 = add(r0,#1) !!& r1 = memw(r2+#4)
   the order; the instructions go into the slot masks and the template into
   the template mask, filled from the lowest bit up (as with `slots=`).
 - Without a function, the value is emitted as `(bits + 7) ÷ 8` bytes in the
-  `.bits` byte order. With one, `function(value, $slot, $count)` is called and the
+  `.bits` byte order. With one, `function(value)` is called (it reads `$slot` and `$count` itself) and the
   words of `.emit` and the return value become the slot's words
   (section 3.15).
 - The instruction in slot s takes `(width + 7) ÷ 8` bytes, the width being the
@@ -5063,8 +5146,8 @@ AD a,b,c::0x01,($slot==$count-1?0xC0:0x80)|$slot,a<<4|b,c<<1|($slot+1<$count)
   reach them. When the NOPs are assembled from a NOP instruction instead,
   `$slot` works in them too (section 4.6).
 - Inside an EPIC template expression (the value of a `.epic` line) it is 0.
-- Like `$count` / `$stop`, it is available only in pattern-line expressions
-  (section 6.3).
+- Like `$count` / `$stop`, it is available in pattern-line expressions and inside
+  mini-language functions (section 6.3).
 
 **The position after reordering, `$order`.** `$slot` is the number in the written
 order. `$order` reads the position (from 0) **after** a `.epic` order
@@ -5265,7 +5348,7 @@ machine's psABI.
   bundle's address plus the expression's value** (in bytes). In the
   expression `$order` (and `$slot`) is the number of the slot that holds the field
   (in `var` and `pack`, the instruction's number after reordering). The
-  expression is evaluated per bundle, so it can read symbols and `#name`
+  expression is evaluated per bundle, so it can read symbols and `.global(name)`
   globals.
 - The PC base is where the linker counts a PC-relative field from: `bundle`
   is the start of the bundle (the addend is the value the pattern counted
@@ -5689,7 +5772,7 @@ of slots, how empty slots are filled (with NOPs, or packed), nested bundles,
 the position, PC base and type of `-o` relocations, a format per bundle, and
 look-ahead that writes information about a later bundle into an earlier one —
 can all be written as declarations in a pattern file (the attributes of `.vliw`, `.epic`,
-`#>name`). The assembler itself has no
+`.global(name, k)`). The assembler itself has no
 per-machine branches.
 
 This has been checked against the bundle shapes of real machines:
@@ -6358,7 +6441,7 @@ x?a:b           ternary
 ```
 
 - `d:=24` assigns 24 to `d` and evaluates to 24.
-- `#name` yields the value of symbol `name`.
+- `#name` yields the value of the `.set` symbol `name`.
 - `@v` gives the bit position of the highest set bit of `v` counted from the
   right. (The Hebimarumatta operator.)
 - `a'24` takes the low 24 bits of `a` and sign-extends them, treating bit 23
@@ -6402,15 +6485,14 @@ decides, so the feature set changes with the moment of the call:
 | Label / `.equ` | yes | yes | yes | previous iteration's value |
 | `$$` / `$.` | yes | yes | yes | `$` / `$$`, previous iteration |
 | `#symbol` | yes | yes | yes | — |
-| `#name` (a mini-language global) | yes | no | no (read with `.global`) | — |
-| `#>name`, `#>(k)name` (look-ahead) | yes | no | no | — |
+| `.global(name)` (a mini-language global) | yes | no | no (bind it with the `.global name` statement) | — |
+| `.global(name, k)` (look-ahead) | yes | no | no | — |
 | Pattern variables | yes | uppercase only | no | no |
-| `$count` / `$stop` / `$slot` | yes | no | no | no |
+| `$count` / `$slot` / `$order` / `$stop` | yes | no | yes | no |
 | `@`, `'`, `*(x,y)` | yes | yes | no | yes |
 
 Pattern variables are dropped for the mini language because nothing has bound
-them while a `.func` body runs — pass them in at the call site instead. `$count`
-and `$slot` only mean anything on a VLIW pattern line. In a pattern file the macro layer
+them while a `.func` body runs — pass them in at the call site instead. In a pattern file the macro layer
 runs before any source is assembled, so it has no labels and no location
 counter to read at all.
 
@@ -6839,7 +6921,7 @@ Diagnostics raised by the assembler itself:
 | No `slots=` for the number of the matched `.epic` line, a format that does not fit a nested bundle, a numbered line matching a `var` or `pack` bundle (sections 4.1 and 4.4) | *no .vliw format=N.* / *.vliw format=N does not fit a nested bundle of .vliw nest=1 ...* / *a slot mask of .vliw format=N must have 1 to M bits set ...* / *format= of .epic works only in the fixed mode and in nested bundles.* |
 | The level of `$count(n)`, `$slot(n)` or `$order(n)` outside 0 to 255, or a missing `)` (section 4.5) | *the level of '$count(n)' must be 0 to 255.* / *'$count(': missing ')'.* |
 | A directive in a slot of a bundle (the first slot too) or in an instruction of a nested bundle (section 4.4) | *directives (e.g. .section/.endsection/.INCLUDE) are not allowed inside VLIW slots ...* |
-| `#>name` with no `.let` named so, k under 1, a missing `)`, an array without an index, a string (section 3.15) | *'#>name': no .let global named 'name'.* / *'#>(k)name': the number of lines ahead must be 1 or more.* / *'#>(': missing ')'.* / *'#>name' is an array global ...* / *'#>name' is a string ...* |
+| `.global(name)` with no `.let` named so, k under 1, an array without an index or a string inside an expression, misplaced parentheses or arguments (section 3.15) | *'.global(name)': no .let global named 'name'.* / *'.global(name, k)': the number of lines ahead must be 1 or more.* / *.global: write '.global(NAME)' or '.global(NAME, LINES)'.* |
 | An instruction of a `slots=` bundle that does not end on a slot boundary, or a nested instruction whose bytes differ from its slot (sections 4.1 and 4.4) | *an instruction of N byte(s) does not end on a slot boundary of the slots= bundle.* / *a nested bundle holds at most N instruction(s), each of the bytes of its slot (...).* |
 | A nested-bundle separator of a level with no declaration (`!!&(2)` without `nest=2`, for one; section 4.4) | *'!!&(2)' joins the instructions of a nested bundle of level 2, but the pattern file has no .vliw nest=2.* |
 | The k of `variable[k]` in a template expression or an instruction inside a bundle is outside the bundle's instructions, or `]` is missing (section 4.2) | *'...[k]' in the template is out of range ...* / *'...[k]' is out of range ...* / *'...[': missing ']'.* |
@@ -7216,7 +7298,7 @@ The x86_64 pattern file is also maintained separately at
 | **symcap.axx** | 1.1 KB | 5 | **symcap.s** | the `!Y<set>[<var>]` symbol capture (3.6.3); test only |
 | **echo.axx** | 1.1 KB | 5 | **echo.s** | `.echo` on a body line (3.14.1); test only |
 | **ministr.axx** | 6.4 KB | 19 | **ministr.s** | Strings, arrays of strings and `.for ... in <array>` in the mini language (3.15); test only |
-| **islinked.axx** | 559 B | 2 | **islinked.s** | The `.call` argument `.islinked(variable)` of the mini language (3.15), compared in the `-o` ELF and the `-b` image; test only |
+| **islinked.axx** | 559 B | 2 | **islinked.s** | `.islinked(variable)` of the mini language (3.15), compared in the `-o` ELF and the `-b` image; test only |
 | **regress.axx** | 5.2 KB | 22 | **regress.s**, **regresserr.s**, **regresscr.s** (and **regresself.s** with `z80.axx`) | Regression test for the disagreements between Paxx and Caxx found by differential fuzzing and fixed (nested `?:`, long numeric literals, pow() special cases, the macro layer's `int()`, `hex()` and format specs, the diagnostics after an error, an `.equ` of a label at the end of a section, the value of an `.equ` that contains an undefined label, the rules for white space and character constants, the byte strings of the macro layer, CR line ends, the listing of bytes that are not UTF-8, a `.org` that moves backwards under `-o`, the integer evaluation of `error_patterns`, the size of a `**` result, case folding of non-ASCII letters, text after an expression and missing operands); test only |
 | **textesc.axx** | 461 B | 2 | **textesc.s** | The escapes of a text template (`\n` `\t` `\r` `\\` `\"` and any other character itself) and the warning for an unclosed string (section 3.5); test only |
 | **refrtype.axx** | 528 B | 2 | **refrtypep.s** | Per-reference relocation types `name@type` and how they are told from a pattern's `@` (5.6.2); includes `x86_64.axx` and adds patterns with `@` right after an expression variable; test only |
@@ -7301,7 +7383,7 @@ The x86_64 pattern file is also maintained separately at
 | **vliwfmterr.axx**, **vliwfmterr2.axx**, **vliwfmterr3.axx** | 4.6 KB, 905 B, 345 B | 1, 3, 1 | **vliwfmt_err.s**, **vliwfmt_err2.s** | Errors of formats and long numbers (declarations, an undeclared number, a format that does not fit a nested bundle, a var bundle; section 4.1); test only |
 | **vliwrelbig.axx**, **vliwrelbigl.axx** | 515 B, 1.3 KB | 1, 1 | **vliwrelbig.s** | REL in a 512-bit bundle (the latter with scattered masks over 256 bits; section 4.7); test only |
 | **vliwprobe.axx**, **vliwprober.axx**, **vliwprobeerr.axx**, **vliwprobeerr2.axx** | 1.0 KB, 938 B, 888 B, 865 B | 3, 3, 3, 3 | **vliwprobe.s** | Relocations when the `nest=` function moves the bits of fields (swapped halves, trailing bytes, REL), and the errors (section 4.7); test only |
-| **vliwahead.axx**, **vliwaheadr.axx**, **vliwaheaderr.axx** | 694 B, 540 B, 349 B | 2, 2, 6 | **vliwahead.s**, **vliwaheadr.s**, **vliwahead_err.s** | Look-ahead `#>name` and `#>(k)name` (the next bundle's format in the template, instructions whose length changes, errors; section 3.15); test only |
+| **vliwahead.axx**, **vliwaheadr.axx**, **vliwaheaderr.axx** | 694 B, 540 B, 349 B | 2, 2, 6 | **vliwahead.s**, **vliwaheadr.s**, **vliwahead_err.s** | Look-ahead `.global(name, k)` (the next bundle's format in the template, instructions whose length changes, errors; section 3.15); test only |
 | **vliwunord.axx** | 552 B | 1 | **vliwunord.s** | Several `.epic` lines and `format=` declarations in an `.unordered` pattern file (section 3.19); test only |
 | **vliwunorderr.axx** | 398 B | 1 | **vliwunord.s** | Numbered `slots=`s under `.unordered` are compared by value (`1` and `0x1` clash; section 3.19); test only |
 | **vliwjunk.axx**, **vliwjunk2.axx**, **vliwjunk3.axx** | 540 B, 294 B, 473 B | 1, 1, 1 | **vliwjunk.s**, **vliwjunk3.s** | Text left after an expression and missing operands in the fields of VLIW declarations (`slots=` and `.epic`, `.vliw`, `nest=` and `reloc=`; section 4.1); test only |
@@ -7324,6 +7406,10 @@ The x86_64 pattern file is also maintained separately at
 | **gramerr.axx** | 1.1 KB | 39 | **gram.s** | Diagnostics of grammar errors and of the old notation, with file name and line number; test only |
 | **clrmap.axx** | 1.2 KB | 15 | **clrmap.s**, **clrmap_err.s** | `.clear map` (section 3.7.3); `clrmap_err.s` has the lines that must not match once the names are gone; test only |
 | **clrmap_err.axx** | 235 B | 1 | **clrmap.s** | Errors of `.clear map` (the kind misspelt, not a variable name, inside `.unordered`); test only |
+| **minisym.axx** | 3.8 KB | 18 | **minisym.s** | Data in the mini language (section 3.15): the text a value carries, named arguments and defaults, `.global(name)`, `$slot` in a function, nested arrays, operators common to numbers, strings and arrays; test only |
+| **sublist.axx** | 1.8 KB | 13 | **sublist.s** | The value list of a `.sub` entry as an array (section 3.7.2); test only |
+| **sublistr.axx** | 392 B | 1 | **sublistr.s** | Relocations of references inside the value list of a `.sub` entry (section 3.7.2), compared in the `-o` ELF; test only |
+| **minisymerr.axx** | 1.7 KB | 18 | **minisymerr.s** | Errors of arguments, arrays and `.sub` lists (sections 3.7.2 and 3.15); test only |
 | **vliwsub.axx** | 863 B | 3 | **vliwsub.s**, **vliwsub_err.s** | Nested bundles `!!&` with `nest=` and a function that emits the word (section 4.4); test only |
 | **vliwsubn.axx** | 716 B | 3 | **vliwsub.s** | `vliwsub.axx` without the function (the word emitted as bytes); test only |
 | **vliwrelocr.axx** | 1.3 KB | 3 | **vliwrelocr.s** | Relocations in a fixed bundle that a `.epic` order reorders, with a two-slot instruction (sections 4.2 and 4.7); test only |
@@ -7332,7 +7418,7 @@ The x86_64 pattern file is also maintained separately at
 | **letglobal.axx** | 1.6 KB | 6 | **letglobal.s** | Mini-language globals `.let` / `.global` (section 3.15): a serial number and the distance to an earlier slot of the bundle (Hexagon new-value style); test only |
 | **letglobal_err.axx** | 439 B | 5 | **letglobal_err.s** | Errors of `.global` at run time; test only |
 | **letdecl_err.axx** | 268 B | 2 | **letglobal_err.s** | Errors of `.let` and an empty `.global` found when the file is read; test only |
-| **letread.axx** | 643 B | 2 | **letread.s** | `#name` reading mini-language globals in pattern-file expressions (section 3.15): `binary_list`, `error_patterns` and `.set`; test only |
+| **letread.axx** | 643 B | 2 | **letread.s** | `.global(name)` reading mini-language globals in pattern-file expressions (section 3.15): `binary_list`, `error_patterns` and `.set`; test only |
 | **letreadu.axx** | 412 B | 2 | **letread.s** | The same contents reordered under `.unordered` (`.set` and `.let` last); test only |
 | **arrcat.axx** | 483 B | 3 | **arrcat.s** | `+` of two arrays in the mini language (section 3.15); test only |
 | **arrcat_err.axx** | 332 B | 4 | **arrcat_err.s** | Errors of `+` between an array and a number or string; test only |
@@ -7537,7 +7623,7 @@ they do from a file. The `reloctype.s` pair (`x86_64.axx`) compares
 the `-o` relocations of the types chosen with `.reloctype`. The `labelc_err.s` pair
 (`z80.axx`) compares the diagnostics showing that `.labelc` does not reach the
 labels above it. The `vliw_err.s` pair (`vliw.axx`) compares the
-diagnostics of empty slots and of a packet whose instructions do not fit. The `vliwcont.s` pairs (`vliw.axx` and `epicsketch.axx`) compare bundles split over several lines with trailing and leading `!!` (section 4.4) in the `-b` image and the `-v` listing. The `vliwint.s` pairs (the same two) feed the same continuations to interactive mode on standard input and compare the output and the diagnostics. The `vliwslot.s` pairs (`vliwslot.axx` and `vliwslote.axx`) compare the slot number `$slot` (section 4.5) in the `-b` image. The `vliwmode.s` pairs (`vliwvar.axx`, `vliwpack.axx` and `vliwnop.axx`) compare the `.vliw` modes and NOP instructions (section 4.6) in the `-b` image, and for `vliwpack.axx` also the labels and `$$` moved past the padding in the `-v` listing; the `vliwmode_err.s` pair (`vliwmode_err.axx`) compares their diagnostics. The `vliwpos.s` pair (`vliwpos.axx`) compares the position after reordering, `$order` (section 4.5), in the `-b` image, the `vliwsub2.s` pairs (`vliwsub2.axx`) compare two-level nested bundles (section 4.4) in the `-b` image and the `-o` ELF, and the `vliwsub2_err.s` pair their diagnostics. The `vliwsubx.s` pair (`vliwsubx.axx`) compares extra relocations of `.reloc` inside a nested bundle (section 4.7) in the `-o` ELF, and the `vliwsubx_err.s` pair their diagnostics. The `vliwsubw.s` pairs compare `-o` fields inside nested bundles (section 4.7) in the `-o` ELF and the `-b` image of `vliwsubw.axx` (RELA) and the `-o` ELF of `vliwsubwr.axx` (REL); the `vliwwidth.s` pairs (`vliwwidth.axx`) compare slots of different widths (section 4.1) in the `-b` image and the `-o` ELF, and the `vliwwidth_err.s` pair their diagnostics; the `vliwwidthn.s` pair (`vliwwidthn.axx`) compares a nested bundle with slots of different widths (section 4.4) in the `-b` image, and the `vliwwidthn_err.s` pair its diagnostics; the `vliwmany.s` pair (`vliwmany.axx`) compares twenty slots in the `-b` image; and `vliwsub.s` also runs with `vliwlate.axx` (declarations written last, section 4.1) and `vliwlated.axx` (non-constant declarations written last) in the `-b` image. The `vliwword.s` pairs (`vliwword.axx`) compare bundles and nested bundles of 16-bit words in the `-b` image and the `-o` ELF; the `vliwwordv.s`, `vliwwordp.s` and `vliwwordl.s` pairs compare var and pack bundles of 16-bit words and a `slots=` of 12-bit words; the `vliwbig.s` pair a 520-bit bundle; the `vliwstop.s` pair a stop in the middle of an 80-instruction bundle; the `vliwdeep.s` pair twelve levels of nesting; and the `vliwopr.s` pair (`vliwopr.axx`) `variable[k]` in instruction expressions, all in the `-b` image, with the `vliwopr_err.s` pair its diagnostics. The `vliwtplop.s` (`vliwtplop.axx`) and `vliwtplopn.s` (`vliwtplopn.axx`) pairs compare templates that read operands (section 4.2) in the `-b` image, and the `vliwtplop_err.s` pair their diagnostics. The `vliwmode.s` pair also runs with `vliwpackt.axx` (a template after the instructions) in the `-b` image, and the `vliwvart.s` pairs (`vliwvart.axx`) compare a template before the instructions in the `-o` ELF and the `-b` image (section 4.6). The `vliwreloc.s` pairs compare relocations inside bundles (section 4.7) in the `-o` ELF of `vliwreloc.axx`, `vliwrelocp.axx`, `vliwrelocf.axx` and `vliwrelocx.axx` (the bundle's address plus the slot number), and the `vliwlow.s` pair compares negative instruction-bit counts and stops inside a bundle (sections 4.1, 4.2 and 4.4) in the `-b` image. The `vliwgen.s` pair (`vliwgen.axx`) compares `.epic` index sets and orders and `slots=` (sections 4.1 and 4.2) in the `-b` image, and the `vliwgen_err.s` pairs compare the diagnostics of `vliwgen.axx` and of the declaration errors in `vliwdir_err.axx`. The `vliwsub.s` pairs compare nested bundles `!!&` (section 4.4) in the `-b` image of `vliwsub.axx` (with a function) and `vliwsubn.axx` (without one), and the `vliwsub_err.s` pair their diagnostics. The `vliwrelocr.s` pairs (`vliwrelocr.axx`) compare relocations in a reordered bundle (sections 4.2 and 4.7) in the `-o` ELF and the `-b` image, the `vliwsubr.s` pairs compare relocations inside a nested bundle (section 4.7) in the `-o` ELF of `vliwsubr.axx` (the word as is) and `vliwsubrf.axx` (the word from a function), and the `vliwsubr_err.s` pair (`vliwsubrf.axx`) their errors. The `vliwrelpos.s` pairs compare the rule for relocations inside bundles, `reloc=` (section 4.7), in the `-o` ELF of `vliwrelocw.axx`, `vliwrelocs.axx`, `vliwrelocl.axx` and `vliwrelocv.axx`, the `vliwsubw.s` pair also runs with `vliwsubwq.axx` in the `-o` ELF, and the `vliwrelpos_err.s` pairs compare the diagnostics of `vliwrelocerr.axx` to `vliwrelocerr4.axx`. The `vliwslotdir.s` pairs (`vliwslotdir.axx`) compare the directive state reset for each slot (section 4.4) in the `-b` image and the `-o` ELF. `vliwlevel.s` compares `$count(n)`, `$slot(n)` and `$order(n)` (section 4.5); `vliwlongn.s` and `vliwlongl.s` long NOPs and masks; `vliwfmt.s` and `vliwfmto.s` per-bundle formats (section 4.1) in the `-b` image and the `-o` ELF; `vliwrelbig.s` REL in bundles over 256 bits and `vliwprobe.s` nested relocations through functions that move the bits of fields (section 4.7) in the `-o` ELF; `vliwahead.s` and `vliwaheadr.s` the look-ahead `#>name` (section 3.15) and `vliwunord.s` `.epic` under `.unordered` in the `-b` image; and `vliwlevel_err.s`, `vliwfmt_err.s`, `vliwfmt_err2.s`, `vliwahead_err.s` and `vliwprobe.s` the diagnostics of the errors. The `letglobal.s` pair compares the mini-language globals (section 3.15) in the `-b` image and the `-v` listing, and the `letglobal_err.s` pairs compare the diagnostics of `letglobal_err.axx` and `letdecl_err.axx`. The `arrcat.s` pair compares `+` of two arrays in the `-b` image, the `arrcat_err.s` pair its errors, and the `labelcolon.s` pair the label rule in the `-v` listing. The `hexagon.s` pair compares a sample of the Hexagon instructions in the `-b` image, the `hexagon_reloc.s` pair the `-o` ELF, the `hexagon_err.s` pair the diagnostics of the lines to refuse, the `hexagon_dup.s` pair duplexes in the `-b` image, and the `hexagon_dup_err.s` pair the diagnostics of duplexes to refuse. The `c6000.s` pair compares a sample of the TI C6000 instructions in the `-b` image, the `c6000_reloc.s` pair the `-o` ELF, the `c6000_op.s` pairs the `$` operators in the `-o` ELF and the `-b` image, the `c6000_err.s` pairs the diagnostics of the lines to refuse under `-b` and `-o`, the `c6000_compact.s` pairs compact regions under `-b` and `-o`, and the `c6000_compact_err.s` pairs the diagnostics of the lines to refuse in a region under `-b` and `-o`. The `itanium.s` pair compares a sample of the Itanium instructions and the bundle rules in the `-b` image, the `itanium_reloc.s` pair the `-o` ELF, and the `itanium_err.s` pairs the diagnostics of the lines to refuse under `-b` and `-o`. The `letread.s` pairs compare `#name` reading globals (section 3.15) in the `-b` image of `letread.axx` and of `letreadu.axx` under `.unordered`. The `dirjunk_err.s` pair (`z80.axx`)
+diagnostics of empty slots and of a packet whose instructions do not fit. The `vliwcont.s` pairs (`vliw.axx` and `epicsketch.axx`) compare bundles split over several lines with trailing and leading `!!` (section 4.4) in the `-b` image and the `-v` listing. The `vliwint.s` pairs (the same two) feed the same continuations to interactive mode on standard input and compare the output and the diagnostics. The `vliwslot.s` pairs (`vliwslot.axx` and `vliwslote.axx`) compare the slot number `$slot` (section 4.5) in the `-b` image. The `vliwmode.s` pairs (`vliwvar.axx`, `vliwpack.axx` and `vliwnop.axx`) compare the `.vliw` modes and NOP instructions (section 4.6) in the `-b` image, and for `vliwpack.axx` also the labels and `$$` moved past the padding in the `-v` listing; the `vliwmode_err.s` pair (`vliwmode_err.axx`) compares their diagnostics. The `vliwpos.s` pair (`vliwpos.axx`) compares the position after reordering, `$order` (section 4.5), in the `-b` image, the `vliwsub2.s` pairs (`vliwsub2.axx`) compare two-level nested bundles (section 4.4) in the `-b` image and the `-o` ELF, and the `vliwsub2_err.s` pair their diagnostics. The `vliwsubx.s` pair (`vliwsubx.axx`) compares extra relocations of `.reloc` inside a nested bundle (section 4.7) in the `-o` ELF, and the `vliwsubx_err.s` pair their diagnostics. The `vliwsubw.s` pairs compare `-o` fields inside nested bundles (section 4.7) in the `-o` ELF and the `-b` image of `vliwsubw.axx` (RELA) and the `-o` ELF of `vliwsubwr.axx` (REL); the `vliwwidth.s` pairs (`vliwwidth.axx`) compare slots of different widths (section 4.1) in the `-b` image and the `-o` ELF, and the `vliwwidth_err.s` pair their diagnostics; the `vliwwidthn.s` pair (`vliwwidthn.axx`) compares a nested bundle with slots of different widths (section 4.4) in the `-b` image, and the `vliwwidthn_err.s` pair its diagnostics; the `vliwmany.s` pair (`vliwmany.axx`) compares twenty slots in the `-b` image; and `vliwsub.s` also runs with `vliwlate.axx` (declarations written last, section 4.1) and `vliwlated.axx` (non-constant declarations written last) in the `-b` image. The `vliwword.s` pairs (`vliwword.axx`) compare bundles and nested bundles of 16-bit words in the `-b` image and the `-o` ELF; the `vliwwordv.s`, `vliwwordp.s` and `vliwwordl.s` pairs compare var and pack bundles of 16-bit words and a `slots=` of 12-bit words; the `vliwbig.s` pair a 520-bit bundle; the `vliwstop.s` pair a stop in the middle of an 80-instruction bundle; the `vliwdeep.s` pair twelve levels of nesting; and the `vliwopr.s` pair (`vliwopr.axx`) `variable[k]` in instruction expressions, all in the `-b` image, with the `vliwopr_err.s` pair its diagnostics. The `vliwtplop.s` (`vliwtplop.axx`) and `vliwtplopn.s` (`vliwtplopn.axx`) pairs compare templates that read operands (section 4.2) in the `-b` image, and the `vliwtplop_err.s` pair their diagnostics. The `vliwmode.s` pair also runs with `vliwpackt.axx` (a template after the instructions) in the `-b` image, and the `vliwvart.s` pairs (`vliwvart.axx`) compare a template before the instructions in the `-o` ELF and the `-b` image (section 4.6). The `vliwreloc.s` pairs compare relocations inside bundles (section 4.7) in the `-o` ELF of `vliwreloc.axx`, `vliwrelocp.axx`, `vliwrelocf.axx` and `vliwrelocx.axx` (the bundle's address plus the slot number), and the `vliwlow.s` pair compares negative instruction-bit counts and stops inside a bundle (sections 4.1, 4.2 and 4.4) in the `-b` image. The `vliwgen.s` pair (`vliwgen.axx`) compares `.epic` index sets and orders and `slots=` (sections 4.1 and 4.2) in the `-b` image, and the `vliwgen_err.s` pairs compare the diagnostics of `vliwgen.axx` and of the declaration errors in `vliwdir_err.axx`. The `vliwsub.s` pairs compare nested bundles `!!&` (section 4.4) in the `-b` image of `vliwsub.axx` (with a function) and `vliwsubn.axx` (without one), and the `vliwsub_err.s` pair their diagnostics. The `vliwrelocr.s` pairs (`vliwrelocr.axx`) compare relocations in a reordered bundle (sections 4.2 and 4.7) in the `-o` ELF and the `-b` image, the `vliwsubr.s` pairs compare relocations inside a nested bundle (section 4.7) in the `-o` ELF of `vliwsubr.axx` (the word as is) and `vliwsubrf.axx` (the word from a function), and the `vliwsubr_err.s` pair (`vliwsubrf.axx`) their errors. The `vliwrelpos.s` pairs compare the rule for relocations inside bundles, `reloc=` (section 4.7), in the `-o` ELF of `vliwrelocw.axx`, `vliwrelocs.axx`, `vliwrelocl.axx` and `vliwrelocv.axx`, the `vliwsubw.s` pair also runs with `vliwsubwq.axx` in the `-o` ELF, and the `vliwrelpos_err.s` pairs compare the diagnostics of `vliwrelocerr.axx` to `vliwrelocerr4.axx`. The `vliwslotdir.s` pairs (`vliwslotdir.axx`) compare the directive state reset for each slot (section 4.4) in the `-b` image and the `-o` ELF. `vliwlevel.s` compares `$count(n)`, `$slot(n)` and `$order(n)` (section 4.5); `vliwlongn.s` and `vliwlongl.s` long NOPs and masks; `vliwfmt.s` and `vliwfmto.s` per-bundle formats (section 4.1) in the `-b` image and the `-o` ELF; `vliwrelbig.s` REL in bundles over 256 bits and `vliwprobe.s` nested relocations through functions that move the bits of fields (section 4.7) in the `-o` ELF; `vliwahead.s` and `vliwaheadr.s` the look-ahead `.global(name, k)` (section 3.15) and `vliwunord.s` `.epic` under `.unordered` in the `-b` image; and `vliwlevel_err.s`, `vliwfmt_err.s`, `vliwfmt_err2.s`, `vliwahead_err.s` and `vliwprobe.s` the diagnostics of the errors. The `letglobal.s` pair compares the mini-language globals (section 3.15) in the `-b` image and the `-v` listing, and the `letglobal_err.s` pairs compare the diagnostics of `letglobal_err.axx` and `letdecl_err.axx`. The `arrcat.s` pair compares `+` of two arrays in the `-b` image, the `arrcat_err.s` pair its errors, and the `labelcolon.s` pair the label rule in the `-v` listing. The `hexagon.s` pair compares a sample of the Hexagon instructions in the `-b` image, the `hexagon_reloc.s` pair the `-o` ELF, the `hexagon_err.s` pair the diagnostics of the lines to refuse, the `hexagon_dup.s` pair duplexes in the `-b` image, and the `hexagon_dup_err.s` pair the diagnostics of duplexes to refuse. The `c6000.s` pair compares a sample of the TI C6000 instructions in the `-b` image, the `c6000_reloc.s` pair the `-o` ELF, the `c6000_op.s` pairs the `$` operators in the `-o` ELF and the `-b` image, the `c6000_err.s` pairs the diagnostics of the lines to refuse under `-b` and `-o`, the `c6000_compact.s` pairs compact regions under `-b` and `-o`, and the `c6000_compact_err.s` pairs the diagnostics of the lines to refuse in a region under `-b` and `-o`. The `itanium.s` pair compares a sample of the Itanium instructions and the bundle rules in the `-b` image, the `itanium_reloc.s` pair the `-o` ELF, and the `itanium_err.s` pairs the diagnostics of the lines to refuse under `-b` and `-o`. The `letread.s` pairs compare `#name` reading globals (section 3.15) in the `-b` image of `letread.axx` and of `letreadu.axx` under `.unordered`. The `dirjunk_err.s` pair (`z80.axx`)
 compares the diagnostics of text left after the argument of a directive. `datadir.s`
 compares the data directives such as `.db` (section 5.3): the `-v` listing built
 with three pattern files of different byte order and word width (`datadir.axx`,
@@ -7589,7 +7675,7 @@ reflects where the work has gone, not the limit of what axx can describe.
 | `format_of_exp_imp_file` | Export/import file format |
 | `axx.1.gz` | Man page |
 
-`test1` assembles all two hundred and seventy-five bundled pattern/source pairs
+`test1` assembles all two hundred and seventy-nine bundled pattern/source pairs
 with Paxx and Caxx and compares the results, four hundred and forty-six comparisons
 in all (Appendix B lists what each pair compares).
 

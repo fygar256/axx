@@ -35,9 +35,9 @@ MOV a,!b,!c :: .call name(a,b,c)
 MIX !e :: 0x90,.call rep(e),0xff
 ```
 
-An argument written `[expr, expr, ...]` is an array; `"..."`, `.exp(variable)`
-or the name of a string symbol makes a string element, and its other elements are pattern
-expressions too. `[]` is the empty array.
+An argument written `[expr, expr, ...]` is an array. An element is written the
+same way as an argument: a number expression, `"..."`, the name of a string
+symbol, or another array (`[1,[2,3]]`). `[]` is the empty array.
 
 ```
 LOG !v :: .call table([0x11,0x22,v],3)
@@ -50,42 +50,83 @@ parenthesis inside the string does not split the arguments.
 MSG !n :: .call func1(n,"text")
 ```
 
-An argument written `.exp(variable)` passes, as a string, the text that pattern
-variable captured from the source. It is the same text the template
-`{{.exp(variable)}}` emits (Technical_Manual section 3.18), and any capture form
-works, not only `!L`.
+### Named arguments and default values
+
+A parameter written `name=default` may be left out by the caller. A parameter
+after one with a default needs a default too. A caller can name an argument
+with `name=expr` (after the positional ones). The rules are the same for the
+`.call` of a pattern line and the `.call` inside a function.
 
 ```
-SPELL !x,r :: .call func1(x,.exp(x),.exp(r))
+.func ins(op, len=4, tail=[0]*len)
+.emit(op, len, tail)
+.endfunc
+A :: .call ins(1)                  /* 1 4 0 0 0 0 */
+B :: .call ins(1, len=2)           /* 1 2 0 0 */
+C :: .call ins(1, tail=[9])        /* 1 4 9 */
 ```
 
-```
-spell 1+2*3,rb       -> func1(7, "1+2*3", "rb")
-```
+The defaults of the omitted parameters are evaluated in order inside the called
+function, so they can read the parameters before them. A missing argument, an
+unknown name and an argument given twice are errors.
 
-An argument written `.islabel(variable)` passes the number 1 when the text that
-pattern variable captured names a label (defined with `name:`, external, an
-`.equ` that carries a relocation type, or not defined yet), and 0 otherwise
-(numbers, character constants, strings, `$$`, `#symbol`, pattern symbols, `.equ`
-constants). The text is scanned, not evaluated, so every pass gives the same
-answer. A pseudo-instruction uses it to keep a fixed form for a symbol, as the
-SPARC `set` of `sparc.axx` does (Technical_Manual section 3.15).
+### A value carries the text of its variable (`.exp` `.islabel` `.islinked`)
 
-```
-SET !v,rd :: .call setuw(rd,v,.islabel(v))
-```
+When an argument is just a pattern variable, the text the variable captured from
+the source goes along with the value. Inside the function these three examine
+it; the caller has nothing to add.
 
-An argument written `.islinked(variable)` passes, under `-o`, the number 1 when
-the text that pattern variable captured names a label whose value the linker
-decides (an external label, or a label of another section than the current
-one), and 0 otherwise; under `-b` it is always 0. It is the test by which
-`error_patterns` leaves a condition unjudged under `-o`, and serves, for
-instance, to check the range of a displacement from the current values only
-when axx decides it (Technical_Manual section 3.15).
+| Expression | Value |
+|---|---|
+| `.exp(v)` | The captured text as a string, the same text the template `{{.exp(variable)}}` emits |
+| `.islabel(v)` | 1 when the text names a label (defined with `name:`, external, an `.equ` that carries a relocation type, or not defined yet), 0 otherwise |
+| `.islinked(v)` | Under `-o`, 1 when the text names a label whose value the linker decides (an external label, or a label of another section), 0 otherwise; always 0 under `-b` |
 
 ```
-B !t :: .call br(t,.islinked(t))
+SPELL !x,r :: .call spell(x,r)
+SET !v,rd :: .call setuw(rd,v)
+B !t :: .call br(t)
+
+.func spell(x, r)
+.echo(x, .exp(x), .exp(r))          /* spell 1+2*3,rb -> 7 1+2*3 rb */
+.endfunc
 ```
+
+- The text follows the value through assignments, arguments, return values and
+  array elements. A computed value (`v+1`) and a literal have no text, and
+  giving one to `.exp` and the others is an error. Storing a value in a global
+  drops the text.
+- Given an array, `.exp` makes an array of texts; `.islabel` and `.islinked` are
+  1 when any element is.
+- `.islabel` scans the text without evaluating it, so every pass gives the same
+  answer (numbers, character constants, strings, `$$`, `#symbol`, pattern
+  symbols and `.equ` constants do not count). A pseudo-instruction uses it to
+  keep a fixed form for a symbol, as the `set` of `sparc.axx` does
+  (Technical_Manual section 3.15).
+- `.islinked` is the test by which `error_patterns` leaves a condition unjudged
+  under `-o`; it serves, for instance, to check the range of a displacement only
+  when axx decides it.
+- A parameter whose text alone is examined, and whose value the body never
+  reads, is not evaluated.
+
+### The result of a `.sub` is an array
+
+When the value of the `.sub` entry that the `r` of `!S[table]r` received is a list
+(two or more values, or a string, a `.call` and so on), `r` stands for that
+list. `.call f(r)` passes an array (a string when the list is one string), and
+`.call f(r[0])` passes one element. An element `r` of a `binary_list` emits what
+writing the list there would (Technical_Manual section 3.7.2). A `.call` inside
+the list cannot be passed as an argument of `.call`.
+
+```
+.sub sub2
+A2,A3,!e :: :: "B2,B3",e
+.endsub
+MOV !S[sub2]r :: r                  /* mov a2,a3,0x99 -> "B2,B3",0x99 */
+LEN !S[sub2]r :: .call f(r)         /* f(["B2,B3", 0x99]) */
+```
+
+### Symbols and globals
 
 An argument that is just the name of a string symbol (`.set name = "..."`)
 passes that string. It is read as if `.call func1(10,"...")` had been written,
@@ -103,12 +144,15 @@ An argument that is just the name of an array symbol (`.set name = [...]`)
 passes that array. Numeric items become integers; `"..."` items and bare-name
 items (`AX` and so on) become strings — the same text `{{name[i]}}` emits —
 with the escapes opened as if `"..."` had been written. A string symbol of the
-same name is found first. It cannot be written inside an array (`[regs]`).
+same name is found first. It can be written inside an array too (`[regs]`).
 
 ```
 .set regs = [AX,BX,0x10]
 REGS :: .call func1(regs)           /* func1(["AX", "BX", 16]) */
 ```
+
+An argument that is just `.global(name)` (see "Globals" below) passes the whole
+array or string.
 
 A function may be defined after the place that uses it; references are resolved
 once the whole pattern file has been read.
@@ -120,17 +164,18 @@ One statement per line.
 | Syntax | Meaning |
 |---|---|
 | `name = expr` | Assign to a local variable |
-| `name[index] = expr` | Assign to an array element |
+| `name[index] = expr` | Assign to an array element; `name[i][j] = expr` may go any number of levels deep |
 | `name[lo:hi] = expr` | Replace a range: from `lo` up to but not including `hi`, with the right side (a string for a string, an array for an array). The length may change |
-| `.emit(e1, e2, ...)` | Output one word per integer; a string one word per byte, an array element by element (a string element one word per byte) |
+| `name += expr` | `name = name + (expr)`. Any of `+ - * / % ** << >> & \| ^` may be followed by `=`; `name[i] += expr` works too (not on a range) |
+| `.emit(e1, e2, ...)` | Output one word per integer; a string one word per byte, an array element by element (nested arrays in order) |
 | `.echo(item, item, ...)` | Print strings and values to stderr; outputs no word |
-| `.raise expr` | Report an error whose error code is the value of `expr` |
+| `.raise expr` | Report an error whose error code is the value of `expr`; an array reports each element |
 | `.call name(args)` | Call another function |
 | `name = .call name(args)` | Call another function and assign its return value |
 | `.if expr .then` / `.elif expr .then` / `.else` / `.endif` | Conditional; `.elif` may repeat, `.else` is optional |
-| `.while(expr)` / `.endwhile` | Repeat while the value is non-zero |
+| `.while(expr)` / `.endwhile` | Repeat while the value is true |
 | `.for name in range(...)` / `.next` | `range(stop)`, `range(start, stop)`, `range(start, stop, step)` |
-| `.for name in array` / `.next` | Loop over the array's elements (integers or strings) from index 0 |
+| `.for name in value` / `.next` | Loop over the elements of an array, or the bytes (numbers 0–255) of a string, from index 0 |
 | `.break` | Leave the innermost `.while` / `.for` loop |
 | `.continue` | Skip to the next iteration of the innermost `.while` / `.for` loop |
 | `.nonlocal a, b` | Treat these names as belonging to an enclosing call |
@@ -145,9 +190,9 @@ branches may follow an `.if`, and an `.else` may close the chain; a single
 parentheses of its own (`(expr)` simply reads as a parenthesized expression). The
 `step` of `range()` must not be 0.
 In `.for name in expr`, anything after `in` other than `range(` is read as an
-expression; its value must be an array, and its elements are assigned to the name
-in turn. The array is copied before the loop starts, so changing it in the body
-does not change the elements visited.
+expression; its value must be an array or a string, and its elements are assigned
+to the name in turn. The value is copied before the loop starts, so changing it
+in the body does not change the elements visited.
 
 ```
 .for op in ["mov", "add", "jmp"]
@@ -246,6 +291,7 @@ comes back usable as it is.
 | `$$` | Location counter (the address this instruction starts at) |
 | `$.` | Address the next instruction starts at |
 | `#name` | A symbol defined with `.set` |
+| `$count` `$slot` `$order` `$stop` | The number of instructions in the bundle, the number in written order, the number in placed order, the stop mark. `$slot(1)` is the value of nesting level 1 |
 | `name` | An assembler label or `.equ`, when no local variable has that name |
 
 ```
@@ -270,12 +316,12 @@ capability descriptor). Called from the mini language it looks like this:
 | `$$` / `$.` | yes | yes |
 | `#symbol` | yes | yes |
 | Pattern variables | yes | **no** |
-| `$count` / `$stop` / `$slot` | yes | **no** |
+| `$count` / `$slot` / `$order` / `$stop` | yes | yes |
 
 Pattern variables are dropped because nothing has bound them at the time a
 `.func` body runs; pass them in at the call site instead, as `.call f(a,b)`.
-`$count` and `$slot` are dropped for the same kind of reason — they only mean anything on a VLIW
-pattern line.
+The bundle terms are read directly inside the function, so they are not passed as
+arguments (`.call f($slot)` is an error).
 
 A value derived from an undefined label comes through as 0, the same treatment
 `.call` arguments get, so that a huge sentinel cannot blow up a loop count. A
@@ -297,6 +343,7 @@ Loosest first.
 
 | Precedence | Operators |
 |---|---|
+| 0 | `cond ? expr : expr` (right associative) |
 | 1 | `\|\|` |
 | 2 | `&&` |
 | 3 | `!` (prefix) |
@@ -318,16 +365,47 @@ Loosest first.
 - The exponent of `**` may not be negative. The result wraps within 256 bits.
 - Comparisons and logical operators yield 1 or 0. `&&` and `||` short-circuit.
 - Numbers may be decimal, `0x` hex or `0b` binary, with `_` as a digit separator.
+- `cond ? a : b` evaluates only `a` when the condition is true, only `b` when it
+  is false.
 - `.len(expr)` is the length of an array or a string.
-- `+` `*` `==` `!=` `<` `<=` `>` `>=` with a string on either side are string
-  operations (see "Strings" below).
+- `.le(v, n)` and `.be(v, n)` split the number `v` into an array of `n` bytes
+  (0–32), low byte first / high byte first. `.emit(.le(x, 4))` emits four
+  little-endian bytes.
 
-Only 0 is false.
+`0`, the empty string `""` and the empty array `[]` are false.
+
+The operators and built-ins follow the same rules for numbers, strings and
+arrays.
+
+| Operation | Number | String | Array |
+|---|---|---|---|
+| `+` | Sum | Concatenation (a number is joined as decimal) | Concatenation (a non-array side is joined as one element) |
+| `*` | Product | Repeated by a number | Repeated by a number |
+| `==` `!=` | Value | Contents | Contents, element by element (different kinds are never equal) |
+| `<` `<=` `>` `>=` | Order | Byte-wise lexicographic | Lexicographic by element; different kinds cannot be ordered (error) |
+| Other binary operators | Computed | Error | Element by element; a number on one side is combined with every element, two arrays must have the same length |
+| Unary `-` `+` `~` | Computed | Error | Element by element |
+| `!` `&&` `\|\|` `.if` `.while` `?:` | Truth | False when empty | False when empty |
+| `.str` | Decimal string | As is | The string `.echo` prints |
+| `.int` | As is | Read as a number | Element by element |
+| `.chr` | One-byte string | As is | The elements joined into one string |
+| `.le` `.be` | Array of bytes | Error | The bytes of each element, joined |
+| `.emit` | One word | One word per byte | The elements in order |
+| `.raise` | Reported | Error | Each element reported |
+
+```
+[1, 2] + [3]          /* [1, 2, 3] */
+[1, 2] + 3            /* [1, 2, 3] */
+[1, 2] * 2            /* [1, 2, 1, 2] */
+[0x11, 0x22] << 8     /* [0x1100, 0x2200] */
+[5, 6] - [1, 2]       /* [4, 4] */
+.chr([65, 66, "c"])   /* "ABc" */
+```
 
 ## Values and arrays
 
-A value is an integer, an array or a string (next section). Array elements are
-integers or strings; arrays of arrays do not exist.
+A value is an integer, an array or a string (next section). An array element may
+be any value, including another array (up to 64 levels deep).
 
 ```
 a = []
@@ -336,6 +414,9 @@ a[3] = 5          /* a is now [0,0,0,5]; the gap is filled with 0 */
 .emit(a[99])      /* 0 — reading past the end gives 0 and does not extend */
 .emit(.len(a))    /* 4 */
 b = a[1:3]        /* [0,0] — the end index is not included */
+m = [[1,2],[3,4]]
+m[1][0] = 9       /* [[1,2],[9,4]] */
+.emit(m[0][1])    /* 2 */
 ```
 
 | Operation | Behaviour |
@@ -361,14 +442,13 @@ a[1:2] = []            /* [1, 3] — the element is removed */
 
 (Each line shows the result when written against `a = [1, 2, 3]`.)
 
-`+` of two arrays is a new array holding both in order; neither operand
-changes. An array cannot be added to a number or a string (an error). The
-length limit is the array limit, 1,048,576.
+`+` makes a new array holding both sides in order; neither operand changes. The
+length limit is 1,048,576, counting the elements of nested arrays.
 
 ```
 a = [1, 2]
 c = a + [3] + [] + ["xy"]   /* [1, 2, 3, "xy"]; a stays [1, 2] */
-r = r + [x]                 /* append one element */
+r += x                      /* append one element (r += [x] when x is an array) */
 ```
 
 Reading a name before it is assigned is an error, so a misspelling does not
@@ -390,16 +470,16 @@ and both implementations give the same values.
 | `"ab" + "cd"` | `"abcd"` (concatenation) |
 | `"n=" + 7`, `7 + "!"` | `"n=7"`, `"7!"` (an integer is joined as signed decimal) |
 | `"ab" * 3`, `3 * "ab"` | `"ababab"` (repetition; `""` for 0 or less) |
-| `s == t`, `s != t` | Whether the contents are the same; a string never equals an integer |
-| `s < t` and so on | Byte-wise lexicographic order; a string and an integer cannot be ordered (error) |
+| `s == t`, `s != t` | Whether the contents are the same; values of different kinds are never equal |
+| `s < t` and so on | Byte-wise lexicographic order; values of different kinds cannot be ordered (error) |
 | `s[i]` | The value (0–255) of byte `i`; `0` when out of range or negative |
 | `s[lo:hi]` | Substring, clamped like an array slice; `hi` is not included |
 | `s[i] = v` | Rewrites byte `i`; `v` is an integer 0–255 or a one-byte string. Past the end, the string is extended with NUL (0) bytes |
 | `s[lo:hi] = t` | Replaces the range with the string `t`; the length may change (`s[1:2] = "10000"` on `"abc"` gives `"a10000c"`). The bounds are clamped as for `s[lo:hi]`; `lo == hi` inserts |
 | `.len(s)` | Number of bytes |
-| `.str(v)` | An integer as a signed decimal string; a string is returned as is |
-| `.chr(n)` | The one-byte string of value `n` (0–255) |
-| `.int(s)` | Reads a string as an integer: surrounding blanks, `+` `-`, `0x` `0b` and `_` are accepted; anything else is an error |
+| `.str(v)` | An integer as a signed decimal string; a string is returned as is, an array as `.echo` prints it |
+| `.chr(n)` | The one-byte string of value `n` (0–255); an array joins its elements |
+| `.int(s)` | Reads a string as an integer: surrounding blanks, `+` `-`, `0x` `0b` and `_` are accepted; anything else is an error. An array is converted element by element |
 
 ```
 .func label(n, s)
@@ -420,8 +500,8 @@ t = s + ":" + n           /* "loop:3" */
 - **A string can be an array element.** `a = ["ab", 1]` and `a[i] = "x"` are
   allowed and `a[i]` reads the string back. `.echo` prints such an array as
   `["ab", 1]`, quoting only the string elements.
-- **Not for conditions or arithmetic.** `.if s .then`, `s - 1`, `-s` and the
-  like are errors.
+- **Not for arithmetic.** `s - 1`, `-s` and the like are errors. `.if s .then` is
+  true when the string is not empty.
 - **Escapes** are `\\`, `\"`, `\n` and `\t`; any other `\` is an error. Use
   `.chr(0)` for a NUL.
 - A string may contain both `/*` and `::`. Inside `"..."` they are neither a
@@ -491,17 +571,19 @@ cnt -> 02
   evaluation of a line (the length probe, the pass 1 iterations, a `pack`
   re-layout) starts again from the value before the line, so the result does
   not depend on how many times it is evaluated.
-- Pattern-file expressions (`binary_list`, `error_patterns` and directives
-  such as `.set`) read a global as `#name` (an array as `#name[index]`). A
-  `.set` of the same name wins. In `binary_list` an element after a `.call`
-  reads what the call wrote; a directive's expression reads the value before
-  the line changes it. `.let` is not a directive, so `.unordered` does not
-  change this.
-- `#>name` (`#>(k)name`) reads the value just after the next line (k lines
-  ahead) is assembled (look-ahead). The value comes from the previous pass, and
-  pass 1 repeats until the look-ahead values settle. With no line ahead it is
-  0. This is for machines such as TriMedia that write the format of the next
-  instruction into the current one.
+- Pattern-file expressions (`binary_list`, `error_patterns` and directives such
+  as `.set`) read a global with `.global(name)` (an array element with
+  `.global(name)[index]`, 0 when out of range). `#name` reads only `.set`
+  symbols. In `binary_list` an element after a `.call` reads what the call
+  wrote; a directive's expression reads the value before the line changes it.
+  `.let` is not a directive, so `.unordered` does not change this.
+- When a `binary_list` element or a `.call` argument is just `.global(name)`, an
+  array or a string is used whole.
+- `.global(name, k)` reads the value just after the line k lines ahead is
+  assembled (look-ahead). The value comes from the previous pass, and pass 1
+  repeats until the look-ahead values settle. With no line ahead it is 0 (empty
+  for an array or a string). This is for machines such as TriMedia that write
+  the format of the next instruction into the current one.
 
 ```
 .let n=0
@@ -509,12 +591,12 @@ cnt -> 02
 .global n
 n = n + 1
 .endfunc
-CNT :: :: .call cnt(),#n
+CNT :: .call cnt(),.global(n)
 ```
 
 See "Globals" in section 3.15 of the technical manual. The examples are
-`letglobal.axx` / `letglobal.s`, `letread.axx` / `letread.s` for `#name`, and
-`vliwahead.axx` / `vliwahead.s` for `#>name`.
+`letglobal.axx` / `letglobal.s`, `letread.axx` / `letread.s` for `.global(name)`, and
+`vliwahead.axx` / `vliwahead.s` for `.global(name, k)`.
 
 ## Return values
 
@@ -535,8 +617,8 @@ v = .call hypot2(a,b)
 
 - **The value may be a number, an array or a string.** An array is passed as a copy, so
   changing it in the caller does not affect the callee's variable.
-- **The target may be an array element.** `a[i] = .call f(x)` is allowed; the
-  returned value must then be a number or a string.
+- **The target may be an array element.** `a[i] = .call f(x)` is allowed,
+  with a returned value of any kind.
 - **Calling a function that returns nothing with `var = .call ...` is an error.**
   That covers both a valueless `.return` and a body that ends without reaching
   one.
@@ -548,7 +630,7 @@ v = .call hypot2(a,b)
   `.if`/`.while`/`.for` — any number of times, as an early-exit statement.
 - **The return value of a function called from `binary_list` becomes output.**
   A number is one word; an array is one word per element from index 0 (a
-  string element one word per byte); a string is one word per byte. It
+  string element one word per byte, nested arrays in order); a string is one word per byte. It
   follows whatever the function passed to `.emit`, so a function that only
   `.emit`s and returns nothing behaves exactly as before.
 
@@ -605,8 +687,8 @@ i=i+1
 - **Arguments are pattern-layer expressions.** In `.call f(a,b)`, `a` and `b` mean
   the captured pattern variables. Anything writable in `binary_list` works —
   labels, `.equ`, `$.` — including forward-referenced labels. An array argument
-  is written `[expr, expr, ...]`, a string argument `"..."`, and `.exp(variable)`
-  passes the text a pattern variable captured, as a string. The bare name of a
+  is written `[expr, expr, ...]` and a string argument `"..."`. An argument that is
+  just a pattern variable also passes the text the variable captured. The bare name of a
   string symbol passes that string, and the bare name of an array symbol
   passes that array.
 - **Variable namespaces are separate.** Mini-language variables have nothing to do
@@ -661,7 +743,8 @@ the offending line.
 | Statements executed per `.call` | 4,000,000 |
 | Call nesting | 128 |
 | Words emitted per `.call` | 1,048,576 |
-| Array length, string bytes | 1,048,576 |
+| Array length (nested elements counted), string bytes | 1,048,576 |
+| Array nesting | 64 |
 | Expression nesting (parentheses, `[ ]`, unary `-` `+` `~` `!`) | 1,000 |
 | Statement nesting (`.if` `.elif` `.while` `.for`) | 1,000 |
 

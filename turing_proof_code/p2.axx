@@ -1,11 +1,14 @@
 SET !v :: ;;(z:=v)
 GET :: z
 POS :: .call pos($$)
-STR !x :: .call show(.exp(x))
+STR !x :: .call showx(x)
 .func pos(a)
 .return [a & 0xff]
 .endfunc
 .func show(s)
 .echo("[" + s + "]")
 .return [.len(s)]
+.endfunc
+.func showx(x)
+.return .call show(.exp(x))
 .endfunc

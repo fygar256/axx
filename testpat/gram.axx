@@ -45,5 +45,5 @@ MAP m          :: m
 FAC !Pf        :: f,.call twice(f)
 SET !Y[both]y  :: 0x20|y
 BANG \!!x      :: 0x30,x
-TXT            :: 0x40,$$,#K
+TXT            :: 0x40,$$,.global(K)
 .UNORDERED2    :: 0x41

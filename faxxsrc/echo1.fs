@@ -96,13 +96,16 @@ variable ep-n  variable ep-arr
   ia e ws-trim nip 0= if exit then
   ia e echo-split ;
 \ 成功なら true (項目は ep-arr / ep-n)。誤りなら理由を echo-ma / echo-mu に置いて false
-: echo-parse ( a u -- ok ) ['] echo-parse-inner catch 0= ;
+: echo-parse ( a u -- ok ) ['] echo-parse-inner catch if 2drop false else true then ;
 
-: echo-check ( a u -- ) ar-mark { mk }
-  echo-parse 0= if
+: echo-check ( a u -- a' u' )
+  g-echo { ea eu }
+  gerr-u @ if ea eu exit then
+  ar-mark { mk }
+  ea eu echo-parse 0= if
     mb-reset s"  error - '.echo': " mb+ echo-ma @ echo-mu @ mb+ mb-get diag-e
   then
-  mk ar-release ;
+  mk ar-release  ea eu ;
 bind echo-check echo-validate
 
 \ 裸の名前か (bare_name_of)

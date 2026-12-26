@@ -4,14 +4,14 @@ decimal
 
 : mi-while ( s -- ) { s }
   begin
-    s 0 sf @ mi-eval s" a condition" need-int q-truth
+    s 0 sf @ mi-eval mi-truth
   while
     mi-tick
     s 1 mi-for-body if exit then
   repeat ;
 
 : mi-if ( s -- ) { s }
-  s 0 sf @ mi-eval s" a condition" need-int q-truth if s 1 sf @ mi-block else s 2 sf @ mi-block then ;
+  s 0 sf @ mi-eval mi-truth if s 1 sf @ mi-block else s 2 sf @ mi-block then ;
 
 : for-bounds ( s -- start stop step ) { s }
   s 2 sf @ { n }  s 3 sf @ { p }
@@ -34,11 +34,11 @@ decimal
 
 : mi-forin ( s -- ) { s }
   s 2 sf @ mi-eval { arr }
-  arr v-arr? 0= if rt-head s" '.for " mb+ s 0 sf s@ mb+ s"  in' needs an array" mb+ mini-throw then
-  arr ma-copy { cp }
-  cp ma-len 0 ?do
+  arr v-kind 0= if rt-head s" '.for " mb+ s 0 sf s@ mb+ s"  in' needs an array or a string" mb+ mini-throw then
+  arr mi-copy { cp }
+  cp v-str? if cp v-str nip else cp ma-len then 0 ?do
     mi-tick
-    cp i ma-ref mi-copy s 0 sf s@ mini-set
+    cp v-str? if cp v-str drop i + c@ mi-n else cp i ma-ref mi-copy then s 0 sf s@ mini-set
     s 3 mi-for-body if unloop exit then
   loop ;
 
@@ -46,7 +46,7 @@ decimal
   s sn-set-pos
   mi-tick
   s @ case
-    S-ASSIGN of s 3 sf @ mi-eval s 2 sf @ s 0 sf s@ mini-store endof
+    S-ASSIGN of s 3 sf @ mi-eval s 2 sf @ s 7 sf @ s 8 sf @ s 0 sf s@ mini-store endof
     S-CALLASSIGN of s mi-callassign endof
     S-EMIT of s 0 sf @ 0 ?do s 1 sf @ i cells + @ mi-eval emit-value loop endof
     S-RAISE of s mi-raise endof
@@ -104,7 +104,7 @@ bind mi-exec-impl mi-exec
   loop
   gl-heap gl-init gl-copy ;
 variable gl-line-set
-\ ---- #>名前・#>(k)名前 の先読み (axx.py の _LookAhead、caxx.c の LookAhead) ----
+\ ---- .global(名前, k) (内部の綴りは #>(k)名前) の先読み (axx.py の _LookAhead、caxx.c の LookAhead) ----
 \ la-na la-nu はパターンファイルの #> が読むグローバルの名前、la-cur はこのパスの行ごとの値 (行 i の名前 j は
 \ i * la-nn + j 番目のセル。ヒープの値)、la-prev は前のパス (パス 1 の前の反復か、パス 2 なら最後の反復) の値
 1024 constant LA-MAXN
@@ -198,15 +198,14 @@ create gl-subs 256 cells allot  gl-subs 256 cells erase     \ 段ごと (入れ�
   endcase ;
 bind gl-hook-impl gl-hook
 
-\ パターンファイルの式の #名前 (#名前[添字]) でミニ言語のグローバルを読む。数ならその値、配列なら [添字] の
-\ 要素 (範囲外は 0、ミニ言語の a[i] と同じ)。文字列と、添字の無い配列はエラーで 0。
+\ パターンファイルの式の .global(名前)・.global(名前)[添字] (内部の綴りは #<名前) でミニ言語のグローバルを読む。
+\ 数ならその値、配列なら [添字] の要素 (範囲外は 0、ミニ言語の a[i] と同じ)。文字列と、添字の無い配列はエラーで 0。
 \ axx.py の _mini_global_value() と同じ。
-: gl-value-at ( v la lu -- q ) { v la lu }          \ #名前・#>名前 の値 v を読む (la lu は診断の綴り)
+: gl-is-arr ( la lu -- q ) { la lu }
+  mb-reset s"  error - '" mb+ la lu mb+ s" ' is an array global; write '" mb+ la lu mb+ s" [index]'." mb+ mb-get xerr q0 ;
+: gl-value-at ( v la lu -- q ) { v la lu }          \ グローバルの値 v を読む (la lu は診断の綴り)
   v v-arr? if
-    cur 91 <> if
-      mb-reset s"  error - '" mb+ la lu mb+ s" ' is an array global; write '" mb+ la lu mb+ s" [index]'." mb+
-      mb-get xerr q0 exit
-    then
+    cur 91 <> if la lu gl-is-arr exit then
     caps-pat @ { sp }  true caps-pat !
     1 adv expr { iv }
     sp caps-pat !
@@ -215,37 +214,40 @@ bind gl-hook-impl gl-hook
     then
     iv q-neg? iv @ v ma-len >= or if q0 exit then
     v iv @ ma-ref to v
+    v v-arr? if la lu gl-is-arr exit then
   then
   v v-str? if
     mb-reset s"  error - '" mb+ la lu mb+ s" ' is a string and has no numeric value." mb+ mb-get xerr
     q0 exit
   then
   v v-q ;
-: gl-num-get-impl ( a u -- q true | false ) { a u }
+: gl-none ( ra ru -- ) { ra ru }
+  mb-reset s"  error - '.global(" mb+ ra ru mb+ s" )': no .let global named '" mb+ ra ru mb+ s" '." mb+ mb-get xerr ;
+: gl-num-get-impl ( a u chk -- q | f ) { a u chk }
   a u gl-heap om-find { sl }
-  sl 0= if false exit then
-  sl @  s" #" a u sconcat  gl-value-at true ;
+  chk if sl 0<> exit then
+  sl 0= if a u gl-none q0 exit then
+  sl @  s" .global(" a u sconcat s" )" sconcat  gl-value-at ;
 bind gl-num-get-impl gl-num-get
-\ パターンファイルの式の #>名前・#>(k)名前 (ep は # の位置): グローバル 名前 の、k 行あと (k を省けば 1) の行を
-\ 組んだ直後の値 (前のパスの値。無ければ、いまの値と同じ種類の空の値)。axx.py の _mini_ahead_value() と同じ
-: gl-ahead-term-impl ( -- q )
+\ パターンファイルの式の .global(名前, k) (内部の綴りは #>(k)名前。ep は # の位置): グローバル 名前 の、k 行あとの行を
+\ 組んだ直後の値 (前のパスの値。無ければ、いまの値と同じ種類の空の値) と診断の綴り。誤りなら 0 0 0。
+\ axx.py の mini_ahead_ref() と同じ
+: gl-ahead-ref ( -- v la lu )
   2 adv
   1 { k }
   cur 40 = if
     caps-pat @ { sp }  true caps-pat !
     1 adv expr { kq }
     sp caps-pat !
-    cur 41 = if 1 adv else s"  error - '#>(': missing ')'." xerr then
+    cur 41 = if 1 adv else s"  error - '.global': missing ')'." xerr then
     kq qundef? if 0 else kq q-neg? if kq @ else kq 2147483647 q-nonneg-gt? if 2147483647 else kq @ then then then to k
   then
   symword { ra ru }
   ra ru gl-heap om-find { sl }
-  sl 0= if
-    mb-reset s"  error - '#>" mb+ ra ru mb+ s" ': no .let global named '" mb+ ra ru mb+ s" '." mb+ mb-get xerr q0 exit
-  then
+  sl 0= if ra ru gl-none 0 0 0 exit then
+  s" .global(" ra ru sconcat s" , " sconcat k n>s sconcat s" )" sconcat { la lu }
   k 1 < if
-    mb-reset s"  error - '#>(" mb+ k mb-n s" )" mb+ ra ru mb+ s" ': the number of lines ahead must be 1 or more." mb+
-    mb-get xerr q0 exit
+    mb-reset s"  error - '" mb+ la lu mb+ s" ': the number of lines ahead must be 1 or more." mb+ mb-get xerr 0 0 0 exit
   then
   ra ru la-index { j }
   la-line @ k + { li }
@@ -254,8 +256,29 @@ bind gl-num-get-impl gl-num-get
     \ 値が無ければ (最初の反復、後ろに行が無い)、いまの値と同じ種類の空の値 (数なら 0)
     sl @ v-arr? if 0 mi-arr else sl @ v-str? if s" " mi-s else q0 mi-int then then to v
   then
-  v s" #>" ra ru sconcat gl-value-at ;
+  v la lu ;
+: gl-ahead-term-impl ( -- q ) gl-ahead-ref { v la lu } v if v la lu gl-value-at else q0 then ;
 bind gl-ahead-term-impl gl-ahead-term
+\ a の k からが配列か文字列のグローバル 1 つだけ (後ろが , か終わり) なら、その値と次の位置。.call の引数と
+\ binary_list の要素で、添字なしの配列を丸ごと使うため (axx.py の _mini_whole_global() と同じ)
+: gl-whole ( a u k -- v end true | false ) { a u k }
+  a u k 35 60 at2? { now }
+  now a u k 35 62 at2? or 0= if false exit then
+  k 2 + { s0 }
+  now 0= if a u s0 g-at 40 = if a u s0 g-close 1+ to s0 then then
+  a u s0 word-at { e0 }
+  s0 e0 >= if false exit then
+  a s0 + e0 s0 - gl-heap om-find { sl }
+  sl 0= if false exit then
+  sl @ v-kind 0= if false exit then
+  a u e0 sp-at { e }
+  e u < if a e + c@ 44 <> if false exit then then
+  now if sl @ e true exit then
+  a u k sub-ctx { oa ou op }
+  gl-ahead-ref 2drop { v }
+  oa ou op sub-unctx
+  v 0= if q0 mi-int to v then
+  v e true ;
 
 \ ---- .call の引数 ----
 : skip-str ( a u k -- k' ) { a u k }                     \ "..." の次の位置
@@ -313,82 +336,7 @@ lazy-sb ma-sb
   e u < if a e + c@ 44 <> if false exit then then
   a k + j k - e true ;
 
-: dotword-at? ( a u k wa wu -- f ) { a u k wa wu }         \ k から `.word` + 空白 + `(` か
-  k wu + u > if false exit then
-  a k + wu supper wa wu str=cs 0= if false exit then
-  k wu + { j }
-  j u < if a j + c@ corec? else false then if false exit then
-  a u j skip-sp-from { e }
-  e u < if a e + c@ 40 = else false then ;
-
-: find-ch-from ( a u from c -- idx|-1 ) { a u from c }
-  from u >= if -1 exit then
-  a from + u from - c find-ch { n }
-  from n + u >= if -1 else from n + then ;
-
-\ .exp( 名前 ) / .islabel( 名前 ) の名前。off は a から見た `(` までの語の長さ (4 か 8)
-: var-arg-name ( a u k off -- na nu e ok ) { a u k off }
-  a u k off + skip-sp-from 1+ { st }
-  a u st 41 find-ch-from { e }
-  e 0< if 0 0 0 false exit then
-  a st + e st - strip-st { na nu }
-  nu 0= if 0 0 0 false exit then
-  na nu var-name? 0= if 0 0 0 false exit then
-  na nu e 1+ true ;
-
-: captext-has-label? ( a u -- f ) { a u }
-  0 { i }
-  begin i u < while
-    a i + c@ { c }
-    c 34 = c 39 = or if
-      i 1+ { j }
-      begin j u < if a j + c@ c <> else false then while
-        a j + c@ 92 = j 1+ u < and if j 1+ to j then j 1+ to j
-      repeat
-      j 1+ to i
-    else c 36 = if
-      i 1+ u < if a i 1+ + c@ dup 36 = swap 46 = or else false then if i 2 + to i else i 1+ to i then
-    else c 35 = if
-      i 1+ to i
-      begin i u < if a i + c@ dup alnc? over 95 = or swap 46 = or else false then while i 1+ to i repeat
-    else c digc? if
-      begin i u < if a i + c@ dup alnc? over 95 = or swap 46 = or else false then while i 1+ to i repeat
-    else c lwc? if
-      i { j }
-      begin j u < if a j + c@ lwc? else false then while j 1+ to j repeat
-      a i + j i - 511 min { wa wu }
-      j to i
-      wa wu lab-find ?dup if
-        { sl }
-        sl lab-equ? 0= sl lab-rtype 0>= or if true exit then
-      else
-        wa wu supper numsyms om-find 0= if true exit then
-      then
-    else i 1+ to i
-    then then then then then
-  repeat false ;
-
-defer mini-arg-one ( a u k name-a name-u in-array -- v k' )
-
-: pat-var-text ( na nu -- a u ok )
-  2dup slower varnames om-find 0= if 2drop 0 0 false exit then
-  false vslot vtext true ;
-: arg-exp ( a u k na nu -- v k' ) { a u k na nu }
-  a u k 4 var-arg-name { vn vl e ok }
-  ok 0= if mb-reset s"  error - '.call " mb+ na nu mb+ s" ': '.exp' needs '.exp(variable)'." mb+ mini-diag 0 -1 exit then
-  vn vl slower varnames om-find 0= if
-    mb-reset s"  error - '" mb+ vn vl mb+ s" ' is not a pattern variable; '.exp(" mb+ vn vl mb+ s" )' needs '" mb+ vn vl mb+ s" ' captured in the instruction field." mb+ mini-diag
-    0 -1 exit
-  then
-  vn vl false vslot vtext mi-s e ;
-: arg-islabel ( a u k na nu -- v k' ) { a u k na nu }
-  a u k 8 var-arg-name { vn vl e ok }
-  ok 0= if mb-reset s"  error - '.call " mb+ na nu mb+ s" ': '.islabel' needs '.islabel(variable)'." mb+ mini-diag 0 -1 exit then
-  vn vl slower varnames om-find 0= if
-    mb-reset s"  error - '" mb+ vn vl mb+ s" ' is not a pattern variable; '.islabel(" mb+ vn vl mb+ s" )' needs '" mb+ vn vl mb+ s" ' captured in the instruction field." mb+ mini-diag
-    0 -1 exit
-  then
-  vn vl false vslot vtext captext-has-label? if 1 else 0 then mi-n e ;
+defer mini-arg-one ( a u k name-a name-u depth valued -- v k' )   \ depth は配列の入れ子の深さ、valued は値を読む引数か
 
 : arg-arrsym ( ka ku na nu -- v|0 ) { ka ku na nu }
   ka ku asym-get { arr }
@@ -404,7 +352,7 @@ defer mini-arg-one ( a u k name-a name-u in-array -- v k' )
     else it item-q qundef-derived? if q0 else it item-q then mi-int r ma-push then
   loop r ;
 
-: arg-array ( a u k na nu -- v k' ) { a u k na nu }
+: arg-array ( a u k na nu depth -- v k' ) { a u k na nu dp }
   a u k match-close { j }
   j 0< if
     mb-reset s"  error - '.call " mb+ na nu mb+ s" ': unbalanced '[' in the argument list." mb+ mini-diag 0 -1 exit
@@ -419,7 +367,7 @@ defer mini-arg-one ( a u k name-a name-u in-array -- v k' )
     i iu <
   while
     ia i + c@ 44 = if i 1+ to i else
-      ia iu i na nu true mini-arg-one { v i2 }
+      ia iu i na nu dp true mini-arg-one { v i2 }
       v 0= if 0 -1 exit then
       v r ma-push  i2 to i
       ia iu i skip-sp-from to i
@@ -428,60 +376,113 @@ defer mini-arg-one ( a u k name-a name-u in-array -- v k' )
   repeat
   r j 1+ ;
 
-: arg-one-impl ( a u k na nu in-array -- v k' ) { a u k na nu inarr }
+\ .sub の並び la lu を引数にする: 配列 (1 つなら、その値)。one が偽なら、拾った綴り ca cu を付ける
+: arg-list ( la lu one ca cu na nu depth -- v | 0 ) { la lu one ca cu na nu dp }
+  s" [" la lu sconcat s" ]" sconcat { wa wu }
+  wa wu 0 na nu dp 1+ arg-array drop { v }
+  v 0= if 0 exit then
+  la 0 lu split-end lu = v ma-len 1 = and if v 0 ma-ref to v then
+  one 0= if ca cu v mi-cap to v then
+  v ;
+: arg-num ( a u k -- v k' ) expr-pat { q pos } q qundef-derived? if q0 else q then mi-int pos ;
+\ パターン変数だけの引数: 値に拾った綴りを付ける (vd が偽なら値は計算せず、綴りだけを渡す)。.sub の並びを
+\ 受けた変数は配列、r[0] はその要素
+: sep-at? ( a u k -- f ) { a u k } k u < if a k + c@ 44 = else true then ;
+: arg-subwhole ( sl na nu depth -- v ) { sl na nu dp }
+  sl vslot-name 0 sub-expand false sl vtext na nu dp arg-list ;
+: arg-subitem ( a u kb sl na nu depth -- v k' true | false ) { a u kb sl na nu dp }   \ kb は [ の位置
+  a u kb bracket-end { be }
+  be 0< if false exit then
+  a u  a u be sp-at  sep-at? 0= if false exit then
+  a u kb sub-ctx { oa ou op }
+  sl sub-item { la lu }
+  ep @ { e2 }
+  oa ou op sub-unctx
+  la lu true 0 0 na nu dp arg-list { v }
+  v if v e2 else 0 -1 then true ;
+: arg-var ( a u k na nu depth vd -- v k' true | false ) { a u k na nu dp vd }
+  a k + u k - varlen-at { n }
+  n 0= if false exit then
+  a k + n false vslot { sl }
+  sl 0< if false exit then
+  a u k n + sp-at { ve }
+  a u ve sep-at? { alone }
+  alone vd 0= and if sl vtext q0 mi-int mi-cap ve true exit then
+  sl vsub? alone and if
+    sl na nu dp arg-subwhole { v }
+    v if v ve else 0 -1 then true exit
+  then
+  sl vsub? if a u k n + g-at 91 = else false then if a u k n + sl na nu dp arg-subitem exit then
+  alone 0= if false exit then
+  a u k arg-num { x e3 }
+  sl vtext x mi-cap e3 true ;
+: arg-sym ( a u k na nu -- v k' true | false ) { a u k na nu }   \ 文字列・配列のシンボル 1 つだけ
+  a u k sym-name-at 0= if false exit then
+  { ka ku e }
+  ka ku supper { ua uu }
+  ua uu strsyms om-find if
+    ua uu ssym-get drop { sa su }
+    ma-sb sb-clear 34 ma-sb sb-c sa su ma-sb sb+ 34 ma-sb sb-c
+    ma-sb sb$ sdup 0 na nu arg-str drop e true exit
+  then
+  ua uu arrsyms om-find if
+    ua uu na nu arg-arrsym dup 0= if -1 else e then true exit
+  then
+  false ;
+: arg-one-impl ( a u k na nu depth valued -- v k' ) { a u k na nu dp vd }
   a k + c@ 91 = if
-    inarr if mb-reset s"  error - '.call " mb+ na nu mb+ s" ': an array element cannot be an array." mb+ mini-diag 0 -1 exit then
-    a u k na nu arg-array exit
+    dp MI-MAX-NEST >= if
+      mb-reset s"  error - '.call " mb+ na nu mb+ s" ': arrays nest too deeply (more than 64 levels)." mb+ mini-diag 0 -1 exit
+    then
+    a u k na nu dp 1+ arg-array exit
   then
   a k + c@ 34 = if a u k na nu arg-str exit then
-  a u k s" .EXP" dotword-at? if a u k na nu arg-exp exit then
-  a u k s" .ISLABEL" dotword-at? if a u k na nu arg-islabel exit then
-  a u k sym-name-at if
-    { ka ku e }
-    ka ku supper { ua uu }
-    ua uu strsyms om-find if
-      ua uu ssym-get drop { sa su }
-      ma-sb sb-clear 34 ma-sb sb-c sa su ma-sb sb+ 34 ma-sb sb-c
-      ma-sb sb$ sdup 0 na nu arg-str drop e exit
-    then
-    ua uu arrsyms om-find if
-      inarr if mb-reset s"  error - '.call " mb+ na nu mb+ s" ': an array element cannot be an array." mb+ mini-diag 0 -1 exit then
-      ua uu na nu arg-arrsym dup 0= if -1 else e then exit
-    then
-  then
-  a u k expr-pat { q pos }
-  q qundef-derived? if q0 else q then mi-int pos ;
+  a u k na nu arg-sym if exit then
+  a u k gl-whole if { gv ge } gv av-dup ge exit then
+  a u k na nu dp vd arg-var if exit then
+  a u k arg-num ;
 bind arg-one-impl mini-arg-one
 
 \ ---- .call の実行 ----
-variable mc-k
-: mi-call-args ( ta tu na nu -- args n ok ) { ta tu na nu }
+\ `名前=` で始まる引数なら、その名前と値の位置
+: arg-name ( a u k -- pa pu k' true | false ) { a u k }
+  a u k word-at { w }
+  a u w sp-at { q }
+  w k > a u q g-at 61 = and a u q 61 61 at2? 0= and 0= if false exit then
+  a k + w k -  a u q 1+ sp-at  true ;
+: param-reads? ( fn i -- f ) { fn i } i fn mf-np < i 0>= and if fn i mf-pvalued else true then ;
+: param-index ( fn pa pu -- i ) { fn pa pu }
+  fn mf-np 0 ?do fn i mf-pname pa pu str=cs if i unloop exit then loop -1 ;
+: mi-call-args ( ta tu na nu fn -- args n ok ) { ta tu na nu fn }
   0 mia-top !
-  64 cells mi-alloc { args }  0 0 { n ai }
+  tu 2 + mi-args { args }  0 0 { n ai }
   begin
-    ta tu ai skip-sp-from to ai
+    ta tu ai sp-at to ai
     ai tu <
   while
     ta ai + c@ 44 = if ai 1+ to ai else
-      ta tu ai na nu false mini-arg-one { v i2 }
+      n { pix }
+      ta tu ai arg-name if { pa pu k2 }
+        pa pu args n arg-slot cell+ s!
+        k2 to ai  fn pa pu param-index to pix
+      else
+        n if args n 1- arg-slot cell+ @ 0<> else false then if
+          mb-reset s"  error - '.call " mb+ na nu mb+ s" ': a positional argument cannot follow a named one." mb+ mini-diag
+          args n false exit
+        then
+      then
+      ta tu ai na nu 0 fn pix param-reads? mini-arg-one { v i2 }
       v 0= if args n false exit then
-      n 64 < if v args n cells + ! n 1+ to n then
+      v args n arg-slot !  n 1+ to n
       i2 to ai
-      ta tu ai skip-sp-from to ai
+      ta tu ai sp-at to ai
       ai tu < if ta ai + c@ 44 = if ai 1+ to ai else tu to ai then then
     then
   repeat
   args n true ;
 : mi-call-finish ( ret n0 semi drp nk -- k' ) { ret n0 semi drp nk }
   nout @ 0 ?do mout i QB * + obj+ loop
-  ret if
-    ret v-arr? if
-      ret ma-len 0 ?do
-        ret i ma-ref { el }
-        el v-str? if el v-str 0 ?do dup i + c@ obj-byte loop drop else el v-q obj+ then
-      loop
-    else ret v-str? if ret v-str 0 ?do dup i + c@ obj-byte loop drop else ret v-q obj+ then then
-  then
+  ret if ret obj-value then
   nobj @ n0 - { cnt }
   drp cnt 1 = semi and if n0 obj-q q-zero? else false then or if n0 nobj ! nk exit then
   \ .textmode では文字列の戻り値（NUL の手前まで）をテキストとしても出す（-V と -b の両方）。
@@ -492,7 +493,17 @@ variable mc-k
     semi tn 0= and 0= if ta tn emit-template then
   then
   nk ;
+\ binary_list の要素が配列か文字列のグローバル 1 つなら、丸ごと (要素ごと、1 バイトごとに) 出す。違えば -1
+: gl-whole-out ( a u k semi drp -- k' | -1 ) { a u k semi drp }
+  a u k gl-whole 0= if -1 exit then
+  { v e }
+  nobj @ { n0 }
+  v obj-value
+  nobj @ n0 - 1 = semi and if n0 obj-q q-zero? else false then drp or if n0 nobj ! then
+  e ;
+\ catch が誤りを返すと、渡した引数の数だけセルが下に残るので一緒に捨てる
 : mini-call-impl ( a u k semi drp -- k' ) { a u k semi drp }
+  a k + c@ 35 = if a u k semi drp gl-whole-out exit then
   k 5 + to k
   a u k skip-sp-from to k
   k { j }
@@ -513,11 +524,11 @@ variable mc-k
     mb-reset s"  error - '.call': no function named " mb+ na nu repr1 mb+ s"  (define it with '.func " mb+ na nu mb+ s" (...) ... .endfunc')." mb+ mini-diag nk exit
   then
   @ { fn }
-  ta tu na nu mi-call-args { args n ok }
+  ta tu na nu fn mi-call-args { args n ok }
   ok 0= if nk exit then
   nobj @ { n0 }
   fn args n ['] mini-run catch dup X-MINI = if
-    drop mb-reset s"  error - " mb+ merr-buf merr-u @ mb+ mini-diag nk exit
+    2drop 2drop mb-reset s"  error - " mb+ merr-buf merr-u @ mb+ mini-diag nk exit
   then
   throw
   n0 semi drp nk mi-call-finish ;

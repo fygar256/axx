@@ -19,12 +19,12 @@
 
 .map r = B,C,D,E,H,L,A
 
-.func ld(d,s)
-.return "LD " + d + "," + s
+.func ld(d, s)
+.return "LD " + .exp(d) + "," + .exp(s)
 .endfunc
 
 .func jp(t)
-.return "JP " + t
+.return "JP " + .exp(t)
 .endfunc
 
 .func id(x)
@@ -40,17 +40,20 @@
 .return "cd"
 .endfunc
 
+.func sp(v)
+.return .exp(v)
+.endfunc
 .func num()
 .return 0x35
 .endfunc
 
 /*  レジスタ名と拾った綴りを関数に渡し、組み立てた文字列を返す。 */
-MOV r,r2    :: .call ld(.exp(r),.exp(r2))
-JMP !La     :: .call jp(.exp(a))
+MOV r,r2    :: .call ld(r,r2)
+JMP !La     :: .call jp(a)
 /*  テンプレートと並べる。 */
-MVI r,!La   :: "LD ",.call id(.exp(r)),",",.call id(.exp(a))
+MVI r,!La   :: "LD ",.call sp(r),",",.call sp(a)
 /*  ; と ;; と空文字列。 */
-SEMI !La    :: ;.call id(.exp(a))
+SEMI !La    :: ;.call sp(a)
 SEMI0       :: ;.call id("")
 DROP        :: ;;.call id("dropped")
 EMPTY       :: .call id("")

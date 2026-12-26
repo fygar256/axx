@@ -93,8 +93,8 @@ vliw_epic_generalization.md         the generalization of VLIW and EPIC
                                     scattered fields, formats per bundle,
                                     nested bundles (!!&, nest=, $count(n)),
                                     relocations (functions that move fields),
-                                    look-ahead #>name, and the Itanium and
-                                    Hexagon duplex examples (Japanese)
+                                    look-ahead .global(name, k), and the
+                                    Itanium and Hexagon duplex examples (Japanese)
 vliw_epic_generalization_en.md      the same (English)
 axx_ai_pattern_guide_ja.md          step-by-step guide to writing pattern
                                     files with AI: AI does the copying of the
@@ -390,10 +390,10 @@ letglobal_err.axx                   test pattern file for the errors of
 letdecl_err.axx                     test pattern file for the errors of
                                     `.let` (and an empty `.global`) found
                                     when the pattern file is read
-letread.axx                         #name reads a mini-language global in
-                                    binary_list, error_patterns and directive
-                                    expressions (.set first; an array
-                                    global as #name[i]) (manual 3.15)
+letread.axx                         .global(name) reads a mini-language global
+                                    in binary_list, error_patterns and
+                                    directive expressions (an array global as
+                                    .global(name)[i]) (manual 3.15)
 letreadu.axx                        the same contents under .unordered, with
                                     .set and .let written last
 arrcat.axx                          `+` of two arrays in the mini language:
@@ -472,11 +472,11 @@ vliwprober.axx                      a nest= function that adds bytes before
 vliwprobeerr.axx                    a function that emits a field bit twice
 vliwprobeerr2.axx                   a function that rotates the word: a typed
                                     field moves, an untyped byte cannot
-vliwahead.axx                       look-ahead #>name and #>(k)name: the next
+vliwahead.axx                       look-ahead .global(name, k): the next
                                     bundle's count in the template (TriMedia)
 vliwaheadr.axx                      look-ahead that changes instruction lengths
                                     (pass 1 repeats until it settles)
-vliwaheaderr.axx                    errors of #>name
+vliwaheaderr.axx                    errors of .global(name, k)
 vliwunord.axx                       several .epic lines and format=
                                     declarations under .unordered
 vliwunorderr.axx                    format= declarations under .unordered
@@ -621,15 +621,15 @@ ministr.axx                         strings in the mini language: `.call
                                     f(10,"text")`, `+` `*` and comparisons,
                                     byte subscripts and slices, `.str` /
                                     `.chr` / `.int`, `.emit` / `.echo` of a
-                                    string, `.call f(x,.exp(x))` passing a
-                                    pattern variable's captured text, a string
+                                    string, `.exp(x)` reading a pattern
+                                    variable's captured text, a string
                                     symbol passed by its name, arrays holding
                                     strings, `.for x in <array>`, rewriting a
                                     byte with `s[i] = v`, `/*` and `::` inside
                                     strings, `.emit` of an array, an array
                                     symbol passed by its name, and replacing a
                                     range with `x[lo:hi] = v` (MINI.md)
-islinked.axx                        the .call argument .islinked(var): 1
+islinked.axx                        the mini language's .islinked(var): 1
                                     under -o when the captured text names an
                                     external label or a label of another
                                     section, 0 otherwise and always 0 under
@@ -806,6 +806,18 @@ gramerr.axx                         diagnostics of grammar errors and of the
 clrmap.axx                          .clear map (manual 3.7.3): takes back the
                                     values and the check a .map gave; with
                                     clrmap.s and clrmap_err.s
+minisym.axx                         data in the mini language (MINI.md): the
+                                    text a value carries, named arguments and
+                                    defaults, .global(name), $slot in a
+                                    function, nested arrays, the same
+                                    operators for numbers, strings and arrays;
+                                    with minisym.s
+sublist.axx                         the value list of a `.sub` entry as an
+                                    array (manual 3.7.2); with sublist.s
+sublistr.axx                        relocations of references inside such a
+                                    list; with sublistr.s under -o
+minisymerr.axx                      errors of arguments, arrays and `.sub`
+                                    lists; with minisymerr.s
 clrmap_err.axx                      errors of .clear map (kind, variable name,
                                     inside .unordered); with clrmap.s
 elftnum_err.axx                     spellings of a relocation type number:
@@ -1262,6 +1274,10 @@ gram.s                              for gram.axx (one line per pattern row) and
                                     gramerr.axx
 clrmap.s                            for clrmap.axx and clrmap_err.axx
 clrmap_err.s                        for clrmap.axx: lines that must not match
+minisym.s                           for minisym.axx
+minisymerr.s                        for minisymerr.axx
+sublist.s                           for sublist.axx
+sublistr.s                          for sublistr.axx (external and local labels)
 vliwgen_err.s                       for vliwgen.axx and vliwdir_err.axx: a
                                     bundle with no .epic line, !!& without
                                     nest=1, and the declaration errors

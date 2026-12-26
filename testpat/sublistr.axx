@@ -1,0 +1,12 @@
+// sublistr.axx -- `.sub` の値の並びの中の参照のリロケーション（3.7.2 節）。sublistr.s を -o で組む。
+.bits 8
+.elf machine=62 class=64 rela=1 data=abs8,abs16,abs32,abs64
+.elftype abs8 = 14 width=1
+.elftype abs16 = 12 width=2
+.elftype abs32 = 10 width=4
+.elftype abs64 = 1 width=8
+.sub s
+A,!e :: :: "B2",@@[4,*(e,%%)],7
+B,!e :: :: 1,e,2
+.endsub
+MOV !S[s]r :: 0x90,r

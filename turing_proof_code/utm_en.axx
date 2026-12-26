@@ -7,7 +7,10 @@
 //   <input>  symbols joined with '+' (the head starts on the first symbol); 0 for a blank tape
 // Output:    the tape on halting, from the leftmost to the rightmost non-blank cell (one word per cell)
 
-TM !d,!x :: .call utm(.exp(d),.exp(x))
+TM !d,!x :: .call tm(d,x)
+.func tm(d,x)
+.return .call utm(.exp(d),.exp(x))
+.endfunc
 
 // "12+0+7" -> [12, 0, 7]
 .func nums(s)

@@ -1,0 +1,159 @@
+// minisym.axx -- ミニ言語のデータの扱いの試験（MINI.md）。minisym.s で組む。
+// 値の受け渡し（綴りを持つ引数・名前つき引数と既定値・$slot などの直接の読み・.global(名前)）と、
+// 数・文字列・配列のどれにも同じ演算と命令が使えること、複合代入・条件式・.le / .be を確かめる。
+.bits 8
+.error 40 = "forty"
+.error 41 = "forty-one"
+.set msg = "hi"
+.set regs = [AX,BX,0x10]
+.set A = 7
+.set B = 0
+.check r = A,B
+.let n = 0
+.let w = [10, [20, 30], "xy"]
+.let tag = "ab"
+.let tbl = [-1] * 4 + [1, 2] * 2
+
+// 綴り。i の値は読まないので計算されない（未定義のラベルでも誤りにならない）
+.func cap(i, j)
+.return [.islabel(i), .islinked(i), .len(.exp(i))] + .exp(j)
+.endfunc
+.func capval(i)
+k = i
+a = [i, i]
+.return [.islabel(k), .islabel(a), .islabel(a[1]), i & 0xff] + .exp(a)
+.endfunc
+.func capthru(i)
+.return .call capval(i=i)
+.endfunc
+CAP !x\,!y :: .call cap(x, y)
+CAPA !x\,!y :: .call caparr([x, y])
+CAPV !x :: .call capval(x)
+CAPT !x :: .call capthru(x)
+.func caparr(a)
+.return [.islabel(a), .len(a)] + .exp(a)
+.endfunc
+
+// 名前つき引数と既定値（既定値は前の引数を読める。式も書ける）
+.func arg(a, b=2, c=a+b, d=[1,"p,q"], e = 1 ? 5 : 6)
+.return [a, b, c, .len(d), d, e]
+.endfunc
+ARG1 !x :: .call arg(x)
+ARG2 !x :: .call arg(x, 9)
+ARG3 !x :: .call arg(x, c=0x33, b=x==1)
+ARG4 !x :: .call arg(d=[x,[x+1]], a=msg, b="", e=regs)
+.func argm(x)
+.return .call arg(x, d=[], c=.call one())
+.endfunc
+.func one()
+.return 1
+.endfunc
+ARGM !x :: .call argm(x)
+
+// グローバル
+.func step(v)
+.global n, w, tbl
+n += v
+w[1][0] += 1
+w[2][1] = "z"
+tbl[n & 7] |= 0x40
+.endfunc
+STEP !v :: .call step(v),.global(n),.global(w)[0],.global(w),.global(tag),.global(tbl)
+GARG :: .call size(.global(w), .global(tag), .global(n))
+GAHD :: .global(n, 1),.global(w, 1)
+GCOND !v :: .global(n)>v;3 :: ;.global(n),0xee
+.func size(a, b, c)
+.return [.len(a), .len(b), c]
+.endfunc
+
+// 複合代入・条件式
+.func comp(v)
+x = v
+x += 3
+x -= 1
+x *= 5
+x <<= 2
+x |= 1
+x ^= 0xf0
+x &= 0x1ff
+.emit(.le(x, 2))
+x >>= 1
+x %= 100
+x /= 7
+x **= 2
+.emit(x)
+s = "a"
+s += v
+s *= 2
+.emit(s)
+a = []
+a += v
+a += [v, "q"]
+a *= 2
+a[0] += 1
+a[2] += "r"
+.emit(a, .len(a))
+.emit(v > 3 ? 1 : v > 1 ? 2 : 3, (v ? "yes" : "no")[0], [v ? 1 : 2, 3][0:v ? 1 : 2])
+.endfunc
+COMP !v :: .call comp(v)
+
+// 入れ子の配列
+.func nest(v)
+m = [[1, 2], [3, 4], "ab"]
+c = m
+m[0][1] = v
+m[1][0:1] = [7, 8, [9]]
+m[1][2][0] += v
+m[2][0] = "Z"
+m[3] = m
+.emit(m, 0xff, c, 0xff, .len(m), .len(m[3]), m[3][1][2][0])
+.for row in m
+row = 0
+.next
+.emit(m == m, m == c, [1, [2]] == [1, [2]], [1] == "a", "" == [], m[0] != [1, v])
+.echo(m, "m", [[], [""]])
+.endfunc
+NEST !v :: .call nest(v)
+
+// 演算
+.func ops(v)
+a = [v, v + 1, [2, 3]]
+.emit(a & 1, a << 2, 0xff ^ a, a - a, -a & 0xff, ~a & 0xff, +a, [10, 20, [30, 40]] / [1, 2, 3])
+.emit(a + 1 + "s" + [[4]], 1 + [2], "s" + [2], [0] * v, v * ["ab"], .len([7] * -1))
+.emit([1, 2] < [1, 3], [1, 2] < [1, 2, 0], [2] > [1, 9], ["a"] <= ["b"], [[1]] >= [[1]], 1 == "1", 1 != [1])
+.emit(.le([0x1234, [0x56]], 2), .be(0x123456, 3), .be([1, 2], 2), .le(-1, 1), .le(5, 0))
+.emit(.str(a), .str("k"), .chr([65, [66, "C"]]), .chr("DE"), .int(["0x10", ["-1", 7]]) & 0xff)
+.emit([] ? 1 : 2, "" ? 1 : 2, "0" ? 1 : 2, [0] ? 1 : 2, ![], !"x", [] || "a", [1] && "")
+t = 0
+.for ch in "AZ"
+t += ch
+.next
+.for ch in [1, [2, 3]]
+t += .len([ch] + ch)
+.next
+.emit(t & 0xff)
+.if "x" .then
+.emit(1)
+.endif
+q = "abc"
+.while(q)
+q = q[1:]
+.emit(.len(q))
+.endwhile
+.endfunc
+OPS !v :: .call ops(v)
+.func rz(v)
+.raise [v, [v + 1]]
+.endfunc
+RAISE !v :: .call rz(v)
+
+// 配列シンボルと入れ子の配列の引数
+.func show(a)
+.echo(a)
+.return a
+.endfunc
+SHOW r,!v :: .call show([regs, [msg, v, [r]], []])
+.func terms()
+.return [$slot, $count, $order, $stop, $count(0)]
+.endfunc
+TERMS :: .call terms()

@@ -8,10 +8,10 @@ decimal
   fa fu mfuncs om-find ?dup 0= if false exit then
   @ { fn }
   0 mia-top !
-  2 cells mi-alloc { args }
-  q1 mi-int args !  q2 mi-int args cell+ !
+  2 mi-args { args }
+  q1 mi-int args !  q2 mi-int args 1 arg-slot !
   fn args 2 ['] mini-run catch dup X-MINI = if
-    drop mb-reset s"  error - " mb+ da du mb+ s" : " mb+ merr-buf merr-u @ mb+ mb-get diag-e false exit
+    2drop 2drop mb-reset s"  error - " mb+ da du mb+ s" : " mb+ merr-buf merr-u @ mb+ mb-get diag-e false exit
   then
   throw
   { ret }

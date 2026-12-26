@@ -10,7 +10,7 @@
 .bits 8
 
 /*  `.endsub` で閉じるサブテーブル。 */
-MOV!S[sub1]x A,!e :: 0x01,x<<8,x,e<<8,e
+MOV!S[sub1]x A,!e :: 0x01,x<<8,x[1],e<<8,e
 .sub sub1
 R1::0x01,0x01
 R2::0x02,0x02

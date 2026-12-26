@@ -35,7 +35,7 @@ xv = v
 .return [0xc0 | (v & 0x3f)]
 .endfunc
 // sx(語, $slot, $count): 預けた値があれば、そのビット 31-6 の 4 バイトを語の前に出す。
-.func sx(w, n, c)
+.func sx(w)
 .global xe, xv
 out = []
 .if xe .then

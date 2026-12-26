@@ -1,8 +1,8 @@
 // vliwlate.axx -- VLIW の宣言の置き場所（4.1 節）。vliwsub.axx と同じ中身で、.vliw・nest=・.epic を
 // ふつうの命令の行より後ろ（ファイルの最後）に書いたもの。VLIW の宣言は定数で書かれていれば位置によらず
 // ファイル全体に効くので、vliwsub.axx と同じバイトになる。vliwsub.s で組む。
-.func sw(w, n, c)
-.return [(w & 0xff) | n, (w >> 8) & 0xff, (w >> 16) & 0xff, ((w >> 24) & 0xff) | (c << 4)]
+.func sw(w)
+.return [(w & 0xff) | $slot, (w >> 8) & 0xff, (w >> 16) & 0xff, ((w >> 24) & 0xff) | ($count << 4)]
 .endfunc
 X !a :: :: 0x10|(a&15) :: 1
 Y !a :: :: 0x20|(a&15) :: 2

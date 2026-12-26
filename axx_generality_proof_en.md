@@ -102,10 +102,10 @@ A machine that adds 1 to a binary number was written with this mapping and run (
 2. For each i, add one pattern line with an empty error field. Here x_j are the capture variables of t_i, and G_i is the function implementing g_i by Lemma 1.
 
 ```
-t_i :: :: .call G_i(.exp(x₁),…,.exp(x_k), x₁,…,x_k, $$)
+t_i :: :: .call G_i(x₁,…,x_k)
 ```
 
-`.exp(x)` works for a variable captured by any kind of capture, and `$$` may be written as a `.call` argument (manual section 3.18, MINI.md).
+Besides the value x_j, the function can read the spelling `.exp(x_j)` (for a variable captured by any kind of capture) and `$$` (manual sections 3.15 and 3.18, MINI.md).
 
 **Claim.** When axx assembles ℓ ∈ dom f under environment σ, the output is f(ℓ, σ).
 
@@ -197,8 +197,11 @@ The behaviour of axx that the proof relies on was checked with both caxx (the C 
 The pattern file used to check Lemma 2 is below. Adding or removing the overlapping second line does not change the output.
 
 ```
-MOV A,!d :: .call h("MOV A,",.exp(d),d)
+MOV A,!d :: .call m(d)
 MOV A,5  :: .call h("MOV A,","5",5)
+.func m(d)
+.return .call h("MOV A,", .exp(d), d)
+.endfunc
 .func h(a,b,v)
 .return .call g(a+b, v)
 .endfunc

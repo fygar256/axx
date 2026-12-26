@@ -7,7 +7,10 @@
 //   <入力>  '+' でつないだ記号の列（ヘッドは先頭の記号の上から始まる）。空白だけなら 0
 // 出力:    停止したときのテープの、空白でない最左のセルから最右のセルまで（1 セル 1 ワード）
 
-TM !d,!x :: .call utm(.exp(d),.exp(x))
+TM !d,!x :: .call tm(d,x)
+.func tm(d,x)
+.return .call utm(.exp(d),.exp(x))
+.endfunc
 
 // "12+0+7" -> [12, 0, 7]
 .func nums(s)

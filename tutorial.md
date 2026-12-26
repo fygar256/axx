@@ -416,7 +416,7 @@ LD R1,2a
 .global n, st
 n = n + 1
 st = st + [n]
-.return "cmp " + a + ", " + b + "\n\tjne _L" + .str(n)
+.return "cmp " + .exp(a) + ", " + .exp(b) + "\n\tjne _L" + .str(n)
 .endfunc
 .func s_endif()
 .global st
@@ -425,13 +425,13 @@ l = st[t]
 st = st[0:t]
 .return "\n_L" + .str(l) + ":"
 .endfunc
-IF !La \=\= !Lb :: .call s_if(.exp(a),.exp(b))
+IF !La \=\= !Lb :: .call s_if(a,b)
 ENDIF           :: .call s_endif()
 ```
 
 - **`.textmode`** は、パターンに当たらない行をそのまま出し、ソースのコメントと字下げを
   残します。`inc ebx` のような普通の命令は、手を加えずに通ります。
-- **`!La`** は式を読み、書かれたままの綴りを覚えます。`.exp(a)` がその綴りを返すので、
+- **`!La`** は式を読み、書かれたままの綴りを覚えます。関数の中の `.exp(a)` がその綴りを返すので、
   `eax` も `0x10+4` も書いたとおりに出ます。`.textmode` では、`eax` のような未定義の名前も
   エラーになりません。
 - **`\=\=`** と書くのは、`!La` の式が `==` まで読み進まないように、式をそこで止める

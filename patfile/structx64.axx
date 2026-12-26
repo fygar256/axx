@@ -70,7 +70,7 @@ QWORD \[!La\]::4
 .endfunc
 
 .func cj(a, b, j, t)
-.return "cmp " + a + ", " + b + "\n\t" + j + " " + t
+.return "cmp " + .exp(a) + ", " + .exp(b) + "\n\t" + j + " " + t
 .endfunc
 
 .func push(kind)
@@ -295,12 +295,12 @@ l = .call lb(id, s)
 
 !set k = 0
 !while k < 10 {
-BREAK IF !S[opd]a!{op(k)}!S[opd]b    :: .call s_jif(.exp(a),.exp(b),!{k},"end")
-CONTINUE IF !S[opd]a!{op(k)}!S[opd]b :: .call s_jif(.exp(a),.exp(b),!{k},"cont")
-ELSEIF !S[opd]a!{op(k)}!S[opd]b      :: .call s_elseif(.exp(a),.exp(b),!{k})
-IF !S[opd]a!{op(k)}!S[opd]b          :: .call s_if(.exp(a),.exp(b),!{k})
-WHILE !S[opd]a!{op(k)}!S[opd]b       :: .call s_while(.exp(a),.exp(b),!{k})
-UNTIL !S[opd]a!{op(k)}!S[opd]b       :: .call s_until(.exp(a),.exp(b),!{k})
+BREAK IF !S[opd]a!{op(k)}!S[opd]b    :: .call s_jif(a,b,!{k},"end")
+CONTINUE IF !S[opd]a!{op(k)}!S[opd]b :: .call s_jif(a,b,!{k},"cont")
+ELSEIF !S[opd]a!{op(k)}!S[opd]b      :: .call s_elseif(a,b,!{k})
+IF !S[opd]a!{op(k)}!S[opd]b          :: .call s_if(a,b,!{k})
+WHILE !S[opd]a!{op(k)}!S[opd]b       :: .call s_while(a,b,!{k})
+UNTIL !S[opd]a!{op(k)}!S[opd]b       :: .call s_until(a,b,!{k})
 !set k = k + 1
 }
 

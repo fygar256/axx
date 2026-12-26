@@ -179,7 +179,7 @@
 .clear reloc o
 !{NAME} n,m :: :: 0x66,;(((m|n)&8)?(0x40|((m&8)>>1)|((n&8)>>3)):0),0x!{p0+1:02x},0xc0|(n&7)|((m&7)<<3)
 .reloc i = abs16
-!{NAME} n,!i :: i>65535;3,i<-32768;3 :: 0x66,;((n&8)?0x41:0),.call alulab(0x!{p0:02x},n,.islabel(i)),.call alunum(0x!{p0:02x},n,2,i,.islabel(i)),.call alub(0,i,.islabel(i)),.call alub(1,i,.islabel(i))
+!{NAME} n,!i :: i>65535;3,i<-32768;3 :: 0x66,;((n&8)?0x41:0),.call alulab(0x!{p0:02x},n,i),.call alunum(0x!{p0:02x},n,2,i),.call alub(0,i),.call alub(1,i)
 .clear reloc i
 !{NAME} n,[RIP+!a] :: :: 0x66,;(((n|0)&8)?(0x40|((n&8)>>1)|((0&8)>>3)):0),0x!{p0+3:02x},0x05|((n&7)<<3), @@[4,*(a-$.,%%)]
 !{NAME} n,[b] :: :: 0x66,;(((n|b)&8)?(0x40|((n&8)>>1)|((b&8)>>3)):0),0x!{p0+3:02x},(((b&7)==5)?0x40:0)|0x00|((n&7)<<3)|(b&7),;(((b&7)==4)?0x24:0),@@[((b&7)==5),0x00]
@@ -236,7 +236,7 @@
 .clear reloc o
 !{NAME} f,t :: :: ;(((t|f)&8)?(0x40|((t&8)>>1)|((f&8)>>3)):0),0x!{p0+1:02x},0xc0|(f&7)|((t&7)<<3)
 .reloc i = abs32
-!{NAME} f,!i :: i>4294967295;3,i<-2147483648;3 :: ;((f&8)?0x41:0),.call alulab(0x!{p0:02x},f,.islabel(i)),.call alunum(0x!{p0:02x},f,4,i,.islabel(i)),.call alub(0,i,.islabel(i)),.call alub(1,i,.islabel(i)),.call alub(2,i,.islabel(i)),.call alub(3,i,.islabel(i))
+!{NAME} f,!i :: i>4294967295;3,i<-2147483648;3 :: ;((f&8)?0x41:0),.call alulab(0x!{p0:02x},f,i),.call alunum(0x!{p0:02x},f,4,i),.call alub(0,i),.call alub(1,i),.call alub(2,i),.call alub(3,i)
 .clear reloc i
 !{NAME} f,[RIP+!a] :: :: ;(((f|0)&8)?(0x40|((f&8)>>1)|((0&8)>>3)):0),0x!{p0+3:02x},0x05|((f&7)<<3), @@[4,*(a-$.,%%)]
 !{NAME} f,[b] :: :: ;(((f|b)&8)?(0x40|((f&8)>>1)|((b&8)>>3)):0),0x!{p0+3:02x},(((b&7)==5)?0x40:0)|0x00|((f&7)<<3)|(b&7),;(((b&7)==4)?0x24:0),@@[((b&7)==5),0x00]
@@ -297,7 +297,7 @@
 .clear reloc o
 !{NAME} d,s :: :: 0x48|((s&8)>>1)|((d&8)>>3),0x!{p0+1:02x},0xc0|(d&7)|((s&7)<<3)
 .reloc i = abs32s
-!{NAME} d,!i :: i>2147483647;3,i<-2147483648;3 :: 0x48|((d&8)>>3),.call alulab(0x!{p0:02x},d,.islabel(i)),.call alunum(0x!{p0:02x},d,4,i,.islabel(i)),.call alub(0,i,.islabel(i)),.call alub(1,i,.islabel(i)),.call alub(2,i,.islabel(i)),.call alub(3,i,.islabel(i))
+!{NAME} d,!i :: i>2147483647;3,i<-2147483648;3 :: 0x48|((d&8)>>3),.call alulab(0x!{p0:02x},d,i),.call alunum(0x!{p0:02x},d,4,i),.call alub(0,i),.call alub(1,i),.call alub(2,i),.call alub(3,i)
 .clear reloc i
 !{NAME} d,[b+r*!Ph] :: (h!=1)&&(h!=2)&&(h!=4)&&(h!=8);3 :: 0x48|((d&8)>>1)|((r&8)>>2)|((b&8)>>3),0x!{p0+3:02x},(((b&7)==5)?0x40:0)|0x04|((d&7)<<3),((@h-1)<<6|((r&7)<<3)|(b&7)),@@[((b&7)==5),0x00]
 !{NAME} d,[RIP+!a] :: :: 0x48|((d&8)>>1)|((0&8)>>3),0x!{p0+3:02x},0x05|((d&7)<<3), @@[4,*(a-$.,%%)]
@@ -514,7 +514,7 @@
 .clear reloc o
 !{NAME} n,m :: :: 0x66,;(((m|n)&8)?(0x40|((m&8)>>1)|((n&8)>>3)):0),0x!{p0+1:02x},0xc0|(n&7)|((m&7)<<3)
 .reloc i = abs16
-!{NAME} n,!i :: i>65535;3,i<-32768;3 :: 0x66,;((n&8)?0x41:0),.call alulab(0x!{p0:02x},n,.islabel(i)),.call alunum(0x!{p0:02x},n,2,i,.islabel(i)),.call alub(0,i,.islabel(i)),.call alub(1,i,.islabel(i))
+!{NAME} n,!i :: i>65535;3,i<-32768;3 :: 0x66,;((n&8)?0x41:0),.call alulab(0x!{p0:02x},n,i),.call alunum(0x!{p0:02x},n,2,i),.call alub(0,i),.call alub(1,i)
 .clear reloc i
 !{NAME} n,[RIP+!a] :: :: 0x66,;(((n|0)&8)?(0x40|((n&8)>>1)|((0&8)>>3)):0),0x!{p0+3:02x},0x05|((n&7)<<3), @@[4,*(a-$.,%%)]
 !{NAME} n,[b] :: :: 0x66,;(((n|b)&8)?(0x40|((n&8)>>1)|((b&8)>>3)):0),0x!{p0+3:02x},(((b&7)==5)?0x40:0)|0x00|((n&7)<<3)|(b&7),;(((b&7)==4)?0x24:0),@@[((b&7)==5),0x00]
@@ -571,7 +571,7 @@
 .clear reloc o
 !{NAME} f,t :: :: ;(((t|f)&8)?(0x40|((t&8)>>1)|((f&8)>>3)):0),0x!{p0+1:02x},0xc0|(f&7)|((t&7)<<3)
 .reloc i = abs32
-!{NAME} f,!i :: i>4294967295;3,i<-2147483648;3 :: ;((f&8)?0x41:0),.call alulab(0x!{p0:02x},f,.islabel(i)),.call alunum(0x!{p0:02x},f,4,i,.islabel(i)),.call alub(0,i,.islabel(i)),.call alub(1,i,.islabel(i)),.call alub(2,i,.islabel(i)),.call alub(3,i,.islabel(i))
+!{NAME} f,!i :: i>4294967295;3,i<-2147483648;3 :: ;((f&8)?0x41:0),.call alulab(0x!{p0:02x},f,i),.call alunum(0x!{p0:02x},f,4,i),.call alub(0,i),.call alub(1,i),.call alub(2,i),.call alub(3,i)
 .clear reloc i
 !{NAME} f,[RIP+!a] :: :: ;(((f|0)&8)?(0x40|((f&8)>>1)|((0&8)>>3)):0),0x!{p0+3:02x},0x05|((f&7)<<3), @@[4,*(a-$.,%%)]
 !{NAME} f,[b] :: :: ;(((f|b)&8)?(0x40|((f&8)>>1)|((b&8)>>3)):0),0x!{p0+3:02x},(((b&7)==5)?0x40:0)|0x00|((f&7)<<3)|(b&7),;(((b&7)==4)?0x24:0),@@[((b&7)==5),0x00]
@@ -632,7 +632,7 @@
 .clear reloc o
 !{NAME} d,s :: :: 0x48|((s&8)>>1)|((d&8)>>3),0x!{p0+1:02x},0xc0|(d&7)|((s&7)<<3)
 .reloc i = abs32s
-!{NAME} d,!i :: i>2147483647;3,i<-2147483648;3 :: 0x48|((d&8)>>3),.call alulab(0x!{p0:02x},d,.islabel(i)),.call alunum(0x!{p0:02x},d,4,i,.islabel(i)),.call alub(0,i,.islabel(i)),.call alub(1,i,.islabel(i)),.call alub(2,i,.islabel(i)),.call alub(3,i,.islabel(i))
+!{NAME} d,!i :: i>2147483647;3,i<-2147483648;3 :: 0x48|((d&8)>>3),.call alulab(0x!{p0:02x},d,i),.call alunum(0x!{p0:02x},d,4,i),.call alub(0,i),.call alub(1,i),.call alub(2,i),.call alub(3,i)
 .clear reloc i
 !{NAME} d,[RIP+!a] :: :: 0x48|((d&8)>>1)|((0&8)>>3),0x!{p0+3:02x},0x05|((d&7)<<3), @@[4,*(a-$.,%%)]
 !{NAME} d,[b] :: :: 0x48|((d&8)>>1)|((b&8)>>3),0x!{p0+3:02x},(((b&7)==5)?0x40:0)|0x00|((d&7)<<3)|(b&7),;(((b&7)==4)?0x24:0),@@[((b&7)==5),0x00]
@@ -3615,13 +3615,13 @@
 // .islabel の結果。
 /* --------------------------------------------------------------- */
 .func alulab(base, r, sym)
-.if sym .then
+.if .islabel(sym) .then
 .emit(0x81, 0xc0 | base | (r & 7))
 .endif
 .return
 .endfunc
-.func alunum(base, r, w, v, sym)
-.if sym .then
+.func alunum(base, r, w, v)
+.if .islabel(v) .then
 .return
 .endif
 .if v >= -128 && v <= 127 .then
@@ -3639,8 +3639,8 @@
 .endif
 .return
 .endfunc
-.func alub(k, v, sym)
-.if sym .then
+.func alub(k, v)
+.if .islabel(v) .then
 .emit((v >> (8 * k)) & 0xff)
 .endif
 .return
@@ -4592,7 +4592,7 @@ CMP BYTE [b+!o],!i      :: o>4294967295;3,o<-2147483648;3,i>255;3,i<-128;3 ::  ;
 .clear reloc o
 CMP n,m            ::  ::  0x66,;(((m|n)&8)?(0x40|((m&8)>>1)|((n&8)>>3)):0),0x39,0xc0|(n&7)|((m&7)<<3)
 .reloc i = abs16
-CMP n,!i :: i>65535;3,i<-32768;3 :: 0x66,;((n&8)?0x41:0),.call alulab(0x38,n,.islabel(i)),.call alunum(0x38,n,2,i,.islabel(i)),.call alub(0,i,.islabel(i)),.call alub(1,i,.islabel(i))
+CMP n,!i :: i>65535;3,i<-32768;3 :: 0x66,;((n&8)?0x41:0),.call alulab(0x38,n,i),.call alunum(0x38,n,2,i),.call alub(0,i),.call alub(1,i)
 .clear reloc i
 !x_add8("CMP8", 0x38)
 CMP n,[RIP+!a]          ::  ::  0x66,;(((n|0)&8)?(0x40|((n&8)>>1)|((0&8)>>3)):0),0x3b,0x05|((n&7)<<3), @@[4,*(a-$.,%%)]
@@ -4651,7 +4651,7 @@ CMP WORD [b+!o],!i      :: o>4294967295;3,o<-2147483648;3,i>65535;3,i<-32768;3 :
 .clear reloc o
 CMP f,t           ::  ::  ;(((t|f)&8)?(0x40|((t&8)>>1)|((f&8)>>3)):0),0x39,0xc0|(f&7)|((t&7)<<3)
 .reloc i = abs32
-CMP f,!i :: i>4294967295;3,i<-2147483648;3 :: ;((f&8)?0x41:0),.call alulab(0x38,f,.islabel(i)),.call alunum(0x38,f,4,i,.islabel(i)),.call alub(0,i,.islabel(i)),.call alub(1,i,.islabel(i)),.call alub(2,i,.islabel(i)),.call alub(3,i,.islabel(i))
+CMP f,!i :: i>4294967295;3,i<-2147483648;3 :: ;((f&8)?0x41:0),.call alulab(0x38,f,i),.call alunum(0x38,f,4,i),.call alub(0,i),.call alub(1,i),.call alub(2,i),.call alub(3,i)
 .clear reloc i
 CMP f,[RIP+!a]         ::  ::  ;(((f|0)&8)?(0x40|((f&8)>>1)|((0&8)>>3)):0),0x3b,0x05|((f&7)<<3), @@[4,*(a-$.,%%)]
 CMP f,[b]         ::  ::  ;(((f|b)&8)?(0x40|((f&8)>>1)|((b&8)>>3)):0),0x3b,(((b&7)==5)?0x40:0)|0x00|((f&7)<<3)|(b&7),;(((b&7)==4)?0x24:0),@@[((b&7)==5),0x00]
@@ -4713,7 +4713,7 @@ CMP DWORD [b+!o],!i     :: o>4294967295;3,o<-2147483648;3,i>4294967295;3,i<-2147
 .clear reloc o
 CMP d,s                 ::  ::  0x48|((s&8)>>1)|((d&8)>>3),0x39,0xc0|(d&7)|((s&7)<<3)
 .reloc i = abs32s
-CMP d,!i :: i>2147483647;3,i<-2147483648;3 :: 0x48|((d&8)>>3),.call alulab(0x38,d,.islabel(i)),.call alunum(0x38,d,4,i,.islabel(i)),.call alub(0,i,.islabel(i)),.call alub(1,i,.islabel(i)),.call alub(2,i,.islabel(i)),.call alub(3,i,.islabel(i))
+CMP d,!i :: i>2147483647;3,i<-2147483648;3 :: 0x48|((d&8)>>3),.call alulab(0x38,d,i),.call alunum(0x38,d,4,i),.call alub(0,i),.call alub(1,i),.call alub(2,i),.call alub(3,i)
 .clear reloc i
 CMP d,[b+r*!Ph]           :: (h!=1)&&(h!=2)&&(h!=4)&&(h!=8);3 ::  0x48|((d&8)>>1)|((r&8)>>2)|((b&8)>>3),0x3b,(((b&7)==5)?0x40:0)|0x04|((d&7)<<3),((@h-1)<<6|((r&7)<<3)|(b&7)),@@[((b&7)==5),0x00]
 CMP d,[RIP+!a]               ::  ::  0x48|((d&8)>>1)|((0&8)>>3),0x3b,0x05|((d&7)<<3), @@[4,*(a-$.,%%)]

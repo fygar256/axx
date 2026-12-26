@@ -1,12 +1,12 @@
-// vliwaheaderr.axx -- 先読みの誤り（3.15 節）。何行あとかが 1 より小さい、.let の無い名前、閉じ括弧が無い、添字の無い
+// vliwaheaderr.axx -- 先読みの誤り（3.15 節）。何行あとかが 1 より小さい（0 と負）、.let の無い名前、添字の無い
 // 配列、文字列。vliwahead_err.s で組む。
 .bits 8 big
 .let n=1
 .let arr=[1,2,3]
 .let str="ab"
-A :: #>(0)n
-B :: #>none
-C :: #>(1 n
-D :: #>arr
-E :: #>str
-F :: #>arr[1],#>(2)arr[2]
+A :: .global(n, 0)
+B :: .global(none, 1)
+C :: .global(n, -1)
+D :: .global(arr, 1)
+E :: .global(str, 1)
+F :: .global(arr, 1)[1],.global(arr, 2)[2]

@@ -313,7 +313,7 @@ bind expr-top expr
   opv caps-pat !  ovl caps-vliw ! ;
 : expr-pat ( a u pos -- q pos' ) true true ['] expr-top ev-caps ;     \ パターン行の式
 : expr-asm ( a u pos -- q pos' ) false false ['] expr-top ev-caps ;   \ アセンブリ行の式
-: expr-mini ( a u pos -- q pos' ) false false ['] expr-top ev-caps ;
+: expr-mini ( a u pos -- q pos' ) false true ['] expr-top ev-caps ;
 : factor-at ( a u pos -- q pos' ) ['] factor ev-ctx ;
 : esc-limit ( a u pos stop -- lim ) { a u pos stop } 0 { dp }
   u pos ?do
