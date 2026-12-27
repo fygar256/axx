@@ -62,7 +62,7 @@ Pick a model close to the target.
 `axx.py` is the reference implementation (Paxx). Reading it lets the AI see the rules of the manual as actual behaviour, so fine points are mistaken less often. It runs to more than 17,000 lines, so reading it in this order works well.
 
 1. **The docstring at the top**: the flow of processing (reading → macro expansion → pass 1 relaxation → pass 2 → output) and the three layers, macro layer, pattern layer and mini language
-2. **`PatternMatcher`** (`match` / `match0` / `match0_brackets`): character-by-character matching, the kinds of capture (`!`, `!!`, `!F` / `!D` / `!Q`, `!L`, `!E`, `!Y`, `!S`), the specificity score `(n_expr, -n_lit, n_sym)` and the combinations of `[[ ]]`
+2. **`PatternMatcher`** (`match` / `match0` / `match0_brackets`): character-by-character matching, the kinds of capture (`!`, `!P`, `!F` / `!D` / `!Q`, `!L`, `!E`, `!Y`, `!S`), the specificity score `(n_expr, -n_lit, n_sym)` and the combinations of `[[ ]]`
 3. **`PatternFileReader`**: splitting into fields on `::`, and how `.sub`, `.func` and `.include` are handled
 4. **`ExpressionEvaluator`**: the operator precedence (`term0` to `term11`)
 5. **`DirectiveProcessor`**: directives such as `.set`, `.check`, `.map`, `.reloc` and `.elf*`
@@ -95,7 +95,7 @@ Before that, confirm that the target ISA is a **generic processor ISA**: one who
 4. **Start small**: finish something that works with the base instructions first, the way `riscv64.axx` (RV64I only) grew into `riscv64full.axx` (the whole of RV64).
 5. **Decide whether to include pseudo-instructions**: `li`, `la`, `mov` and the like, matching what the external assembler accepts.
 
-Write these decisions in a `/*` comment at the top of the pattern file, so the AI keeps the premises in view in later work.
+Write these decisions in a `/* ... */` (or leading `//`) comment at the top of the pattern file, so the AI keeps the premises in view in later work.
 
 ## Step 2: build the skeleton
 
@@ -279,7 +279,7 @@ The table below lists the axx rules an AI tends to get wrong. Pasting it at the 
 | `!x` does not match when there is no expression | Enclose optional operands in `[[ ]]` | 3.3, 3.8 |
 | The sign of `%` differs: divisor's sign in the pattern layer, dividend's in the mini language and macro layer | Do not move expressions with negative values between layers | 6.2 |
 | Inside `binary_list`, `x%0` is not a remainder but resets the repeat index | Write `x % 0` with a space, or parenthesize | 6.2 |
-| Comments start with `/*`. A continued line ends in `\`, and the next line must not be indented | Follow the `/*` and `\` rules | 3.1 |
+| Comments are `/* ... */`, or `//` at the start of a line. A continued line ends in `\`, and the next line must not be indented | Follow the comment and `\` rules | 3.1 |
 | At most 20 `[[ ]]` groups per line | Split the pattern into several lines | 3.8 |
 | Error codes 4 and 7 and above have no message text | Register messages with `.error` | 3.14 |
 | Directives apply in the order written; a later `.set` overrides an earlier one | Declare `.unordered` to make the order irrelevant | 3.2, 3.19 |

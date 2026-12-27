@@ -176,7 +176,7 @@ caxx.c uses the same option names. To allow the filename to be omitted, the `-P`
 Pattern files (`.axx`) go through the same macro layer as source files. An instruction table tends to consist of rows of the same shape that differ only in a register number or an opcode, so those rows can be generated instead of written out by hand.
 
 ```
-!def alu(name, base) {          /* pattern-file comment syntax on a statement line
+!def alu(name, base) {          /* pattern-file comment syntax on a statement line */
 !local r = 0
 !while r < 8 {
 !{name} A,R!{r} :: 0x!{base + r:02x}
@@ -200,7 +200,7 @@ The error field can be generated too, so a range check written once applies to e
 Only three things differ from the source side; the syntax, the built-in functions and the runaway guards are all the same.
 
 1. **A separate namespace.** The pattern side and the source side have independent macro environments and cannot see each other's macros or variables. A pattern file's macros can therefore never change how a source file expands, and the per-pass reset the source side performs during relaxation can never wipe macros defined while reading the pattern file.
-2. **Comments on statement lines start with a slash-star sequence**, matching pattern-file convention. `;` is not a comment marker there, because it separates the error-code suffix of a pattern's error field (`v>0xff;2`).
+2. **Comments on statement lines are written `/* ... */`**, matching pattern-file convention. `;` is not a comment marker there, because it separates the error-code suffix of a pattern's error field (`v>0xff;2`).
 3. **A stricter engage condition.** In a pattern file `!` is the pattern-variable sigil (`ADD A,!d`), so it appears on nearly every line. The layer is therefore engaged only when a line would really be taken as a macro statement, or contains an unescaped `!{...}`, or starts with `}`. A pattern file that uses no macros skips the layer entirely and produces byte-identical output in the same time as before.
 
 Use `-p` to inspect the generated pattern text without assembling.

@@ -311,7 +311,7 @@ execution history, the sequence of instructions executed so far).
 1. **The number of instruction forms.** The ways of writing instructions can be
    covered by finitely many forms. Operand values may be infinitely many, as
    long as the forms are finite (the values are taken by the captures `!`,
-   `!!`, `!F` and so on). When there are many forms, the macro layer
+   `!P`, `!F` and so on). When there are many forms, the macro layer
    (section 7), sets and subtables can generate them.
 2. **The length of the output.** Each instruction line emits a finite sequence
    of words. Each word is binary, 1 to 64 bits wide (`.bits`, section 1.6).
@@ -1209,8 +1209,8 @@ Z80 register example:
 Symbols may contain punctuation and digits: `.set $s5 = 21`.
 
 **Clearing.** `.clear set ax` undefines `ax`; `.clear set` with no argument
-clears everything (like the argument-less `.clear check`, `.clear reloc` and
-`.clear enum`, the line draws no warning for lacking `::`).
+clears everything (as the argument-less `.clear check`, `.clear reloc` and
+`.clear enum` do).
 
 **Character set.** `.symbolc "<characters>"` extends the character set used for
 symbols. The default is letters, digits, and `_%$-~&|`. `.symbolc` rewrites the
@@ -1290,7 +1290,7 @@ recognised as a set when it is spelled with letters, digits and `_` alone.
 #### 3.6.3 Symbol capture (`!Y`)
 
 ```
-!Y<set>[<variable>]
+!Y[<set>]<variable>
 ```
 
 At that position in the `instruction` field, one item name of a **set**
@@ -3109,10 +3109,8 @@ agree.
 ```
 
 The escapes in a string are the same four as in the mini language's `.echo` —
-`\\` `\"` `\n` `\t` — and any other `\` is an error. A string cannot contain
-`/*`, which is the pattern file comment opener and is removed before `.echo` reads
-the line. The line is not split into fields on `::`, so a `::` inside a string
-prints as written.
+`\\` `\"` `\n` `\t` — and any other `\` is an error. A `/*` or a `::` inside
+a string prints as written (section 3.1, "Inside strings").
 
 **When it prints.** Matching walks the pattern table again for every source line,
 so an `.echo` line runs once per source line. Where you write it does not change
@@ -5936,7 +5934,7 @@ is not counted, so a chain more than sixteen deep still assembles (it gives up
 once sixteen iterations without that progress have gone by, and reports an
 oscillating layout as such).
 
-`.labelc <characters>` (a source directive, so no `::`) extends the label
+`.labelc <characters>` (a source directive) extends the label
 character set. The default is letters, digits, `_` and `.`. It rewrites the
 characters added to letters and digits, so list `_` and `.` too if you want to
 keep them (`.labelc _.@`). It takes effect from its line onward and is counted
@@ -7307,7 +7305,7 @@ The x86_64 pattern file is also maintained separately at
 | **textmode.axx** | 2.0 KB | 9 | **textmode.s**, **multistmt_text.s** | `.textmode`, `!L`, `{{.exp()}}` and `;` comments (3.18); test only |
 | **callstr.axx** | 2.0 KB | 10 | **callstr.s** | A string returned by `.call` comes out as text in `.textmode`, and `-V` writes the same bytes as `-b`, `.emit` included (3.18); test only |
 | **expcap.axx** | 2.8 KB | 21 | **expcap.s** | `{{.exp()}}` emits the text of every kind of capture (3.18); test only |
-| **exprmiss.axx** | 1.1 KB | 7 | **exprmiss.s** | A line with no expression or factor where one belongs (empty, `1+`, `-`, `~`, `()`) matches none of `!`, `!!`, `!L` and `!F`/`!D`/`!Q`, and is let through by `.passthru` (3.3); test only |
+| **exprmiss.axx** | 1.1 KB | 7 | **exprmiss.s** | A line with no expression or factor where one belongs (empty, `1+`, `-`, `~`, `()`) matches none of `!`, `!P`, `!L` and `!F`/`!D`/`!Q`, and is let through by `.passthru` (3.3); test only |
 | **arrindex.axx** | 841 B | 6 | **arrindex.s** | Array symbols: bare names as items, a name as a subscript, `.index` (3.6.1); test only |
 | **passthru.axx** | 682 B | 3 | **passthru.s** | `.passthru` and `.eol` (3.16 / 3.17); test only |
 | **datadir.axx** | 1.0 KB | 2 | **datadir.s**, **datadir_err.s** | `.db` / `.dw` / `.dd` / `.dq` / `.do` / `.dy` / `.dz` (5.3); 8-bit, little, with `.eol`; test only |
@@ -7318,7 +7316,7 @@ The x86_64 pattern file is also maintained separately at
 | **as_err.axx** | 560 B | 1 | **as_err.s** | the errors of `.as` (3.7.12); test only |
 | **as_uerr.axx** | 753 B | 1 | **as_err.s** | duplicate definitions and cycles of `.as` in an `.unordered` file (3.7.12); test only |
 | **unordered.axx** | 1.6 KB | 15 | **unordered.s** | `.unordered` and per-variable `.map` (3.19): the Z80 `C` as a register and as carry; test only |
-| **symcap.axx** | 1.1 KB | 5 | **symcap.s** | the `!Y<set>[<var>]` symbol capture (3.6.3); test only |
+| **symcap.axx** | 1.1 KB | 5 | **symcap.s** | the `!Y[<set>]<var>` symbol capture (3.6.3); test only |
 | **echo.axx** | 1.1 KB | 5 | **echo.s** | `.echo` on a body line (3.14.1); test only |
 | **ministr.axx** | 6.4 KB | 19 | **ministr.s** | Strings, arrays of strings and `.for ... in <array>` in the mini language (3.15); test only |
 | **islinked.axx** | 559 B | 2 | **islinked.s** | `.islinked(variable)` of the mini language (3.15), compared in the `-o` ELF and the `-b` image; test only |
