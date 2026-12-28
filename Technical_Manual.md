@@ -201,6 +201,12 @@ It is not a "general-purpose assembler" in the sense of being widely usable
 out of the box; it is a "general assembler" in the sense of having one common
 mechanism underneath every target.
 
+fasmg sits close to axx in that its core holds no knowledge of instructions and
+takes it from external text. The difference is in how that text is written:
+fasmg expresses both instructions and output formats as macro procedures, while
+axx writes the correspondence between syntax and encoding as a table of
+patterns, and ELF as declarations.
+
 It does not do the optimizations a hand-written assembler for a specific chip
 would do. It does have a full macro layer (section 7).
 

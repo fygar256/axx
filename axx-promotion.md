@@ -156,6 +156,7 @@ ARM（A32/T32）、RV32、32ビット PowerPC のパターンファイルは、�
 | GNU as | binutils の中に CPU ごとの C コード、作り直し | ELF・COFF・Mach-O など | GNU の本番ツールチェーン |
 | LLVM MC | TableGen ＋ 多くの手書き C++、作り直し | ELF・COFF・Mach-O・wasm | 主要アーキテクチャの本番ツールチェーン |
 | customasm | 宣言的なルール（Rust 製） | binary・hexdump・intelhex などのダンプ形式 | ROM やエミュレータ向けの自作 CPU |
+| fasmg | 命令をマクロ（`macro`・`calminstruction`）で書く。作り直し不要 | binary・ELF・PE・COFF・Mach-O など。どれもマクロで書かれている | x86 の開発、出力形式を自分で定義したいとき |
 | CGEN | Scheme で命令の意味論を記述 | binutils の一部を生成 | GNU binutils/GDB の組み込み系移植 |
 
 - **自作 CPU に、その日のうちにアセンブラ。** FPGA のソフトコアや紙の上の教育用 CPU でも、命令表をパターンファイルに書き写せば、すぐにアセンブルし、ELF をリンクできます。

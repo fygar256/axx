@@ -168,6 +168,7 @@ axx は、宣言的な ISA の記述と、リンク可能な ELF の宣言的な
 | LLVM MC | TableGen に加えて、手書きの C++ が相当量。ビルドし直す | ELF、COFF、Mach-O、wasm | 主流のアーキテクチャ向けの実用ツールチェーン |
 | The Macroassembler AS、vasm | CPU ごとの C のモジュールを書き、ビルドし直す | AS: 独自形式（hex やバイナリに変換）。vasm: バイナリ、ELF、a.out ほか | 多くのレトロ CPU を、なじみのある 1 つの構文で |
 | customasm | 宣言的な規則（Rust） | バイナリ、hexdump、intelhex などのダンプ形式 | ROM やエミュレータ向けの自作 CPU |
+| fasmg | 命令をマクロ（`macro`、`calminstruction`）で書く。ビルドし直し不要 | バイナリ、ELF、PE、COFF、Mach-O ほか。どれもマクロで書かれている | x86 の開発、出力形式を自分で定義したいとき |
 | Telemark TASM | 命令表 | hex 形式とバイナリ | 8 ビットのマイクロプロセッサとマイクロコントローラ |
 | CGEN | Scheme で書く命令の意味 | binutils の一部を生成 | GNU binutils/GDB の組み込み向け移植 |
 

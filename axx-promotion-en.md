@@ -156,6 +156,7 @@ Most assemblers that cover many CPUs carry the knowledge of each CPU in their ow
 | GNU as | C code per CPU inside binutils, then rebuild | ELF, COFF, Mach-O and more | Production toolchains in the GNU ecosystem |
 | LLVM MC | TableGen plus substantial hand-written C++, then rebuild | ELF, COFF, Mach-O, wasm | Production toolchains for mainstream architectures |
 | customasm | Declarative rules (Rust) | Dump formats such as binary, hexdump, intelhex | Homebrew CPUs targeting ROMs or emulators |
+| fasmg | Instructions written as macros (`macro`, `calminstruction`); no rebuild | Binary, ELF, PE, COFF, Mach-O and others, each written as macros | x86 development, and output formats you define yourself |
 | CGEN | Instruction semantics in Scheme | Generates parts of binutils | Embedded ports of GNU binutils/GDB |
 
 - **A homebrew CPU gets an assembler the same day.** For an FPGA soft core or a teaching CPU that exists only on paper, transcribe the instruction table into a pattern file and you can assemble, and link ELF, right away.

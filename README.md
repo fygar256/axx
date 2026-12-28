@@ -168,6 +168,7 @@ Most assemblers that cover many CPUs carry the knowledge of each CPU in their ow
 | LLVM MC | TableGen plus substantial hand-written C++, then rebuild | ELF, COFF, Mach-O, wasm | Production toolchains for mainstream architectures |
 | The Macroassembler AS, vasm | A C module per CPU, then rebuild | AS: its own format, converted to hex or binary; vasm: binary, ELF, a.out and others | Many vintage CPUs under one familiar syntax |
 | customasm | Declarative rules (Rust) | Dump formats such as binary, hexdump, intelhex | Homebrew CPUs targeting ROMs or emulators |
+| fasmg | Instructions written as macros (`macro`, `calminstruction`); no rebuild | Binary, ELF, PE, COFF, Mach-O and others, each written as macros | x86 development, and output formats you define yourself |
 | Telemark TASM | Instruction tables | Hex formats and binary | 8-bit microprocessors and microcontrollers |
 | CGEN | Instruction semantics in Scheme | Generates parts of binutils | Embedded ports of GNU binutils/GDB |
 
