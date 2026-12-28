@@ -409,6 +409,10 @@ caxx $TP/minisymerr.axx $TS/minisymerr.s -b b408 2> b408e
 caxx $TP/sublistr.axx $TS/sublistr.s -o b409
 caxx $TP/subcall.axx $TS/subcall.s -v > b410 2> b410e
 caxx $TP/subcall_err.axx $TS/subcall_err.s -b b411 2> b411e
+caxx $TP/isbind.axx $TS/isbind.s -o b412
+caxx $TP/isbind.axx $TS/isbind.s -b b413
+caxx $P/x86_64.axx $TS/x86_64_short.s -o b414
+caxx $P/x86_64m.axx $TS/x86_64_short.s -o b415
 
 # 中核 16 組を他のオプションでも突き合わせる。-b だけでは ELF 出力・DWARF・
 # リスティング・テキスト出力の経路が一度も比較されない。
@@ -839,6 +843,10 @@ faxx $TP/minisymerr.axx $TS/minisymerr.s -b a408 2> a408e
 faxx $TP/sublistr.axx $TS/sublistr.s -o a409
 faxx $TP/subcall.axx $TS/subcall.s -v > a410 2> a410e
 faxx $TP/subcall_err.axx $TS/subcall_err.s -b a411 2> a411e
+faxx $TP/isbind.axx $TS/isbind.s -o a412
+faxx $TP/isbind.axx $TS/isbind.s -b a413
+faxx $P/x86_64.axx $TS/x86_64_short.s -o a414
+faxx $P/x86_64m.axx $TS/x86_64_short.s -o a415
 
 faxx $P/4004.axx $S/4004.s -o a31
 faxx $P/z80.axx $S/z80.s -o a32
@@ -1228,6 +1236,10 @@ check a409 b409
 check a410 b410
 check a410e b410e
 check a411e b411e
+check a412 b412
+check a413 b413
+check a414 b414
+check a415 b415
 
 if [ $FAIL -eq 0 ]; then
     echo "test all passed"

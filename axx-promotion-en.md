@@ -78,7 +78,7 @@ Among all matching patterns, axx picks the most specific one by a specificity sc
 
 ### 4. Three layers: declarative safety plus computing power
 
-- **Macro layer** (`!def` / `!if` / `!while`): generates patterns or source before loading. The full x86_64 set (through AVX-512/EVEX) is 23,389 pattern lines written flat; the macro-based `x86_64m.axx` is a 9,031-line file that expands to the same pattern set at load time.
+- **Macro layer** (`!def` / `!if` / `!while`): generates patterns or source before loading. The full x86_64 set (through AVX-512/EVEX) is 23,420 pattern lines written flat; the macro-based `x86_64m.axx` is a 9,170-line file that expands to the same pattern set at load time.
 - **Pattern layer**: the declarative core. It is deliberately not Turing-complete, so matching always terminates.
 - **Mini language** (`.func` / `.call`): computes, by name, the encodings no expression can write. It has assignment, `.if`/`.elif`, `.while`, `.for`, recursion, arrays, strings and globals (`.let` / `.global`), and it reads labels and the location counter.
 

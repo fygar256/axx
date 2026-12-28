@@ -137,8 +137,7 @@ VLIW-MAXBITS cells lazy na-buf
   rle lab-imported? rle lab-equ? or if false exit then
   rle lab-sec nip 0= if false exit then
   rle sec-is-cur? 0= if false exit then
-  na nu export-labels om-find if false exit then
-  na nu weak? if false exit then
+  na nu decl-bind@ if false exit then
   e-sa @ e-su @ rle q>n sec-rel-offset-impl 0= if rle q>n then { lw }
   0 field-pw h-fw @ vbr-pcw + { pw }
   lw qn pw qn q- scale*  h-addq scale* q+  g-fbias @ qn q+  h-rt @ h-fw @ pcd-q q+ { val }
@@ -291,8 +290,7 @@ variable d-raw-q 4 cells allot
     r0 0<> if
       r0 lab-imported? r0 lab-equ? or 0=
       r0 lab-sec nip 0<> and  r0 sec-is-cur? and
-      g-na @ g-nu @ export-labels om-find 0= and
-      g-na @ g-nu @ weak? 0= and if exit then
+      g-na @ g-nu @ decl-bind@ 0= and if exit then
     then
   then
   q0 { addend }

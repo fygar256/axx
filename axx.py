@@ -907,7 +907,7 @@ class _MiniFunc:
     """ミニ言語の関数 1 個（`.func` 〜 `.endfunc`）。名前の解決は内側から外側へたどる。"""
 
     # params 引数の名前 / deftext・defaults 既定値の綴りと構文木（無ければ None）/
-    # valued 引数の値を本体が読むか（`.islabel(p)`・`.islinked(p)`・`.exp(p)` だけなら False）。
+    # valued 引数の値を本体が読むか（`.islabel(p)`・`.exp(p)` など、綴りを調べるだけなら False）。
     __slots__ = ('name', 'params', 'deftext', 'defaults', 'valued', 'lines', 'body', 'parent', 'children',
                  'file', 'line', 'depth')
 
@@ -2223,6 +2223,9 @@ class AssemblerState:
         # `.unordered` の処理順（pat_dirorder）。
         self.labels = {}
         self.extern_untyped = set()
+        # `.global`（`.export`）と `.weak` で宣言した名前（1 と 2 の和）。どのパスでも積み、パスの頭で消さないので、
+        # 使う行より後ろの宣言も次の反復から見える（`.isglobal`・`.isweak`）。
+        self.decl_binds = {}
         self.sym_attrs = {}
         self.sections = {}
         self.symbols = {}
@@ -4960,6 +4963,15 @@ def _captext_has_linked_label(st, txt):
     return False
 
 
+def _captext_has_bind(st, txt, weak):
+    """綴りが、`.weak`（weak が真）か、`.weak` でない `.global` と宣言したラベルを含むか。caxx.c の captext_has_bind()。"""
+    for w in _captext_words(txt, st.lwordchars):
+        b = st.decl_binds.get(w, 0)
+        if b & 2 if weak else b == 1:
+            return True
+    return False
+
+
 def _captext_has_label(st, txt):
     """綴りがラベル（再配置を持たない `.equ` は除く）か未定義の名前を含むか。caxx.c の captext_has_label()。"""
     for w in _captext_words(txt, st.lwordchars):
@@ -7454,7 +7466,7 @@ class PatGrammar:
     # ---- パターン行 ----
 
     _GLOBAL_RE = re.compile(r'\.global[ \t]*\(')
-    _OLDCAP_RE = re.compile(r'\.(islabel|islinked|exp)[ \t]*\(', re.I)
+    _OLDCAP_RE = re.compile(r'\.(islabel|islinked|isglobal|isweak|exp)[ \t]*\(', re.I)
     _CALL_RE = re.compile(r'\.call[ \t]+(\w+)[ \t]*\(', re.A | re.I)
     _OLDARG_RE = re.compile(r'(\$(?:count|slot|order|stop))[ \t]*(?:\([^()]*\))?$')
 
@@ -8298,7 +8310,8 @@ def _captured(v, text):
     return c
 
 
-_MINI_CAP_FN = {'.ISLABEL': 'islabel', '.ISLINKED': 'islinked', '.EXP': 'exp'}
+_MINI_CAP_FN = {'.ISLABEL': 'islabel', '.ISLINKED': 'islinked', '.ISGLOBAL': 'isglobal', '.ISWEAK': 'isweak',
+                '.EXP': 'exp'}
 
 
 def _mini_param_valued(f, p):
@@ -9193,7 +9206,7 @@ class MiniInterp:
         return _mini_wrap(-_mini_signed(v)) if op == '-' else _mini_wrap(~v) if op == '~' else v
 
     def _captext(self, what, v, pos):
-        """`.islabel(値)`・`.islinked(値)`・`.exp(値)`: 値が持つ、パターン変数が拾った綴りを調べる。
+        """`.islabel(値)`・`.islinked(値)`・`.isglobal(値)`・`.isweak(値)`・`.exp(値)`: 値が持つ、パターン変数が拾った綴りを調べる。
 
         配列は、`.exp` なら綴りの配列、ほかはどれかの要素が当たれば 1。
         """
@@ -9208,7 +9221,10 @@ class MiniInterp:
         st = self.state
         if what == 'islabel':
             return int(_captext_has_label(st, v.text))
-        return int(bool(st.elf.objfile) and _captext_has_linked_label(st, v.text))
+        if not st.elf.objfile:
+            return 0
+        return int(_captext_has_linked_label(st, v.text) if what == 'islinked'
+                   else _captext_has_bind(st, v.text, what == 'isweak'))
 
     def _kind(self, v):
         return 'an array' if self._is_arr(v) else 'a string' if self._is_str(v) else 'a number'
@@ -11461,6 +11477,8 @@ class AssemblyDirectiveProcessor:
     def export_processing(self, l1, l2):
         """`.export` / `.global` — ラベルを TSV / ELF へ出す指定（`名前::型` で型も付く）。"""
         st = self.state
+        for name, _f in self._sym_decl_scan(l2, 1):
+            st.decl_binds[name] = st.decl_binds.get(name, 0) | 1
         if not st.should_report_errors():
             return
         idx = 0
@@ -12013,6 +12031,7 @@ class AssemblyDirectiveProcessor:
         record = st.should_report_errors()
         for name, _f in self._sym_decl_scan(l2, 0):
             self._sym_declare_extern(name)
+            st.decl_binds[name] = st.decl_binds.get(name, 0) | 2
             if not record:
                 continue
             _sym_attr_slot(st, name)[_SA_WEAK] = 1
@@ -13746,8 +13765,7 @@ class _LineRelocs:
         st = self.st
         le = st.labels.get(nm)
         return (le is not None and not le[3] and not le[2] and le[1] and le[1] == self.sec
-                and nm not in st.export_labels
-                and not _sym_attr(st, nm)[_SA_WEAK])
+                and nm not in st.decl_binds)
 
     def _src_type(self, le, nm, nbytes):
         """参照の型（文の `名前@型名` かラベルの型。幅が合うときだけ。型を書かない .extern は除く）。"""

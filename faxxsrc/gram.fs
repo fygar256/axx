@@ -86,6 +86,8 @@ defer gx-scan ( a u tpl echo -- )
   a u i s" .EXP" true g-wparen if s" exp" exit then
   a u i s" .ISLABEL" true g-wparen if s" islabel" exit then
   a u i s" .ISLINKED" true g-wparen if s" islinked" exit then
+  a u i s" .ISGLOBAL" true g-wparen if s" isglobal" exit then
+  a u i s" .ISWEAK" true g-wparen if s" isweak" exit then
   0 0 ;
 : gx-dot ( a u i tpl -- i' ) { a u i tpl }        \ i の . から
   a u i s" .GLOBAL" false g-wparen { p }

@@ -211,7 +211,7 @@ Asking the AI "from the field widths in the specification, write one value that 
 
 ## Step 6: compress with the macro layer
 
-Once the comparisons pass, have the AI rewrite rows of the same shape so that the macro layer generates them. The file shrinks to a fraction of its size and becomes easier for a person to read and check. For x86_64, the 23,389 lines of `x86_64.axx` become 5,357 lines in `x86_64m.axx`, written with macros.
+Once the comparisons pass, have the AI rewrite rows of the same shape so that the macro layer generates them. The file shrinks to a fraction of its size and becomes easier for a person to read and check. For x86_64, the 23,420 lines of `x86_64.axx` become 5,388 lines in `x86_64m.axx`, written with macros.
 
 An example rewrite:
 

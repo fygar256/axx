@@ -80,7 +80,7 @@ The defaults of the omitted parameters are evaluated in order inside the called
 function, so they can read the parameters before them. A missing argument, an
 unknown name and an argument given twice are errors.
 
-### A value carries the text of its variable (`.exp` `.islabel` `.islinked`)
+### A value carries the text of its variable (`.exp` `.islabel` `.islinked` `.isglobal` `.isweak`)
 
 When an argument is just a pattern variable, the text the variable captured from
 the source goes along with the value. Inside the function these three examine
@@ -91,6 +91,8 @@ it; the caller has nothing to add.
 | `.exp(v)` | The captured text as a string, the same text the template `{{.exp(variable)}}` emits |
 | `.islabel(v)` | 1 when the text names a label (defined with `name:`, external, an `.equ` that carries a relocation type, or not defined yet), 0 otherwise |
 | `.islinked(v)` | Under `-o`, 1 when the text names a label whose value the linker decides (an external label, or a label of another section), 0 otherwise; always 0 under `-b` |
+| `.isglobal(v)` | Under `-o`, 1 when the text names a label declared `.global` (0 if it is `.weak` as well); always 0 under `-b` |
+| `.isweak(v)` | Under `-o`, 1 when the text names a label declared `.weak`; always 0 under `-b` |
 
 ```
 SPELL !x,r :: .call spell(x,r)
@@ -106,7 +108,7 @@ B !t :: .call br(t)
   array elements. A computed value (`v+1`) and a literal have no text, and
   giving one to `.exp` and the others is an error. Storing a value in a global
   drops the text.
-- Given an array, `.exp` makes an array of texts; `.islabel` and `.islinked` are
+- Given an array, `.exp` makes an array of texts; `.islabel`, `.islinked`, `.isglobal` and `.isweak` are
   1 when any element is.
 - `.islabel` scans the text without evaluating it, so every pass gives the same
   answer (numbers, character constants, strings, `$$`, `#symbol`, pattern

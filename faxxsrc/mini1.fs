@@ -220,12 +220,14 @@ defer xp-or
     s" ," xp-eat-op 0= until
   then
   s" )" xp-expect-op  n arr ;
-\ 綴りを調べる語 .islabel・.islinked・.exp か。違えば 0、そうなら種類 (l k e の文字)
+\ 綴りを調べる語 .islabel・.islinked・.isglobal・.isweak・.exp か。違えば 0、そうなら種類 (l k g w e の文字)
 : cap-fn ( i -- c | 0 ) { i }
   i tk-kind 3 <> if 0 exit then
   i tk-s { a u }
   a u s" .ISLABEL" str=cs if 108 exit then
   a u s" .ISLINKED" str=cs if 107 exit then
+  a u s" .ISGLOBAL" str=cs if 103 exit then
+  a u s" .ISWEAK" str=cs if 119 exit then
   a u s" .EXP" str=cs if 101 exit then
   0 ;
 : xp-capt ( c -- e ) { c }                       \ .islabel(式) など

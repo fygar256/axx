@@ -39,12 +39,11 @@
 ;    R_X86_64_PC32, like the 64-bit form.
 ;
 ; The relocation entries (type, addend) match llvm-mc 19 wherever both
-; can express the same thing; llvm-mc auto-relaxes the generic "jmp" /
-; "jcc" mnemonics to a short encoding when it can, where axx's jmp/jcc
-; and jmp8/jcc8 are two separate, always-fixed-length mnemonics (no
-; relaxation, as throughout axx), so the exact bytes then differ only in
-; instruction length, not in relocation type or addend. Linked with
-; ld.lld, the two give the same running program.
+; can express the same thing. jmp / jcc and [b+disp] pick the short form
+; when it reaches, as llvm-mc does (jmp32 / jcc32 are always 32-bit,
+; jmp8 / jcc8 always 8-bit, [b+disp]b always disp8). A
+; branch to a .global or .weak label is 32-bit with PLT32, as there.
+; Linked with ld.lld, the two give the same running program.
 ;
         .extern ext
         .global gfn

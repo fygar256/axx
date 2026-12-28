@@ -826,7 +826,7 @@ typedef enum {
     MX_TOSTR, MX_CHR, MX_TOINT,
     MX_COND,             /* a ? b : c */
     MX_BYTES,            /* `.le(a, b)`・`.be(a, b)`（op が "B" なら .be） */
-    MX_CAPTEXT,          /* `.islabel(a)`・`.islinked(a)`・`.exp(a)`（op が "l"・"k"・"e"） */
+    MX_CAPTEXT,          /* `.islabel(a)`・`.islinked(a)`・`.isglobal(a)`・`.isweak(a)`・`.exp(a)`（op が "l"・"k"・"g"・"w"・"e"） */
     MX_NAMED             /* `.call` の名前つきの引数 name=a */
 } MXKind;
 
@@ -3645,6 +3645,7 @@ typedef struct {
     int        arrsyms_len;
     int        arrsyms_cap;
     LabelMap   export_labels;
+    LabelMap   decl_binds;      /* `.global`（`.export`）と `.weak` で宣言した名前（値が 1 と 2 の和）。パスの頭で消さない */
     StrVec     export_order;
     PatVec     pat;
     SubVec     subs;
@@ -5303,6 +5304,7 @@ static void state_init(AsmState *st) {
     smap_init(&st->symbols);
     smap_init(&st->patsymbols);
     lmap_init(&st->export_labels);
+    lmap_init(&st->decl_binds);
     lmap_init(&st->macro_labels);
     sv_init(&st->export_order);
     pv_init(&st->pat);
@@ -11939,6 +11941,46 @@ static int captext_has_linked_label(AsmState *st, const char *txt){
     return 0;
 }
 
+/* 綴りの i 文字目から、ラベルになりうる語を次に 1 つ取り出す（無ければ 0）。読み方は captext_has_label() と同じ。 */
+static int captext_next_word(AsmState *st, const char *txt, int *i, char *w, size_t wsz){
+    int n = (int)strlen(txt), p = *i;
+    while(p < n){
+        unsigned char c = (unsigned char)txt[p];
+        if(c == '"' || c == '\''){
+            int j = p + 1;
+            while(j < n && (unsigned char)txt[j] != c){ if(txt[j] == '\\' && j + 1 < n) j++; j++; }
+            p = j + 1;
+        } else if(c == '$'){
+            p += (p + 1 < n && (txt[p+1] == '$' || txt[p+1] == '.')) ? 2 : 1;
+        } else if(c == '#' || isdigit(c)){
+            p++;
+            while(p < n && (isalnum((unsigned char)txt[p]) || txt[p] == '_' || txt[p] == '.')) p++;
+        } else if(char_in((char)c, st->lwordchars)){
+            int j = p;
+            while(j < n && char_in(txt[j], st->lwordchars)) j++;
+            size_t L = (size_t)(j - p);
+            if(L >= wsz) L = wsz - 1;
+            memcpy(w, txt + p, L); w[L] = 0;
+            *i = j;
+            return 1;
+        } else p++;
+    }
+    *i = p;
+    return 0;
+}
+
+/* 綴りが、`.weak`（weak が真）か、`.weak` でない `.global` と宣言したラベルを含むか。
+   axx.py の _captext_has_bind() と同じ。 */
+static int captext_has_bind(AsmState *st, const char *txt, int weak){
+    char w[512];
+    for(int i = 0; captext_next_word(st, txt, &i, w, sizeof(w)); ){
+        LabelEntry *e = lmap_find(&st->decl_binds, w);
+        uint64_t b = e ? u256_to_u64(e->value) : 0;
+        if(weak ? (b & 2) != 0 : b == 1) return 1;
+    }
+    return 0;
+}
+
 /* そのエラー条件が、値をリンカが決めるラベルを拾った変数を見ているか。`-o` だけで
    働く。外部のラベルや別のセクションのラベルへの変位・値の範囲はリンカが確かめる
    もので、ここでは判定しない（GNU as もリロケーションを出すだけで、範囲の検査は
@@ -14238,10 +14280,11 @@ static void mxp_callargs(MXP *p, MExpr ***outv, int *outn){
     mxp_expect(p, ")");
 }
 
-/* 綴りを調べる語 `.islabel`・`.islinked`・`.exp` か（axx.py の _MINI_CAP_FN）。違えば NULL、そうなら名前。 */
+/* 綴りを調べる語 `.islabel`・`.islinked`・`.isglobal`・`.isweak`・`.exp` か（axx.py の _MINI_CAP_FN）。違えば NULL、そうなら名前。 */
 static const char *mini_cap_fn(const MTok *t){
     if(t->k != MT_DOT) return NULL;
     return strcmp(t->s, ".ISLABEL") == 0 ? ".islabel" : strcmp(t->s, ".ISLINKED") == 0 ? ".islinked"
+         : strcmp(t->s, ".ISGLOBAL") == 0 ? ".isglobal" : strcmp(t->s, ".ISWEAK") == 0 ? ".isweak"
          : strcmp(t->s, ".EXP") == 0 ? ".exp" : NULL;
 }
 
@@ -14279,7 +14322,7 @@ static MExpr *mxp_primary(MXP *p){
         if(mini_cap_fn(tk)){
             const char *w = mini_cap_fn(tk);
             MExpr *e = mx_new(MX_CAPTEXT);
-            strcpy(e->op, w[1] == 'e' ? "e" : w[4] == 'a' ? "l" : "k");
+            strcpy(e->op, w[1] == 'e' ? "e" : w[3] == 'g' ? "g" : w[3] == 'w' ? "w" : w[4] == 'a' ? "l" : "k");
             p->i++;
             mxp_expect(p, "(");
             e->a = mxp_or(p);
@@ -15702,8 +15745,9 @@ static void mini_bytes_add(MiniRun *r, const MiniVal *v, int n, int be, MiniVal 
 
 static int captext_has_label(AsmState *st, const char *txt);
 static int captext_has_linked_label(AsmState *st, const char *txt);
+static int captext_has_bind(AsmState *st, const char *txt, int weak);
 
-/* `.islabel(値)`・`.islinked(値)`・`.exp(値)`（op が 'l'・'k'・'e'）: 値が持つ、パターン変数が拾った綴りを調べる。
+/* `.islabel(値)`・`.islinked(値)`・`.isglobal(値)`・`.isweak(値)`・`.exp(値)`（op が 'l'・'k'・'g'・'w'・'e'）: 値が持つ、パターン変数が拾った綴りを調べる。
    配列は、`.exp` なら綴りの配列、ほかはどれかの要素が当たれば 1。axx.py の MiniInterp._captext() と同じ。 */
 static MiniVal mini_captext(MiniRun *r, char op, const MiniVal *v){
     if(v->is_arr && !v->cap){
@@ -15718,11 +15762,13 @@ static MiniVal mini_captext(MiniRun *r, char op, const MiniVal *v){
     }
     if(!v->cap)
         mini_fail(&r->c, "'.%s' needs a value captured by a pattern variable; pass the variable itself to "
-                  "'.call', not an expression", op == 'e' ? "exp" : op == 'l' ? "islabel" : "islinked");
+                  "'.call', not an expression", op == 'e' ? "exp" : op == 'l' ? "islabel"
+                  : op == 'g' ? "isglobal" : op == 'w' ? "isweak" : "islinked");
     AsmState *st = &r->asmb->st;
     if(op == 'e') return mini_strval(v->cap, (int)strlen(v->cap));
     return mini_num(mini_bool(op == 'l' ? captext_has_label(st, v->cap)
-                              : st->elf_objfile[0] && captext_has_linked_label(st, v->cap)));
+                              : st->elf_objfile[0] && (op == 'k' ? captext_has_linked_label(st, v->cap)
+                                                       : captext_has_bind(st, v->cap, op == 'w'))));
 }
 
 /* 式の構文木を評価する。 */
@@ -17525,8 +17571,10 @@ static void g_expr_to(GLine *g, GBuf *b, const char *t, size_t n, int tpl, int e
         else if(t[i] == '$' && i + 1 < n && t[i+1] == '$'){ gb_add(b, "$$", 2); i += 2; }
         else if(t[i] == '.' && (k = g_word_paren(t, i, n, ".global", 0)) != 0){ i = g_global(g, b, t, k, n); if(g->err) return; }
         else if(t[i] == '.' && !tpl && (g_word_paren(t, i, n, ".islabel", 1) || g_word_paren(t, i, n, ".islinked", 1)
+                                        || g_word_paren(t, i, n, ".isglobal", 1) || g_word_paren(t, i, n, ".isweak", 1)
                                         || g_word_paren(t, i, n, ".exp", 1))){
-            const char *w = g_word_paren(t, i, n, ".exp", 1) ? "exp" : g_word_paren(t, i, n, ".islabel", 1) ? "islabel" : "islinked";
+            const char *w = g_word_paren(t, i, n, ".exp", 1) ? "exp" : g_word_paren(t, i, n, ".islabel", 1) ? "islabel"
+                          : g_word_paren(t, i, n, ".isglobal", 1) ? "isglobal" : g_word_paren(t, i, n, ".isweak", 1) ? "isweak" : "islinked";
             GBuf m = { NULL, 0, 0 };
             gb_str(&m, "(x)' in an argument is the old notation; pass 'x' and write '."); gb_str(&m, w);
             gb_str(&m, "(NAME)' inside the function.");
@@ -22413,11 +22461,28 @@ static int adir_org(Assembler *asmb, const char *l, const char *l2){
     asmb->st.pc=u;
     return 1;
 }
+#define SYM_DECL_MAXF 2
+static int sym_decl_next(const AsmState *st, const char *buf, int blen, int *pidx, char **name, char **fields, int nfields);
+static void sym_decl_free(char **nm, char **fv, int nf);
+/* `.global`（bit 1）・`.weak`（bit 2）の宣言を覚える。どのパスでも積む（`.isglobal`・`.isweak`）。 */
+static void decl_bind_add(AsmState *st, const char *name, int bit){
+    LabelEntry *e = lmap_find(&st->decl_binds, name);
+    uint64_t b = (e ? u256_to_u64(e->value) : 0) | (uint64_t)bit;
+    lmap_set(&st->decl_binds, name, u256_from_u64(b), "", 0, 0);
+}
+
 /* ラベルのエクスポート指定を処理する。 */
 static int adir_export(Assembler *asmb, const char *l, const char *l2){
     AsmState *st=&asmb->st;
     char up[16]; axx_strupr_to(up,l,sizeof(up));
     if(strcmp(up,".EXPORT")!=0 && strcmp(up,".GLOBAL")!=0) return 0;
+    {
+        char *nm; char *fv[SYM_DECL_MAXF]; int di = 0;
+        while(sym_decl_next(st, l2, (int)strlen(l2), &di, &nm, fv, 1)){
+            decl_bind_add(st, nm, 1);
+            sym_decl_free(&nm, fv, 1);
+        }
+    }
     if(st->pas!=2&&st->pas!=0) return 1;
     const char *buf = l2;
     int idx=0; int blen=(int)strlen(buf);
@@ -22537,7 +22602,6 @@ static int adir_extern(Assembler *asmb, const char *l, const char *l2){
 }
 
 
-#define SYM_DECL_MAXF 2
 
 static int sym_decl_next(const AsmState *st, const char *buf, int blen, int *pidx,
                          char **name_out, char **fields, int nfields){
@@ -22854,6 +22918,7 @@ static int adir_weak(Assembler *asmb, const char *l, const char *l2){
     char *nm; char *fv[SYM_DECL_MAXF];
     while(sym_decl_next(st, buf, blen, &idx, &nm, fv, 0)){
         sym_declare_extern(st, nm);
+        decl_bind_add(st, nm, 2);
         if(!record){ sym_decl_free(&nm, fv, 0); continue; }
         int k = sym_attr_slot(st, nm);
         st->sym_attrs[k].weak = 1;
@@ -24616,8 +24681,7 @@ static void line_relocations(AsmState *st, IntVec *objlp){
                         int64_t _lw = -1;
                         if(_rle && !_rle->is_imported && !_rle->is_equ && _rle->section
                            && _rle->section[0] && strcmp(_rle->section, sec_name) == 0
-                           && !lmap_find(&st->export_labels, _lname)
-                           && !sym_attr_get(st, _lname).weak){
+                           && !lmap_find(&st->decl_binds, _lname)){
                             _lw = equ_section_relative_offset(st, sec_name, u256_to_u64(_rle->value));
                             /* `.section` を書かないソース（既定のセクションだけ）では範囲の
                                記録が無いので、`$$` と同じく番地をそのまま使う。
@@ -24877,8 +24941,7 @@ static void line_relocations(AsmState *st, IntVec *objlp){
                     LabelEntry *_rle0 = lmap_find(&st->labels, _lname);
                     if(_rle0 && !_rle0->is_imported && !_rle0->is_equ && _rle0->section
                        && _rle0->section[0] && strcmp(_rle0->section, sec_name) == 0
-                       && !lmap_find(&st->export_labels, _lname)
-                       && !sym_attr_get(st, _lname).weak){
+                       && !lmap_find(&st->decl_binds, _lname)){
                         _gi = _gj;
                         continue;
                     }

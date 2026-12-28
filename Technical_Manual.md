@@ -1228,7 +1228,7 @@ directly by a negative displacement — the matcher tries the longest symbol
 prefix first and falls back:
 
 ```
-MOV EAX,[RBX-8]      ; x86_64.axx -> 8b 83 f8 ff ff ff
+MOV EAX,[RBX-8]      ; x86_64.axx -> 8b 43 f8
 LD A,(IX-5)          ; z80.axx
 ```
 
@@ -3196,7 +3196,7 @@ MSG !n :: .call func1(n,"text")
 
 **A value carries the text of its variable.** When an argument is just a pattern
 variable, the text the variable captured from the source goes along with the
-value. Inside the function, `.exp(v)`, `.islabel(v)` and `.islinked(v)` examine it.
+value. Inside the function, `.exp(v)`, `.islabel(v)`, `.islinked(v)`, `.isglobal(v)` and `.isweak(v)` examine it.
 Any capture form works.
 
 ```
@@ -3242,6 +3242,16 @@ it, or to refuse a form that has no relocation type only when the linker does.
 `c6000.axx` refuses a bnop in a compact region whose
 target is a symbol the linker decides (GNU ld counts that field in 4-byte units,
 section 4.10).
+
+`.isglobal(v)` is, under `-o`, 1 when the text names a **label the source declares
+`.global` (`.export`)**, and `.isweak(v)` is 1 when it names a **label declared `.weak`**;
+otherwise they are 0. A label declared both ways is weak (only `.isweak` is 1). The
+declaration may come after the line that uses the label (the next iteration of pass 1
+sees it). Under `-b` there is no linker, so both are always 0. `.islinked` is 0 for a
+`.global` or `.weak` label defined in the same section and so does not tell it from a
+local label, yet the linker may replace it with another definition. Use these to give a
+branch to such a target the long form, which carries a relocation (`JMP` / `Jcc` of
+`x86_64.axx`).
 
 **Named arguments and default values.** A parameter written `name=default` may be
 left out by the caller, and a caller can name an argument with `name=expr` (after
@@ -7279,8 +7289,8 @@ The x86_64 pattern file is also maintained separately at
 
 | Pattern file | Size | `::` lines | Source | Notes |
 |---|---|---|---|---|
-| **x86_64.axx** | 4.2 MB | 23,389 | **hello.s**, **bsection.s**, **x86_64_reloc.s**, **x86_64_rex.s**, **x86_64_avx.s**, **x86_64_err.s**, **reloctype.s**, **multistmt_elf.s**, **refrtype.s**, **refrtype_err.s** | x86_64-v3: segment addressing, AVX/AVX2, BMI1/BMI2, x87, EVEX/AVX-512. From AVX on checked against llvm-mc (see the note after the table) |
-| **x86_64m.axx** | 1.0 MB | 5,357 (23,389 expanded) | **hello.s**, **x86_64_reloc.s**, **x86_64_rex.s**, **x86_64_avx.s**, **x86_64_err.s** | x86_64-v3 written with macros. Also used by the Brainfuck demo. Expands to the same set of rows as `x86_64.axx` (identical once duplicate rows are dropped) |
+| **x86_64.axx** | 4.7 MB | 23,420 | **hello.s**, **bsection.s**, **x86_64_reloc.s**, **x86_64_short.s**, **x86_64_rex.s**, **x86_64_avx.s**, **x86_64_err.s**, **reloctype.s**, **multistmt_elf.s**, **refrtype.s**, **refrtype_err.s** | x86_64-v3: segment addressing, AVX/AVX2, BMI1/BMI2, x87, EVEX/AVX-512. From AVX on checked against llvm-mc (see the note after the table) |
+| **x86_64m.axx** | 1.1 MB | 5,388 (23,420 expanded) | **hello.s**, **x86_64_reloc.s**, **x86_64_short.s**, **x86_64_rex.s**, **x86_64_avx.s**, **x86_64_err.s** | x86_64-v3 written with macros. Also used by the Brainfuck demo. Expands to the same set of rows as `x86_64.axx` (identical once duplicate rows are dropped) |
 | **aarch64.axx** | 352 KB | 1,789 (8,497 expanded) | **aarch64.s**, **aarch64_reloc.s**, **aarch64_edge.s**, **aarch64_err.s** | AArch64 (A64): data processing, branches, exception generation, hints, barriers, system registers and SYS aliases, loads and stores, LSE atomics, scalar floating point, Advanced SIMD (vector and scalar) including the LD1-LD4 / ST1-ST4 structure accesses, cryptography, and the scalar extensions (PAuth, MTE, MOPS, FCMA, dot product, BFloat16, matrix multiply, LS64), and the GNU-style relocation modifiers `:lo12:`, `:pg_hi21:`, `:abs_g0:`-`:abs_g3:`, `:prel_g0:`-`:prel_g3:` and `:got:` / `:got_lo12:`, which with `-o` are emitted as relocations for the linker to fill in (`R_AARCH64_ADR_PREL_PG_HI21`, `ADD_ABS_LO12_NC`, the `LDST*_ABS_LO12_NC` family, `MOVW_UABS_G*` / `MOVW_PREL_G*`, `ADR_GOT_PAGE` and `LD64_GOT_LO12_NC`) and which with `-b` axx resolves itself, reading the GOT pair as naming the slot. With `-o` it is an AArch64 object without `-m`; a branch, `adr` or literal `ldr` to a local label of the same section is resolved in place, and the data directives (`.byte` `.hword` `.word` `.quad` `.xword` ...) take ABS / PREL relocations (`aarch64_reloc.s`, checked against llvm-mc 19). Also SVE and SVE2 -- arithmetic, shifts, compares, predicates, element counts, permutes, reductions, the whole load/store family (contiguous, replicating, non-fault, first-fault, gather, scatter, prefetch), the widening and narrowing groups, complex arithmetic and the SVE2 cryptography -- SME: streaming mode, the ZA array, and the integer, floating-point and BFloat16 outer products -- and SME2: the predicate-as-counter registers, the ZT0 lookup table, the multi-vector operations on Z registers, accumulation into the ZA array, and the multi-vector loads and stores in both their consecutive and strided forms |
 | **aarch64_logical.axx** | 9.3 KB | 4 (10 expanded) | **aarch64_logical_mini_demo.s** | The macro-layer version of the same AArch64 logical (immediate) group: the rows are generated with `!def`, and the bitmask immediate is encoded in a `binary_list` expression |
 | **aarch64_logical_mini.axx** | 9.0 KB | 10 | **aarch64_logical_mini_demo.s** | AArch64 logical (immediate): AND/ORR/EOR/ANDS/TST, 32- and 64-bit. Encodes the bitmask immediate with the mini language (section 3.15) |
@@ -7326,6 +7336,7 @@ The x86_64 pattern file is also maintained separately at
 | **echo.axx** | 1.1 KB | 5 | **echo.s** | `.echo` on a body line (3.14.1); test only |
 | **ministr.axx** | 6.4 KB | 19 | **ministr.s** | Strings, arrays of strings and `.for ... in <array>` in the mini language (3.15); test only |
 | **islinked.axx** | 559 B | 2 | **islinked.s** | `.islinked(variable)` of the mini language (3.15), compared in the `-o` ELF and the `-b` image; test only |
+| **isbind.axx** | 495 B | 1 | **isbind.s** | `.isglobal(variable)` and `.isweak(variable)` of the mini language (3.15), compared in the `-o` ELF and the `-b` image; test only |
 | **regress.axx** | 5.2 KB | 22 | **regress.s**, **regresserr.s**, **regresscr.s** (and **regresself.s** with `z80.axx`) | Regression test for the disagreements between Paxx and Caxx found by differential fuzzing and fixed (nested `?:`, long numeric literals, pow() special cases, the macro layer's `int()`, `hex()` and format specs, the diagnostics after an error, an `.equ` of a label at the end of a section, the value of an `.equ` that contains an undefined label, the rules for white space and character constants, the byte strings of the macro layer, CR line ends, the listing of bytes that are not UTF-8, a `.org` that moves backwards under `-o`, the integer evaluation of `error_patterns`, the size of a `**` result, case folding of non-ASCII letters, text after an expression and missing operands); test only |
 | **textesc.axx** | 461 B | 2 | **textesc.s** | The escapes of a text template (`\n` `\t` `\r` `\\` `\"` and any other character itself) and the warning for an unclosed string (section 3.5); test only |
 | **refrtype.axx** | 528 B | 2 | **refrtypep.s** | Per-reference relocation types `name@type` and how they are told from a pattern's `@` (5.6.2); includes `x86_64.axx` and adds patterns with `@` right after an expression variable; test only |
@@ -7496,6 +7507,18 @@ agree, apart from the REX errors fixed with `x86_64_rex.s`. The conventions:
 - `*256` is the 256-bit (YMM) form, `*512` the 512-bit EVEX (ZMM) form and
   `*_E` a scalar instruction written with EVEX. XMM16-31 are spelled with the
   names ZMM16-31.
+- `[b+!o]` (and the SIB forms) picks the length of the displacement: none for 0
+  (one byte when the base is RBP / R13), one byte for -128 to 127, four bytes
+  otherwise. An EVEX form is shortened when the displacement is a multiple of N
+  and the quotient fits in one byte. A displacement with a label in it is always
+  four bytes. `[b+!o]B` is always one byte.
+- `JMP !a` and `Jcc !a` take the 2-byte short form when the target is in the
+  same section and within an 8-bit displacement, and a 32-bit displacement
+  otherwise. To fix the length, write `JMP32` / `Jcc32` (`JE32` and so on, always
+  32 bits) or `JMP8` / `Jcc8` (always 8 bits). Under `-o` a branch to a
+  `.global` or `.weak` label takes 32 bits with `R_X86_64_PLT32` even when it is in
+  the same section and in reach (`.isglobal` and `.isweak`, section 3.15), as in
+  GNU as and llvm-mc.
 - The displacement of `[b+!o]B` in an EVEX form is the byte offset; axx scales
   it to disp8*N. It is "Value out of range" when it is not a multiple of N or
   does not fit.
@@ -7547,7 +7570,7 @@ CFI, so for those twelve the `-o` ELF objects are compared (`elfcfi` under ELF32
 declarations) is compared too.
 For the
 `echo.axx` / `echo.s` and `ministr.axx` / `ministr.s` pairs the `.echo` lines written to standard error are
-compared as well. The `islinked.axx` / `islinked.s` pair is compared in the `-o` ELF and the `-b` image. The `regress.axx` regression test compares `regress.s` by its `-V` text and
+compared as well. The `islinked.axx` / `islinked.s` and `isbind.axx` / `isbind.s` pairs are compared in the `-o` ELF and the `-b` image. The `regress.axx` regression test compares `regress.s` by its `-V` text and
 `regresserr.s` (only lines that end in an error) by its diagnostics on standard error;
 `regresscr.s` (a file whose lines end in CR alone) is compared by its `-v` listing, and
 `regresself.s`, assembled with `z80.axx`, by the diagnostics of `-o` on standard error. The twelve MIPS pairs (`mips.axx`, `mipsel.axx`, `mips64.axx`

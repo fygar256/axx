@@ -157,6 +157,35 @@ bind dir-clrreloc-impl dir-clrreloc
     then then then then
   repeat false ;
 
+: cw-next ( a u i -- wa wu i' | 0 0 u ) { a u i } \ 綴りの i から、ラベルになりうる語を次に 1 つ (captext-linked? と同じ読み方)
+  begin i u < while
+    a i + c@ { c }
+    c 34 = c 39 = or if
+      i 1+ { j }
+      begin j u < if a j + c@ c <> else false then while
+        a j + c@ 92 = j 1+ u < and if j 1+ to j then j 1+ to j
+      repeat
+      j 1+ to i
+    else c 36 = if
+      i 1+ u < if a i 1+ + c@ dup 36 = swap 46 = or else false then if i 2 + to i else i 1+ to i then
+    else c 35 = c digc? or if
+      i 1+ to i
+      begin i u < if a i + c@ dup alnc? over 95 = or swap 46 = or else false then while i 1+ to i repeat
+    else c lwc? if
+      i { j2 }
+      begin j2 u < if a j2 + c@ lwc? else false then while j2 1+ to j2 repeat
+      a i + j2 i - 511 min j2 exit
+    else i 1+ to i
+    then then then then
+  repeat 0 0 u ;
+: captext-bind? ( a u weak -- f ) { a u weak }   \ 綴りが .weak か、.weak でない .global のラベルを含むか
+  0 { i }
+  begin a u i cw-next to i dup while
+    decl-bind@ { b }
+    weak if b 2 and else b 1 = then if true exit then
+  repeat 2drop false ;
+bind captext-bind? cap-bind?
+
 : cond-linked? ( a u -- f ) { a u }
   o-obj-u @ 0= if false exit then
   nvslots @ 0 ?do

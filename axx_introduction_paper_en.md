@@ -172,7 +172,7 @@ The current version of axx consists of three layers of different character.
 
 The important point is that both layers with computational power are added **as layers separate from the pattern layer**, so the declarativeness of the pattern layer itself is preserved. The macro layer sits before reading and the mini language at encoding time, and each is activated only when an explicit notation is written (a statement beginning with `!`, a `.call`, or a function named in a declaration). Both are implemented to the same specification in `axx.py` and `caxx.c`.
 
-The practical effect of the macro layer is substantial. The x86_64 pattern set through AVX-512 is 23,389 lines when written flat, but `x86_64m.axx`, written with macros, is 5,357 lines — about a quarter — and expands at load time into a byte-for-byte identical pattern set. AArch64 (1,789 lines → 8,497), Power ISA (256 → 2,747) and the whole of RISC-V (100 → 3,102) are likewise written with the macro layer.
+The practical effect of the macro layer is substantial. The x86_64 pattern set through AVX-512 is 23,420 lines when written flat, but `x86_64m.axx`, written with macros, is 5,388 lines — about a quarter — and expands at load time into a byte-for-byte identical pattern set. AArch64 (1,789 lines → 8,497), Power ISA (256 → 2,747) and the whole of RISC-V (100 → 3,102) are likewise written with the macro layer.
 
 ### 5.1 Syntax
 

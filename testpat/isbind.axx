@@ -1,0 +1,7 @@
+// isbind.axx -- ミニ言語の .isglobal(変数)・.isweak(変数) の試験（Technical_Manual 3.15 節）。
+// -o では、捕捉した綴りが .global（.weak でもあるものは除く）／ .weak と宣言したラベルを含むとき 1、
+// それ以外は 0。宣言が使う行より後ろにあってもよい。-b ではいつも 0。比べるために .islinked も並べて出す。
+.func f(a)
+.return [.isglobal(a), .isweak(a), .islinked(a)]
+.endfunc
+FOO !x :: :: .call f(x)

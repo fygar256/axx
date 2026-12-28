@@ -546,8 +546,16 @@ variable echo-cur
     then then then then then
   repeat false ;
 
+defer cap-bind? ( a u weak -- f )                \ 綴りが .weak (weak が真) か .global のラベルを含むか (elf6.fs で束ねる)
 defer cap-linked? ( a u -- f )                   \ 綴りが、値をリンカが決めるラベルを含むか (elf6.fs で束ねる)
-\ .islabel(値)・.islinked(値)・.exp(値) (c は l k e の文字): 値が持つ、パターン変数が拾った綴りを調べる
+: cap-name ( c -- a u ) { c }                    \ 種類の文字の語
+  c 101 = if s" exp" exit then  c 108 = if s" islabel" exit then
+  c 103 = if s" isglobal" exit then  c 119 = if s" isweak" exit then  s" islinked" ;
+: cap-o? ( a u c -- f ) { a u c }                \ -o のときだけの種類 (k g w)
+  o-obj-u @ 0= if false exit then
+  c 107 = if a u cap-linked? exit then
+  a u c 119 = cap-bind? ;
+\ .islabel(値)・.islinked(値)・.isglobal(値)・.isweak(値)・.exp(値) (c は l k g w e の文字): 値が持つ、パターン変数が拾った綴りを調べる
 : captext ( v c -- v' ) { v c }
   v v-arr? v v-capped? 0= and if
     v ma-len mi-arr { r }  false { any }
@@ -558,11 +566,11 @@ defer cap-linked? ( a u -- f )                   \ 綴りが、値をリンカ�
     c 101 = if r else any q-bool then exit
   then
   v v-capped? 0= if
-    rt-head s" '." mb+ c 101 = if s" exp" else c 108 = if s" islabel" else s" islinked" then then mb+
+    rt-head s" '." mb+ c cap-name mb+
     s" ' needs a value captured by a pattern variable; pass the variable itself to '.call', not an expression" mb+ mini-throw
   then
   c 101 = if v v-cap mi-s exit then
-  v v-cap c 108 = if captext-has-label? else o-obj-u @ if cap-linked? else 2drop false then then 0<> q-bool ;
+  v v-cap c 108 = if captext-has-label? else c cap-o? then 0<> q-bool ;
 
 : mi-eval-impl ( e -- v ) { e }
   e @ case

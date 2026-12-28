@@ -35,6 +35,9 @@ bind sec-rel-pc-impl sec-rel-pc
 \ ---- シンボル属性 ----
 7 lazy-om sym-attrs        \ 名前 -> type size_set size other weak common align
 1 lazy-om extern-untyped
+1 lazy-om decl-binds       \ .global (1) と .weak (2) で宣言した名前。パスの頭で消さない
+: decl-bind-add ( a u bit -- ) { a u bit }  a u decl-binds om-put { sl }  sl @ bit or sl ! ;
+: decl-bind@ ( a u -- bits ) decl-binds om-find dup if @ then ;
 7 lazy-om export-labels    \ 名前 -> q(4) sec-a sec-u equ
 0 constant SA-TYPE   1 constant SA-SIZE-SET   2 constant SA-SIZE   3 constant SA-OTHER
 4 constant SA-WEAK   5 constant SA-COMMON     6 constant SA-ALIGN
@@ -158,6 +161,7 @@ create sf-a 2 cells allot  create sf-u 2 cells allot
 
 \ ---- .export / .global ----
 : dir-export ( l2a l2u -- )
+  2dup sa-init begin 1 sa-next while sa-na @ sa-nu @ 1 decl-bind-add repeat
   report? 0= if 2drop exit then
   sa-init
   begin 1 sa-next while
@@ -214,6 +218,7 @@ create sf-a 2 cells allot  create sf-u 2 cells allot
   begin 0 sa-next while
     sa-na @ sa-nu @ { na nu }
     na nu sym-declare-extern
+    na nu 2 decl-bind-add
     rec if
       1 na nu sym-attr-slot SA-WEAK cells + !
       na nu lab-find ?dup if lab-imported? else false then 0= if na nu exp-put then
