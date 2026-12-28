@@ -6,6 +6,8 @@ December 4, 2026
 
 axx is a **general assembler**: write one text file, and you have an assembler for any instruction set.
 
+> axx is a general assembler of exceptionally broad processor coverage: it describes instruction syntax, encoding, VLIW bundles and ELF relocations by declarations alone, and handles everything from the 4004 to Itanium with a single core.
+
 ```
 RET :: 0xc3
 ```
