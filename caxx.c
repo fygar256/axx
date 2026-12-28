@@ -102,32 +102,6 @@ static int    g_varhash[VARHASH_NB];
 static int    g_varnext[NVARS];
 static int    g_varhash_init = 0;
 
-/* 使い回しの作業領域。照合は 1 行につき何百回も呼ばれるので、そのたびに
-   malloc/free しないための札付きバッファ。busy の間は貸し出し中。 */
-typedef struct { char *p; size_t cap; int busy; } ScratchBuf;
-
-/* 作業領域を借りる。足りなければ伸ばす。貸し出し中なら自分で確保して返す。 */
-static char *sbuf_take(ScratchBuf *b, size_t need){
-    if(b->busy){
-        char *q = malloc(need);
-        if(!q){ perror("malloc"); exit(1); }
-        return q;
-    }
-    if(b->cap < need){
-        char *q = realloc(b->p, need);
-        if(!q){ perror("realloc"); exit(1); }
-        b->p = q; b->cap = need;
-    }
-    b->busy = 1;
-    return b->p;
-}
-
-/* 借りた作業領域を返す。自分で確保したものならここで解放する。 */
-static void sbuf_give(ScratchBuf *b, char *q){
-    if(q == b->p) b->busy = 0;
-    else free(q);
-}
-
 /* 長さを切って写す。書式付けが要らないところで snprintf を使わないため。 */
 static void axx_copy_trunc(char *dst, size_t dsz, const char *src){
     if(dsz == 0) return;
@@ -160,10 +134,17 @@ static int var_slot(const char *name, int len, int create){
         for(int i=0;i<VARHASH_NB;i++) g_varhash[i] = -1;
         g_varhash_init = 1;
     }
+    if(len <= 0) return -1;
+    {
+        /* 綴りはふつう小文字だけなので、まずそのまま引く（表の名前はすべて小文字）。 */
+        unsigned h = 2166136261u;
+        for(int i = 0; i < len; i++){ h ^= (unsigned char)name[i]; h *= 16777619u; }
+        for(int vi = g_varhash[h & (VARHASH_NB - 1)]; vi >= 0; vi = g_varnext[vi])
+            if(g_varlen[vi] == len && memcmp(g_varnames[vi], name, (size_t)len) == 0) return vi;
+    }
     char stackbuf[256];
     char *lower = stackbuf;
     char *lower_heap = NULL;
-    if(len <= 0) return -1;
     if((size_t)len >= sizeof(stackbuf)){
         lower_heap = malloc((size_t)len + 1);
         if(!lower_heap){ perror("malloc"); exit(1); }
@@ -700,8 +681,19 @@ typedef struct { StrVec names; char *expr; } EnumDef;
 
 static void enumdef_init(EnumDef *e){ sv_init(&e->names); e->expr=NULL; }
 static long long g_arrgen = 0;
+static long long g_strgen = 0;   /* 文字列シンボルの中身が変わるたびに増える */
 
-typedef struct { int refs; StrVec v; } ChkList;
+/* h・len・first・named・omit は照合のための控えで、初めて使うときに chk_prepare() が作る
+   （それ以後、名前は変わらない）。 */
+typedef struct {
+    int       refs;
+    StrVec    v;
+    uint32_t *h;       /* 名前のハッシュ（空の名前は使わない） */
+    int      *len;
+    char     *first;   /* 名前の 1 文字目（空の名前は 0） */
+    int       named;   /* 空でない名前の数 */
+    int       omit;    /* 空の名前（省略可能の印）があるか */
+} ChkList;
 
 /* `.check` の許容名リスト。`.check` は配列シンボルを参照できるので、
    同じリストが複数の変数から共有されうる。参照数を数えて、最後の持ち主が
@@ -711,13 +703,14 @@ static ChkList *chk_new(void){
     if(!c){ perror("malloc"); exit(1); }
     c->refs = 1;
     sv_init(&c->v);
+    c->h = NULL; c->len = NULL; c->first = NULL;
     return c;
 }
 static ChkList *chk_ref(ChkList *c){ if(c) c->refs++; return c; }
 /* 参照を 1 つ手放す。0 になったら解放する。 */
 static void chk_unref(ChkList *c){
     if(!c) return;
-    if(--c->refs == 0){ sv_free(&c->v); free(c); }
+    if(--c->refs == 0){ sv_free(&c->v); free(c->h); free(c->len); free(c->first); free(c); }
 }
 /* スロットの中身を差し替える（古いほうを手放す）。 */
 static void chk_install(ChkList **slot, ChkList *nw){
@@ -725,8 +718,6 @@ static void chk_install(ChkList **slot, ChkList *nw){
     *slot = nw;
     chk_unref(old);
 }
-static int chk_len(const ChkList *c){ return c ? c->v.len : 0; }
-static const char *chk_at(const ChkList *c, int i){ return c->v.data[i]; }
 
 /* `.enum` の登録を捨てる。 */
 static void enumdef_clear(EnumDef *e){
@@ -1097,7 +1088,10 @@ static AXX_UNUSED void lmap_iter(LabelMap *m, lmap_iter_fn fn, void*user){
             fn(e->key,e->value,e->section,user);
 }
 
-typedef struct SymEntry { char*key; uint256_t val; struct SymEntry*next; } SymEntry;
+/* h は綴りのハッシュ。live は「いま定義されているか」で、0 になりうるのは st->symbols だけ
+   （変更の記録と行の計画が節を指したままにできるよう、消すときも節は残す。dsym_del()）。
+   pk は dirplan_build() の作業用の番号。 */
+typedef struct SymEntry { char*key; uint256_t val; struct SymEntry*next; uint32_t h; int live; int pk; } SymEntry;
 typedef struct { SymEntry**buckets; int nb; int count; } SymMap;
 static void smap_init(SymMap*m){m->nb=HASH_INIT_CAP;m->buckets=calloc(m->nb,sizeof(SymEntry*));m->count=0;}
 /* シンボル表を解放する。 */
@@ -1105,45 +1099,52 @@ static void smap_free(SymMap*m){
     for(int i=0;i<m->nb;i++){SymEntry*e=m->buckets[i];while(e){SymEntry*n=e->next;free(e->key);free(e);e=n;}}
     free(m->buckets);m->buckets=NULL;
 }
-/* シンボルを引く。 */
-static SymEntry *smap_find(SymMap*m,const char*key){
-    uint32_t h=hash_str(key)%(uint32_t)m->nb;
-    for(SymEntry*e=m->buckets[h];e;e=e->next) if(strcmp(e->key,key)==0)return e;
+/* 綴りの節を引く（消えているものも返す）。無ければ NULL。 */
+static SymEntry *smap_node(const SymMap*m,const char*key,uint32_t h){
+    for(SymEntry*e=m->buckets[h&(uint32_t)(m->nb-1)];e;e=e->next)
+        if(e->h==h && strcmp(e->key,key)==0) return e;
     return NULL;
 }
+/* 節を足す（同じ綴りの節が無いことが前提）。込んできたら籠を増やす（個数はつねに 2 の冪）。 */
+static SymEntry *smap_add(SymMap*m,const char*key,uint32_t h){
+    if(m->count >= m->nb){
+        int nb = m->nb * 4;
+        SymEntry **nt = calloc((size_t)nb, sizeof(SymEntry*));
+        if(!nt){ perror("calloc"); exit(1); }
+        for(int i=0;i<m->nb;i++)
+            for(SymEntry*e=m->buckets[i],*n; e; e=n){
+                n=e->next; e->next=nt[e->h&(uint32_t)(nb-1)]; nt[e->h&(uint32_t)(nb-1)]=e;
+            }
+        free(m->buckets); m->buckets=nt; m->nb=nb;
+    }
+    SymEntry*e=calloc(1,sizeof(SymEntry));
+    if(!e){ perror("calloc"); exit(1); }
+    e->key=strdup(key); e->h=h; e->live=1;
+    e->next=m->buckets[h&(uint32_t)(m->nb-1)]; m->buckets[h&(uint32_t)(m->nb-1)]=e; m->count++;
+    return e;
+}
+/* シンボルを引く。 */
+static SymEntry *smap_find(const SymMap*m,const char*key){
+    SymEntry*e=smap_node(m,key,hash_str(key));
+    return e && e->live ? e : NULL;
+}
 /* シンボルの値を取る。無ければ 0 を返して値は触らない。 */
-static int smap_get(SymMap*m,const char*key,uint256_t*out){
+static int smap_get(const SymMap*m,const char*key,uint256_t*out){
     SymEntry*e=smap_find(m,key); if(e){*out=e->val;return 1;} return 0;
 }
 /* シンボルを定義する。同じ名前は上書きする。 */
 static void smap_set(SymMap*m,const char*key,uint256_t val){
-    uint32_t h=hash_str(key)%(uint32_t)m->nb;
-    for(SymEntry*e=m->buckets[h];e;e=e->next) if(strcmp(e->key,key)==0){e->val=val;return;}
-    SymEntry*e=calloc(1,sizeof(SymEntry)); e->key=strdup(key); e->val=val;
-    e->next=m->buckets[h]; m->buckets[h]=e; m->count++;
+    uint32_t h=hash_str(key);
+    SymEntry*e=smap_node(m,key,h);
+    if(!e) e=smap_add(m,key,h);
+    e->val=val; e->live=1;
 }
 /* シンボルを消す。 */
 static void smap_delete(SymMap*m,const char*key){
-    uint32_t h=hash_str(key)%(uint32_t)m->nb;
-    SymEntry**pp=&m->buckets[h];
-    while(*pp){ if(strcmp((*pp)->key,key)==0){SymEntry*d=*pp;*pp=d->next;free(d->key);free(d);m->count--;return;} pp=&(*pp)->next; }
+    uint32_t h=hash_str(key);
+    SymEntry**pp=&m->buckets[h&(uint32_t)(m->nb-1)];
+    while(*pp){ if((*pp)->h==h && strcmp((*pp)->key,key)==0){SymEntry*d=*pp;*pp=d->next;free(d->key);free(d);m->count--;return;} pp=&(*pp)->next; }
 }
-/* シンボル表を丸ごと写す。反復の頭で初期状態へ戻すのに使う。 */
-static void smap_assign(SymMap *dst, const SymMap *src){
-    for(int i=0;i<dst->nb;i++){
-        SymEntry **pp = &dst->buckets[i];
-        while(*pp){
-            SymEntry *e = *pp;
-            SymEntry *se = smap_find((SymMap*)src, e->key);
-            if(se){ e->val = se->val; pp = &e->next; }
-            else { *pp = e->next; free(e->key); free(e); dst->count--; }
-        }
-    }
-    for(int i=0;i<src->nb;i++)
-        for(SymEntry *e=src->buckets[i]; e; e=e->next)
-            if(!smap_find(dst, e->key)) smap_set(dst, e->key, e->val);
-}
-
 /* シンボル表を空にする。 */
 static void smap_clear(SymMap*m){
     for(int i=0;i<m->nb;i++){
@@ -1152,6 +1153,13 @@ static void smap_clear(SymMap*m){
         m->buckets[i]=NULL;
     }
     m->count=0;
+}
+/* シンボル表 src の中身を dst に写す（`.as` が変数ごとの表を写すのに使う）。 */
+static void smap_assign(SymMap *dst, const SymMap *src){
+    if(dst == src) return;
+    smap_clear(dst);
+    for(int i=0;i<src->nb;i++)
+        for(SymEntry *e=src->buckets[i]; e; e=e->next) smap_set(dst, e->key, e->val);
 }
 
 typedef struct SecEntry {
@@ -1259,6 +1267,8 @@ typedef struct {
     long long chk_cache_gen;
     void     *echo_items;
     int       echo_nitems;
+    int       nfld;        /* 空でない欄の数 */
+    struct PatVariants *variants;    /* 展開済みの書式（pat_variants()） */
     int       vliw_pre;    /* 位置によらず効かせる VLIW の宣言（vliw_pre() が先に処理し、走査では飛ばす） */
 } PatEntry;
 
@@ -1549,6 +1559,8 @@ static void pat_mark_static(PatVec *v){
     for(int pi=0; pi<v->len; pi++){
         PatEntry *e = &v->data[pi];
         e->is_dir       = pat_is_directive(e);
+        e->nfld         = 0;
+        for(int fi=0;fi<PAT_FIELDS;fi++) if(e->f[fi][0]) e->nfld++;
         e->dir_kind     = e->is_dir ? pat_dir_kind(e) : PD_NONE;
         e->setsym_const = (e->is_dir && strcmp(e->f[0], ".set") == 0
                            && e->f[1] && e->f[1][0]
@@ -1663,6 +1675,7 @@ static void prl_push(PatRowList *l, int row){
 
 typedef struct PatIdxNode {
     char       key[64];
+    int        keylen;
     PatRowList open;
     PatRowList closed;
     struct PatIdxNode *next;
@@ -1678,6 +1691,9 @@ typedef struct {
 } PatIndex;
 
 static PatIndex g_patidx;
+static int g_pat_has_free;
+static int g_pat_skip_ok;
+static int     *g_alw_before = NULL;      /* [行番号]: always の行のうち、それより前の行の数 */
 
 /* ---- パターン索引 -------------------------------------------------------
    照合は全パターンを試して最良のものを選ぶ方式なので、素直に書くと 1 行あたり
@@ -1695,11 +1711,11 @@ static uint32_t patidx_hash(const char *k, int n){
 static PatIdxNode *patidx_node(PatIndex *ix, const char *k, int n, int create){
     uint32_t b = patidx_hash(k,n) & (PATIDX_NB-1);
     for(PatIdxNode *p=ix->buckets[b]; p; p=p->next)
-        if((int)strlen(p->key)==n && memcmp(p->key,k,(size_t)n)==0) return p;
+        if(p->keylen==n && memcmp(p->key,k,(size_t)n)==0) return p;
     if(!create) return NULL;
     PatIdxNode *p = calloc(1, sizeof(*p));
     if(!p){ perror("calloc"); exit(1); }
-    memcpy(p->key,k,(size_t)n); p->key[n]='\0';
+    memcpy(p->key,k,(size_t)n); p->key[n]='\0'; p->keylen=n;
     p->next = ix->buckets[b]; ix->buckets[b] = p;
     return p;
 }
@@ -1709,6 +1725,7 @@ static void patidx_build(PatIndex *ix, PatVec *v){
     for(int pi=0; pi<v->len; pi++){
         PatEntry *e = &v->data[pi];
         if(e->is_dir && g_unordered) continue;
+        if(!e->is_dir && e->nfld == 0) continue;
         if(e->pfxlen == 0 || e->is_dir){ prl_push(&ix->always, pi); continue; }
         PatIdxNode *nd = patidx_node(ix, e->pfx, e->pfxlen, 1);
         prl_push(e->pfx_closed ? &nd->closed : &nd->open, pi);
@@ -1717,6 +1734,32 @@ static void patidx_build(PatIndex *ix, PatVec *v){
     g_hoist_first_ai = 0;
     while(g_hoist_first_ai < ix->always.n
           && ix->always.rows[g_hoist_first_ai] < g_hoist_rows) g_hoist_first_ai++;
+    /* 変数の名前が上限に近いファイルでは、候補を飛ばさない（名前は試したときに番号がつき、
+       上限を超えるとその場で知らせるので、試す候補が減ると知らせ方が変わる）。 */
+    {
+        unsigned char *seen = calloc(1, 1 << 16);
+        if(!seen){ perror("calloc"); exit(1); }
+        int names = 0;
+        for(int pi=0; pi<v->len; pi++){
+            if(v->data[pi].dir_kind == PD_FREE) g_pat_has_free = 1;
+            for(int fi=0; fi<PAT_FIELDS; fi++)
+                for(const char *q=v->data[pi].f[fi]; *q; ){
+                    int n = var_name_len(q);
+                    if(!n){ q++; continue; }
+                    uint32_t h = patidx_hash(q, n) & 0xFFFF;
+                    if(!seen[h]){ seen[h] = 1; names++; }
+                    q += n;
+                }
+        }
+        free(seen);
+        g_pat_skip_ok = names < NVARS / 2;
+    }
+    g_alw_before = malloc((size_t)(v->len + 1) * sizeof(int));
+    if(!g_alw_before){ perror("malloc"); exit(1); }
+    for(int pi=0, a=0; pi<=v->len; pi++){
+        g_alw_before[pi] = a;
+        if(a < ix->always.n && ix->always.rows[a] == pi) a++;
+    }
 }
 
 /* 候補の行番号を昇順に並べるための比較関数。 */
@@ -1743,7 +1786,11 @@ static int patidx_candidates(PatIndex *ix, const char *lin, int **out){
         for(const char *j = strchr(s0 + 1, close); j; j = strchr(j + 1, close))
             cnt = patidx_scan(ix, j + 1, 1, cnt);
     }
-    if(cnt > 1) qsort(ix->cand, (size_t)cnt, sizeof(int), patidx_cmp_int);
+    for(int r = 1; r < cnt; r++)
+        if(ix->cand[r] < ix->cand[r-1]){
+            qsort(ix->cand, (size_t)cnt, sizeof(int), patidx_cmp_int);
+            break;
+        }
     if(brk && cnt > 1){
         int w = 1;
         for(int r = 1; r < cnt; r++)
@@ -1952,7 +1999,10 @@ static void pat_hoist_scan(PatVec *v){
         PatEntry *e = &v->data[h];
         if(pat_row_blank(e)) continue;
         if(!e->is_dir) break;
-        if(!pat_dir_line_invariant(e)) break;
+        if(!pat_dir_line_invariant(e)){
+            if(e->vliw_pre) continue;    /* 走査では飛ばす行 */
+            break;
+        }
         switch(e->dir_kind){
         case PD_BITS:    f_bits = 1;    break;
         case PD_PADDING: f_padding = 1; break;
@@ -2293,11 +2343,13 @@ static int vliw_pre_ok(const PatEntry *e){
    vliw_pre を立てる（axx.py の _vliw_pre_rows()）。1 つでもそうでなければ、これまでどおり書いた位置で効く。 */
 static int g_vliw_pre_any = 0;
 static int g_vliw_pre_done = 0;
+static int g_vliw_walk;
 static int g_vliw_pre_dyn = 0;   /* 定数でない VLIW の宣言があるか（シンボルを変える宣言と一緒に毎回処理する） */
 static void pat_vliw_pre_scan(PatVec *v){
     g_vliw_pre_any = 0;
     g_vliw_pre_done = 0;
     g_vliw_pre_dyn = 0;
+    g_vliw_walk = 0;    /* `.unordered` では候補より先に、ほかは vliw_pre() で処理し終える */
     for(int r = 0; r < v->len; r++) v->data[r].vliw_pre = 0;
     if(g_unordered) return;
     int any = 0;
@@ -2317,6 +2369,7 @@ static void pat_vliw_pre_scan(PatVec *v){
         int k = e->dir_kind;
         if(k == PD_VLIW || k == PD_VLIW_SLOTS || k == PD_VLIW_NEST || k == PD_VLIW_RELOC
            || (k == PD_EPIC && e->f[1][0])) e->vliw_pre = 1;
+        else if(k == PD_EPIC) g_vliw_walk = 1;
     }
     g_vliw_pre_any = 1;
 }
@@ -2575,9 +2628,6 @@ static void pat_unordered_plan(PatVec *v){
     for(int j = 0; j < keys.len; j++){ free(keys.data[j]); free(texts.data[j]); }
     free(keys.data); free(texts.data); free(keyrows.rows);
     free(first.rows); free(syms.rows); free(rest.rows); free(alias.rows);
-
-    g_hoist_rows = 0;
-    g_hoist_bits = g_hoist_padding = g_hoist_symbolc = g_hoist_vliw = 0;
 }
 
 /* パターン表に空の行を 1 つ足す。 */
@@ -3747,8 +3797,6 @@ typedef struct {
        （負なら無し）、opv_fwd はまだ組んでいない命令を読んだか、opv_n は束の命令の数。 */
     int        opv_on, opv_base, opv_full, opv_fwd, opv_n;
 
-    char deb1[4096];
-    char deb2[4096];
 
     BufMap     buf;
 
@@ -5453,12 +5501,18 @@ static int enum_name_at(const char *s, int idx, const StrVec *names, int *end_ou
 }
 
 /* s の idx に t があるか（大文字小文字を区別しない）。 */
-static int axx_q(const char *s, int slen, const char *t, int idx) {
+static inline int axx_q(const char *s, int slen, const char *t, int idx) {
+    if(idx >= slen || axx_upper_char(s[idx]) != axx_upper_char(t[0])) return 0;
     int tlen=(int)strlen(t);
     if(idx+tlen>slen) return 0;
     for(int i=0;i<tlen;i++)
         if(axx_upper_char(s[idx+i])!=axx_upper_char(t[i])) return 0;
     return 1;
+}
+
+/* p から n 文字が lit か。まず 1 文字目を見る（ほとんどはここで外れる）。 */
+static inline int axx_lit(const char *p, const char *lit, size_t n){
+    return p[0] == lit[0] && strncmp(p, lit, n) == 0;
 }
 
 /* 空白とタブを飛ばす。 */
@@ -5862,16 +5916,29 @@ static void axx_get_string(const char *l2, char *out, size_t osz) {
 
 /* 文字が集合に含まれるか。 */
 static int char_in(char c, const char *set){
-    return strchr(set,c)!=NULL;
+    /* 同じ集合を続けて引くので、最後に使った集合を表にしておく。 */
+    static char last[256];
+    static unsigned char tab[256];
+    static int ok = 0;
+    if(!ok || strcmp(last, set) != 0){
+        size_t n = strlen(set);
+        if(n >= sizeof(last)) return strchr(set,c)!=NULL;
+        memcpy(last, set, n + 1);
+        memset(tab, 0, sizeof(tab));
+        tab[0] = 1;    /* strchr() は終端にも当たる */
+        for(size_t i = 0; i < n; i++) tab[(unsigned char)set[i]] = 1;
+        ok = 1;
+    }
+    return tab[(unsigned char)c];
 }
 
 /* 続く 10 進数字を綴りのまま取る。 */
 /* 浮動小数点の綴りを取る。`inf` / `-inf` / `nan` も読む。指数部は `e` の
    あとに数字が無ければ指数ではないので巻き戻す。 */
 static int axx_get_floatstr(const char *s, int idx, char *fs, size_t fsz){
-    if(strncmp(s+idx,"-inf",4)==0){strcpy(fs,"-inf");return idx+4;}
-    if(strncmp(s+idx,"inf",3)==0){strcpy(fs,"inf");return idx+3;}
-    if(strncmp(s+idx,"nan",3)==0){strcpy(fs,"nan");return idx+3;}
+    if(axx_lit(s+idx,"-inf",4)){strcpy(fs,"-inf");return idx+4;}
+    if(axx_lit(s+idx,"inf",3)){strcpy(fs,"inf");return idx+3;}
+    if(axx_lit(s+idx,"nan",3)){strcpy(fs,"nan");return idx+3;}
     size_t n=0;
     while(s[idx]&&(is_digit(s[idx])||s[idx]=='.')){
         if(n<fsz-1) fs[n++]=s[idx];
@@ -6254,9 +6321,9 @@ static double u256_int_to_double(uint256_t v);
 /* その位置から浮動小数点として読めるか。 */
 static int axx_isfloatstr(const char *s, int idx){
     if(!s[idx]) return 0;
-    if(strncmp(s+idx,"-inf",4)==0) return 1;
-    if(strncmp(s+idx,"inf",3)==0) return 1;
-    if(strncmp(s+idx,"nan",3)==0) return 1;
+    if(axx_lit(s+idx,"-inf",4)) return 1;
+    if(axx_lit(s+idx,"inf",3)) return 1;
+    if(axx_lit(s+idx,"nan",3)) return 1;
     if(is_digit(s[idx])) return 1;
     if(s[idx]=='.') return 1;
     return 0;
@@ -7053,6 +7120,9 @@ static int symbol_get(AsmState *st, const char *w, uint256_t *out){
 /* 変数 vi が捕らえるシンボルの値を引く。`.unordered` の `.map` が作った
    変数ごとの表があればそこから引く（axx.py の match() の _sget と同じ）。 */
 static int cap_sym_get(AsmState *st, int vi, const char *w, uint256_t *out){
+    /* w はもう大文字（axx_get_symbol_word()・`.check` の名前）。 */
+    if(strlen(w) < 512)
+        return smap_get(st->var_tables[vi] ? st->var_tables[vi] : &st->symbols, w, out);
     SymMap *tb = (vi >= 0 && vi < NVARS) ? st->var_tables[vi] : NULL;
     if(!tb) return symbol_get(st, w, out);
     char uw[512]; axx_strupr_to(uw,w,sizeof(uw));
@@ -7625,35 +7695,28 @@ static uint256_t expr_expression_asm(Assembler *asmb, const char *s, int idx, in
 /* 入れ子の外側にある stopchar までを 1 つの式として評価する。 */
 static uint256_t expr_expression_esc(Assembler *asmb, const char *s, int idx, char stopchar, int *idx_out){
     size_t l = strlen(s);
-    char *buf = malloc(l + 2);
+    char sbuf[512];
+    char *buf = l + 2 <= sizeof(sbuf) ? sbuf : malloc(l + 2);
     if(!buf){ perror("malloc"); exit(1); }
-    memcpy(buf, s, idx);
+    memcpy(buf, s, (size_t)idx);
 
-    char stk[256];
-    int  stkp = 0;
-
-    for(size_t i = (size_t)idx; i < l; i++){
+    /* 括弧の外の止め文字で式を打ち切る。 */
+    int depth = 0;
+    size_t i = (size_t)idx;
+    for(; i < l; i++){
         char c = s[i];
-        if(stkp == 0 && c == stopchar){
-            buf[i] = '\0';
-        } else if(c == '(' || c == '[' || c == OB_CHAR){
-            if(stkp < (int)(sizeof(stk)-1)) stk[stkp++] = c;
-            buf[i] = c;
-        } else if(c == ')' || c == ']' || c == CB_CHAR){
-            if(stkp > 0) stkp--;
-            buf[i] = c;
-        } else {
-            if(stkp == 0 && c == stopchar)
-                buf[i] = '\0';
-            else
-                buf[i] = c;
-        }
+        if(depth == 0 && c == stopchar) break;
+        if(c == '(' || c == '[' || c == OB_CHAR){ if(depth < 255) depth++; }
+        else if((c == ')' || c == ']' || c == CB_CHAR) && depth > 0) depth--;
+        buf[i] = c;
     }
-    buf[l] = '\0';
-    char *ts = expr_terminate(buf);
-    free(buf);
-    uint256_t r = expr_expression(asmb, ts, idx, idx_out);
-    free(ts);
+    buf[i] = '\0'; buf[i+1] = '\0';
+    const char *prev_ptr = g_expr_slen_ptr;
+    int         prev_len = g_expr_slen_len;
+    g_expr_slen_ptr = buf; g_expr_slen_len = (int)i;
+    uint256_t r = expr_expression(asmb, buf, idx, idx_out);
+    g_expr_slen_ptr = prev_ptr; g_expr_slen_len = prev_len;
+    if(buf != sbuf) free(buf);
     return r;
 }
 
@@ -7695,7 +7758,7 @@ static uint256_t expr_factor_impl(Assembler *asmb, const char *s, int idx, int *
     uint256_t x=u256_zero();
     int slen=expr_slen(s);
 
-    if(idx+4<=slen && strncmp(s+idx,"!!!!",4)==0 && st->expcaps->vliw){
+    if(idx+4<=slen && axx_lit(s+idx,"!!!!",4) && st->expcaps->vliw){
         x=u256_from_i64(st->vliwstop); idx+=4;
         if(asmb->st.exp_typ_float) x=double_to_u256((double)st->vliwstop);
     } else if(idx+4<=slen && s[idx]=='!' && s[idx+1]=='!' && (s[idx+2]=='!' || s[idx+2]=='#' || s[idx+2]=='@')
@@ -7716,13 +7779,13 @@ static uint256_t expr_factor_impl(Assembler *asmb, const char *s, int idx, int *
         } else v = vliw_level_value(st, what, (int)nv.w[0]);
         x=u256_from_i64(v);
         if(asmb->st.exp_typ_float) x=double_to_u256((double)v);
-    } else if(idx+3<=slen && strncmp(s+idx,"!!!",3)==0 && st->expcaps->vliw){
+    } else if(idx+3<=slen && axx_lit(s+idx,"!!!",3) && st->expcaps->vliw){
         x=u256_from_i64(st->vcnt); idx+=3;
         if(asmb->st.exp_typ_float) x=double_to_u256((double)st->vcnt);
-    } else if(idx+3<=slen && strncmp(s+idx,"!!#",3)==0 && st->expcaps->vliw){
+    } else if(idx+3<=slen && axx_lit(s+idx,"!!#",3) && st->expcaps->vliw){
         x=u256_from_i64(st->vslot); idx+=3;
         if(asmb->st.exp_typ_float) x=double_to_u256((double)st->vslot);
-    } else if(idx+3<=slen && strncmp(s+idx,"!!@",3)==0 && st->expcaps->vliw){
+    } else if(idx+3<=slen && axx_lit(s+idx,"!!@",3) && st->expcaps->vliw){
         /* 並べ替えた後の位置（並べ方が決まるまでは書いた順の番号。決まれば組み直す）。 */
         x=u256_from_i64(st->vpos); idx+=3;
         st->vpos_used = 1;
@@ -7982,25 +8045,25 @@ static uint256_t expr_factor1(Assembler *asmb, const char *s, int idx, int *idx_
             axx_diagf(1, 0, " error - missing closing ')' in expression.\n");
         }
     }
-    else if(idx+4<=slen && strncmp(s+idx,"'\\t'",4)==0){ x=u256_from_i64(0x09); idx+=4;
+    else if(idx+4<=slen && axx_lit(s+idx,"'\\t'",4)){ x=u256_from_i64(0x09); idx+=4;
         if(asmb->st.exp_typ_float) x=double_to_u256(9.0); }
-    else if(idx+4<=slen && strncmp(s+idx,"'\\''",4)==0){ x=u256_from_i64('\''); idx+=4;
+    else if(idx+4<=slen && axx_lit(s+idx,"'\\''",4)){ x=u256_from_i64('\''); idx+=4;
         if(asmb->st.exp_typ_float) x=double_to_u256((double)'\''); }
-    else if(idx+4<=slen && strncmp(s+idx,"'\\\\'",4)==0){ x=u256_from_i64('\\'); idx+=4;
+    else if(idx+4<=slen && axx_lit(s+idx,"'\\\\'",4)){ x=u256_from_i64('\\'); idx+=4;
         if(asmb->st.exp_typ_float) x=double_to_u256((double)'\\'); }
-    else if(idx+4<=slen && strncmp(s+idx,"'\\n'",4)==0){ x=u256_from_i64(0x0a); idx+=4;
+    else if(idx+4<=slen && axx_lit(s+idx,"'\\n'",4)){ x=u256_from_i64(0x0a); idx+=4;
         if(asmb->st.exp_typ_float) x=double_to_u256(10.0); }
-    else if(idx+4<=slen && strncmp(s+idx,"'\\0'",4)==0){ x=u256_from_i64(0x00); idx+=4;
+    else if(idx+4<=slen && axx_lit(s+idx,"'\\0'",4)){ x=u256_from_i64(0x00); idx+=4;
         if(asmb->st.exp_typ_float) x=double_to_u256(0.0); }
-    else if(idx+4<=slen && strncmp(s+idx,"'\\r'",4)==0){ x=u256_from_i64(0x0d); idx+=4;
+    else if(idx+4<=slen && axx_lit(s+idx,"'\\r'",4)){ x=u256_from_i64(0x0d); idx+=4;
         if(asmb->st.exp_typ_float) x=double_to_u256(13.0); }
-    else if(idx+4<=slen && strncmp(s+idx,"'\\a'",4)==0){ x=u256_from_i64(0x07); idx+=4;
+    else if(idx+4<=slen && axx_lit(s+idx,"'\\a'",4)){ x=u256_from_i64(0x07); idx+=4;
         if(asmb->st.exp_typ_float) x=double_to_u256(7.0); }
-    else if(idx+4<=slen && strncmp(s+idx,"'\\b'",4)==0){ x=u256_from_i64(0x08); idx+=4;
+    else if(idx+4<=slen && axx_lit(s+idx,"'\\b'",4)){ x=u256_from_i64(0x08); idx+=4;
         if(asmb->st.exp_typ_float) x=double_to_u256(8.0); }
-    else if(idx+4<=slen && strncmp(s+idx,"'\\f'",4)==0){ x=u256_from_i64(0x0c); idx+=4;
+    else if(idx+4<=slen && axx_lit(s+idx,"'\\f'",4)){ x=u256_from_i64(0x0c); idx+=4;
         if(asmb->st.exp_typ_float) x=double_to_u256(12.0); }
-    else if(idx+4<=slen && strncmp(s+idx,"'\\v'",4)==0){ x=u256_from_i64(0x0b); idx+=4;
+    else if(idx+4<=slen && axx_lit(s+idx,"'\\v'",4)){ x=u256_from_i64(0x0b); idx+=4;
         if(asmb->st.exp_typ_float) x=double_to_u256(11.0); }
     else if(_hexlit_ok){ x=u256_from_i64(_hexlit_val); idx=_hexlit_end;
         if(asmb->st.exp_typ_float) x=double_to_u256((double)_hexlit_val); }
@@ -8105,7 +8168,7 @@ static uint256_t expr_factor1(Assembler *asmb, const char *s, int idx, int *idx_
         if(asmb->st.exp_typ_float)
             x=double_to_u256(u256_int_to_double(x));
     }
-    else if(idx+3<=slen && strncmp(s+idx,"qad",3)==0 &&
+    else if(idx+3<=slen && axx_lit(s+idx,"qad",3) &&
             axx_next_nonspace_is_brace(s, slen, idx+3)){
         idx+=3;
         idx=axx_skipspc(s,idx);
@@ -8163,7 +8226,7 @@ static uint256_t expr_factor1(Assembler *asmb, const char *s, int idx, int *idx_
             }
         }
     }
-    else if(idx+5<=slen && strncmp(s+idx,"enflt",5)==0 &&
+    else if(idx+5<=slen && axx_lit(s+idx,"enflt",5) &&
             axx_next_nonspace_is_brace(s, slen, idx+5)){
         idx+=5;
         int f; char *t;
@@ -8185,7 +8248,7 @@ static uint256_t expr_factor1(Assembler *asmb, const char *s, int idx, int *idx_
             free(t);
         }
     }
-    else if(idx+5<=slen && strncmp(s+idx,"endbl",5)==0 &&
+    else if(idx+5<=slen && axx_lit(s+idx,"endbl",5) &&
             axx_next_nonspace_is_brace(s, slen, idx+5)){
         idx+=5;
         int f; char *t;
@@ -8207,7 +8270,7 @@ static uint256_t expr_factor1(Assembler *asmb, const char *s, int idx, int *idx_
             free(t);
         }
     }
-    else if(idx+3<=slen && strncmp(s+idx,"dbl",3)==0 &&
+    else if(idx+3<=slen && axx_lit(s+idx,"dbl",3) &&
             axx_next_nonspace_is_brace(s, slen, idx+3)){
         idx+=3;
         int f; char *t;
@@ -8234,7 +8297,7 @@ static uint256_t expr_factor1(Assembler *asmb, const char *s, int idx, int *idx_
             free(t);
         }
     }
-    else if(idx+3<=slen && strncmp(s+idx,"flt",3)==0 &&
+    else if(idx+3<=slen && axx_lit(s+idx,"flt",3) &&
             axx_next_nonspace_is_brace(s, slen, idx+3)){
         idx+=3;
         int f; char *t;
@@ -9041,6 +9104,158 @@ static int pat_missing(AsmState *st, const char *what, const char *text, int n){
     return 1;
 }
 
+/* ---- ディレクティブの状態の変更の記録 -----------------------------------
+   st->symbols・`.check`・`.reloc`・`.enum` は、必ず下の dsym_*()・dst_*() で書き換える。
+   書き換えるたびに元の値を g_dj に積むので、行の頭の状態や、採ったパターンの時点の状態へは、
+   積んだところまで戻すだけで済む（表を丸ごと写さない）。g_drec が立っている間は、書いた値を
+   行の計画（DirPlan）のために g_dw にも積む。
+   ------------------------------------------------------------------------ */
+enum { DW_SYM, DW_CHK, DW_REL, DW_ENUM };
+/* 書き込み 1 つ（g_dj では元の値、g_dw と計画では書く値）。 */
+typedef struct {
+    int       kind;
+    int       slot;               /* DW_CHK・DW_REL・DW_ENUM の変数。DW_REL では rtype も使う */
+    SymEntry *sym;                /* DW_SYM */
+    union {
+        struct { uint256_t val; int live; } s;
+        ChkList *chk;             /* 参照を 1 つ持つ */
+        struct { uint64_t mask; int rtype, pair; } r;
+        EnumDef  en;              /* 中身を持つ */
+    } u;
+} DirWrite;
+typedef struct { DirWrite *v; int n, cap; } DirWriteVec;
+static DirWriteVec g_dj;          /* 元の値の積み場 */
+static DirWriteVec g_dw;          /* 書いた値の積み場（g_drec の間だけ） */
+static int         g_drec = 0;
+static int         g_dj_base = 0; /* g_dj の底が、行の頭の状態か */
+
+static DirWrite *dwv_push(DirWriteVec *d){
+    if(d->n >= d->cap){
+        d->cap = d->cap ? d->cap * 2 : 64;
+        d->v = realloc(d->v, (size_t)d->cap * sizeof(DirWrite));
+        if(!d->v){ perror("realloc"); exit(1); }
+    }
+    return &d->v[d->n++];
+}
+/* 書き込みが持つものを手放す。 */
+static void dw_release(DirWrite *w){
+    if(w->kind == DW_CHK) chk_unref(w->u.chk);
+    else if(w->kind == DW_ENUM) enumdef_clear(&w->u.en);
+}
+static void dwv_clear(DirWriteVec *d){
+    for(int i = 0; i < d->n; i++) dw_release(&d->v[i]);
+    d->n = 0;
+}
+
+/* 節 e の値を (val, live) にする。 */
+static void dsym_put(SymEntry *e, const uint256_t *val, int live){
+    if(g_drec){
+        DirWrite *w = dwv_push(&g_dw);
+        w->kind = DW_SYM; w->sym = e; w->u.s.val = *val; w->u.s.live = live;
+    }
+    if(e->live == live && (!live || memcmp(&e->val, val, sizeof(*val)) == 0)) return;
+    DirWrite *j = dwv_push(&g_dj);
+    j->kind = DW_SYM; j->sym = e; j->u.s.val = e->val; j->u.s.live = e->live;
+    e->val = *val; e->live = live;
+}
+/* st->symbols に定義する。 */
+static void dsym_set(AsmState *st, const char *key, uint256_t val){
+    uint32_t h = hash_str(key);
+    SymEntry *e = smap_node(&st->symbols, key, h);
+    if(!e){ e = smap_add(&st->symbols, key, h); e->live = 0; }
+    dsym_put(e, &val, 1);
+}
+/* st->symbols から消す。 */
+static void dsym_del(AsmState *st, const char *key){
+    uint32_t h = hash_str(key);
+    SymEntry *e = smap_node(&st->symbols, key, h);
+    if(!e){
+        if(!g_drec) return;
+        e = smap_add(&st->symbols, key, h); e->live = 0;
+    }
+    uint256_t z = u256_zero();
+    dsym_put(e, &z, 0);
+}
+/* st->symbols を空にする。 */
+static void dsym_clear(AsmState *st){
+    uint256_t z = u256_zero();
+    for(int i = 0; i < st->symbols.nb; i++)
+        for(SymEntry *e = st->symbols.buckets[i]; e; e = e->next) dsym_put(e, &z, 0);
+}
+/* st->symbols をパターンファイルのシンボルだけにする。 */
+static void dsym_load(AsmState *st, const SymMap *src){
+    dsym_clear(st);
+    for(int i = 0; i < src->nb; i++)
+        for(SymEntry *e = src->buckets[i]; e; e = e->next) dsym_set(st, e->key, e->val);
+}
+
+/* `.check` の許容名を差し替える（nw の参照を受け取る）。 */
+static void dst_check(AsmState *st, int vi, ChkList *nw){
+    if(g_drec){
+        DirWrite *w = dwv_push(&g_dw);
+        w->kind = DW_CHK; w->slot = vi; w->u.chk = chk_ref(nw);
+    }
+    if(st->check_constraints[vi] == nw){ chk_unref(nw); return; }
+    DirWrite *j = dwv_push(&g_dj);
+    j->kind = DW_CHK; j->slot = vi; j->u.chk = st->check_constraints[vi];
+    st->check_constraints[vi] = nw;
+}
+/* `.reloc` の型・マスク・追加の再配置を差し替える。 */
+static void dst_reloc(AsmState *st, int vi, int rtype, uint64_t mask, int pair){
+    if(g_drec){
+        DirWrite *w = dwv_push(&g_dw);
+        w->kind = DW_REL; w->slot = vi;
+        w->u.r.rtype = rtype; w->u.r.mask = mask; w->u.r.pair = pair;
+    }
+    if(st->reloc_constraints[vi] == rtype && st->reloc_masks[vi] == mask
+       && st->reloc_pairs[vi] == pair) return;
+    DirWrite *j = dwv_push(&g_dj);
+    j->kind = DW_REL; j->slot = vi;
+    j->u.r.rtype = st->reloc_constraints[vi];
+    j->u.r.mask  = st->reloc_masks[vi];
+    j->u.r.pair  = st->reloc_pairs[vi];
+    st->reloc_constraints[vi] = rtype;
+    st->reloc_masks[vi]       = mask;
+    st->reloc_pairs[vi]       = pair;
+}
+/* `.enum` の登録を差し替える（中身を受け取る。空なら外す）。 */
+static void dst_enum(AsmState *st, int vi, EnumDef ed){
+    if(!ed.expr && !ed.names.len && !st->enum_defs[vi].expr && !st->enum_defs[vi].names.len){
+        enumdef_clear(&ed);
+        return;
+    }
+    DirWrite *j = dwv_push(&g_dj);
+    j->kind = DW_ENUM; j->slot = vi; j->u.en = st->enum_defs[vi];
+    st->enum_defs[vi] = ed;
+}
+static void dst_enum_clear(AsmState *st, int vi){
+    EnumDef ed; enumdef_init(&ed);
+    dst_enum(st, vi, ed);
+}
+
+/* 記録を mark の時点まで戻す。 */
+static void dj_rollback(AsmState *st, int mark){
+    while(g_dj.n > mark){
+        DirWrite *j = &g_dj.v[--g_dj.n];
+        int vi = j->slot;
+        switch(j->kind){
+        case DW_SYM: j->sym->val = j->u.s.val; j->sym->live = j->u.s.live; break;
+        case DW_CHK: chk_install(&st->check_constraints[vi], j->u.chk); break;
+        case DW_REL:
+            st->reloc_constraints[vi] = j->u.r.rtype;
+            st->reloc_masks[vi]       = j->u.r.mask;
+            st->reloc_pairs[vi]       = j->u.r.pair;
+            break;
+        default:
+            enumdef_clear(&st->enum_defs[vi]);
+            st->enum_defs[vi] = j->u.en;
+            break;
+        }
+    }
+}
+/* いまの状態を記録の底にする。 */
+static void dj_set_base(void){ dwv_clear(&g_dj); g_dj_base = 1; }
+
 /* ---- パターン側ディレクティブ -------------------------------------------
    各ハンドラは「自分の担当でなければ 0、処理したら 1」を返し、呼び出し側が
    順に試す。ディレクティブは書かれた位置から効くので、パターン行の照合と
@@ -9057,7 +9272,7 @@ static int dir_set_symbol(Assembler *asmb, PatEntry *e){
             e->setsym_val  = expr_expression_pat(asmb, e->f[2], 0, &io);
             e->setsym_done = 1;
         }
-        smap_set(&asmb->st.symbols, e->setsym_key, e->setsym_val);
+        dsym_set(&asmb->st, e->setsym_key, e->setsym_val);
         return 1;
     }
     if(!e->f[1][0] && !e->f[2][0]){
@@ -9093,7 +9308,7 @@ static int dir_set_symbol(Assembler *asmb, PatEntry *e){
     } else {
         v = value_field[0] ? expr_expression_pat(asmb,value_field,0,&io) : u256_zero();
     }
-    smap_set(&asmb->st.symbols,key,v);
+    dsym_set(&asmb->st,key,v);
     return 1;
 }
 
@@ -9102,11 +9317,12 @@ static int dir_clear_symbol(Assembler *asmb, PatEntry *e){
     if(!e||strcmp(e->f[0],".clear set")!=0) return 0;
     if(e->f[2][0]){
         char key[512]; axx_strupr_to(key,e->f[2],sizeof(key));
-        smap_delete(&asmb->st.symbols,key);
+        dsym_del(&asmb->st,key);
         strsym_delete(&asmb->st, key);
         arrsym_delete(&asmb->st, key);
     } else {
-        smap_clear(&asmb->st.symbols);
+        dsym_clear(&asmb->st);
+        g_strgen++;
         sv_free(&asmb->st.strsym_names); sv_init(&asmb->st.strsym_names);
         sv_free(&asmb->st.strsym_vals);  sv_init(&asmb->st.strsym_vals);
         arrsym_clear_all(&asmb->st);
@@ -9836,7 +10052,7 @@ static int dir_check(Assembler *asmb, PatEntry *e){
         return 1;
     }
     if(e->chk_cache && e->chk_cache_gen == g_arrgen){
-        chk_install(&asmb->st.check_constraints[idx], chk_ref((ChkList*)e->chk_cache));
+        dst_check(&asmb->st, idx, chk_ref((ChkList*)e->chk_cache));
         return 1;
     }
 
@@ -9858,7 +10074,7 @@ static int dir_check(Assembler *asmb, PatEntry *e){
     chk_unref((ChkList*)e->chk_cache);
     e->chk_cache     = chk_ref(nl);
     e->chk_cache_gen = g_arrgen;
-    chk_install(&asmb->st.check_constraints[idx], nl);
+    dst_check(&asmb->st, idx, nl);
     return 1;
 }
 
@@ -11085,9 +11301,7 @@ static int dir_reloc(Assembler *asmb, PatEntry *e){
         free(lst);
         if(xn > 0) pair = rex_intern(&asmb->st, xn, xrt, xoff);
     }
-    asmb->st.reloc_constraints[idx] = rtype;
-    asmb->st.reloc_masks[idx] = fmask;
-    asmb->st.reloc_pairs[idx] = pair;
+    dst_reloc(&asmb->st, idx, rtype, fmask, pair);
     return 1;
 }
 
@@ -11102,14 +11316,10 @@ static int dir_clrreloc(Assembler *asmb, PatEntry *e){
                        var_str);
             return 1;
         }
-        asmb->st.reloc_constraints[idx] = 0;
-        asmb->st.reloc_masks[idx] = 0;
-        asmb->st.reloc_pairs[idx] = 0;
+        dst_reloc(&asmb->st, idx, 0, 0, 0);
     } else {
         for(int i = 0; i < g_nvars; i++){
-            asmb->st.reloc_constraints[i] = 0;
-            asmb->st.reloc_masks[i] = 0;
-            asmb->st.reloc_pairs[i] = 0;
+            dst_reloc(&asmb->st, i, 0, 0, 0);
         }
     }
     return 1;
@@ -11126,10 +11336,10 @@ static int dir_clrcheck(Assembler *asmb, PatEntry *e){
                        var_str);
             return 1;
         }
-        chk_install(&asmb->st.check_constraints[idx], NULL);
+        dst_check(&asmb->st, idx, NULL);
     } else {
         for(int i = 0; i < g_nvars; i++){
-            chk_install(&asmb->st.check_constraints[i], NULL);
+            dst_check(&asmb->st, i, NULL);
         }
     }
     return 1;
@@ -11140,11 +11350,13 @@ static void split_top_commas(const char *text, StrVec *out);
 
 /* `.clear map` の行が消す名前（大文字）を、数値の表 nums と文字列・配列の表から外す。 */
 static void clrmap_names(Assembler *asmb, PatEntry *e, SymMap *nums){
+    /* nums が NULL なら st->symbols（記録つきで消す）。 */
     StrVec el; sv_init(&el);
     elem_list_expand(&asmb->st, e->f[1], &el);
     for(int k = 0; k < el.len; k++){
         if(!el.data[k][0]) continue;
-        smap_delete(nums, el.data[k]);
+        if(nums) smap_delete(nums, el.data[k]);
+        else dsym_del(&asmb->st, el.data[k]);
         strsym_delete(&asmb->st, el.data[k]);
         arrsym_delete(&asmb->st, el.data[k]);
     }
@@ -11159,17 +11371,17 @@ static int dir_clrmap(Assembler *asmb, PatEntry *e){
         if(idx < 0)
             axx_diagf(1, 0, " error - .clear map: variable should be a lower case name ('%s').\n",
                        e->f[2]);
-        else chk_install(&asmb->st.check_constraints[idx], NULL);
+        else dst_check(&asmb->st, idx, NULL);
     } else if(e->f[3][0]){
         StrVec vs; sv_init(&vs);
         split_top_commas(e->f[3], &vs);
         for(int k = 0; k < vs.len; k++){
             int idx = dir_var_slot(vs.data[k]);
-            if(idx >= 0) chk_install(&asmb->st.check_constraints[idx], NULL);
+            if(idx >= 0) dst_check(&asmb->st, idx, NULL);
         }
         sv_free(&vs);
     }
-    clrmap_names(asmb, e, &asmb->st.symbols);
+    clrmap_names(asmb, e, NULL);
     return 1;
 }
 
@@ -11180,7 +11392,7 @@ static void free_one_name(Assembler *asmb, const char *name){
     if(!name[0]) return;
     char key[512]; axx_strupr_to(key,name,sizeof(key));
 
-    smap_delete(&st->symbols, key);
+    dsym_del(st, key);
     strsym_delete(st, key);
     arrsym_delete(st, key);
     subv_mark_freed(&st->subs, name);
@@ -11195,7 +11407,7 @@ static void free_one_name(Assembler *asmb, const char *name){
         ChkList *nl = chk_new();
         for(int k=0; k<cv->v.len; k++)
             if(strcmp(cv->v.data[k], key)!=0) sv_push(&nl->v, cv->v.data[k]);
-        chk_install(&st->check_constraints[vi], nl);
+        dst_check(st, vi, nl);
     }
 
     {
@@ -11206,11 +11418,9 @@ static void free_one_name(Assembler *asmb, const char *name){
         if(var_name_len(lower) == n){
             int vi = var_slot(lower, n, 0);
             if(vi >= 0){
-                chk_install(&st->check_constraints[vi], NULL);
-                st->reloc_constraints[vi] = 0;
-                st->reloc_masks[vi] = 0;
-                st->reloc_pairs[vi] = 0;
-                enumdef_clear(&st->enum_defs[vi]);
+                dst_check(st, vi, NULL);
+                dst_reloc(st, vi, 0, 0, 0);
+                dst_enum_clear(st, vi);
             }
         }
     }
@@ -11270,7 +11480,8 @@ static void map_apply(Assembler *asmb, PatEntry *e, SymMap *into, int set_check)
         int io;
         uint256_t v = expr_expression_pat(asmb, val, 0, &io);
         free(val);
-        smap_set(into ? into : &st->symbols, elems.data[i], v);
+        if(into) smap_set(into, elems.data[i], v);
+        else dsym_set(st, elems.data[i], v);
     }
     sv_free(&vals);
     if(set_check){
@@ -11286,7 +11497,7 @@ static void map_apply(Assembler *asmb, PatEntry *e, SymMap *into, int set_check)
                 sv_push(&nl->v, elems.data[i]);
             }
         }
-        chk_install(&st->check_constraints[idx], nl);
+        dst_check(st, idx, nl);
     }
     sv_free(&elems);
 }
@@ -11443,10 +11654,11 @@ static int dir_enum(Assembler *asmb, PatEntry *e){
         return 1;
     }
 
-    enumdef_clear(&asmb->st.enum_defs[idx]);
-    asmb->st.enum_defs[idx].names = names;
-    asmb->st.enum_defs[idx].expr  = strdup(expr_str);
-    if(!asmb->st.enum_defs[idx].expr){ perror("strdup"); exit(1); }
+    EnumDef ed;
+    ed.names = names;
+    ed.expr  = strdup(expr_str);
+    if(!ed.expr){ perror("strdup"); exit(1); }
+    dst_enum(&asmb->st, idx, ed);
     return 1;
 }
 
@@ -11482,11 +11694,11 @@ static int dir_as(Assembler *asmb, PatEntry *e){
     for(int k = 0; k < toks.len - 1; k++){
         int dv = slots[k];
         if(dv == sv) continue;
-        chk_install(&st->check_constraints[dv], chk_ref(st->check_constraints[sv]));
-        st->reloc_constraints[dv] = st->reloc_constraints[sv];
-        st->reloc_masks[dv]       = st->reloc_masks[sv];
-        st->reloc_pairs[dv]       = st->reloc_pairs[sv];
-        enumdef_copy(&st->enum_defs[dv], &st->enum_defs[sv]);
+        dst_check(st, dv, chk_ref(st->check_constraints[sv]));
+        dst_reloc(st, dv, st->reloc_constraints[sv], st->reloc_masks[sv], st->reloc_pairs[sv]);
+        EnumDef ed; enumdef_init(&ed);
+        enumdef_copy(&ed, &st->enum_defs[sv]);
+        dst_enum(st, dv, ed);
         if(st->var_tables[sv]){
             if(!st->var_tables[dv]){
                 st->var_tables[dv] = malloc(sizeof(SymMap));
@@ -11515,9 +11727,9 @@ static int dir_clrenum(Assembler *asmb, PatEntry *e){
                        var_str);
             return 1;
         }
-        enumdef_clear(&asmb->st.enum_defs[idx]);
+        dst_enum_clear(&asmb->st, idx);
     } else {
-        for(int i = 0; i < g_nvars; i++) enumdef_clear(&asmb->st.enum_defs[i]);
+        for(int i = 0; i < g_nvars; i++) dst_enum_clear(&asmb->st, i);
     }
     return 1;
 }
@@ -11913,6 +12125,44 @@ static int pat_expects_expr(const char *t, int idx){
         idx += (t[idx]==' '||t[idx]=='\t') ? 1 : 2;
     return t[idx]=='!';
 }
+
+/* `.check` の名前の並びの、照合のための控えを作る。 */
+static void chk_prepare(ChkList *c){
+    int n = c->v.len;
+    c->h     = malloc((size_t)(n + 1) * sizeof(uint32_t));
+    c->len   = malloc((size_t)(n + 1) * sizeof(int));
+    c->first = malloc((size_t)(n + 1));
+    if(!c->h || !c->len || !c->first){ perror("malloc"); exit(1); }
+    c->named = 0; c->omit = 0;
+    for(int i = 0; i < n; i++){
+        c->h[i]     = hash_str(c->v.data[i]);
+        c->len[i]   = (int)strlen(c->v.data[i]);
+        c->first[i] = c->v.data[i][0];
+        if(c->first[i]) c->named++; else c->omit = 1;
+    }
+}
+/* 空でない名前 w が並びにあるか。 */
+static int chk_has(const ChkList *c, const char *w){
+    uint32_t h = hash_str(w);
+    for(int i = 0; i < c->v.len; i++)
+        if(c->h[i] == h && c->first[i] && strcmp(c->v.data[i], w) == 0) return 1;
+    return 0;
+}
+/* s の先頭にある、いちばん長い名前の番号（同じ長さなら先のもの。無ければ -1）。 */
+static int chk_longest(const ChkList *c, const char *s){
+    int best = -1, best_len = 0;
+    char c0 = axx_upper_char(s[0]);
+    if(!c0) return -1;
+    for(int i = 0; i < c->v.len; i++){
+        if(c->first[i] != c0 || c->len[i] <= best_len) continue;
+        const char *nm = c->v.data[i];
+        int nl = c->len[i], k = 1;
+        while(k < nl && s[k] && axx_upper_char(s[k]) == nm[k]) k++;
+        if(k == nl){ best = i; best_len = nl; }
+    }
+    return best;
+}
+
 static uint256_t enum_eval(Assembler *asmb, const EnumDef *ed,
                            const unsigned char *present, int *ok_out){
     AsmState *st=&asmb->st;
@@ -12099,35 +12349,47 @@ static int symset_item_at(const char *s, int idx, const struct ArrSym *ar, int *
     return best;
 }
 
+/* 照合が t の位置 idx まで進んでいたとき、先読みも含めて読んだ最後の位置（多めに見る）。
+   先読みは、空白と `!S{{表}}` の印を飛ばした次の文字（止め文字・`@`・`+` の後ろの `!`）と、
+   変数の名前だけである。 */
+static int pat_read_extent(const char *t, int idx){
+    for(int plus = 0;; plus = 1){
+        while(t[idx]==' ' || t[idx]=='\t' || ((t[idx]==SUB_OPEN_CHAR || t[idx]==SUB_CLOSE_CHAR) && t[idx+1]))
+            idx += (t[idx]==' ' || t[idx]=='\t') ? 1 : 2;
+        if(plus || t[idx] != '+') break;
+        idx++;
+    }
+    return idx + var_name_len(t + idx);
+}
+
+/* `[[xxx]]yyy` は `xxx yyy` として読む。閉じの印を空白にしておかないと、`[[rep]]p` の rep と p が
+   1 つの変数名 repp につながってしまう（axx.py の PatternMatcher.match() と同じ規則である）。
+   結果は 2 つの NUL で終わる（呼び出し側が free する）。 */
+static char *pat_norm(const char *t, int *len){
+    char *r = malloc(strlen(t) + 2);
+    if(!r){ perror("malloc"); exit(1); }
+    int n = 0;
+    for(; *t; t++){
+        if(*t == CB_CHAR) r[n++] = ' ';
+        else if(*t != OB_CHAR) r[n++] = *t;
+    }
+    r[n] = 0; r[n+1] = 0;
+    *len = n;
+    return r;
+}
+
 /* ソース行とパターンを 1 文字ずつ突き合わせる本体。
    トークナイザは無い。大文字・数字・記号は文字定数、小文字の名前はシンボル、
    `!x` は式、`!!x` は因子、`!F/!D/!Q` は浮動小数点、`!L` は式とその綴り、
    `!E` は列挙リスト、`!Y集合[変数]` は集合の項目番号。当たるたびに値を変数へ
-   束縛し、同時に特異度スコア (n_expr, -n_lit, n_sym) を数える。 */
-static int pat_match(Assembler *asmb, const char *s_orig, const char *t_orig){
+   束縛し、同時に特異度スコア (n_expr, -n_lit, n_sym) を数える。
+   s は 2 つの NUL で終わるソース行、t は pat_norm() を通した長さ tlen のパターン。当たらなければ、
+   結果を決めるのに読んだ t の最後の位置（少なくともそこまで）を *read_to に入れる。 */
+static int pat_match(Assembler *asmb, const char *s, const char *t, int tlen, int *read_to){
     AsmState *st=&asmb->st;
-    axx_copy_trunc(st->deb1, sizeof(st->deb1), s_orig);
-    axx_copy_trunc(st->deb2, sizeof(st->deb2), t_orig);
-
-    static ScratchBuf sb_s, sb_t;
-    size_t s_len = strlen(s_orig), t_len = strlen(t_orig);
-    char *s = sbuf_take(&sb_s, s_len + 2);
-    memcpy(s, s_orig, s_len); s[s_len] = 0; s[s_len+1] = 0;
-    char *t = sbuf_take(&sb_t, t_len + 2);
-    /* `[[xxx]]yyy` は `xxx yyy` として読む。閉じの印を空白にしておかないと、
-       `[[rep]]p` の rep と p が 1 つの変数名 repp につながってしまう
-       （axx.py の PatternMatcher.match() と同じ規則である）。 */
-    { int n2=0;
-      for(size_t i=0;i<t_len;i++){
-          if(t_orig[i]==CB_CHAR) t[n2++]=' ';
-          else if(t_orig[i]!=OB_CHAR) t[n2++]=t_orig[i];
-      }
-      t[n2]=0; t[n2+1]=0; }
-
     int idx_s=0,idx_t=0;
     idx_s=axx_skipspc(s,idx_s);
     idx_t=axx_skipspc(t,idx_t);
-    int tlen=(int)strlen(t);
     int result=0;
 
     int n_expr=0, n_sym=0, n_lit=0;
@@ -12417,12 +12679,8 @@ static int pat_match(Assembler *asmb, const char *s_orig, const char *t_orig){
             idx_t += _nl;
             int prev_idx_s = idx_s;
             ChkList *cv = st->check_constraints[vi];
-            int cv_len = chk_len(cv);
-            int allow_omit = 0, n_named = 0;
-            for(int si = 0; si < cv_len; si++){
-                if(chk_at(cv, si)[0] == '\0') allow_omit = 1;
-                else                           n_named++;
-            }
+            if(cv && !cv->h) chk_prepare(cv);
+            int allow_omit = cv && cv->omit;
 
             char wbuf[512]; size_t wsz;
             char *w = axx_word_buf(s, idx_s, wbuf, sizeof(wbuf), &wsz);
@@ -12443,32 +12701,14 @@ static int pat_match(Assembler *asmb, const char *s_orig, const char *t_orig){
             }
             if(ok && idx_s == prev_idx_s) ok = 0;
 
-            if(ok && cv_len > 0){
-                int hit = 0;
-                for(int si = 0; si < cv_len; si++){
-                    if(chk_at(cv, si)[0] != '\0' && strcmp(chk_at(cv, si), w) == 0){
-                        hit = 1;
-                        break;
-                    }
-                }
-                if(!hit) ok = 0;
-            }
+            if(ok && cv && cv->v.len > 0 && !chk_has(cv, w)) ok = 0;
 
-            if(!ok && n_named > 0){
-                int best_len = 0, best_si = -1;
-                for(int si = 0; si < cv_len; si++){
-                    const char *nm = chk_at(cv, si);
-                    int nl = (int)strlen(nm);
-                    if(nl <= best_len) continue;
-                    int k = 0;
-                    while(k < nl && s[prev_idx_s + k]
-                          && axx_upper_char(s[prev_idx_s + k]) == nm[k]) k++;
-                    if(k == nl){ best_len = nl; best_si = si; }
-                }
-                if(best_si >= 0 && strlen(chk_at(cv, best_si)) < wsz
-                   && cap_sym_get(st, vi, chk_at(cv, best_si), &sv)){
-                    snprintf(w, wsz, "%s", chk_at(cv, best_si));
-                    idx_s = prev_idx_s + best_len;
+            if(!ok && cv && cv->named > 0){
+                int bi = chk_longest(cv, s + prev_idx_s);
+                if(bi >= 0 && (size_t)cv->len[bi] < wsz
+                   && cap_sym_get(st, vi, cv->v.data[bi], &sv)){
+                    memcpy(w, cv->v.data[bi], (size_t)cv->len[bi] + 1);
+                    idx_s = prev_idx_s + cv->len[bi];
                     ok = 1;
                 }
             }
@@ -12507,8 +12747,10 @@ static int pat_match(Assembler *asmb, const char *s_orig, const char *t_orig){
         }
         else { result=0; break; }
     }
-    if(!result) st->captext_len = captext_len0;
-    sbuf_give(&sb_s, s); sbuf_give(&sb_t, t);
+    if(!result){
+        st->captext_len = captext_len0;
+        *read_to = pat_read_extent(t, idx_t);
+    }
     return result;
 }
 
@@ -12516,12 +12758,28 @@ static int pat_match(Assembler *asmb, const char *s_orig, const char *t_orig){
    省略可能部分は「できるだけ残す」方向から試される。群の数と組み合わせの
    総数に上限があり、超えたパターンは不一致として扱って一度だけ警告する。
    試行ごとに変数の束縛とラベル参照の記録を巻き戻す。 */
+/* 選択肢が多すぎて開けなかったパターンを試しているか。そのときは、開いた文字列が表の参照より手前で
+   外れれば、その表の残りの選択肢も同じに外れるので試さない。g_sub_fail_at は、最後に外れた文字列で
+   読んだ最後の位置（INT_MAX は分からない）。 */
+static int g_sub_prune = 0;
+static int g_sub_fail_at = INT_MAX;
+
+static int pat_match_norm(Assembler *asmb, const char *s, const char *t_orig){
+    int tlen, at;
+    char *t = pat_norm(t_orig, &tlen);
+    long long d0 = g_diag_count;
+    int r = pat_match(asmb, s, t, tlen, &at);
+    /* 印を取り除いて位置がずれたものと、診断を出したもの（出し直しうる）では枝を刈らない。 */
+    g_sub_fail_at = !r && g_diag_count == d0 && strcmp(t, t_orig) == 0 ? at : INT_MAX;
+    free(t);
+    return r;
+}
 static int pat_match0_brackets(Assembler *asmb, const char *s, const char *t_orig){
     {
         int has_grp = 0;
         for(const char *q=t_orig; q[0]; q++)
             if((q[0]=='[' && q[1]=='[') || (q[0]==']' && q[1]==']')){ has_grp = 1; break; }
-        if(!has_grp) return pat_match(asmb, s, t_orig);
+        if(!has_grp) return pat_match_norm(asmb, s, t_orig);
     }
 
     char *t=malloc(strlen(t_orig)+1);
@@ -12612,7 +12870,7 @@ static int pat_match0_brackets(Assembler *asmb, const char *s, const char *t_ori
         int saved_elf_refs_len = asmb->st.elf_refs_len;
         int saved_rrt = asmb->st.ref_rt_len;
 
-        if(pat_match(asmb,s,lt)){
+        if(pat_match_norm(asmb,s,lt)){
             found=1;
         } else {
             vars_rollback(&asmb->st, mark_v);
@@ -12632,6 +12890,7 @@ static int pat_match0_brackets(Assembler *asmb, const char *s, const char *t_ori
       }
     }
 combo_done:
+    g_sub_fail_at = INT_MAX;
     free(sl); free(t);
     return found;
 }
@@ -12831,7 +13090,40 @@ static void pat_sub_bind(Assembler *asmb, int slot, const char *text){
     st->vars[slot].sub_num = one;
 }
 
+/* t の先頭の、文字がそのまま要る部分だけを見て、当たりえなければ 1。*at は外れた t の位置。
+   pat_match() と同じく、空白と `!S{{表}}` の印を飛ばす。 */
+static inline int pat_head_differs(const char *s, const char *t, int *at){
+    int i = 0, j = 0;
+    for(;;){
+        while(s[i] == ' ') i++;
+        while(t[j] == ' ') j++;
+        char a = t[j], b = s[i];
+        if(a >= 'A' && a <= 'Z'){
+            if(a != axx_upper_char(b)){ *at = j; return 1; }
+        } else if((a >= 'a' && a <= 'z') || a == '!' || a == '+' || a == '\\') return 0;
+        else if(a == SUB_OPEN_CHAR || a == SUB_CLOSE_CHAR){
+            if(!t[j+1]) return 0;
+            j += 2;
+            continue;
+        } else if(a != b){ *at = j; return 1; }
+        else if(!a) return 0;
+        i++; j++;
+    }
+}
+
 typedef struct { int var; const char *val; } SubBind;
+
+/* 当たった試行の `!S{{表}}` の変数を束縛する。 */
+static void pat_binds_apply(Assembler *asmb, const char *s, const SubBind *binds, int nbinds){
+    int spans[SUB_MAX_DEPTH][2];
+    memcpy(spans, g_sub_span, sizeof(spans));
+    for(int k=nbinds-1;k>=0;k--)
+        pat_sub_bind(asmb, binds[k].var, binds[k].val);
+    for(int k=0;k<nbinds;k++){
+        if(spans[k][0] < 0) cap_text_clear(&asmb->st, binds[k].var);
+        else cap_text_set(&asmb->st, binds[k].var, s, spans[k][0], spans[k][1], '\0');
+    }
+}
 
 static int pat_match0_subs(Assembler *asmb, const char *s, const char *t,
                            SubBind *binds, int nbinds, int depth){
@@ -12848,14 +13140,7 @@ static int pat_match0_subs(Assembler *asmb, const char *s, const char *t,
         int saved_elf_refs_len = asmb->st.elf_refs_len;
         int saved_rrt = asmb->st.ref_rt_len;
         if(pat_match0_brackets(asmb, s, t)){
-            int spans[SUB_MAX_DEPTH][2];
-            memcpy(spans, g_sub_span, sizeof(spans));
-            for(int k=nbinds-1;k>=0;k--)
-                pat_sub_bind(asmb, binds[k].var, binds[k].val);
-            for(int k=0;k<nbinds;k++){
-                if(spans[k][0] < 0) cap_text_clear(&asmb->st, binds[k].var);
-                else cap_text_set(&asmb->st, binds[k].var, s, spans[k][0], spans[k][1], '\0');
-            }
+            pat_binds_apply(asmb, s, binds, nbinds);
             return 1;
         }
         vars_rollback(&asmb->st, mark_v);
@@ -12904,16 +13189,328 @@ static int pat_match0_subs(Assembler *asmb, const char *s, const char *t,
         int ok = pat_match0_subs(asmb, s, nt, binds, nbinds+1, depth+1);
         free(nt);
         if(ok) return 1;
+        if(g_sub_prune && g_sub_fail_at < start) return 0;
     }
+    g_sub_fail_at = INT_MAX;
     return 0;
 }
 
-/* サブ表参照を実際の選択肢に展開して順に試す。エントリのパターンがさらに
-   別の表を参照していれば再帰する。連鎖は 8 段まで。失敗した試行のぶんは
-   すべて巻き戻す。 */
-static int pat_match0(Assembler *asmb, const char *s, const char *t_orig){
+/* 特異度スコアの比較。式捕捉が少ないほう、同点ならリテラル一致が多いほう、
+   同点ならシンボル捕捉が少ないほうが勝つ。 */
+static int score_less(int e1,int s1,int l1, int e2,int s2,int l2){
+    if(e1 != e2) return e1 < e2;
+    if(l1 != l2) return l1 > l2;
+    return s1 < s2;
+}
+
+
+/* ---- 展開済みのパターン --------------------------------------------------
+   `!S{{表}}` の選択肢と `[[ ]]` の組み合わせは、ソース行によらず決まる。そこで、初めて試すときに
+   pat_match0_subs()・pat_match0_brackets() が試すのと同じ順の文字列の並びに開いておく。
+   あわせて、照合を始める前に外せる条件も求めておく。
+     - need・upper・pair: 当たるなら行に必ずある記号の数と大文字と、続きの 2 文字（綴りは大文字で比べる）
+     - n_expr・n_sym・n_lit: 特異度スコア。どの文字列で当たるかだけで決まる
+     - lcp: 1 つ前の文字列と共通の先頭の長さ。前の文字列が外れた理由がその中にあれば、続けて外れる
+   行ごとに変わりうるもの（`.free`・無い表・多すぎる組み合わせ）は開かず、上の 2 つの関数で試す。
+   ------------------------------------------------------------------------ */
+typedef struct {
+    char    *t;
+    int      tlen, lcp;
+    int      n_expr, n_sym, n_lit;
+    uint64_t need;
+    uint64_t pair[4];
+    uint32_t upper;
+    int      nbinds;
+    SubBind *binds;
+} PatVariant;
+typedef struct PatVariants {
+    int         dynamic;      /* 開けない。毎回 pat_match0_subs() で試す。2 は、数が多すぎただけのもの */
+    int         n, cap;
+    PatVariant *v;
+} PatVariants;
+
+enum { PV_MAX_VARIANTS = 4096, PV_MAX_GROUPS = 10 };
+static int g_pat_has_free = 0;    /* パターンファイルに `.free` があるか */
+static int g_pat_skip_ok  = 0;    /* 当たりえない候補を試さずに飛ばしてよいか（patidx_build() が決める） */
+
+/* need の桁（4 ビットずつ）に数える記号。 */
+static const char PV_PUNCT[] = ",[]()-#{}=:;@./&";
+#define PV_HIGH 0x8888888888888888ull
+static signed char g_pv_digit[256];
+static void pv_digit_init(void){
+    if(g_pv_digit[',']) return;
+    for(int i = 0; PV_PUNCT[i]; i++) g_pv_digit[(unsigned char)PV_PUNCT[i]] = (signed char)(i + 1);
+}
+/* 文字 c を 1 つ数える（7 で止める）。 */
+static inline void pv_count(uint64_t *need, uint32_t *upper, char c){
+    int d = g_pv_digit[(unsigned char)c];
+    if(d){
+        int sh = (d - 1) * 4;
+        if(((*need >> sh) & 7) < 7) *need += 1ull << sh;
+    } else if(c >= 'A' && c <= 'Z') *upper |= 1u << (c - 'A');
+}
+/* 空白を除いて続く 2 文字 a b の印を立てる（256 通りに畳むので、重なれば多めに残るだけ）。 */
+static inline void pv_pair(uint64_t *pair, char a, char b){
+    unsigned h = ((unsigned char)a * 37u + (unsigned char)b) & 255u;
+    pair[h >> 6] |= 1ull << (h & 63);
+}
+
+/* ソース行 1 行ぶんの、候補を外すための情報。 */
+typedef struct {
+    int      skip_ok;     /* 当たりえない候補を試さずに飛ばしてよいか */
+    uint64_t need;
+    uint64_t pair[4];
+    uint32_t upper;
+} LineKey;
+
+/* 行が、パターンの要る分を満たすか。 */
+static inline int pv_enough(const LineKey *k, const PatVariant *v){
+    return (((k->need | PV_HIGH) - v->need) & PV_HIGH) == PV_HIGH && !(v->upper & ~k->upper)
+           && !((v->pair[0] & ~k->pair[0]) | (v->pair[1] & ~k->pair[1])
+                | (v->pair[2] & ~k->pair[2]) | (v->pair[3] & ~k->pair[3]));
+}
+
+/* t を pat_match() と同じに読み、スコアと、必ず要る文字を数える。 */
+static void pv_analyze(PatVariant *v){
+    const char *t = v->t;
+    int i = 0;
+    char prev = 0;    /* すぐ前の、文字がそのまま要る文字（捕捉をはさめば 0） */
+    for(;;){
+        i = axx_skipspc(t, i);
+        while((t[i] == SUB_OPEN_CHAR || t[i] == SUB_CLOSE_CHAR) && t[i+1]) i = axx_skipspc(t, i + 2);
+        char a = t[i];
+        if(!a) return;
+        if(a == '\\'){
+            if(!t[i+1]) return;
+            v->n_lit++;
+            a = axx_upper_char(t[i+1]);
+            pv_count(&v->need, &v->upper, a);
+            if(a == ' ') prev = 0;    /* ソースの `\\ ` は別の文字で入っている */
+            else {
+                if(prev) pv_pair(v->pair, prev, a);
+                prev = a;
+            }
+            i += 2;
+        } else if(a == '!'){
+            prev = 0;
+            char k = t[i+1];
+            v->n_expr++;
+            i++;
+            int stop = 1;
+            if(k == 'F' || k == 'D' || k == 'Q' || k == 'L') i++;
+            else if(k == 'E' || k == '!'){ i++; stop = 0; }
+            else if(k == 'Y'){
+                i++;
+                int n = var_name_len(t + i);
+                i += n;
+                if(!n || t[i] != '[') return;
+                i++;
+                n = var_name_len(t + i);
+                i += n;
+                if(!n || t[i] != ']') return;
+                i++;
+                v->n_expr--; v->n_sym++;
+                continue;
+            }
+            int n = var_name_len(t + i);
+            if(!n) return;
+            i += n;
+            if(stop){
+                char sc, closes[SUB_MAX_DEPTH]; int nc = 0;
+                i = pat_var_stopchar(t, v->tlen, i, &sc, closes, &nc);
+            }
+        } else if(a >= 'a' && a <= 'z'){
+            prev = 0;
+            v->n_sym++;
+            i += var_name_len(t + i);
+        } else {
+            v->n_lit++;
+            if(a == '+') prev = 0;    /* ソースの `-` にも当たる */
+            else {
+                pv_count(&v->need, &v->upper, a);
+                if(prev) pv_pair(v->pair, prev, a);
+                prev = a;
+            }
+            i++;
+        }
+    }
+}
+
+/* 開いた文字列（`[[ ]]` を取り除いた後のもの）を 1 つ足す。 */
+static int pv_push(PatVariants *pv, const char *t, const SubBind *binds, int nbinds){
+    if(pv->n >= PV_MAX_VARIANTS){ pv->dynamic = 2; return 0; }
+    if(pv->n >= pv->cap){
+        pv->cap = pv->cap ? pv->cap * 2 : 1;
+        pv->v = realloc(pv->v, (size_t)pv->cap * sizeof(PatVariant));
+        if(!pv->v){ perror("realloc"); exit(1); }
+    }
+    PatVariant *v = &pv->v[pv->n];
+    memset(v, 0, sizeof(*v));
+    v->t = pat_norm(t, &v->tlen);
+    if(nbinds){
+        v->binds = malloc((size_t)nbinds * sizeof(SubBind));
+        if(!v->binds){ perror("malloc"); exit(1); }
+        memcpy(v->binds, binds, (size_t)nbinds * sizeof(SubBind));
+        v->nbinds = nbinds;
+    }
+    if(pv->n){
+        const char *p = pv->v[pv->n - 1].t;
+        while(p[v->lcp] && p[v->lcp] == v->t[v->lcp]) v->lcp++;
+    }
+    pv_analyze(v);
+    pv->n++;
+    return 1;
+}
+
+/* `[[ ]]` の組み合わせを pat_match0_brackets() と同じ順に開く。 */
+static int pv_open_brackets(PatVariants *pv, const char *t_orig, const SubBind *binds, int nbinds){
+    if(!strstr(t_orig, "[[") && !strstr(t_orig, "]]")) return pv_push(pv, t_orig, binds, nbinds);
+    char *t = malloc(strlen(t_orig) + 1);
+    if(!t){ perror("malloc"); exit(1); }
+    int n = 0, cnt = 0, ok = 1;
+    for(int i = 0; t_orig[i]; ){
+        if(t_orig[i]=='[' && t_orig[i+1]=='['){ t[n++] = OB_CHAR; i += 2; }
+        else if(t_orig[i]==']' && t_orig[i+1]==']'){ t[n++] = CB_CHAR; i += 2; }
+        else t[n++] = t_orig[i++];
+    }
+    t[n] = 0;
+    for(int i = 0; i < n; i++) if(t[i] == OB_CHAR) cnt++;
+    if(cnt > PV_MAX_GROUPS){ free(t); return 0; }
+    int comb[PV_MAX_GROUPS + 1], ri[PV_MAX_GROUPS + 1];
+    for(int size = 0; size <= cnt && ok; size++){
+        for(int k = 0; k < size; k++) comb[k] = k;
+        while(ok){
+            for(int k = 0; k < size; k++) ri[k] = comb[k] + 1;
+            char *lt = remove_brackets_str(t, ri, size);
+            ok = pv_push(pv, lt, binds, nbinds);
+            free(lt);
+            int k = size - 1;
+            while(k >= 0 && comb[k] == cnt - size + k) k--;
+            if(k < 0) break;
+            comb[k]++;
+            for(int j = k + 1; j < size; j++) comb[j] = comb[j-1] + 1;
+        }
+    }
+    free(t);
+    return ok;
+}
+
+/* `!S{{表}}` を pat_match0_subs() と同じ順に開く。開けなければ 0。 */
+static int pv_open_subs(Assembler *asmb, PatVariants *pv, const char *t, SubBind *binds, int depth){
+    size_t name_sz = strlen(t) + 1;
+    char *name = malloc(name_sz);
+    if(!name){ perror("malloc"); exit(1); }
+    int var, end;
+    int start = pat_find_sub_ref(t, 0, &end, name, name_sz, &var);
+    if(start < 0){ free(name); return pv_open_brackets(pv, t, binds, depth); }
+    SubDef *d = (depth >= SUB_MAX_DEPTH || g_pat_has_free) ? NULL : subv_find(&asmb->st.subs, name);
+    free(name);
+    if(!d) return 0;
+    size_t tl = strlen(t);
+    int ok = 1;
+    for(int k = 0; k < d->n && ok; k++){
+        size_t nl = tl + strlen(d->e[k].pat) + 8;
+        char *nt = malloc(nl);
+        if(!nt){ perror("malloc"); exit(1); }
+        snprintf(nt, nl, "%.*s%c%c%s%c%c%s", start, t, SUB_OPEN_CHAR, '0' + depth, d->e[k].pat,
+                 SUB_CLOSE_CHAR, '0' + depth, t + end);
+        binds[depth].var = var;
+        binds[depth].val = d->e[k].val;
+        ok = pv_open_subs(asmb, pv, nt, binds, depth + 1);
+        free(nt);
+    }
+    return ok;
+}
+
+/* パターン行の展開を返す（初めてなら作る）。 */
+static const PatVariants *pat_variants(Assembler *asmb, PatEntry *e){
+    if(e->variants) return e->variants;
+    PatVariants *pv = calloc(1, sizeof(*pv));
+    if(!pv){ perror("calloc"); exit(1); }
+    pv_digit_init();
     SubBind binds[SUB_MAX_DEPTH];
-    return pat_match0_subs(asmb, s, t_orig, binds, 0, 0);
+    if(!pv_open_subs(asmb, pv, e->f[0], binds, 0)){
+        for(int i = 0; i < pv->n; i++){ free(pv->v[i].t); free(pv->v[i].binds); }
+        free(pv->v);
+        int many = pv->dynamic == 2;
+        memset(pv, 0, sizeof(*pv));
+        pv->dynamic = many ? 2 : 1;
+    }
+    e->variants = pv;
+    return pv;
+}
+
+/* 行の記号と大文字を数える。候補を試すこと自体が残すもの（256 ビットを超えたという警告など）が
+   ありうる綴りの行では飛ばさない。 */
+static void line_key(LineKey *k, const char *s){
+    memset(k, 0, sizeof(*k));
+    k->skip_ok = g_pat_skip_ok;
+    char prev = 0;
+    pv_digit_init();
+    int run = 0;
+    for(; *s; s++){
+        char c = axx_upper_char(*s);
+        if(c != ' '){
+            pv_count(&k->need, &k->upper, c);
+            if(prev) pv_pair(k->pair, prev, c);
+            prev = c;
+        }
+        if(isalnum((unsigned char)c)){ if(++run > 40) k->skip_ok = 0; }
+        else {
+            run = 0;
+            if(!strchr(" ,[]()+-#=:;./%$_&|", c)) k->skip_ok = 0;
+        }
+    }
+}
+
+/* 候補 e を試さなくてよいか（当たりえないか、当たっても今までの最良に勝たない）。 */
+static int pat_skippable(Assembler *asmb, PatEntry *e, const LineKey *lk,
+                         int has_best, int be, int bs, int bl){
+    if(!lk->skip_ok) return 0;
+    const PatVariants *pv = pat_variants(asmb, e);
+    if(pv->dynamic) return 0;
+    for(int i = 0; i < pv->n; i++){
+        const PatVariant *v = &pv->v[i];
+        if(!pv_enough(lk, v)) continue;
+        if(!has_best || score_less(v->n_expr, v->n_sym, v->n_lit, be, bs, bl)) return 0;
+    }
+    return 1;
+}
+
+/* パターン行 e をソース行 s に照合する。開いた文字列を順に試し、最初に当たったものを採る。
+   失敗した試行のぶんはすべて巻き戻す。 */
+static int pat_match0(Assembler *asmb, const char *s, PatEntry *e){
+    const PatVariants *pv = pat_variants(asmb, e);
+    if(pv->dynamic){
+        SubBind binds[SUB_MAX_DEPTH];
+        g_sub_prune = pv->dynamic == 2;
+        return pat_match0_subs(asmb, s, e->f[0], binds, 0, 0);
+    }
+    AsmState *st = &asmb->st;
+    for(int i = 0; i < pv->n; ){
+        const PatVariant *v = &pv->v[i];
+        int at;
+        if(!pat_head_differs(s, v->t, &at)){
+            int mark_v   = vars_mark();
+            int mark_v2l = v2l_mark();
+            int saved_elf_refs_len = st->elf_refs_len;
+            int saved_rrt = st->ref_rt_len;
+            long long d0 = g_diag_count;
+            if(pat_match(asmb, s, v->t, v->tlen, &at)){
+                pat_binds_apply(asmb, s, v->binds, v->nbinds);
+                return 1;
+            }
+            vars_rollback(st, mark_v);
+            for(int ri=saved_elf_refs_len; ri<st->elf_refs_len; ri++) free(st->elf_refs[ri].name);
+            st->elf_refs_len = saved_elf_refs_len;
+            ref_rt_rollback(st, saved_rrt);
+            v2l_rollback(st, mark_v2l);
+            if(g_diag_count != d0){ i++; continue; }
+        }
+        /* 読んだところまで同じ文字列は、同じように外れる。 */
+        for(i++; i < pv->n && pv->v[i].lcp > at; ) i++;
+    }
+    return 0;
 }
 
 static void axx_resolve_path(const char *base_dir, const char *fn,
@@ -18254,7 +18851,13 @@ static const char *strsym_get(AsmState *st, const char *upper_name){
 /* 文字列シンボルを定義する。 */
 static void strsym_set(AsmState *st, const char *upper_name, const char *val){
     int i = strsym_find(st, upper_name);
-    if(i >= 0){ free(st->strsym_vals.data[i]); st->strsym_vals.data[i] = strdup(val); return; }
+    if(i >= 0){
+        if(strcmp(st->strsym_vals.data[i], val) == 0) return;
+        g_strgen++;
+        free(st->strsym_vals.data[i]); st->strsym_vals.data[i] = strdup(val);
+        return;
+    }
+    g_strgen++;
     sv_push(&st->strsym_names, upper_name);
     sv_push(&st->strsym_vals,  val);
 }
@@ -18262,6 +18865,7 @@ static void strsym_set(AsmState *st, const char *upper_name, const char *val){
 static void strsym_delete(AsmState *st, const char *upper_name){
     int i = strsym_find(st, upper_name);
     if(i < 0) return;
+    g_strgen++;
     free(st->strsym_names.data[i]);
     free(st->strsym_vals.data[i]);
     for(int k=i+1;k<st->strsym_names.len;k++){
@@ -22417,34 +23021,28 @@ static int adir_reloctype(Assembler *asmb, const char *l, const char *l2){
     return 1;
 }
 
-/* 候補の記録の、変数 1 個ぶん。 */
-typedef struct {
-    PatVar    var;
-    int       set; char *label_name; uint64_t label_val;    /* elf_var_to_label */
-    ChkList  *check_constraint;
-    int       reloc_constraint;
-    uint64_t  reloc_mask;
-    int       reloc_pair;
-    EnumDef   enum_def;
-} BestVar;
+/* 候補の記録の、変数 1 個ぶんのラベルの対応（elf_var_to_label）。 */
+typedef struct { int set; char *label_name; uint64_t label_val; } BestLabel;
 
 typedef struct {
     int       valid;
     int       score_expr, score_sym, score_lit;
     int       pln;
     PatEntry *pat;
-    BestVar  *pv;                            /* 写した時点で名前のある変数だけ */
-    int       npv;
+    PatVar   *pv;                            /* 写した時点で名前のある変数だけ */
+    BestLabel *pl;
+    int       npv, cappv;
     struct { char *name; uint64_t val; int word_idx;
              int rtype; int64_t addend; uint64_t fmask; int pair; } *refs;
     int       refs_len;
     struct { char *name; int rt; } *rrt;     /* 試行で増えた `名前@型名` */
     int       rrt_len;
-    SymMap    symbols;
+    int       dj_mark;                       /* シンボル・`.check`・`.reloc`・`.enum` の状態（g_dj の位置） */
     char      swordchars[256];
     uint256_t padding;
     int       bts;
     int       endian_big;
+    int       has_vliw;                      /* 以下の VLIW の状態を写したか */
     int       vliwbits, vliwinstbits, vliwtemplatebits, vliwflag;
     IntVec    vliwnop;
     VliwSet   vliwset;
@@ -22464,42 +23062,43 @@ typedef struct {
    影響しないので、特殊形を一般形の前に並べる手作業が要らない。
    ------------------------------------------------------------------------ */
 static void best_init(BestMatch *b){
-    memset(b, 0, sizeof(*b));
+    b->valid = 0;
+    b->pv = NULL; b->pl = NULL; b->npv = 0; b->cappv = 0;
+    b->refs = NULL; b->refs_len = 0;
+    b->rrt = NULL; b->rrt_len = 0;
+    b->has_vliw = 0;
+    b->diags = NULL; b->diag_seterr = NULL; b->diags_len = 0;
 }
 
-/* 候補の記録を解放する。 */
-static void best_free(BestMatch *b){
+/* 候補を試す間に VLIW の宣言を処理することがあるか（pat_vliw_pre_scan() が決める）。無ければ、
+   候補の記録に VLIW の状態を写さなくてよい。 */
+static int g_vliw_walk = 0;
+
+/* 候補の記録を空にする（写しの領域は使い回すので残す）。 */
+static void best_drop(BestMatch *b){
     for(int i=0;i<b->diags_len;i++) free(b->diags[i]);
     free(b->diags); free(b->diag_seterr);
     b->diags = NULL; b->diag_seterr = NULL; b->diags_len = 0;
-    if(!b->valid){ memset(b, 0, sizeof(*b)); return; }
+    if(!b->valid) return;
     for(int i=0;i<b->refs_len;i++) free(b->refs[i].name);
-    free(b->refs);
+    free(b->refs); b->refs = NULL; b->refs_len = 0;
     for(int i=0;i<b->rrt_len;i++) free(b->rrt[i].name);
-    free(b->rrt);
-    for(int i=0;i<b->npv;i++){
-        free(b->pv[i].label_name);
-        chk_unref(b->pv[i].check_constraint);
-        enumdef_clear(&b->pv[i].enum_def);
-    }
-    free(b->pv);
-    smap_free(&b->symbols);
-    iv_free(&b->vliwnop);
-    vset_free(&b->vliwset);
-    memset(b, 0, sizeof(*b));
+    free(b->rrt); b->rrt = NULL; b->rrt_len = 0;
+    for(int i=0;i<b->npv;i++) free(b->pl[i].label_name);
+    b->npv = 0;
+    if(b->has_vliw){ iv_free(&b->vliwnop); vset_free(&b->vliwset); b->has_vliw = 0; }
+    b->valid = 0;
 }
-
-/* 特異度スコアの比較。式捕捉が少ないほう、同点ならリテラル一致が多いほう、
-   同点ならシンボル捕捉が少ないほうが勝つ。 */
-static int score_less(int e1,int s1,int l1, int e2,int s2,int l2){
-    if(e1 != e2) return e1 < e2;
-    if(l1 != l2) return l1 > l2;
-    return s1 < s2;
+/* 候補の記録を解放する。 */
+static void best_free(BestMatch *b){
+    best_drop(b);
+    free(b->pv); free(b->pl);
+    b->pv = NULL; b->pl = NULL; b->cappv = 0;
 }
 
 static void best_capture(AsmState *st, BestMatch *b, PatEntry *pat, int pln,
-                         int saved_refs_len, int saved_rrt_len){
-    best_free(b);
+                         int saved_refs_len, int saved_rrt_len, int with_vliw){
+    best_drop(b);
     b->valid      = 1;
     b->score_expr = st->match_score_expr;
     b->score_sym  = st->match_score_sym;
@@ -22508,8 +23107,13 @@ static void best_capture(AsmState *st, BestMatch *b, PatEntry *pat, int pln,
     b->pat        = pat;
     b->error_undefined_label = st->error_undefined_label;
     b->npv = g_nvars;
-    b->pv  = malloc(((size_t)b->npv + 1) * sizeof(b->pv[0]));
-    if(!b->pv){ perror("malloc"); exit(1); }
+    if(b->cappv < g_nvars + 1){
+        b->cappv = g_nvars + 1;
+        free(b->pv); free(b->pl);
+        b->pv = malloc((size_t)b->cappv * sizeof(b->pv[0]));
+        b->pl = malloc((size_t)b->cappv * sizeof(b->pl[0]));
+        if(!b->pv || !b->pl){ perror("malloc"); exit(1); }
+    }
 
     b->refs_len = st->elf_refs_len - saved_refs_len;
     b->refs = NULL;
@@ -22537,28 +23141,20 @@ static void best_capture(AsmState *st, BestMatch *b, PatEntry *pat, int pln,
             b->rrt[i].rt   = st->ref_rt[saved_rrt_len+i].rt;
         }
     }
-    smap_init(&b->symbols);
-    for(int bi=0; bi<st->symbols.nb; bi++)
-        for(SymEntry *e=st->symbols.buckets[bi]; e; e=e->next)
-            smap_set(&b->symbols, e->key, e->val);
-    for(int i=0;i<g_nvars;i++){
-        BestVar *v = &b->pv[i];
-        v->var        = st->vars[i];
-        v->set        = st->elf_var_to_label[i].set;
-        v->label_val  = st->elf_var_to_label[i].label_val;
-        v->label_name = st->elf_var_to_label[i].label_name
-                        ? strdup(st->elf_var_to_label[i].label_name) : NULL;
-        v->check_constraint = chk_ref(st->check_constraints[i]);
-        v->reloc_constraint = st->reloc_constraints[i];
-        v->reloc_mask       = st->reloc_masks[i];
-        v->reloc_pair       = st->reloc_pairs[i];
-        enumdef_init(&v->enum_def);
-        enumdef_copy(&v->enum_def, &st->enum_defs[i]);
+    b->dj_mark = g_dj.n;
+    memcpy(b->pv, st->vars, (size_t)b->npv * sizeof(b->pv[0]));
+    for(int i=0;i<b->npv;i++){
+        const char *ln = st->elf_var_to_label[i].label_name;
+        b->pl[i].set        = st->elf_var_to_label[i].set;
+        b->pl[i].label_val  = st->elf_var_to_label[i].label_val;
+        b->pl[i].label_name = ln ? strdup(ln) : NULL;
     }
     memcpy(b->swordchars, st->swordchars, sizeof(b->swordchars));
     b->padding          = st->padding;
     b->bts              = st->bts;
     b->endian_big       = st->endian_big;
+    b->has_vliw         = with_vliw;
+    if(!with_vliw) return;
     b->vliwbits         = st->vliwbits;
     b->vliwinstbits     = st->vliwinstbits;
     b->vliwtemplatebits = st->vliwtemplatebits;
@@ -22573,27 +23169,14 @@ static void best_capture(AsmState *st, BestMatch *b, PatEntry *pat, int pln,
     vset_copy(&b->vliwset, &st->vliwset);
 }
 
-/* 写しの i 番の変数。写したあとに名前のついた変数は、何も宣言・束縛されていない状態。 */
-static const BestVar *best_var(const BestMatch *b, int i){
-    static const BestVar none = { .var = { .text_off = -1, .sub = NULL } };
-    return i < b->npv ? &b->pv[i] : &none;
-}
-
 /* 採択したパターンの時点のディレクティブ状態へ戻す。 */
 static void best_restore_dirstate(AsmState *st, const BestMatch *b){
-    smap_assign(&st->symbols, &b->symbols);
-    for(int i=0;i<g_nvars;i++){
-        const BestVar *v = best_var(b, i);
-        chk_install(&st->check_constraints[i], chk_ref(v->check_constraint));
-        st->reloc_constraints[i] = v->reloc_constraint;
-        st->reloc_masks[i]       = v->reloc_mask;
-        st->reloc_pairs[i]       = v->reloc_pair;
-        enumdef_copy(&st->enum_defs[i], &v->enum_def);
-    }
+    dj_rollback(st, b->dj_mark);
     memcpy(st->swordchars, b->swordchars, sizeof(st->swordchars));
     st->padding          = b->padding;
     st->bts              = b->bts;
     st->endian_big       = b->endian_big;
+    if(!b->has_vliw) return;
     st->vliwbits         = b->vliwbits;
     st->vliwinstbits     = b->vliwinstbits;
     st->vliwtemplatebits = b->vliwtemplatebits;
@@ -22612,7 +23195,7 @@ static void vliw_pre_dyn(Assembler *asmb){
     AsmState *st = &asmb->st;
     BestMatch snap, vs;
     best_init(&snap); best_init(&vs);
-    best_capture(st, &snap, NULL, 0, st->elf_refs_len, st->ref_rt_len);
+    best_capture(st, &snap, NULL, 0, st->elf_refs_len, st->ref_rt_len, 1);
     for(int r = 0; r < st->pat.len; r++){
         PatEntry *e = &st->pat.data[r];
         if(!e->is_dir) continue;
@@ -22621,7 +23204,7 @@ static void vliw_pre_dyn(Assembler *asmb){
         vars_clear_all(st);
         pat_dir_exec(asmb, e);
     }
-    best_capture(st, &vs, NULL, 0, st->elf_refs_len, st->ref_rt_len);
+    best_capture(st, &vs, NULL, 0, st->elf_refs_len, st->ref_rt_len, 1);
     best_restore_dirstate(st, &snap);
     st->vliwbits         = vs.vliwbits;
     st->vliwinstbits     = vs.vliwinstbits;
@@ -22638,12 +23221,6 @@ static void vliw_pre_dyn(Assembler *asmb){
 
 typedef struct {
     int       valid;
-    SymMap    symbols;
-    ChkList  *check_constraints[NVARS];
-    int       reloc_constraints[NVARS];
-    uint64_t  reloc_masks[NVARS];
-    int       reloc_pairs[NVARS];
-    EnumDef   enum_defs[NVARS];
     char      swordchars[256];
     uint256_t padding;
     int       bts, endian_big;
@@ -22659,29 +23236,16 @@ static DirSnap g_hdrsnap;
 /* 持ち上げ状態の写しを解放する。 */
 static void hdrsnap_free(DirSnap *d){
     if(!d->valid) return;
-    smap_free(&d->symbols);
-    for(int i=0;i<NVARS;i++){ chk_unref(d->check_constraints[i]); d->check_constraints[i]=NULL; }
-    for(int i=0;i<NVARS;i++) enumdef_clear(&d->enum_defs[i]);
     iv_free(&d->vliwnop);
     memset(d, 0, sizeof(*d));
 }
 
 /* 先頭の持ち上げたディレクティブを処理し終えた状態を写し取る。反復ごとに
-   ここまで戻せば、先頭のディレクティブを読み直さずに済む。 */
+   ここまで戻せば、先頭のディレクティブを読み直さずに済む。シンボル・`.check`・`.reloc`・
+   `.enum` は、変更の記録（g_dj）の底をここにする。 */
 static void hdrsnap_take(DirSnap *d, AsmState *st){
     hdrsnap_free(d);
-    smap_init(&d->symbols);
-    for(int bi=0; bi<st->symbols.nb; bi++)
-        for(SymEntry *e=st->symbols.buckets[bi]; e; e=e->next)
-            smap_set(&d->symbols, e->key, e->val);
-    for(int i=0;i<g_nvars;i++){
-        d->check_constraints[i] = chk_ref(st->check_constraints[i]);
-        d->reloc_constraints[i] = st->reloc_constraints[i];
-        d->reloc_masks[i]       = st->reloc_masks[i];
-        d->reloc_pairs[i]       = st->reloc_pairs[i];
-        enumdef_init(&d->enum_defs[i]);
-        enumdef_copy(&d->enum_defs[i], &st->enum_defs[i]);
-    }
+    dj_set_base();
     memcpy(d->swordchars, st->swordchars, sizeof(d->swordchars));
     d->padding          = st->padding;
     d->bts              = st->bts;
@@ -22701,14 +23265,7 @@ static void hdrsnap_take(DirSnap *d, AsmState *st){
 
 /* 写し取った状態へ戻す。 */
 static void hdrsnap_restore(DirSnap *d, AsmState *st){
-    smap_assign(&st->symbols, &d->symbols);
-    for(int i=0;i<g_nvars;i++){
-        chk_install(&st->check_constraints[i], chk_ref(d->check_constraints[i]));
-        st->reloc_constraints[i] = d->reloc_constraints[i];
-        st->reloc_masks[i]       = d->reloc_masks[i];
-        st->reloc_pairs[i]       = d->reloc_pairs[i];
-        enumdef_copy(&st->enum_defs[i], &d->enum_defs[i]);
-    }
+    dj_rollback(st, 0);
     if(g_hoist_symbolc) memcpy(st->swordchars, d->swordchars, sizeof(st->swordchars));
     if(g_hoist_padding) st->padding = d->padding;
     if(g_hoist_bits){ st->bts = d->bts; st->endian_big = d->endian_big; }
@@ -22729,24 +23286,19 @@ static void hdrsnap_restore(DirSnap *d, AsmState *st){
    `.reloc`・`.enum`・`.free` とパターンファイルのシンボル）を戻す（axx.py の Assembler._line_dir_reset()）。
    束の 2 つ目以降のスロットも 1 行と同じく、前のスロットを照合したときの宣言を持ち越さない。 */
 static void line_dir_reset(Assembler *asmb){
-    if(g_hoist_rows && g_hdrsnap.valid){
-        hdrsnap_restore(&g_hdrsnap, &asmb->st);
-        subv_unfreeze_all(&asmb->st.subs);
-    } else {
-        for(int _ci = 0; _ci < g_nvars; _ci++){
-            chk_install(&asmb->st.check_constraints[_ci], NULL);
-            asmb->st.reloc_constraints[_ci] = 0;
-            asmb->st.reloc_masks[_ci] = 0;
-            asmb->st.reloc_pairs[_ci] = 0;
-            enumdef_clear(&asmb->st.enum_defs[_ci]);
+    AsmState *st = &asmb->st;
+    if(g_hoist_rows && g_hdrsnap.valid) hdrsnap_restore(&g_hdrsnap, st);
+    else if(g_dj_base) dj_rollback(st, 0);
+    else {
+        for(int i = 0; i < g_nvars; i++){
+            dst_check(st, i, NULL);
+            dst_reloc(st, i, 0, 0, 0);
+            dst_enum_clear(st, i);
         }
-        subv_unfreeze_all(&asmb->st.subs);
-
-        smap_clear(&asmb->st.symbols);
-        for(int pi=0; pi<asmb->st.patsymbols.nb; pi++)
-            for(SymEntry *se=asmb->st.patsymbols.buckets[pi]; se; se=se->next)
-                smap_set(&asmb->st.symbols, se->key, se->val);
+        dsym_load(st, &st->patsymbols);
+        dj_set_base();
     }
+    subv_unfreeze_all(&st->subs);
 }
 
 /* セクション sec のバイト位置 off に置くアンカー（局所シンボル）の名前を返す。
@@ -22958,6 +23510,205 @@ static int pat_dir_exec(Assembler *asmb, PatEntry *i){
     return _dir_done;
 }
 
+/* ---- 行の計画 ------------------------------------------------------------
+   候補の間にあるディレクティブ行は、行（スロット）ごとに順に処理する決まりだが、`.reloc` と
+   `.clear reloc` の組のように、いつも同じ値を書くだけのものがほとんどである。そこで一度だけ
+   何を書くかを記録し（g_dw）、区間ごとに「変数・シンボルごとの最後の書き込み」だけを 2 の冪の
+   長さの節にまとめておく。候補から次の候補までは、節をいくつか書くだけで進める。
+
+   計画は 2 つ持つ。plan[1] は、配列シンボルと文字列シンボルが記録したときから変わっていない間
+   （世代 gen が同じ間）だけ使え、`.check` や集合の `.set` もまとめる。plan[0] は、それらに
+   よらない書き込みだけをまとめ、いつでも使える。まとめられない行（診断を出した行も）は、
+   これまでどおりその位置で処理する。
+   ------------------------------------------------------------------------ */
+typedef struct {
+    int   n;            /* always の行のうち、記録したときに処理した数 */
+    int  *next_hard;    /* i 以上で、まとめられない最初の行（長さ n+1） */
+    int   nlev;
+    int **off;          /* 段 k の節 b の書き込みは idx[off[k][b] .. off[k][b+1]) */
+    int  *idx;          /* g_dw の番号 */
+    int   nidx, capidx;
+} DirPlan;
+static DirPlan   g_plan[2];
+static int       g_plan_ok = 0;            /* plan[0] が使えるか */
+static long long g_plan_gen = -1;          /* plan[1] の世代（-1 は使えない） */
+static int       g_plan_nrec = 0;          /* 記録した回数 */
+static int       g_plan_seen = 0;          /* 最後まで走査した行があったか */
+static long long g_plan_stable = -1;       /* 前の行の走査の間、変わらなかった世代 */
+/* 記録中の always の行 1 つぶん。 */
+typedef struct { int off, cnt; int clean, gen_same; } DirRec;
+static DirRec   *g_drow = NULL;
+
+static long long dirplan_gen(void){ return g_arrgen + g_strgen; }
+
+/* `.map` の値の欄が、変数の番号だけで決まる式か。 */
+static int map_value_fixed(const PatEntry *e){
+    const char *v = e->f[1];
+    while(*v == ' ' || *v == '\t') v++;
+    int vn = var_name_len(v);
+    if(!vn) return 0;
+    for(const char *p = e->f[3]; *p; ){
+        if(var_name_len(p) == vn && memcmp(p, v, (size_t)vn) == 0){ p += vn; continue; }
+        if(p[0] == '0' && (p[1] == 'x' || p[1] == 'X') && isxdigit((unsigned char)p[2])){
+            p += 2;
+            while(isxdigit((unsigned char)*p)) p++;
+            if(isalnum((unsigned char)*p) || *p == '_') return 0;
+            continue;
+        }
+        if(!isdigit((unsigned char)*p) && !strchr("+-*()|&^, \t", *p)) return 0;
+        p++;
+    }
+    return 1;
+}
+
+/* always の i 番目の行を、計画 lv（0・1）でまとめてよいか。 */
+static int dirplan_simple(const PatVec *v, int i, int lv, int reloc_ok){
+    const PatEntry *e = &v->data[g_patidx.always.rows[i]];
+    const DirRec *r = &g_drow[i];
+    if(!e->is_dir) return 0;
+    if(e->vliw_pre) return 1;
+    if(!r->clean) return 0;
+    switch(e->dir_kind){
+    case PD_CLRCHECK: case PD_CLRRELOC:
+        return e->f[2][0] || e->f[1][0] || g_nvars <= 256;
+    case PD_RELOC: return reloc_ok;
+    case PD_SETSYM:
+        if(e->setsym_plain || e->setsym_const) return 1;
+        /* 式（いつも値を書く）と `[...]`、`"..."` のうち `\\` のあるものは、そのつど評価する。
+           残りの文字列・集合・コピーは、世代が同じなら書き直しても変わらない。 */
+        if(lv == 0 || !r->gen_same || r->cnt) return 0;
+        {
+            const char *q = e->f[1][0] ? e->f[2] : "";
+            while(*q == ' ' || *q == '\t') q++;
+            return *q && *q != '[' && !strchr(q, '\\');
+        }
+    case PD_CHECK:    return lv == 1 && r->gen_same;
+    case PD_CLEARSYM: return lv == 1 && r->gen_same && e->f[2][0];
+    case PD_MAP:      return lv == 1 && r->gen_same && map_value_fixed(e);
+    default: return 0;
+    }
+}
+
+static void dirplan_push(DirPlan *p, int w){
+    if(p->nidx >= p->capidx){
+        p->capidx = p->capidx ? p->capidx * 2 : 256;
+        p->idx = realloc(p->idx, (size_t)p->capidx * sizeof(int));
+        if(!p->idx){ perror("realloc"); exit(1); }
+    }
+    p->idx[p->nidx++] = w;
+}
+
+/* 記録 g_drow[0..n) から計画 lv を作る。 */
+static void dirplan_build(const PatVec *v, int lv, int n, int reloc_ok){
+    DirPlan *p = &g_plan[lv];
+    for(int k = 0; k < p->nlev; k++) free(p->off[k]);
+    free(p->off); free(p->next_hard);
+    p->nidx = 0; p->n = n;
+    p->next_hard = malloc((size_t)(n + 1) * sizeof(int));
+    p->nlev = 1;
+    while((1 << (p->nlev - 1)) < n) p->nlev++;
+    p->off = malloc((size_t)p->nlev * sizeof(int*));
+    if(!p->next_hard || !p->off){ perror("malloc"); exit(1); }
+    p->next_hard[n] = n;
+    for(int i = n - 1; i >= 0; i--)
+        p->next_hard[i] = dirplan_simple(v, i, lv, reloc_ok) ? p->next_hard[i + 1] : i;
+
+    /* 書き込み先の番号: シンボルは pk（1 から）、`.check`・`.reloc` は変数ごと。 */
+    int nk = 0;
+    for(int w = 0; w < g_dw.n; w++) if(g_dw.v[w].kind == DW_SYM) g_dw.v[w].sym->pk = 0;
+    for(int w = 0; w < g_dw.n; w++)
+        if(g_dw.v[w].kind == DW_SYM && !g_dw.v[w].sym->pk) g_dw.v[w].sym->pk = ++nk;
+    int *seen = calloc((size_t)(nk + 1 + 2 * NVARS), sizeof(int));
+    if(!seen){ perror("calloc"); exit(1); }
+    int stamp = 0;
+    #define DW_KEY(w) (g_dw.v[w].kind == DW_SYM ? g_dw.v[w].sym->pk \
+                       : nk + 1 + g_dw.v[w].slot + (g_dw.v[w].kind == DW_CHK ? NVARS : 0))
+    for(int k = 0; k < p->nlev; k++){
+        int nb = ((n - 1) >> k) + 1;
+        if(n == 0) nb = 0;
+        p->off[k] = malloc((size_t)(nb + 1) * sizeof(int));
+        if(!p->off[k]){ perror("malloc"); exit(1); }
+        for(int b = 0; b < nb; b++){
+            p->off[k][b] = p->nidx;
+            stamp++;
+            if(k == 0){
+                if(p->next_hard[b] == b) continue;
+                for(int w = g_drow[b].off + g_drow[b].cnt - 1; w >= g_drow[b].off; w--){
+                    if(seen[DW_KEY(w)] == stamp) continue;
+                    seen[DW_KEY(w)] = stamp;
+                    dirplan_push(p, w);
+                }
+                continue;
+            }
+            for(int c = 2 * b + 1; c >= 2 * b; c--){
+                if(c > (n - 1) >> (k - 1)) continue;
+                for(int q = p->off[k-1][c], e = p->off[k-1][c+1]; q < e; q++){
+                    int w = p->idx[q];
+                    if(seen[DW_KEY(w)] == stamp) continue;
+                    seen[DW_KEY(w)] = stamp;
+                    dirplan_push(p, w);
+                }
+            }
+        }
+        p->off[k][nb] = p->nidx;
+    }
+    #undef DW_KEY
+    free(seen);
+}
+
+/* always の [a, b) の行（どれもまとめた行）の書き込みを行う。 */
+static void dirplan_apply(AsmState *st, const DirPlan *p, int a, int b){
+    while(a < b){
+        int k = 0;
+        while(k + 1 < p->nlev && !(a & ((1 << (k + 1)) - 1)) && a + (1 << (k + 1)) <= b) k++;
+        const int *o = &p->off[k][a >> k];
+        for(int q = o[0]; q < o[1]; q++){
+            const DirWrite *w = &g_dw.v[p->idx[q]];
+            if(w->kind == DW_REL) dst_reloc(st, w->slot, w->u.r.rtype, w->u.r.mask, w->u.r.pair);
+            else if(w->kind == DW_SYM) dsym_put(w->sym, &w->u.s.val, w->u.s.live);
+            else dst_check(st, w->slot, chk_ref(w->u.chk));
+        }
+        a += 1 << k;
+    }
+}
+
+/* この行で記録を始めるか。最初の行は、変数の番号や一度だけの診断が決まるまで待つ。 */
+static int dirplan_want_record(void){
+    if(g_unordered || !g_plan_seen || !g_patidx.always.n) return 0;
+    if(g_hoist_rows && !g_hdrsnap.valid) return 0;
+    if(!g_plan_ok) return 1;
+    long long g = dirplan_gen();
+    return g_plan_gen != g && g_plan_stable == g && g_plan_nrec < 64;
+}
+static void dirplan_record_begin(void){
+    g_plan_nrec++;
+    g_plan_ok = 0; g_plan_gen = -1;
+    dwv_clear(&g_dw);
+    if(!g_drow) g_drow = malloc((size_t)g_patidx.always.n * sizeof(DirRec));
+    if(!g_drow){ perror("malloc"); exit(1); }
+    for(int i = 0; i < g_patidx.always.n; i++) g_drow[i] = (DirRec){0, 0, 0, 0};
+}
+/* 記録した always の行 [0, n) から計画を作る。gen0 は走査を始めたときの世代。 */
+static void dirplan_record_end(const PatVec *v, int n, long long gen0){
+    /* 走査の間に ELF の宣言が変わりうるなら、`.reloc` はまとめない。 */
+    int reloc_ok = 1;
+    for(int i = 0; i < g_patidx.always.n && reloc_ok; i++){
+        const PatEntry *e = &v->data[g_patidx.always.rows[i]];
+        if(!e->is_dir) continue;
+        switch(e->dir_kind){
+        case PD_SETSYM: case PD_CLEARSYM: case PD_CHECK: case PD_CLRCHECK: case PD_RELOC:
+        case PD_CLRRELOC: case PD_MAP: case PD_CLRMAP: case PD_ENUM: case PD_CLRENUM:
+        case PD_FREE: case PD_AS: case PD_BITS: case PD_PADDING: case PD_SYMBOLC:
+        case PD_ERRMSG: case PD_ECHO: case PD_PASSTHRU: case PD_EOL: case PD_TEXTMODE:
+        case PD_EPIC: case PD_VLIW: case PD_VLIW_SLOTS: case PD_VLIW_NEST: case PD_VLIW_RELOC: break;
+        default: if(!pat_dir_line_invariant(e)) reloc_ok = 0;
+        }
+    }
+    dirplan_build(v, 0, n, reloc_ok);
+    g_plan_ok = 1;
+    if(dirplan_gen() == gen0){ dirplan_build(v, 1, n, reloc_ok); g_plan_gen = gen0; }
+}
+
 static int lineassemble2_impl(Assembler *asmb, const char *line, int idx,
                               IntVec *idxs_out, IntVec *objl_out, int *idx_out,
                               char *l, char *l2, char *l_nospace, size_t bufsz,
@@ -23113,8 +23864,37 @@ static int lineassemble2_impl(Assembler *asmb, const char *line, int idx,
         }
     }
 
+    int recording = dirplan_want_record();
+    if(recording) dirplan_record_begin();
+    const DirPlan *plan = NULL;
+    long long gen0 = dirplan_gen();
+    if(g_plan_ok) plan = &g_plan[g_plan_gen == gen0];
+
+    int skipped = -1;    /* 試さずに飛ばした最後の候補の行 */
+    LineKey lk;
+    line_key(&lk, lin);
+    { size_t ln = strlen(lin); if(ln + 1 < linsz) lin[ln+1] = '\0'; }
+
     for(;;){
         int pi, from_always;
+        while(ci < ncand && pat_skippable(asmb, &st->pat.data[cand[ci]], &lk, best.valid,
+                                          best.score_expr, best.score_sym, best.score_lit)){
+            /* 候補を試せば倒れる印。 */
+            st->error_undefined_label = 0;
+            skipped = cand[ci++];
+        }
+        if(plan && ai < plan->n){
+            /* 次の候補か、まとめられない行の手前まで、まとめて進む。 */
+            int lim  = ci < ncand ? g_alw_before[cand[ci]] : plan->n;
+            int stop = plan->next_hard[ai];
+            if(stop > lim) stop = lim;
+            if(stop > ai){
+                /* 最後の候補より後ろの書き込みは、当たったものがあれば戻すだけなので飛ばす。 */
+                if(!(best.valid && ci >= ncand && stop == g_patidx.always.n))
+                    dirplan_apply(st, plan, ai, stop);
+                ai = stop;
+            }
+        }
         {
             int a = (ai < g_patidx.always.n) ? g_patidx.always.rows[ai] : INT_MAX;
             int c = (ci < ncand)             ? cand[ci]                 : INT_MAX;
@@ -23131,13 +23911,28 @@ static int lineassemble2_impl(Assembler *asmb, const char *line, int idx,
         }
 
         if(i->is_dir){
-        if(i->vliw_pre) continue;
-        PAT_VARS_CLEAR();
-        if(pat_dir_exec(asmb, i)) continue;
+            if(i->vliw_pre) continue;
+            PAT_VARS_CLEAR();
+            int done;
+            if(recording){
+                DirRec *r = &g_drow[ai - 1];
+                long long d0 = g_diag_count, g0 = dirplan_gen();
+                r->off = g_dw.n;
+                g_drec = 1;
+                done = pat_dir_exec(asmb, i);
+                g_drec = 0;
+                r->cnt = g_dw.n - r->off;
+                r->clean = done && g_diag_count == d0;
+                r->gen_same = dirplan_gen() == g0;
+            } else {
+                done = pat_dir_exec(asmb, i);
+                if(plan == &g_plan[1] && dirplan_gen() != g_plan_gen) plan = &g_plan[0];
+            }
+            if(pi < skipped) st->error_undefined_label = 0;
+            if(done) continue;
         }
 
-        int lw=0; for(int fi=0;fi<PAT_FIELDS;fi++) if(i->f[fi][0]) lw++;
-        if(lw==0) continue;
+        if(i->nfld==0) continue;
 
         /* `nest=` があるとき（その行までに処理したとき）、索引（第 4 欄）を持つ行は入れ子の
            バンドルの中だけ、持たない行は外だけ。axx.py の _match_line() と同じ。 */
@@ -23162,6 +23957,9 @@ static int lineassemble2_impl(Assembler *asmb, const char *line, int idx,
         st->expmode=EXP_ASM;
         st->expcaps=&CAPS_ASM;
 
+        if(from_always && pat_skippable(asmb, i, &lk, best.valid,
+                                        best.score_expr, best.score_sym, best.score_lit)) continue;
+
         int mark_v   = vars_mark();
         int mark_v2l = v2l_mark();
         int saved_refs_len = st->elf_refs_len;
@@ -23171,7 +23969,7 @@ static int lineassemble2_impl(Assembler *asmb, const char *line, int idx,
 
         st->in_match_attempt = 1;
         diag_capture_begin(st);
-        int _match_ok = pat_match0(asmb,lin,i->f[0]);
+        int _match_ok = pat_match0(asmb,lin,i);
         st->in_match_attempt = 0;
         char **_cand_diags = NULL; int *_cand_seterr = NULL; int _cand_ndiag = 0;
         diag_capture_take(st, &_cand_diags, &_cand_seterr, &_cand_ndiag);
@@ -23186,7 +23984,7 @@ static int lineassemble2_impl(Assembler *asmb, const char *line, int idx,
                score_less(st->match_score_expr, st->match_score_sym,
                           st->match_score_lit,
                           best.score_expr, best.score_sym, best.score_lit)){
-                best_capture(st, &best, i, pln, saved_refs_len, saved_rrt);
+                best_capture(st, &best, i, pln, saved_refs_len, saved_rrt, g_vliw_walk);
                 best.diags       = _cand_diags;
                 best.diag_seterr = _cand_seterr;
                 best.diags_len   = _cand_ndiag;
@@ -23214,6 +24012,10 @@ static int lineassemble2_impl(Assembler *asmb, const char *line, int idx,
         }
     }
 
+    if(recording) dirplan_record_end(&st->pat, ai, gen0);
+    g_plan_seen = 1;
+    g_plan_stable = dirplan_gen() == gen0 ? gen0 : -1;
+
     if(best.valid){
         PatEntry *i = best.pat;
         pln = best.pln;
@@ -23229,12 +24031,15 @@ static int lineassemble2_impl(Assembler *asmb, const char *line, int idx,
         for(int ri2=0; ri2<best.rrt_len; ri2++)
             ref_rt_push(st, best.rrt[ri2].name, best.rrt[ri2].rt);
         for(int vi=0;vi<g_nvars;vi++){
-            const BestVar *v = best_var(&best, vi);
-            st->vars[vi] = v->var;
+            /* 写したあとに名前のついた変数は、束縛の無い状態。 */
+            static const BestLabel nol = { 0, NULL, 0 };
+            static const PatVar    nov = { .text_off = -1 };
+            const BestLabel *bl = vi < best.npv ? &best.pl[vi] : &nol;
+            st->vars[vi] = vi < best.npv ? best.pv[vi] : nov;
             free(st->elf_var_to_label[vi].label_name);
-            st->elf_var_to_label[vi].set        = v->set;
-            st->elf_var_to_label[vi].label_val  = v->label_val;
-            st->elf_var_to_label[vi].label_name = v->label_name ? strdup(v->label_name) : NULL;
+            st->elf_var_to_label[vi].set        = bl->set;
+            st->elf_var_to_label[vi].label_val  = bl->label_val;
+            st->elf_var_to_label[vi].label_name = bl->label_name ? strdup(bl->label_name) : NULL;
         }
         st->error_undefined_label = best.error_undefined_label;
         diag_replay(st, best.diags, best.diag_seterr, best.diags_len);
@@ -29270,10 +30075,7 @@ static void setpatsymbols(Assembler *asmb){
             const char *name_field = e->f[1][0] ? e->f[1] : e->f[2];
             const char *value_field = e->f[1][0] ? e->f[2] : "";
             char key[512]; axx_strupr_to(key,name_field,sizeof(key));
-            smap_clear(&asmb->st.symbols);
-            for(int fi=0; fi<fresh.nb; fi++)
-                for(SymEntry *fe=fresh.buckets[fi]; fe; fe=fe->next)
-                    smap_set(&asmb->st.symbols, fe->key, fe->val);
+            smap_assign(&asmb->st.symbols, &fresh);
             {
                 const char *q = value_field;
                 while(*q==' '||*q=='\t') q++;
@@ -29315,10 +30117,7 @@ static void setpatsymbols(Assembler *asmb){
         }
         if(strcmp(e->f[0],".map")==0){
             if(g_unordered) continue;
-            smap_clear(&asmb->st.symbols);
-            for(int fi=0; fi<fresh.nb; fi++)
-                for(SymEntry *fe=fresh.buckets[fi]; fe; fe=fe->next)
-                    smap_set(&asmb->st.symbols, fe->key, fe->val);
+            smap_assign(&asmb->st.symbols, &fresh);
             map_apply(asmb, e, &fresh, 0);
             continue;
         }
@@ -29347,14 +30146,9 @@ static void setpatsymbols(Assembler *asmb){
         }
     }
 
-    smap_free(&asmb->st.patsymbols); smap_init(&asmb->st.patsymbols);
-    smap_clear(&asmb->st.symbols);
-    for(int i=0; i<fresh.nb; i++)
-        for(SymEntry *e=fresh.buckets[i]; e; e=e->next){
-            smap_set(&asmb->st.patsymbols, e->key, e->val);
-            smap_set(&asmb->st.symbols,    e->key, e->val);
-        }
-    smap_free(&fresh);
+    smap_free(&asmb->st.patsymbols);
+    asmb->st.patsymbols = fresh;
+    smap_assign(&asmb->st.symbols, &asmb->st.patsymbols);
 }
 
 /* インポートファイルの値の欄を読む。読めれば 1 を返して *out に入れる。
@@ -29787,9 +30581,9 @@ int main(int argc, char *argv[]){
         for(int fi = 0; fi < PAT_FIELDS; fi++)
             if(st->pat.data[pi].f[fi] && st->pat.data[pi].f[fi][0]) la_scan_text(st->pat.data[pi].f[fi]);
     pat_mark_static(&st->pat);
-    pat_hoist_scan(&st->pat);
     pat_unordered_plan(&st->pat);
     pat_vliw_pre_scan(&st->pat);
+    if(!g_unordered) pat_hoist_scan(&st->pat);
     patidx_build(&g_patidx, &st->pat);
     eval_lets(asmb);
     if(st->had_error){
@@ -29984,10 +30778,7 @@ int main(int argc, char *argv[]){
             st_set_current_section(st, ".text");
             lmap_free(&st->export_labels); lmap_init(&st->export_labels);
             sv_free(&st->export_order);
-            smap_clear(&st->symbols);
-            for(int pi=0; pi<st->patsymbols.nb; pi++)
-                for(SymEntry *se2=st->patsymbols.buckets[pi]; se2; se2=se2->next)
-                    smap_set(&st->symbols, se2->key, se2->val);
+            dsym_load(st, &st->patsymbols);
             memcpy(st->vars, initial_vars, sizeof(st->vars));
             vars_touch_all();
             fileassemble(asmb,sourcefile);
@@ -30137,10 +30928,7 @@ int main(int argc, char *argv[]){
         secmap_clear(&st->sections);
         secrangevec_clear(&st->section_ranges);
         st_set_current_section(st, ".text");
-        smap_clear(&st->symbols);
-        for(int pi=0; pi<st->patsymbols.nb; pi++)
-            for(SymEntry *se2=st->patsymbols.buckets[pi]; se2; se2=se2->next)
-                smap_set(&st->symbols, se2->key, se2->val);
+        dsym_load(st, &st->patsymbols);
         memcpy(st->vars, initial_vars, sizeof(st->vars));
         vars_touch_all();
         fileassemble(asmb,sourcefile);
