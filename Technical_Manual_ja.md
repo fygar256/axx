@@ -374,7 +374,7 @@ Power ISA v3.1、RISC-V RV64 全体、MIPS、SPARC、そして Itanium 型 EPIC 
 
 ```
 axx [-h] [--osabi ELF_OSABI] [-b OUTFILE] [-e EXPORT_TSV]
-    [-E EXPORT_ELF_TSV] [-i IMPORT_TSV] [-o OBJ_FILE] [-f {32,64}]
+    [-E EXPORT_ELF_TSV] [-i IMPORT_TSV] [-o OBJ_FILE] [--objfmt {elf,coff}] [-f {32,64}]
     [-m MACHINE] [-v] [-V] [-d] [-g] [--no-macro] [-P [FILE]] [-p [FILE]]
     [--elfdesc] patternfile [sourcefile]
 ```
@@ -387,7 +387,8 @@ axx [-h] [--osabi ELF_OSABI] [-b OUTFILE] [-e EXPORT_TSV]
 | オプション | 意味 |
 |---|---|
 | `-b OUTFILE` | 生バイナリを書き出す |
-| `-o OBJ_FILE` | ELF 再配置可能オブジェクトを書き出す。クラスは `-f` で選択 |
+| `-o OBJ_FILE` | 再配置可能オブジェクトを書き出す。既定は ELF で、クラスは `-f` で選択。`--objfmt coff` で COFF |
+| `--objfmt {elf,coff}` | `-o` の形式。既定は `elf`。`coff` で Windows の `.obj`（2.2.1 節） |
 | `-f {32,64}` | `-o` の ELF クラス。既定はパターンの `.elf class=`、無ければそのマシンの慣習クラス（3.7.7 節） |
 | `-m MACHINE` | ELF の `e_machine` 値。既定はパターンの `.elf machine=`、無ければ 62 (`EM_X86_64`)。組み込みの表に無い番号も書けます（3.7.7 節） |
 | `--osabi ELF_OSABI` | ELF OSABI。既定値 Linux。FreeBSD/Linux、大文字小文字を区別しない |
@@ -444,6 +445,47 @@ ELF を書くコードには機種番号で分かれる処理がありません�
 機は ELF64、表に無いマシンは ELF64）になります。選んだマシンにとって慣例的でない
 組み合わせ（たとえば実際の x32 ABI レイアウトである `-m 62 -f 32`）も、警告付きで
 受け入れられます。
+
+#### 2.2.1 COFF 出力（Windows の `.obj`）
+
+`--objfmt coff` を付けると、`-o` は ELF の代わりに COFF のオブジェクトを書きます。
+`link.exe`・`lld-link`・MinGW の `ld` にそのまま渡せます。書かなければ今までどおり ELF です。
+
+```
+axx patfile/x86_64.axx asmsrc/hello_win.s -o hello_win.obj --objfmt coff
+lld-link /subsystem:console /entry:mainCRTStartup hello_win.obj kernel32.lib
+```
+
+対象は x86-64（`-m 62`、既定）、AArch64（`-m 183`）、i386（`-m 3`）です。パターンファイルは
+ELF と同じものを使い、書き直す必要はありません。リロケーションの型は書き出すときに COFF の
+型へ直します。COFF に加数の欄は無いので、加数は命令やデータの欄へ書き込みます。
+
+| ELF の型の名前 | x86-64 の COFF の型 |
+|---|---|
+| `abs64` | `IMAGE_REL_AMD64_ADDR64` |
+| `abs32`、`abs32s` | `IMAGE_REL_AMD64_ADDR32` |
+| `pc32`、`plt32` | `IMAGE_REL_AMD64_REL32` |
+| `imgrel32` | `IMAGE_REL_AMD64_ADDR32NB`（イメージの先頭からの番地） |
+| `secrel32` | `IMAGE_REL_AMD64_SECREL` |
+| `secidx` | `IMAGE_REL_AMD64_SECTION` |
+
+下の 3 つは COFF のときだけ使える名前で、`dd func@imgrel32` のように書きます。`.pdata` /
+`.xdata` の巻き戻し情報は、これを使ってソースに書けます。
+
+- **型の対応は本体の表です。** ELF と違い、パターンファイルの宣言では増やせません。
+- **対応する型が無い参照はエラーです。** 1 バイトの `db ext` や `@gotpcrel` などで、ファイルは
+  書かれません。AArch64 の分岐に加数を付けた参照（`bl ext+8`）も同じです。
+- **セクション。** 属性は ELF と同じ規則（3.7.7 節の `.elfsection` の宣言も効く）から決めます。
+  整列を宣言しなければ 16 で、`.pdata`・`.xdata`・`.idata` は 4、`.CRT$` は 8、`.drectve` と
+  `.debug` は 1 です。COFF の上限は 8192 です。
+- **シンボル。** `.global` / `.extern` / `.weak` / `.comm` / `.type 名前::func` が効きます。
+  `.size` と可視性は COFF に欄が無いので書きません。`.comm` の整列も書けず、リンカが大きさから
+  決めます。i386 の C の名前に付く先頭の `_` は自分で書きます。
+- **書かないもの。** `-g` の DWARF、`.cfi_*`、`.elfgroup` は警告を出して省きます。
+- 時刻の欄は 0 なので、同じ入力からいつも同じファイルが出ます。
+
+`axx.py` と `caxx` が対応し、同じバイト列を書きます（`./testcoff` で確かめられます）。
+`faxx` はまだ対応していません。
 
 ### 2.3 C 版との差異
 

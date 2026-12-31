@@ -3806,6 +3806,7 @@ typedef struct {
     char       stdin_tmp_path[512];
 
     const char *elf_objfile;
+    int         objfmt_coff;      /* `--objfmt coff` */
     int        elf_machine;
     int        elf_class;
 
@@ -4592,6 +4593,16 @@ static const ElfMachineInfo *elf_machine_base(const AsmState *st){
     return elf_machine_find(st->elf_machine);
 }
 
+/* `--objfmt coff` のときだけ増える型（ELF に対応する型が無いもの）。番号は axx の中だけのもの。
+   axx.py の _COFF_NAMED と同じ。 */
+#define COFF_T_IMGREL 0x7f000001
+#define COFF_T_SECREL 0x7f000002
+#define COFF_T_SECIDX 0x7f000003
+static const ElfNamedReloc COFF_NAMED[] = {
+    {"imgrel32", COFF_T_IMGREL, 4}, {"secrel32", COFF_T_SECREL, 4}, {"secidx", COFF_T_SECIDX, 2},
+};
+#define COFF_NAMED_N ((int)(sizeof(COFF_NAMED)/sizeof(COFF_NAMED[0])))
+
 /* いま有効な ELF マシン記述を組み立てて返す。
    組み込みの表を土台に、パターンファイルの宣言をかぶせたものがここで出来る。
    同じ名前なら宣言のほうが勝つ。`builtin=0` なら土台は空の表で、
@@ -4607,7 +4618,7 @@ static const ElfMachineInfo *elf_machine_effective(const AsmState *st){
     if(base) while(base->named[base_n].name) base_n++;
 
     ElfNamedReloc *nm = (ElfNamedReloc*)malloc(sizeof(*nm) *
-                            (size_t)(base_n + st->elftypes_len + 1));
+                            (size_t)(base_n + st->elftypes_len + COFF_NAMED_N + 1));
     if(!nm){ perror("malloc"); exit(1); }
     int n = 0;
     for(int i=0;i<base_n;i++){
@@ -4622,6 +4633,12 @@ static const ElfMachineInfo *elf_machine_effective(const AsmState *st){
         nm[n].width = st->elftypes[k].width;
         n++;
     }
+    if(st->objfmt_coff)
+        for(int k=0;k<COFF_NAMED_N;k++){
+            int dup = 0;
+            for(int i=0;i<n;i++) if(strcasecmp(nm[i].name, COFF_NAMED[k].name)==0){ dup = 1; break; }
+            if(!dup) nm[n++] = COFF_NAMED[k];
+        }
     nm[n].name = NULL; nm[n].rtype = 0; nm[n].width = 0;
 
     int base_pr = base ? base->pc_rel_n : 0;
@@ -26172,6 +26189,432 @@ static uint32_t weo_shidx_of(AsmState *st, const char *text, const char *sname, 
     return 0;
 }
 
+/* ---- COFF オブジェクト出力（`--objfmt coff`）------------------------------
+   セクションとリロケーションを集めるところまでは ELF と同じで、ここから先が COFF の形。
+   決まりは Microsoft の PE/COFF 仕様。axx.py の _coff_write() と同じ規則で、同じ入力から
+   同じバイト列を出す。
+   ------------------------------------------------------------------------ */
+/* 加数の書き方。CK_ABS 加数そのまま / CK_PC 欄の直後が基点なので加数＋幅 / CK_BR 分岐（加数は 0
+   だけ）/ CK_ADR ADR・ADRP の 21 ビット / CK_LO12 12 ビット / CK_LO12S 12 ビット（大きさで割る） */
+enum { CK_ABS, CK_PC, CK_BR, CK_ADR, CK_LO12, CK_LO12S };
+typedef struct { int machine, rtype, ctype, kind, nb; } CoffReloc;
+static const CoffReloc COFF_RELOCS[] = {
+    {62, 1, 1, CK_ABS, 8}, {62, 10, 2, CK_ABS, 4}, {62, 11, 2, CK_ABS, 4},
+    {62, 2, 4, CK_PC, 4}, {62, 4, 4, CK_PC, 4},
+    {62, COFF_T_IMGREL, 3, CK_ABS, 4}, {62, COFF_T_SECREL, 11, CK_ABS, 4},
+    {62, COFF_T_SECIDX, 10, CK_ABS, 2},
+    {3, 1, 6, CK_ABS, 4}, {3, 2, 20, CK_PC, 4}, {3, 4, 20, CK_PC, 4},
+    {3, 20, 1, CK_ABS, 2}, {3, 21, 2, CK_PC, 2},
+    {3, COFF_T_IMGREL, 7, CK_ABS, 4}, {3, COFF_T_SECREL, 11, CK_ABS, 4},
+    {3, COFF_T_SECIDX, 10, CK_ABS, 2},
+    {183, 257, 14, CK_ABS, 8}, {183, 258, 1, CK_ABS, 4}, {183, 261, 17, CK_PC, 4},
+    {183, 282, 3, CK_BR, 4}, {183, 283, 3, CK_BR, 4}, {183, 280, 15, CK_BR, 4},
+    {183, 279, 16, CK_BR, 4}, {183, 274, 5, CK_ADR, 4}, {183, 275, 4, CK_ADR, 4},
+    {183, 277, 6, CK_LO12, 4}, {183, 278, 7, CK_LO12S, 4}, {183, 284, 7, CK_LO12S, 4},
+    {183, 285, 7, CK_LO12S, 4}, {183, 286, 7, CK_LO12S, 4}, {183, 299, 7, CK_LO12S, 4},
+    {183, COFF_T_IMGREL, 2, CK_ABS, 4}, {183, COFF_T_SECREL, 8, CK_ABS, 4},
+    {183, COFF_T_SECIDX, 13, CK_ABS, 2},
+};
+#define COFF_RELOCS_N ((int)(sizeof(COFF_RELOCS)/sizeof(COFF_RELOCS[0])))
+
+typedef struct { int64_t off; const char *sym; int ctype; } CoffRel;
+typedef struct { WBB syms, str; int nsyms; WSNI *idx; int nidx, cidx; } CoffTab;
+
+static int cmp_wsni(const void *a, const void *b){
+    return strcmp(((const WSNI*)a)->name, ((const WSNI*)b)->name);
+}
+
+/* セクションの Characteristics（整列を除く）。 */
+static uint32_t coff_section_flags(const AsmState *st, const WCS *s){
+    if(strcasecmp(s->name, ".drectve") == 0) return 0x00000A00u;
+    uint32_t fl = 0x40000000u;
+    if(s->fl & 0x4)        fl |= 0x20000020u;
+    else if(s->sht == 8u)  fl |= 0x00000080u;
+    else                   fl |= 0x00000040u;
+    int rw = (strncasecmp(s->name, ".idata", 6) == 0 || strncasecmp(s->name, ".tls", 4) == 0)
+             && elf_sec_find(st, s->name) < 0;
+    if((s->fl & 0x1) || rw) fl |= 0x80000000u;
+    if(strncasecmp(s->name, ".debug", 6) == 0 || !(s->fl & 0x2)) fl |= 0x02000000u;
+    return fl;
+}
+
+/* 整列を Characteristics の欄（log2+1）にする。宣言が無いときの既定値は axx.py の _COFF_ALIGN と同じ。 */
+static uint32_t coff_section_align(const WCS *s){
+    static const struct { const char *pfx; uint32_t al; } T[] = {
+        {".pdata",4},{".xdata",4},{".idata",4},{".crt$",8},{".drectve",1},{".debug",1}};
+    uint32_t al = 16;
+    if(s->al_set) al = s->al;
+    else for(int i=0;i<(int)(sizeof(T)/sizeof(T[0]));i++)
+        if(strncasecmp(s->name, T[i].pfx, strlen(T[i].pfx)) == 0){ al = T[i].al; break; }
+    if(al < 1) al = 1;
+    if((al & (al - 1)) || al > 8192){
+        axx_diagf(1, 0, " error - COFF: section '%s' has alignment %u; it must be a power "
+                        "of two up to 8192.\n", s->name, al);
+        return 0;
+    }
+    uint32_t n = 1;
+    while(al > 1){ al >>= 1; n++; }
+    return n << 20;
+}
+
+/* リロケーション 1 つの加数を欄へ書き、COFF の型を返す（書けなければ診断して -1）。 */
+static int coff_patch(AsmState *st, int machine, WCS *s, const WRE *e){
+    const CoffReloc *r = NULL;
+    for(int i=0;i<COFF_RELOCS_N;i++)
+        if(COFF_RELOCS[i].machine == machine && COFF_RELOCS[i].rtype == e->rtype){ r = &COFF_RELOCS[i]; break; }
+    char nbuf[32];
+    const char *nm = elf_reloc_reverse(st, elf_machine_effective(st), e->rtype);
+    if(!nm || !nm[0]){ snprintf(nbuf, sizeof(nbuf), "%d", e->rtype); nm = nbuf; }
+    unsigned long long uoff = (unsigned long long)e->off;
+    if(!r || !e->sym || e->nest){
+        axx_diagf(1, 0, " error - COFF: %s+0x%llx: relocation type '%s' has no COFF equivalent.\n",
+                  s->name, uoff, nm);
+        return -1;
+    }
+    if(e->off < 0 || (uint64_t)(e->off + r->nb) > s->bsz){
+        axx_diagf(1, 0, " error - COFF: %s+0x%llx: relocation is outside the section.\n", s->name, uoff);
+        return -1;
+    }
+    uint8_t *dp = s->data + e->off;
+    int64_t ad = e->addend;
+    int ok = 1;
+    if(r->kind == CK_ABS || r->kind == CK_PC){
+        __int128 v = (__int128)ad + (r->kind == CK_PC ? r->nb : 0);
+        int bits = r->nb * 8;
+        __int128 lo = -((__int128)1 << (bits - 1));
+        __int128 hi = (__int128)1 << (r->kind == CK_ABS ? bits : bits - 1);
+        ok = v >= lo && v < hi;
+        if(ok){
+            uint64_t u = (uint64_t)v;
+            for(int j=0;j<r->nb;j++){ dp[j] = (uint8_t)(u & 0xff); u >>= 8; }
+            return r->ctype;
+        }
+    } else {
+        uint32_t iv = (uint32_t)dp[0] | (uint32_t)dp[1]<<8 | (uint32_t)dp[2]<<16 | (uint32_t)dp[3]<<24;
+        uint64_t mask; int64_t v = ad;
+        if(r->kind == CK_BR){
+            mask = r->ctype == 3 ? 0x3ffffffu : r->ctype == 15 ? 0x7ffffu << 5 : 0x3fffu << 5;
+            ok = ad == 0;
+        } else if(r->kind == CK_ADR){
+            mask = (0x3u << 29) | (0x7ffffu << 5);
+            ok = ad >= -(1 << 20) && ad < (1 << 20);
+            /* 値の下 2 ビットは immlo（29〜30）、残りは immhi（5〜23）。マスクへ下から詰める
+               field_deposit() とは並びが違うので、詰める順に並べ替えて渡す。 */
+            v = ((ad >> 2) & 0x7ffff) | ((ad & 3) << 19);
+        } else {
+            int sh = 0;
+            if(r->kind == CK_LO12S){
+                sh = (int)(iv >> 30);
+                if((iv & 0x4800000u) == 0x4800000u) sh += 4;   /* 128 ビットのベクタ */
+            }
+            mask = 0xfffu << 10;
+            v = ad >> sh;
+            ok = ad >= 0 && v <= 0xfff && !(ad & (((int64_t)1 << sh) - 1));
+        }
+        if(ok){
+            iv = (uint32_t)((iv & ~mask) | field_deposit(mask, v));
+            weo_w4(dp, iv, 1);
+            return r->ctype;
+        }
+    }
+    axx_diagf(1, 0, " error - COFF: %s+0x%llx: addend %lld of '%s' against '%s' does not fit the field.\n",
+              s->name, uoff, (long long)ad, nm, e->sym);
+    return -1;
+}
+
+/* シンボルを 1 つ足し、番号を返す。aux は 18 バイトの補助レコード（無ければ NULL）。 */
+static int coff_sym(CoffTab *t, const char *name, uint64_t value, int sec, int typ, int cls,
+                    const uint8_t *aux){
+    uint8_t r[18] = {0};
+    size_t L = strlen(name);
+    if(L <= 8) memcpy(r, name, L);
+    else weo_w4(r + 4, wbb_str(&t->str, name), 1);
+    weo_w4(r + 8, (uint32_t)value, 1);
+    weo_w2(r + 12, (uint16_t)(int16_t)sec, 1);
+    weo_w2(r + 14, (uint16_t)typ, 1);
+    r[16] = (uint8_t)cls;
+    r[17] = aux ? 1 : 0;
+    wbb_app(&t->syms, r, 18);
+    if(aux) wbb_app(&t->syms, aux, 18);
+    int n = t->nsyms;
+    t->nsyms += aux ? 2 : 1;
+    return n;
+}
+
+static void coff_idx_put(CoffTab *t, const char *name, int n){
+    t->idx = elf_decl_grow(t->idx, &t->cidx, t->nidx, sizeof(WSNI));
+    t->idx[t->nidx++] = (WSNI){name, n};
+}
+
+/* ラベルの値と節番号（.equ なら -1 = 絶対）。出せない値なら偽。 */
+static int coff_value(AsmState *st, WCS *csecs, int ncs, int bpw, const WLK *l, int is_global,
+                      uint64_t *val, int *sec){
+    if(l->is_equ && l->reloc_type_override < 0){
+        LabelEntry *e = lmap_find(is_global ? &st->export_labels : &st->labels, l->name);
+        uint256_t v = e ? e->value : u256_from_u64(l->val);
+        if(!u256_gt_signed(u256_from_i64(-((int64_t)1 << 31)), v)
+           && u256_gt_signed(u256_from_u64((uint64_t)1 << 32), v)){
+            *val = u256_to_u64(v); *sec = -1;
+            return 1;
+        }
+        if(is_global)
+            axx_diagf(1, 0, " error - COFF: absolute symbol '%s' does not fit 32 bits.\n", l->name);
+        return 0;
+    }
+    /* どのセクションにも入らない番地は weo_shndx() が近くのセクションへ寄せるので、先に確かめる。 */
+    int in = 0;
+    for(int i=0;i<ncs && !in;i++) if(sec_word_offset(st, csecs[i].name, l->val) >= 0) in = 1;
+    if(!in){
+        axx_diagf(1, 0, " error - COFF: symbol '%s' is outside every section.\n", l->name);
+        return 0;
+    }
+    WSR sr = weo_shndx(st, csecs, ncs, l->val * (uint64_t)bpw, l->section, bpw);
+    *val = sr.sv; *sec = (int)sr.shndx;
+    return 1;
+}
+
+typedef struct { const char *name; uint64_t val; int sec; } CoffWeak;
+
+static void coff_symbols(AsmState *st, CoffTab *t, WCS *csecs, int ncs, int bpw, const int *nrel,
+                         uint8_t (*secname)[8]){
+    for(int i=0;i<ncs;i++){
+        size_t L = strlen(csecs[i].name);
+        memset(secname[i], 0, 8);
+        if(L <= 8){ memcpy(secname[i], csecs[i].name, L); continue; }
+        uint32_t off = wbb_str(&t->str, csecs[i].name);
+        if(off > 9999999u)
+            axx_diagf(1, 0, " error - COFF: the string table is too large for section names.\n");
+        char b[16]; int bl = snprintf(b, sizeof(b), "/%u", off);
+        memcpy(secname[i], b, (size_t)(bl < 8 ? bl : 8));
+    }
+    for(int i=0;i<ncs;i++){
+        uint8_t aux[18] = {0};
+        weo_w4(aux, (uint32_t)csecs[i].bsz, 1);
+        weo_w2(aux + 4, (uint16_t)(nrel[i] < 0xffff ? nrel[i] : 0xffff), 1);
+        coff_sym(t, csecs[i].name, 0, i + 1, 0, 3, aux);
+    }
+
+    int nl = 0, ne = 0;
+    WLK *larr = calloc((size_t)(st->labels.count ? st->labels.count : 1), sizeof(WLK));
+    WLK *earr = calloc((size_t)(st->export_labels.count ? st->export_labels.count : 1), sizeof(WLK));
+    CoffWeak *weak = calloc((size_t)(st->labels.count + st->export_labels.count + 1), sizeof(CoffWeak));
+    if(!larr || !earr || !weak){ perror("calloc"); exit(1); }
+    int nw = 0;
+    for(int bi=0;bi<st->labels.nbuckets;bi++)
+        for(LabelEntry *e=st->labels.buckets[bi];e;e=e->next){
+            if(e->is_undef || lmap_find(&st->export_labels, e->key)) continue;
+            larr[nl++] = (WLK){e->key,u256_to_u64(e->value),e->is_equ,e->is_imported,e->reloc_type_override,e->section};
+        }
+    for(int bi=0;bi<st->export_labels.nbuckets;bi++)
+        for(LabelEntry *e=st->export_labels.buckets[bi];e;e=e->next){
+            if(e->is_undef) continue;
+            LabelEntry *fl = lmap_find(&st->labels, e->key);
+            earr[ne++] = (WLK){e->key,u256_to_u64(e->value),e->is_equ,0,fl ? fl->reloc_type_override : -1,e->section};
+        }
+    qsort(larr, (size_t)nl, sizeof(WLK), cmp_wlk);
+    qsort(earr, (size_t)ne, sizeof(WLK), cmp_wlk);
+
+    #define COFF_COMMON(l_, a_) \
+        if((a_).common){ \
+            uint32_t _x = 0; uint64_t _v = 0, _z = 0; \
+            weo_sym_common(st, (l_)->name, bpw, &_x, &_v, &_z); \
+            coff_idx_put(t, (l_)->name, coff_sym(t, (l_)->name, _z, 0, 0, 2, NULL)); \
+            continue; \
+        }
+    #define COFF_TYP(nm_) ((weo_sym_info(st, (nm_), 0) & 0xf) == 2 ? 0x20 : 0)
+    for(int i=0;i<nl;i++){
+        if(larr[i].is_imported) continue;
+        SymAttrView a = sym_attr_get(st, larr[i].name);
+        COFF_COMMON(&larr[i], a)
+        uint64_t v; int sec;
+        if(!coff_value(st, csecs, ncs, bpw, &larr[i], 0, &v, &sec)) continue;
+        if(a.weak) weak[nw++] = (CoffWeak){larr[i].name, v, sec};
+        else coff_idx_put(t, larr[i].name, coff_sym(t, larr[i].name, v, sec, COFF_TYP(larr[i].name), 3, NULL));
+    }
+    for(int k=0;k<st->anchors_len;k++)
+        for(int i=0;i<ncs;i++)
+            if(strcmp(csecs[i].name, st->anchors[k].section) == 0){
+                coff_idx_put(t, st->anchors[k].name,
+                             coff_sym(t, st->anchors[k].name, (uint64_t)st->anchors[k].off, i + 1, 0, 3, NULL));
+                break;
+            }
+    for(int i=0;i<nl;i++){
+        if(!larr[i].is_imported) continue;
+        SymAttrView a = sym_attr_get(st, larr[i].name);
+        COFF_COMMON(&larr[i], a)
+        if(a.weak) weak[nw++] = (CoffWeak){larr[i].name, 0, -1};
+        else coff_idx_put(t, larr[i].name, coff_sym(t, larr[i].name, 0, 0, COFF_TYP(larr[i].name), 2, NULL));
+    }
+    const char *uniq = NULL;
+    for(int i=0;i<ne;i++){
+        SymAttrView a = sym_attr_get(st, earr[i].name);
+        COFF_COMMON(&earr[i], a)
+        uint64_t v; int sec;
+        if(!coff_value(st, csecs, ncs, bpw, &earr[i], 1, &v, &sec)) continue;
+        if(a.weak){ weak[nw++] = (CoffWeak){earr[i].name, v, sec}; continue; }
+        if(!uniq) uniq = earr[i].name;
+        coff_idx_put(t, earr[i].name, coff_sym(t, earr[i].name, v, sec, COFF_TYP(earr[i].name), 2, NULL));
+    }
+    /* 弱いシンボル。本体（または値 0 の絶対シンボル）を `.weak.<名前>.default` として置き、
+       弱い外部シンボルの補助レコードから指す（llvm-mc と同じ形）。 */
+    for(int i=0;i<nw;i++){
+        size_t L = strlen(weak[i].name) + (uniq ? strlen(uniq) : 0) + 32;
+        char *b = malloc(L);
+        if(!b){ perror("malloc"); exit(1); }
+        snprintf(b, L, ".weak.%s.default%s%s", weak[i].name, uniq ? "." : "", uniq ? uniq : "");
+        int typ = COFF_TYP(weak[i].name);
+        int d = coff_sym(t, b, weak[i].val, weak[i].sec, typ, 2, NULL);
+        free(b);
+        uint8_t aux[18] = {0};
+        weo_w4(aux, (uint32_t)d, 1);
+        weo_w4(aux + 4, 3, 1);
+        coff_idx_put(t, weak[i].name, coff_sym(t, weak[i].name, 0, 0, typ, 105, aux));
+    }
+    #undef COFF_COMMON
+    #undef COFF_TYP
+    free(larr); free(earr); free(weak);
+    if(t->nidx) qsort(t->idx, (size_t)t->nidx, sizeof(WSNI), cmp_wsni);
+    weo_w4(t->str.b, (uint32_t)t->str.len, 1);
+}
+
+static int coff_symof(const CoffTab *t, const char *name){
+    WSNI k = {name, 0};
+    const WSNI *h = t->nidx ? bsearch(&k, t->idx, (size_t)t->nidx, sizeof(WSNI), cmp_wsni) : NULL;
+    return h ? h->idx : -1;
+}
+
+/* 出力バッファを 4 の倍数まで 0 で詰める。 */
+static void coff_align4(WBB *o){
+    static const uint8_t z[4] = {0};
+    if(o->len & 3) wbb_app(o, z, 4 - (o->len & 3));
+}
+
+/* COFF オブジェクト（.obj）を書く。 */
+static void coff_write(AsmState *st, const char *path, int machine, int bpw,
+                       WCS *csecs, int ncs, WRL *rels){
+    int cmach = machine == 62 ? 0x8664 : machine == 3 ? 0x14c : machine == 183 ? 0xaa64 : 0;
+    if(!cmach){
+        axx_diagf(1, 0, " error - COFF: machine %d is not supported; COFF output is available for "
+                        "62 (x86-64), 3 (i386) and 183 (AArch64).\n", machine);
+        return;
+    }
+    if(st->endian_big || st->elf_decl_unit == 1){
+        axx_diagf(1, 0, " error - COFF: the target must be little-endian and byte-addressed.\n");
+        return;
+    }
+    if(ncs > 0xfeff){
+        axx_diagf(1, 0, " error - COFF: %d sections do not fit (at most 65279).\n", ncs);
+        return;
+    }
+    if(st->gen_debug)
+        axx_diagf(0, 0, " warning - COFF: -g debug information is not written.\n");
+    if(st->cfi_fdes_len > 0 || st->cfi_open)
+        axx_diagf(0, 0, " warning - COFF: .cfi_* unwind information is not written.\n");
+    if(st->elf_groups_len)
+        axx_diagf(0, 0, " warning - COFF: .elfgroup section grouping is not written.\n");
+
+    CoffRel **cr = calloc((size_t)(ncs ? ncs : 1), sizeof(*cr));
+    int *nr = calloc((size_t)(ncs ? ncs : 1), sizeof(int));
+    uint32_t *fl = calloc((size_t)(ncs ? ncs : 1), sizeof(uint32_t));
+    uint8_t (*secname)[8] = calloc((size_t)(ncs ? ncs : 1), 8);
+    if(!cr || !nr || !fl || !secname){ perror("calloc"); exit(1); }
+    for(int i=0;i<ncs;i++){
+        cr[i] = calloc((size_t)(rels[i].len + 1), sizeof(CoffRel));
+        if(!cr[i]){ perror("calloc"); exit(1); }
+        for(int k=0;k<rels[i].len;k++){
+            if(csecs[i].sht == 8u){
+                axx_diagf(1, 0, " error - COFF: section '%s' has no contents but has relocations.\n",
+                          csecs[i].name);
+                break;
+            }
+            int ct = coff_patch(st, machine, &csecs[i], &rels[i].data[k]);
+            if(ct >= 0) cr[i][nr[i]++] = (CoffRel){rels[i].data[k].off, rels[i].data[k].sym, ct};
+        }
+        fl[i] = coff_section_flags(st, &csecs[i]) | coff_section_align(&csecs[i]);
+    }
+
+    CoffTab t; memset(&t, 0, sizeof(t));
+    wbb_init(&t.syms); t.syms.len = 0;
+    wbb_init(&t.str);  t.str.len = 4;      /* 先頭の 4 バイトは表の大きさ */
+    coff_symbols(st, &t, csecs, ncs, bpw, nr, secname);
+    for(int i=0;i<ncs;i++)
+        for(int k=0;k<nr[i];k++)
+            if(coff_symof(&t, cr[i][k].sym) < 0)
+                axx_diagf(1, 0, " error - COFF: relocation against '%s', which is not in the "
+                                "symbol table.\n", cr[i][k].sym);
+
+    if(!st->had_error){
+        /* 配置: ヘッダ、セクションヘッダ、(中身, 再配置) の並び、シンボル表、文字列表。 */
+        WBB o; wbb_init(&o); o.len = 0;
+        uint8_t hdr[20] = {0};
+        wbb_app(&o, hdr, 20);
+        for(int i=0;i<ncs;i++){ uint8_t z[40] = {0}; wbb_app(&o, z, 40); }
+        int total = 0;
+        for(int i=0;i<ncs;i++){
+            uint32_t dptr = 0, rptr = 0;
+            int n = nr[i];
+            total += n;
+            if(csecs[i].bsz && csecs[i].sht != 8u){
+                coff_align4(&o);
+                dptr = (uint32_t)o.len;
+                wbb_app(&o, csecs[i].data, (size_t)csecs[i].bsz);
+            }
+            if(n){
+                coff_align4(&o);
+                rptr = (uint32_t)o.len;
+                uint8_t r[10];
+                if(n >= 0xffff){
+                    /* 数が 16 ビットに入らないときは、先頭の項目に本当の数（自分を含む）を置く。 */
+                    memset(r, 0, 10); weo_w4(r, (uint32_t)n + 1, 1);
+                    wbb_app(&o, r, 10);
+                    fl[i] |= 0x01000000u;
+                }
+                for(int k=0;k<n;k++){
+                    weo_w4(r, (uint32_t)cr[i][k].off, 1);
+                    weo_w4(r + 4, (uint32_t)coff_symof(&t, cr[i][k].sym), 1);
+                    weo_w2(r + 8, (uint16_t)cr[i][k].ctype, 1);
+                    wbb_app(&o, r, 10);
+                }
+                if(n >= 0xffff) n = 0xffff;
+            }
+            uint8_t *h = o.b + 20 + 40 * (size_t)i;
+            memcpy(h, secname[i], 8);
+            weo_w4(h + 16, (uint32_t)csecs[i].bsz, 1);
+            weo_w4(h + 20, dptr, 1);
+            weo_w4(h + 24, rptr, 1);
+            weo_w2(h + 32, (uint16_t)n, 1);
+            weo_w4(h + 36, fl[i], 1);
+        }
+        coff_align4(&o);
+        /* 時刻は 0 にして、同じ入力から同じファイルが出るようにする。 */
+        weo_w2(o.b, (uint16_t)cmach, 1);
+        weo_w2(o.b + 2, (uint16_t)ncs, 1);
+        weo_w4(o.b + 8, (uint32_t)o.len, 1);
+        weo_w4(o.b + 12, (uint32_t)t.nsyms, 1);
+        wbb_app(&o, t.syms.b, t.syms.len);
+        wbb_app(&o, t.str.b, t.str.len);
+        FILE *fp = fopen(path, "wb");
+        if(!fp){
+            char eb[1200]; axx_oserr_str(path, errno, eb, sizeof(eb));
+            axx_diagf(1, 0, " error - cannot create COFF output file '%s': %s\n", path, eb);
+        } else {
+            size_t wn = fwrite(o.b, 1, o.len, fp);
+            int e1 = wn != o.len ? errno : 0;
+            if(fclose(fp) != 0 && !e1) e1 = errno;
+            if(e1){
+                char eb[1200]; axx_oserr_str(path, e1, eb, sizeof(eb));
+                axx_diagf(1, 0, " error - cannot write '%s': %s\n", path, eb);
+            } else
+                fprintf(stderr, "coff: wrote %s (%d section(s), %d relocation(s), %d symbol(s))\n",
+                        path, ncs, total, t.nidx);
+        }
+        free(o.b);
+    }
+    for(int i=0;i<ncs;i++) free(cr[i]);
+    free(cr); free(nr); free(fl); free(secname);
+    free(t.syms.b); free(t.str.b); free(t.idx);
+}
+
 /* ELF 再配置可能オブジェクトを書く。 */
 static void write_elf_obj(AsmState *st, const char *path, int machine){
     int bpw = (st->bts+7)/8; if(bpw<1) bpw=1;
@@ -26303,6 +26746,14 @@ static void write_elf_obj(AsmState *st, const char *path, int machine){
                                        _csym[_x] ? st->relocations[ri].sym : NULL,
                                        _crt[_x], 0, st->relocations[ri].nbytes, 0, NULL};
         }
+    }
+
+    if(st->objfmt_coff){
+        coff_write(st, path, machine, bpw, csecs, ncs, rela_lists);
+        for(int i=0;i<ncs;i++){ free(csecs[i].data); free(rela_lists[i].data); }
+        free(csecs); free(rela_lists);
+        g_weo_st = NULL;
+        return;
     }
 
     if(!_is_rela_w){
@@ -30316,7 +30767,7 @@ out:
 
 /* 使い方を出す。引数なしで実行したときと、コマンド行の誤りのときに出る。 */
 static void print_usage(const char *prog){
-    printf("usage: %s patternfile [sourcefile] [--osabi OSNAME] [-b outfile] [-e export_tsv] [-E export_elf_tsv] [-i import_tsv] [-o elf_obj] [-f {32,64}] [-m machine] [-v] [-V] [-d] [-g] [--no-macro] [-P [file]] [-p [file]]\n",prog);
+    printf("usage: %s patternfile [sourcefile] [--osabi OSNAME] [-b outfile] [-e export_tsv] [-E export_elf_tsv] [-i import_tsv] [-o obj_file] [--objfmt {elf,coff}] [-f {32,64}] [-m machine] [-v] [-V] [-d] [-g] [--no-macro] [-P [file]] [-p [file]]\n",prog);
     printf("  -V           print the text built from string-template patterns to stdout (under .textmode: the bytes -b writes)\n");
     printf("  --no-macro   disable the macro preprocessor layer (!if/!while/!def/!return/!set and !{...})\n");
     printf("  -P [file]    macro-expand the source and write it out (stdout if file is omitted), then stop\n");
@@ -30342,6 +30793,8 @@ static void print_help(const char *prog){
     printf("  -i IMPORT_TSV         Import labels from TSV file\n");
     printf("  -o OBJ_FILE           Write ELF relocatable object file (.o); class selected\n"
            "                        by -f (default: ELF64)\n");
+    printf("  --objfmt {elf,coff}   Object file format for -o: elf (default), or coff for a\n"
+           "                        Windows .obj (-m 62=x86-64, 3=i386 or 183=AArch64)\n");
     printf("  -f {32,64}            ELF class for -o output (default: the pattern file's\n"
            "                        .elf class=, or the conventional class of the -m machine)\n");
     printf("  -m MACHINE            ELF e_machine value (default: the pattern file's\n"
@@ -30441,6 +30894,16 @@ int main(int argc, char *argv[]){
         else if(strcmp(argv[i],"-E")==0&&i+1<argc&&argv[i+1][0]!='-'){ st->expfile_elf = argv[++i]; }
         else if(strcmp(argv[i],"-i")==0&&i+1<argc&&argv[i+1][0]!='-'){ st->impfile = argv[++i]; }
         else if(strcmp(argv[i],"-o")==0&&i+1<argc&&argv[i+1][0]!='-'){ st->elf_objfile = argv[++i]; }
+        else if((strcmp(argv[i],"--objfmt")==0&&i+1<argc&&argv[i+1][0]!='-')
+                || strncmp(argv[i],"--objfmt=",9)==0){
+            const char *_of = argv[i][8] == '=' ? argv[i] + 9 : argv[++i];
+            if(strcmp(_of,"coff")==0){ st->objfmt_coff = 1; }
+            else if(strcmp(_of,"elf")==0){ st->objfmt_coff = 0; }
+            else {
+                axx_diagf(0, 0, " error - --objfmt: invalid choice: %s (choose from elf, coff)\n", _of);
+                return 2;   /* axx.py（argparse）と同じ終了コード */
+            }
+        }
         else if(strcmp(argv[i],"-f")==0&&i+1<argc&&argv[i+1][0]!='-'){
             const char *_fs = argv[++i];
             if(strcmp(_fs,"64")==0){ st->elf_class = 2; }
@@ -30528,7 +30991,7 @@ int main(int argc, char *argv[]){
                 return 2;   /* axx.py（argparse）と同じ終了コード */
             }
         }
-        else if(strcmp(argv[i],"--osabi")==0||strcmp(argv[i],"-b")==0
+        else if(strcmp(argv[i],"--osabi")==0||strcmp(argv[i],"--objfmt")==0||strcmp(argv[i],"-b")==0
                 ||strcmp(argv[i],"-e")==0||strcmp(argv[i],"-E")==0
                 ||strcmp(argv[i],"-i")==0||strcmp(argv[i],"-o")==0
                 ||strcmp(argv[i],"-f")==0||strcmp(argv[i],"-m")==0){

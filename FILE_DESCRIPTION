@@ -51,6 +51,10 @@ secsort.py                          rewrites a source so that its lines are
                                     grouped by section (.section ...
                                     .endsection), following .include
 axx.1.gz                            axx man page
+testcoff                            the test of --objfmt coff: compares the
+                                    objects of caxx and axx.py, checks the
+                                    diagnostics, and links with lld-link if it
+                                    is installed
 .gitignore                          the build products, test1's a<n> / b<n>
                                     outputs and other leftovers
 
@@ -718,6 +722,8 @@ elfsym.axx                          the pieces that make the output a linkable
                                     (entsize= of .elfsection). the
                                     machine is EM_MN10300, which axx has no
                                     built-in table for
+coff_i386.axx                       a few i386 instructions, to test
+                                    --objfmt coff with -m 3 (testcoff)
 elfrel.axx                          a REL machine whose relocations live in
                                     instruction fields: ARM (EM_ARM) described
                                     with builtin=0, so no built-in table
@@ -919,6 +925,10 @@ aarch64_logical_mini_demo.s         test assemble file for
 ppc64.s                             test assemble file for ppc64.axx /
                                     ppc64le.axx: one line per pattern row,
                                     checked against GNU as byte for byte
+hello_win.s                         Windows x64 hello world. build e.g.
+                                      caxx x86_64.axx hello_win.s
+                                        -o hello_win.obj --objfmt coff
+                                    and link it with kernel32.lib
 hello_ppc64.s                       hello world for big-endian PowerPC64 Linux
                                     (ELFv1 function descriptor in .opd):
                                     caxx ppc64.axx hello_ppc64.s -o hello.o
@@ -1118,6 +1128,9 @@ z80_err.s                           immediates, addresses and displacements
                                     0x10000
 68000_err.s                         displacements, addresses and immediates
                                     that do not fit their field
+coff_x86_64.s, coff_aarch64.s,      the relocations and symbols of
+coff_i386.s                         --objfmt coff on each machine; testcoff
+                                    compares the objects
 x86_64_reloc.s                      relocations of x86_64.axx / x86_64m.axx
                                     for -o: call / jmp / jcc near and short,
                                     RIP-relative operands, the

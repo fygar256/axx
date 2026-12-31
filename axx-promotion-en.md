@@ -130,7 +130,7 @@ For an imperative assembly language, axx can process the assembly of any process
 
 ## Supported ISAs
 
-`patfile/` ships 37 pattern files for processor ISAs and the translators, and `testpat/` 154 more that test the features of axx. The major ISAs are checked byte for byte against external reference assemblers, and their ELF output links directly.
+`patfile/` ships 37 pattern files for processor ISAs and the translators, and `testpat/` 156 more that test the features of axx. The major ISAs are checked byte for byte against external reference assemblers, and their ELF output links directly.
 
 | ISA | Coverage | Checked against / links with |
 | --- | --- | --- |
@@ -154,7 +154,7 @@ Most assemblers that cover many CPUs carry the knowledge of each CPU in their ow
 
 | Tool | How you add or describe a target | Object output | Best suited for |
 | --- | --- | --- | --- |
-| **axx** | One free-form pattern file; no rebuild | ELF32/64 generated from declarations, DWARF, CFI | Bringing historical, homebrew or unusual ISAs to a real OS from a description you can read end to end |
+| **axx** | One free-form pattern file; no rebuild | ELF32/64 generated from declarations, DWARF, CFI; Windows COFF (`.obj`) | Bringing historical, homebrew or unusual ISAs to a real OS from a description you can read end to end |
 | GNU as | C code per CPU inside binutils, then rebuild | ELF, COFF, Mach-O and more | Production toolchains in the GNU ecosystem |
 | LLVM MC | TableGen plus substantial hand-written C++, then rebuild | ELF, COFF, Mach-O, wasm | Production toolchains for mainstream architectures |
 | customasm | Declarative rules (Rust) | Dump formats such as binary, hexdump, intelhex | Homebrew CPUs targeting ROMs or emulators |
@@ -183,6 +183,7 @@ cd axx
 make                                                   # builds caxx, paxx and axx
 ./axx patfile/z80.axx asmsrc/z80.s -v                  # Z80 listing
 ./axx patfile/x86_64.axx asmsrc/hello.s -o out.o       # x86_64 ELF object
+./axx patfile/x86_64.axx asmsrc/hello_win.s -o out.obj --objfmt coff   # Windows COFF object
 ./axx patfile/8080toz80.axx asmsrc/hello8080.s -V      # 8080 -> Z80 translation
 ./bfsh/bf_x86_64_linux.sh run                          # draw the Mandelbrot set in Brainfuck
 make faxx                                              # optional: build the Forth version with ccforth

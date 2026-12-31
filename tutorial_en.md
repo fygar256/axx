@@ -36,9 +36,11 @@ They are all used the same way:
 caxx patternfile source -v            # show a listing (address, source, bytes)
 caxx patternfile source -b out.bin    # write the machine code as is
 caxx patternfile source -o out.o      # an ELF relocatable object
+caxx patternfile source -o out.obj --objfmt coff   # a Windows COFF object
 ```
 
-The examples below use `caxx`; `paxx` and `faxx` give the same results.
+The examples below use `caxx`; `paxx` and `faxx` give the same results
+(`--objfmt coff` is supported by `caxx` and `paxx` only).
 
 ---
 

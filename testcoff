@@ -1,0 +1,42 @@
+#!/bin/sh
+# testcoff -- `--objfmt coff` の試験。caxx と axx.py（paxx）が同じバイト列を出すことを確かめる。
+# llvm-readobj と lld-link があれば、読めることとリンクできることも見る。リポジトリの直下で実行する。
+P=patfile; TS=testsrc; TP=testpat; [ -d "$TP" ] || TP
+W=`mktemp -d` || exit 1
+trap 'rm -rf "$W"' EXIT
+F=0
+t() {   # t <名前> <パターン> <ソース> [オプション...]
+    n=$1; p=$2; s=$3; shift 3
+    ./caxx $p $s "$@" --objfmt coff -o $W/c.obj 2>$W/c.err; a=$?
+    python3 ./axx.py $p $s "$@" --objfmt coff -o $W/p.obj 2>$W/p.err; b=$?
+    if [ $a = 0 ] && [ $b = 0 ] && cmp -s $W/c.obj $W/p.obj; then echo "ok   $n"
+    else echo "FAIL $n"; cat $W/c.err $W/p.err; F=1; return; fi
+    if command -v llvm-readobj >/dev/null; then
+        llvm-readobj --sections --relocs --symbols $W/c.obj >/dev/null || { echo "FAIL $n (llvm-readobj)"; F=1; }
+    fi
+    cp $W/c.obj $W/$n.obj
+}
+e() {   # e <名前> <パターン> <ソースの中身> [オプション...] — エラーで止まり、ファイルを書かないこと
+    n=$1; p=$2; printf "$3" >$W/e.s; shift 3
+    ./caxx $p $W/e.s "$@" --objfmt coff -o $W/x.obj 2>$W/c.err; a=$?
+    python3 ./axx.py $p $W/e.s "$@" --objfmt coff -o $W/x.obj 2>$W/p.err; b=$?
+    if [ $a = 1 ] && [ $b = 1 ] && cmp -s $W/c.err $W/p.err && grep -q COFF $W/c.err && [ ! -f $W/x.obj ]
+    then echo "ok   $n"; else echo "FAIL $n"; cat $W/c.err $W/p.err; F=1; rm -f $W/x.obj; fi
+}
+t hello   $P/x86_64.axx     asmsrc/hello_win.s
+t x86_64  $P/x86_64.axx     $TS/coff_x86_64.s
+t aarch64 $P/aarch64.axx    $TS/coff_aarch64.s -m 183
+t i386    $TP/coff_i386.axx $TS/coff_i386.s -m 3
+e abs8    $P/x86_64.axx  '\t.extern ext\n\tdb ext\n'
+e gotpc   $P/x86_64.axx  '\t.extern ext\n\tcall ext@gotpcrel\n'
+e absval  $P/x86_64.axx  'big: .equ 0x123456789\n\t.global big\n\tnop\n'
+e bladd   $P/aarch64.axx '\t.extern ext\n\tbl ext+8\n' -m 183
+e machine $P/riscv64.axx 'x:\tnop\n' -m 243
+if command -v lld-link >/dev/null && command -v llvm-dlltool >/dev/null; then
+    printf 'LIBRARY kernel32.dll\nEXPORTS\nGetStdHandle\nWriteFile\nExitProcess\n' >$W/k.def
+    llvm-dlltool -m i386:x86-64 -d $W/k.def -l $W/kernel32.lib
+    if lld-link /subsystem:console /entry:mainCRTStartup /nodefaultlib /out:$W/hello.exe $W/hello.obj $W/kernel32.lib
+    then echo "ok   link (lld-link)"; else echo "FAIL link"; F=1; fi
+fi
+[ $F = 0 ] && echo "testcoff: all passed"
+exit $F

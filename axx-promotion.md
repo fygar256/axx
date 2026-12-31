@@ -154,7 +154,7 @@ ARM（A32/T32）、RV32、32ビット PowerPC のパターンファイルは、�
 
 | ツール | CPU の足し方・書き方 | オブジェクト出力 | 向いている用途 |
 | --- | --- | --- | --- |
-| **axx** | 自由構文のパターンファイル1つ。作り直し不要 | ELF32/64（宣言から生成）、DWARF、CFI | 歴史的 CPU・自作 CPU・珍しい ISA を、読み通せる分量の記述で実 OS につなぐ |
+| **axx** | 自由構文のパターンファイル1つ。作り直し不要 | ELF32/64（宣言から生成）、DWARF、CFI、Windows の COFF（`.obj`） | 歴史的 CPU・自作 CPU・珍しい ISA を、読み通せる分量の記述で実 OS につなぐ |
 | GNU as | binutils の中に CPU ごとの C コード、作り直し | ELF・COFF・Mach-O など | GNU の本番ツールチェーン |
 | LLVM MC | TableGen ＋ 多くの手書き C++、作り直し | ELF・COFF・Mach-O・wasm | 主要アーキテクチャの本番ツールチェーン |
 | customasm | 宣言的なルール（Rust 製） | binary・hexdump・intelhex などのダンプ形式 | ROM やエミュレータ向けの自作 CPU |
@@ -183,6 +183,7 @@ cd axx
 make                                                   # caxx・paxx・axx をビルド
 ./axx patfile/z80.axx asmsrc/z80.s -v                  # Z80 のリスティング
 ./axx patfile/x86_64.axx asmsrc/hello.s -o out.o       # x86_64 の ELF オブジェクト
+./axx patfile/x86_64.axx asmsrc/hello_win.s -o out.obj --objfmt coff   # Windows の COFF オブジェクト
 ./axx patfile/8080toz80.axx asmsrc/hello8080.s -V      # 8080 → Z80 の翻訳
 ./bfsh/bf_x86_64_linux.sh run                          # Brainfuck で Mandelbrot 集合を描画
 make faxx                                              # Forth 版を ccforth でビルド（任意）

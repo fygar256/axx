@@ -1145,6 +1145,43 @@ def _build_elf_machine_tables(raw):
 
 ELF_MACHINES = _build_elf_machine_tables(_ELF_MACHINE_RAW)
 
+# `--objfmt coff` のときだけ増える型（ELF に対応する型が無いもの）。番号は axx の中だけのもの。
+#   imgrel32 イメージの先頭からの番地（.pdata / .xdata）/ secrel32 セクションの先頭からの
+#   位置 / secidx セクション番号（どちらもデバッグ情報）。caxx.c の COFF_T_* と同じ。
+_COFF_IMGREL, _COFF_SECREL, _COFF_SECIDX = 0x7f000001, 0x7f000002, 0x7f000003
+_COFF_NAMED = {'imgrel32': (_COFF_IMGREL, 4), 'secrel32': (_COFF_SECREL, 4),
+               'secidx': (_COFF_SECIDX, 2)}
+
+# COFF のマシン。e_machine → (Machine, 番地の幅, {ELF の型: (COFF の型, 欄の種類, 欄の幅)})。
+# COFF の再配置は加数の欄を持たないので、加数は種類に応じて命令やデータの欄へ書く。
+#   abs 加数そのまま / pc 欄の直後が基点なので加数＋幅 / br 分岐（加数は 0 だけ）/
+#   adr ADR・ADRP の 21 ビット（加数はバイト）/ lo12 12 ビット / lo12s 12 ビット（大きさで割る）
+# caxx.c の COFF_RELOCS と同じ中身。
+_COFF_MACHINES = {
+    62: (0x8664, 8, {
+        1: (1, 'abs', 8), 10: (2, 'abs', 4), 11: (2, 'abs', 4),
+        2: (4, 'pc', 4), 4: (4, 'pc', 4),
+        _COFF_IMGREL: (3, 'abs', 4), _COFF_SECREL: (11, 'abs', 4), _COFF_SECIDX: (10, 'abs', 2),
+    }),
+    3: (0x14c, 4, {
+        1: (6, 'abs', 4), 2: (20, 'pc', 4), 4: (20, 'pc', 4),
+        20: (1, 'abs', 2), 21: (2, 'pc', 2),
+        _COFF_IMGREL: (7, 'abs', 4), _COFF_SECREL: (11, 'abs', 4), _COFF_SECIDX: (10, 'abs', 2),
+    }),
+    183: (0xaa64, 8, {
+        257: (14, 'abs', 8), 258: (1, 'abs', 4), 261: (17, 'pc', 4),
+        282: (3, 'br', 4), 283: (3, 'br', 4), 280: (15, 'br', 4), 279: (16, 'br', 4),
+        274: (5, 'adr', 4), 275: (4, 'adr', 4), 277: (6, 'lo12', 4),
+        278: (7, 'lo12s', 4), 284: (7, 'lo12s', 4), 285: (7, 'lo12s', 4),
+        286: (7, 'lo12s', 4), 299: (7, 'lo12s', 4),
+        _COFF_IMGREL: (2, 'abs', 4), _COFF_SECREL: (8, 'abs', 4), _COFF_SECIDX: (13, 'abs', 2),
+    }),
+}
+
+# 整列を宣言していないときの既定値（ほかは 16）。表の形で連結されるセクションに詰め物を入れないため。
+_COFF_ALIGN = (('.pdata', 4), ('.xdata', 4), ('.idata', 4), ('.crt$', 8), ('.drectve', 1),
+               ('.debug', 1))
+
 # 表に無いマシンの土台。型が無いので、宣言が無ければ型の決まらない参照はリロケーションを出さない。
 _ELF_MACHINE_GENERIC = dict(
     name='', elfclass=2, is_rela=True, width_guess={}, pc_rel=frozenset(),
@@ -1198,6 +1235,12 @@ def elf_machine_table(state):
         if w:
             reloc_bytes.setdefault(rt, w)
     pc_rel.update(rt for rt in map(state.elftypes.get, e.type_pcrel) if rt is not None)
+    if e.coff:
+        for nm, (rt, w) in _COFF_NAMED.items():
+            if nm not in named:
+                named[nm] = rt
+                reverse.setdefault(rt, nm)
+                reloc_bytes.setdefault(rt, w)
 
     def ty(text):
         return _elf_decl_type(state, named, text)
@@ -2081,6 +2124,7 @@ class ElfState:
     def __init__(self):
         self.osabi: int = 0
         self.objfile: str = ""
+        self.coff: bool = False           # `--objfmt coff`
         self.machine: int = 62
         self.elf_class: int | None = None
 
@@ -16193,6 +16237,12 @@ class Assembler:
         w = self._elf_begin(machine)
         if not self._elf_sections(w):
             return
+        if self.state.elf.coff:
+            # COFF の加数の書き込みは _coff_patch() が行うので、REL の書き戻しはしない。
+            w.is_rela = True
+            self._elf_relocs(w)
+            self._coff_write(w, path, machine)
+            return
         self._elf_relocs(w)
         self._elf_groups(w)
         w.dbg_prog, w.dbg_rela = self._build_dwarf_sections(w, machine)
@@ -16887,6 +16937,292 @@ class Assembler:
                     w.symtab_shidx, 0, 4, 4))
         return True
 
+    # ---- COFF（`--objfmt coff`）-------------------------------------------
+    # セクションとリロケーションを集めるところまでは ELF と同じで、ここから先が COFF の形。
+    # 決まりは Microsoft の PE/COFF 仕様。caxx.c の coff_write() と同じ規則である。
+
+    def _coff_err(self, text):
+        self.state.diag(f" error - COFF: {text}", set_error=True)
+
+    def _coff_section_flags(self, s):
+        """セクションの Characteristics（整列を除く）。"""
+        ln = s.name.translate(_ALOWER)
+        if ln == '.drectve':
+            return 0x00000A00                       # LNK_INFO | LNK_REMOVE
+        fl = 0x40000000                             # MEM_READ
+        if s.flags & 0x4:
+            fl |= 0x20000020                        # CNT_CODE | MEM_EXECUTE
+        elif s.sh_type == 8:
+            fl |= 0x00000080                        # CNT_UNINITIALIZED_DATA
+        else:
+            fl |= 0x00000040                        # CNT_INITIALIZED_DATA
+        # `.idata` と `.tls` は、宣言が無ければ書けるセクションにする。
+        if s.flags & 0x1 or (ln.startswith(('.idata', '.tls'))
+                             and ln not in self.state.elf.decl_sec):
+            fl |= 0x80000000                        # MEM_WRITE
+        if ln.startswith('.debug') or not s.flags & 0x2:
+            fl |= 0x02000000                        # MEM_DISCARDABLE
+        return fl
+
+    def _coff_section_align(self, s):
+        """整列を Characteristics の欄（log2+1）にする。"""
+        al = s.align
+        if al is None:
+            ln = s.name.translate(_ALOWER)
+            al = next((a for pfx, a in _COFF_ALIGN if ln.startswith(pfx)), 16)
+        al = max(1, al)
+        if al & (al - 1) or al > 8192:
+            self._coff_err(f"section '{s.name}' has alignment {al}; it must be a power "
+                           f"of two up to 8192.")
+            return 0
+        return al.bit_length() << 20
+
+    def _coff_patch(self, w, s, data, ent, rmap):
+        """リロケーション 1 つの加数を欄へ書き、COFF の型を返す（書けなければ診断して None）。"""
+        off, sym, rtype, addend, _nbytes, fmask = ent
+        where = f"{s.name}+0x{off:x}"
+        name = _reloc_reverse(self.state, w.mach, rtype) or str(rtype)
+        hit = rmap.get(rtype)
+        if hit is None or sym is None or isinstance(fmask, _Nest):
+            self._coff_err(f"{where}: relocation type '{name}' has no COFF equivalent.")
+            return None
+        ctype, kind, nb = hit
+        if off < 0 or off + nb > len(data):
+            self._coff_err(f"{where}: relocation is outside the section.")
+            return None
+
+        def bad():
+            self._coff_err(f"{where}: addend {addend} of '{name}' against '{sym}' does not "
+                           f"fit the field.")
+
+        if kind in ('abs', 'pc'):
+            v = addend + (nb if kind == 'pc' else 0)
+            bits = nb * 8
+            if not -(1 << (bits - 1)) <= v < (1 << (bits if kind == 'abs' else bits - 1)):
+                bad()
+                return None
+            data[off:off + nb] = (v & ((1 << bits) - 1)).to_bytes(nb, 'little')
+            return ctype
+        # AArch64 の命令欄。
+        iv = int.from_bytes(data[off:off + 4], 'little')
+        if kind == 'br':
+            mask, v = {3: 0x3ffffff, 15: 0x7ffff << 5, 16: 0x3fff << 5}[ctype], addend
+            ok = addend == 0
+        elif kind == 'adr':
+            # 値の下 2 ビットは immlo（29〜30）、残りは immhi（5〜23）。マスクへ下から詰める
+            # _field_deposit() とは並びが違うので、詰める順に並べ替えて渡す。
+            mask, v = _A64_ADR_MASK, ((addend >> 2) & 0x7ffff) | ((addend & 3) << 19)
+            ok = -(1 << 20) <= addend < (1 << 20)
+        else:
+            sh = 0
+            if kind == 'lo12s':
+                sh = iv >> 30
+                if iv & 0x4800000 == 0x4800000:     # 128 ビットのベクタ
+                    sh += 4
+            mask, v = _A64_LO12_MASK, addend >> sh
+            ok = 0 <= addend and v <= 0xfff and not addend & ((1 << sh) - 1)
+        if not ok:
+            bad()
+            return None
+        data[off:off + 4] = ((iv & ~mask) | _field_deposit(mask, v)).to_bytes(4, 'little')
+        return ctype
+
+    def _coff_symbols(self, w, secinfo):
+        """シンボル表と文字列表を組む。w.coff_idx に名前 → 番号を残す。"""
+        st = self.state
+        bpw = w.bpw
+        syms = bytearray()
+        strtab = bytearray(b'\x00' * 4)
+        w.coff_idx = idx = {}
+
+        def _long(nb):
+            off = len(strtab)
+            strtab.extend(nb + b'\x00')
+            return off
+
+        def _add(name, value, sec, typ, cls, aux=b''):
+            n = len(syms) // 18
+            nb = name.encode()
+            nf = nb.ljust(8, b'\x00') if len(nb) <= 8 else struct.pack('<II', 0, _long(nb))
+            syms.extend(nf + struct.pack('<IhHBB', value & 0xffffffff, sec, typ, cls,
+                                         len(aux) // 18) + aux)
+            return n
+
+        # 長いセクション名も同じ文字列表に置く。
+        w.coff_secname = []
+        for s in w.csecs:
+            nb = s.name.encode()
+            if len(nb) <= 8:
+                w.coff_secname.append(nb.ljust(8, b'\x00'))
+                continue
+            off = _long(nb)
+            if off > 9999999:
+                self._coff_err("the string table is too large for section names.")
+            w.coff_secname.append((b'/%d' % off)[:8].ljust(8, b'\x00'))
+
+        for i, (s, (rels, _fl)) in enumerate(zip(w.csecs, secinfo)):
+            aux = struct.pack('<IHHIHB3x', s.byte_size, min(len(rels), 0xffff), 0, 0, 0, 0)
+            _add(s.name, 0, i + 1, 0, 3, aux)
+
+        exports = {n: e for n, e in st.export_labels.items() if not _is_undef_derived(e[0])}
+        locs = [(n, le) for n, le in sorted(st.labels.items()) if n not in st.export_labels]
+        glob = [(n, exports[n]) for n in sorted(exports)]
+
+        def _value(name, le, rt, is_global):
+            # (値, セクション番号)。出せない値なら None。
+            if le[2] and rt is None:
+                if -(1 << 31) <= le[0] < (1 << 32):
+                    return le[0], -1
+                if is_global:
+                    self._coff_err(f"absolute symbol '{name}' does not fit 32 bits.")
+                return None
+            i, off = self._locate(w, le[0] * bpw, le[1])
+            if i is None:
+                self._coff_err(f"symbol '{name}' is outside every section.")
+                return None
+            return off, i
+
+        def _typ(name):
+            return 0x20 if _sym_attr(st, name)[_SA_TYPE] == 2 else 0
+
+        weak = []
+        for name, le in locs:
+            if le[3]:
+                continue
+            a = _sym_attr(st, name)
+            if a[_SA_COMMON]:
+                idx[name] = _add(name, a[_SA_SIZE] * bpw, 0, 0, 2)
+                continue
+            v = _value(name, le, _lbl_rtype(le), False)
+            if v is None:
+                continue
+            if a[_SA_WEAK]:
+                weak.append((name, v))
+            else:
+                idx[name] = _add(name, v[0], v[1], _typ(name), 3)
+        for nm, sec, off in st.elf.anchors:
+            if sec in w.sec_name_to_idx:
+                idx[nm] = _add(nm, off, w.sec_name_to_idx[sec], 0, 3)
+        for name, le in locs:
+            if not le[3]:
+                continue
+            a = _sym_attr(st, name)
+            if a[_SA_COMMON]:
+                idx[name] = _add(name, a[_SA_SIZE] * bpw, 0, 0, 2)
+            elif a[_SA_WEAK]:
+                weak.append((name, (0, -1)))
+            else:
+                idx[name] = _add(name, 0, 0, _typ(name), 2)
+        uniq = ''
+        for name, ee in glob:
+            a = _sym_attr(st, name)
+            if a[_SA_COMMON]:
+                idx[name] = _add(name, a[_SA_SIZE] * bpw, 0, 0, 2)
+                continue
+            v = _value(name, ee, _lbl_rtype(st.labels.get(name, [])), True)
+            if v is None:
+                continue
+            if a[_SA_WEAK]:
+                weak.append((name, v))
+                continue
+            uniq = uniq or '.' + name
+            idx[name] = _add(name, v[0], v[1], _typ(name), 2)
+        # 弱いシンボル。本体（または値 0 の絶対シンボル）を `.weak.<名前>.default` として置き、
+        # 弱い外部シンボルの補助レコードから指す（llvm-mc と同じ形）。ほかのオブジェクトの同じ
+        # 名前とぶつからないよう、このファイルの大域シンボルの名前を後ろに付ける。
+        for name, v in weak:
+            d = _add(f".weak.{name}.default{uniq}", v[0], v[1], _typ(name), 2)
+            idx[name] = _add(name, 0, 0, _typ(name), 105, struct.pack('<II10x', d, 3))
+
+        strtab[0:4] = struct.pack('<I', len(strtab))
+        w.coff_syms = bytes(syms)
+        w.coff_strtab = bytes(strtab)
+
+    def _coff_write(self, w, path, machine):
+        """COFF オブジェクト（.obj）を書く。"""
+        st = self.state
+        desc = _COFF_MACHINES.get(machine)
+        if desc is None:
+            self._coff_err(f"machine {machine} is not supported; COFF output is available for "
+                           f"62 (x86-64), 3 (i386) and 183 (AArch64).")
+            return
+        if not w.is_le or w.word_unit:
+            self._coff_err("the target must be little-endian and byte-addressed.")
+            return
+        if len(w.csecs) > 0xfeff:
+            self._coff_err(f"{len(w.csecs)} sections do not fit (at most 65279).")
+            return
+        for cond, what in ((st.elf.gen_debug, '-g debug information'),
+                           (st.elf.cfi_fdes or st.elf.cfi_cur is not None, '.cfi_* unwind information'),
+                           (st.elf.decl_group, '.elfgroup section grouping')):
+            if cond:
+                st.diag(f" warning - COFF: {what} is not written.", set_error=False)
+        cmach, _psize, rmap = desc
+
+        secinfo = []
+        for i, s in enumerate(w.csecs):
+            data = bytearray(s.data)
+            rels = []
+            for ent in w.rela_entries.get(i + 1, ()):
+                if s.sh_type == 8:
+                    self._coff_err(f"section '{s.name}' has no contents but has relocations.")
+                    break
+                ct = self._coff_patch(w, s, data, ent, rmap)
+                if ct is not None:
+                    rels.append((ent[0], ent[1], ct))
+            s.data = bytes(data)
+            secinfo.append((rels, self._coff_section_flags(s) | self._coff_section_align(s)))
+        self._coff_symbols(w, secinfo)
+        for rels, _fl in secinfo:
+            for _off, sym, _ct in rels:
+                if sym not in w.coff_idx:
+                    self._coff_err(f"relocation against '{sym}', which is not in the symbol table.")
+        if st.had_error:
+            return
+
+        # 配置: ヘッダ、セクションヘッダ、(中身, 再配置) の並び、シンボル表、文字列表。
+        pos = 20 + 40 * len(w.csecs)
+        heads, body = [], []
+        nrel = 0
+        for s, nm, (rels, fl) in zip(w.csecs, w.coff_secname, secinfo):
+            nobits = s.sh_type == 8
+            dptr = rptr = 0
+            if s.byte_size and not nobits:
+                pos = self._align_up(pos, 4)
+                dptr = pos
+                body.append((pos, s.data))
+                pos += len(s.data)
+            nr = len(rels)
+            nrel += nr
+            if nr:
+                recs = [(off, w.coff_idx[sym], ct) for off, sym, ct in rels]
+                if nr >= 0xffff:
+                    # 数が 16 ビットに入らないときは、先頭の項目に本当の数（自分を含む）を置く。
+                    fl |= 0x01000000
+                    recs.insert(0, (nr + 1, 0, 0))
+                    nr = 0xffff
+                pos = self._align_up(pos, 4)
+                rptr = pos
+                rb = b''.join(struct.pack('<IIH', *r) for r in recs)
+                body.append((pos, rb))
+                pos += len(rb)
+            heads.append(nm + struct.pack('<IIIIIIHHI', 0, 0, s.byte_size, dptr, rptr, 0, nr, 0, fl))
+        pos = self._align_up(pos, 4)
+        # 時刻は 0 にして、同じ入力から同じファイルが出るようにする。
+        out = bytearray(struct.pack('<HHIIIHH', cmach, len(w.csecs), 0, pos,
+                                    len(w.coff_syms) // 18, 0, 0))
+        out += b''.join(heads)
+        for at, data in body + [(pos, w.coff_syms + w.coff_strtab)]:
+            out += b'\x00' * (at - len(out)) + data
+        try:
+            with open(path, 'wb') as f:
+                f.write(out)
+        except OSError as _e:
+            st.diag(f" error - cannot create COFF output file '{path}': {_e}", set_error=True)
+            return
+        print(f"coff: wrote {path} ({len(w.csecs)} section(s), {nrel} relocation(s), "
+              f"{len(w.coff_idx)} symbol(s))", file=sys.stderr)
+
     def _build_arg_parser(self):
         """コマンドライン引数の定義。"""
         ap = argparse.ArgumentParser(
@@ -16917,6 +17253,10 @@ class Assembler:
                         metavar='OBJ_FILE',
                         help='Write ELF relocatable object file (.o); class '
                              'selected by -f (default: ELF64)')
+        ap.add_argument('--objfmt', dest='objfmt', default='elf',
+                        choices=('elf', 'coff'),
+                        help='Object file format for -o: elf (default), or coff for '
+                             'a Windows .obj (-m 62=x86-64, 3=i386 or 183=AArch64)')
         ap.add_argument('-f', dest='elf_format', type=int, default=None,
                         choices=(32, 64), metavar='{32,64}',
                         help='ELF class for -o output: 64 for ELF64/ELFCLASS64, '
@@ -17146,7 +17486,7 @@ class Assembler:
     @staticmethod
     def _normalise_macro_expand_argv(argv):
         """`-P` / `-p` の省略可能なファイル名を引数解析器に合う形へ整える。"""
-        _with_arg = {'--osabi', '-b', '-e', '-E', '-f', '-i', '-o', '-m'}
+        _with_arg = {'--osabi', '--objfmt', '-b', '-e', '-E', '-f', '-i', '-o', '-m'}
         out, positional, i = [], 0, 0
         while i < len(argv):
             a = argv[i]
@@ -17196,6 +17536,7 @@ class Assembler:
         st.expfile_elf = args.expfile_elf
         st.impfile = args.impfile
         st.elf.objfile = args.elf_objfile
+        st.elf.coff = args.objfmt == 'coff'
 
         if args.elf_machine is not None:
             if not 0 <= args.elf_machine <= 65535:

@@ -23,6 +23,7 @@ cd axx
 make                                                   # builds caxx, paxx and axx
 ./axx patfile/z80.axx asmsrc/z80.s -v                  # Z80 listing
 ./axx patfile/x86_64.axx asmsrc/hello.s -o out.o       # x86_64 ELF object
+./axx patfile/x86_64.axx asmsrc/hello_win.s -o out.obj --objfmt coff   # Windows COFF object
 ./axx patfile/8080toz80.axx asmsrc/hello8080.s -V      # 8080 -> Z80 translation
 ./bfsh/bf_x86_64_linux.sh run                          # draw the Mandelbrot set in Brainfuck
 ```
@@ -33,6 +34,7 @@ The command line is `axx <pattern file> <source> [options]`. The main options:
 | --- | --- |
 | `-b FILE` | flat binary image |
 | `-o FILE` | ELF32/64 relocatable object (`-f 32` / `-f 64`, `-m` for the machine number) |
+| `-o FILE --objfmt coff` | Windows COFF object (`.obj`; x86-64 / AArch64 / i386; `caxx` and `axx.py`) |
 | `-g` | DWARF line information in the object |
 | `-v` | listing of addresses, source lines and output bytes |
 | `-V` | text output, for the translators (`.textmode`) |
@@ -95,7 +97,7 @@ For an imperative assembly language, axx can process the assembly of any process
 
 ## Supported ISAs
 
-`patfile/` ships 37 pattern files for processor ISAs and the translators, and `testpat/` 154 more that test the features of axx. The major ISAs are checked byte for byte against external reference assemblers, and their ELF output links directly.
+`patfile/` ships 37 pattern files for processor ISAs and the translators, and `testpat/` 156 more that test the features of axx. The major ISAs are checked byte for byte against external reference assemblers, and their ELF output links directly.
 
 | ISA | Coverage | Checked against / links with |
 | --- | --- | --- |
@@ -139,6 +141,8 @@ make faxx                                                # or build ./faxx with 
 
 `test1` assembles every pattern file / source pair with caxx and paxx, 415 runs on each side, and compares the results with `cmp`. Besides the `-b` images it compares ELF objects (`-o`, ELF64 and ELF32), DWARF (`-g`), listings (`-v`), translated text (`-V`) and the diagnostics on standard error, including the `_err.s` files of lines a pattern file must refuse and the `_edge.s` files of lines at the edges of the ranges.
 
+`testcoff` tests `--objfmt coff`: it compares the bytes of the two implementations and, where `llvm-readobj` and `lld-link` are installed, checks that the objects read and link.
+
 The two implementations are also checked against each other by differential fuzzing; the disagreements found that way are kept in `regress.axx` and `regress*.s`.
 
 ## Demos
@@ -146,6 +150,7 @@ The two implementations are also checked against each other by differential fuzz
 | Command | Result |
 | --- | --- |
 | `caxx patfile/x86_64.axx asmsrc/hello.s -o out.o` | `ELF 64-bit LSB relocatable, x86-64`; paxx and faxx write the same bytes |
+| `caxx patfile/x86_64.axx asmsrc/hello_win.s -o out.obj --objfmt coff` | A Windows x64 COFF object; linked with `kernel32.lib` by `lld-link` it becomes an `.exe` that prints a message |
 | `bfsh/bf_x86_64_linux.sh run` | A Brainfuck interpreter built with axx draws `mandelbrot.bf` |
 | `aarch64tox64/testrun.sh` | AArch64 source translated to x86\_64 by axx, assembled by axx, linked with ld, and it draws `mandelbrot.bf` |
 | `caxx patfile/intel2att.axx asmsrc/intel2att.s -V \| as --64` | The translated AT&T text passes GNU as unchanged |
@@ -163,7 +168,7 @@ Most assemblers that cover many CPUs carry the knowledge of each CPU in their ow
 
 | Tool | How you add or describe a target | Object output | Best suited for |
 | --- | --- | --- | --- |
-| **axx** | One free-form pattern file; no rebuild | ELF32/64 generated from declarations, DWARF, CFI | Bringing historical, homebrew or unusual ISAs to a real OS from a description you can read end to end |
+| **axx** | One free-form pattern file; no rebuild | ELF32/64 generated from declarations, DWARF, CFI; Windows COFF (`.obj`) | Bringing historical, homebrew or unusual ISAs to a real OS from a description you can read end to end |
 | GNU as | C code per CPU inside binutils, then rebuild | ELF, COFF, Mach-O and more | Production toolchains in the GNU ecosystem |
 | LLVM MC | TableGen plus substantial hand-written C++, then rebuild | ELF, COFF, Mach-O, wasm | Production toolchains for mainstream architectures |
 | The Macroassembler AS, vasm | A C module per CPU, then rebuild | AS: its own format, converted to hex or binary; vasm: binary, ELF, a.out and others | Many vintage CPUs under one familiar syntax |
@@ -193,6 +198,7 @@ LLVM's AsmMatcher needed dedicated handling for Hexagon's mnemonic-less `r0 = r1
 | `bfsh/` | build and run scripts for the Brainfuck interpreters |
 | `aarch64tox64/` | the AArch64 → x86\_64 port of the Brainfuck interpreter |
 | `test1` | the cross-check of the implementations |
+| `testcoff` | the test of the COFF output |
 | `makefile`, `build_ccforth.sh` | build rules |
 
 `FILE_DESCRIPTION` describes every file.

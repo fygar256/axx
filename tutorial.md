@@ -34,9 +34,11 @@ axx には同じ動きをする実装が 3 つあります。どれを使って�
 caxx パターンファイル ソース -v            # 一覧（番地・ソース・出たバイト）を表示
 caxx パターンファイル ソース -b out.bin    # 機械語をそのままファイルへ
 caxx パターンファイル ソース -o out.o      # ELF の再配置可能オブジェクト
+caxx パターンファイル ソース -o out.obj --objfmt coff   # Windows の COFF オブジェクト
 ```
 
-以下では `caxx` を使いますが、`paxx`・`faxx` に読み替えても同じです。
+以下では `caxx` を使いますが、`paxx`・`faxx` に読み替えても同じです
+（`--objfmt coff` は `caxx` と `paxx` だけが対応しています）。
 
 ---
 

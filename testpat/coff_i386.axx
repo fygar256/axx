@@ -1,0 +1,8 @@
+/* i386 の COFF 出力（--objfmt coff -m 3）の試験用の小さなパターン */
+.reloc e = pc32
+CALL !e :: :: 0xe8,@@[4,*(e-$.,%%)]
+.clear reloc e
+RET :: :: 0xc3
+.reloc e = abs32
+DD !e :: :: @@[4,*(e,%%)]
+.clear reloc e

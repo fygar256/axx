@@ -23,6 +23,7 @@ cd axx
 make                                                   # caxx・paxx・axx をビルド
 ./axx patfile/z80.axx asmsrc/z80.s -v                  # Z80 のリスティング
 ./axx patfile/x86_64.axx asmsrc/hello.s -o out.o       # x86_64 の ELF オブジェクト
+./axx patfile/x86_64.axx asmsrc/hello_win.s -o out.obj --objfmt coff   # Windows の COFF オブジェクト
 ./axx patfile/8080toz80.axx asmsrc/hello8080.s -V      # 8080 から Z80 への翻訳
 ./bfsh/bf_x86_64_linux.sh run                          # Brainfuck でマンデルブロ集合を描く
 ```
@@ -33,6 +34,7 @@ make                                                   # caxx・paxx・axx を�
 | --- | --- |
 | `-b FILE` | フラットなバイナリイメージ |
 | `-o FILE` | ELF32/64 の再配置可能オブジェクト（`-f 32` / `-f 64`、機種番号は `-m`） |
+| `-o FILE --objfmt coff` | Windows の COFF オブジェクト（`.obj`、x86-64 / AArch64 / i386。`caxx` と `axx.py`） |
 | `-g` | オブジェクトに DWARF の行情報を入れる |
 | `-v` | アドレス・ソース行・出力バイトのリスティング |
 | `-V` | 翻訳器（`.textmode`）向けのテキスト出力 |
@@ -95,7 +97,7 @@ axx は 1 文字ずつ照合するので、文法はパターンの書き手が�
 
 ## 対応している ISA
 
-`patfile/` にはプロセッサの ISA 用と翻訳用のパターンファイルが 37 本、`testpat/` には axx の機能を試すテスト用が 154 本あります。主な ISA は外部の参照アセンブラとバイト単位で照合してあり、ELF 出力はそのままリンクできます。
+`patfile/` にはプロセッサの ISA 用と翻訳用のパターンファイルが 37 本、`testpat/` には axx の機能を試すテスト用が 156 本あります。主な ISA は外部の参照アセンブラとバイト単位で照合してあり、ELF 出力はそのままリンクできます。
 
 | ISA | 範囲 | 照合相手 / リンク先 |
 | --- | --- | --- |
@@ -139,6 +141,8 @@ make faxx                                                # または ccforth で
 
 `test1` は、パターンファイルとソースの組をすべて caxx と paxx でアセンブルし（それぞれ 415 回）、結果を `cmp` で比べます。`-b` のイメージに加えて、ELF オブジェクト（`-o`、ELF64 と ELF32）、DWARF（`-g`）、リスティング（`-v`）、翻訳されたテキスト（`-V`）、標準エラーの診断も比べます。パターンファイルが拒むべき行を集めた `_err.s` と、範囲の境目の行を集めた `_edge.s` も含まれます。
 
+`testcoff` は `--objfmt coff` の試験です。両実装のバイト列を比べ、`llvm-readobj` と `lld-link` があれば読み込みとリンクも確かめます。
+
 2 つの実装は差分ファジングでも突き合わせています。そこで見つかった食い違いは `regress.axx` と `regress*.s` に残してあります。
 
 ## デモ
@@ -146,6 +150,7 @@ make faxx                                                # または ccforth で
 | コマンド | 結果 |
 | --- | --- |
 | `caxx patfile/x86_64.axx asmsrc/hello.s -o out.o` | `ELF 64-bit LSB relocatable, x86-64`。paxx と faxx も同じバイトを書きます |
+| `caxx patfile/x86_64.axx asmsrc/hello_win.s -o out.obj --objfmt coff` | Windows x64 の COFF オブジェクト。`lld-link` で `kernel32.lib` とリンクすると、メッセージを出す `.exe` になります |
 | `bfsh/bf_x86_64_linux.sh run` | axx で作った Brainfuck インタプリタが `mandelbrot.bf` を描きます |
 | `aarch64tox64/testrun.sh` | AArch64 のソースを axx で x86\_64 に翻訳し、axx でアセンブルし、ld でリンクして `mandelbrot.bf` を描きます |
 | `caxx patfile/intel2att.axx asmsrc/intel2att.s -V \| as --64` | 翻訳された AT&T のテキストが、そのまま GNU as を通ります |
@@ -163,7 +168,7 @@ axx は、宣言的な ISA の記述と、リンク可能な ELF の宣言的な
 
 | ツール | ターゲットの足し方・記述のしかた | オブジェクト出力 | 向いている用途 |
 | --- | --- | --- | --- |
-| **axx** | 自由な構文のパターンファイル 1 本。ビルドし直し不要 | 宣言から生成する ELF32/64、DWARF、CFI | 歴史的な ISA、自作の ISA、珍しい ISA を、最初から最後まで読める記述から実際の OS へ持ち込む |
+| **axx** | 自由な構文のパターンファイル 1 本。ビルドし直し不要 | 宣言から生成する ELF32/64、DWARF、CFI、Windows の COFF（`.obj`） | 歴史的な ISA、自作の ISA、珍しい ISA を、最初から最後まで読める記述から実際の OS へ持ち込む |
 | GNU as | binutils の中に CPU ごとの C のコードを書き、ビルドし直す | ELF、COFF、Mach-O ほか | GNU の環境での実用ツールチェーン |
 | LLVM MC | TableGen に加えて、手書きの C++ が相当量。ビルドし直す | ELF、COFF、Mach-O、wasm | 主流のアーキテクチャ向けの実用ツールチェーン |
 | The Macroassembler AS、vasm | CPU ごとの C のモジュールを書き、ビルドし直す | AS: 独自形式（hex やバイナリに変換）。vasm: バイナリ、ELF、a.out ほか | 多くのレトロ CPU を、なじみのある 1 つの構文で |
@@ -193,6 +198,7 @@ LLVM の AsmMatcher は、Hexagon のニーモニックのない `r0 = r1` と�
 | `bfsh/` | Brainfuck インタプリタのビルドと実行のスクリプト |
 | `aarch64tox64/` | Brainfuck インタプリタの AArch64 → x86\_64 移植 |
 | `test1` | 実装どうしの突き合わせ |
+| `testcoff` | COFF 出力の試験 |
 | `makefile`、`build_ccforth.sh` | ビルドの規則 |
 
 すべてのファイルの説明は `FILE_DESCRIPTION` にあります。

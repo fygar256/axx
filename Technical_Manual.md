@@ -409,7 +409,7 @@ far less computation than that.
 
 ```
 axx [-h] [--osabi ELF_OSABI] [-b OUTFILE] [-e EXPORT_TSV]
-    [-E EXPORT_ELF_TSV] [-i IMPORT_TSV] [-o OBJ_FILE] [-f {32,64}]
+    [-E EXPORT_ELF_TSV] [-i IMPORT_TSV] [-o OBJ_FILE] [--objfmt {elf,coff}] [-f {32,64}]
     [-m MACHINE] [-v] [-V] [-d] [-g] [--no-macro] [-P [FILE]] [-p [FILE]]
     [--elfdesc] patternfile [sourcefile]
 ```
@@ -422,7 +422,8 @@ axx [-h] [--osabi ELF_OSABI] [-b OUTFILE] [-e EXPORT_TSV]
 | Option | Meaning |
 |---|---|
 | `-b OUTFILE` | Write raw binary |
-| `-o OBJ_FILE` | Write ELF relocatable object; class selected by `-f` |
+| `-o OBJ_FILE` | Write a relocatable object: ELF by default (class selected by `-f`), COFF with `--objfmt coff` |
+| `--objfmt {elf,coff}` | Format of `-o`. Default `elf`; `coff` writes a Windows `.obj` (section 2.2.1) |
 | `-f {32,64}` | ELF class for `-o`. Default: the pattern file's `.elf class=`, else the machine's conventional class (section 3.7.7) |
 | `-m MACHINE` | ELF `e_machine` value. Default: the pattern file's `.elf machine=`, else 62 (`EM_X86_64`). A number outside the built-in table is accepted too (section 3.7.7) |
 | `--osabi ELF_OSABI` | ELF OSABI. Default Linux; FreeBSD/Linux, case-insensitive |
@@ -482,6 +483,48 @@ class of the machine (ELF32 for the 32-bit machines, ELF64 for the 64-bit ones
 and for a machine outside the table). A combination that is not conventional for
 the chosen machine (for example `-m 62 -f 32`, the real x32 ABI layout) is
 honored, with a warning.
+
+#### 2.2.1 COFF output (Windows `.obj`)
+
+With `--objfmt coff`, `-o` writes a COFF object instead of ELF, ready for `link.exe`, `lld-link`
+or MinGW `ld`. Without it the output is ELF as before.
+
+```
+axx patfile/x86_64.axx asmsrc/hello_win.s -o hello_win.obj --objfmt coff
+lld-link /subsystem:console /entry:mainCRTStartup hello_win.obj kernel32.lib
+```
+
+The targets are x86-64 (`-m 62`, the default), AArch64 (`-m 183`) and i386 (`-m 3`). The same
+pattern files serve ELF and COFF. Relocation types are translated when the file is written, and
+since a COFF relocation has no addend field, the addend is stored in the instruction or data field.
+
+| ELF type name | COFF type on x86-64 |
+|---|---|
+| `abs64` | `IMAGE_REL_AMD64_ADDR64` |
+| `abs32`, `abs32s` | `IMAGE_REL_AMD64_ADDR32` |
+| `pc32`, `plt32` | `IMAGE_REL_AMD64_REL32` |
+| `imgrel32` | `IMAGE_REL_AMD64_ADDR32NB` (address from the image base) |
+| `secrel32` | `IMAGE_REL_AMD64_SECREL` |
+| `secidx` | `IMAGE_REL_AMD64_SECTION` |
+
+The last three names exist only for COFF and are written as `dd func@imgrel32`; with them the
+`.pdata` / `.xdata` unwind tables can be written in the source.
+
+- **The type mapping is a table in the core.** Unlike the ELF types it cannot be extended by
+  pattern-file declarations.
+- **A reference with no COFF equivalent is an error** (a one-byte `db ext`, `@gotpcrel`, an AArch64
+  branch with an addend such as `bl ext+8`), and no file is written.
+- **Sections.** Attributes follow the same rules as ELF, `.elfsection` declarations included
+  (section 3.7.7). Undeclared alignment is 16, except 4 for `.pdata`, `.xdata` and `.idata`, 8 for
+  `.CRT$`, and 1 for `.drectve` and `.debug`. COFF allows at most 8192.
+- **Symbols.** `.global`, `.extern`, `.weak`, `.comm` and `.type name::func` take effect. COFF has
+  no field for `.size`, visibility or the alignment of `.comm` (the linker derives it from the
+  size). Write the leading `_` of i386 C names yourself.
+- **Not written:** `-g` DWARF, `.cfi_*` and `.elfgroup`, each with a warning.
+- The time stamp is 0, so the same input always gives the same file.
+
+`axx.py` and `caxx` support this and write the same bytes (`./testcoff` checks it). `faxx` does not
+support it yet.
 
 ### 2.3 Differences in the C version
 
