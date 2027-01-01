@@ -37,6 +37,19 @@ decimal
     mb-reset s"  error - " mb+ da du mb+ s" : no function named '" mb+ fa fu mb+ s" '." mb+ mb-get diag-e
   then ;
 
+: chk-secrel ( -- )
+  s" secrel" co-s@ { ta tu }
+  tu 0= if exit then
+  ta tu decl-type if drop exit then
+  mb-reset s"  error - .coff secrel: unknown relocation type '" mb+ ta tu mb+ s" '." mb+ mb-get diag-e ;
+: chk-cofftypes ( -- )
+  co-types om-used 0 ?do
+    i co-types om-live? if
+      i co-types om-val @ { rec }
+      rec CT-ENC ct-s@ nip if s" .cofftype encode" rec CT-ENC ct-s@ chk-fn then
+      rec CT-PFN ct-s@ nip if s" .cofftype pair" rec CT-PFN ct-s@ chk-fn then
+    then
+  loop ;
 : check-elfdecls ( -- )
   o-obj-u @ 0= if exit then
   mach-table
@@ -75,9 +88,11 @@ decimal
   d-encode om-used 0 ?do
     i d-encode om-live? if i d-encode om-key s" .elftype encode" chk-type then
   loop
+  o-coff @ if chk-secrel then
   d-encode om-used 0 ?do
     i d-encode om-live? if s" .elftype encode" i d-encode om-val dstr@ chk-fn then
   loop
+  o-coff @ if chk-cofftypes then
   d-rinfo-u @ if s" .elf rinfo" d-rinfo-a @ d-rinfo-u @ chk-fn then ;
 
 : register-elfdecls-impl ( -- )
@@ -235,9 +250,68 @@ variable dlead-a  variable dlead-u
       s"  members=" ou sl 5 cells + dstr@ ou dnl
     then
   loop ;
+\ ---- --elfdesc --objfmt coff (axx.py の coff_desc_text()、caxx.c の coff_desc_print() と同じ並びと書式) ----
+: cod-key ( ka ku -- ) s"  " ou ou s" =" ou ;
+: cod ( ka ku md om -- ) { ka ku md om }          \ md: 0 は 16 進、1 は 10 進、2 は綴り
+  ka ku om om-find { sl }
+  sl 0= if exit then
+  ka ku cod-key
+  md 0= if s" 0x" ou sl @ hexs ou then
+  md 1 = if sl @ n>s ou then
+  md 2 = if sl dstr@ dval then ;
+: cod-head ( -- )
+  co-decl om-count 0= if exit then
+  s" .coff" ou
+  s" machine" 0 co-decl cod  s" flags" 0 co-decl cod  s" time" 1 co-decl cod  s" align" 1 co-decl cod
+  s" builtin" 1 co-decl cod  s" bigobj" 1 co-decl cod  s" weak" 1 co-decl cod  s" aligncomm" 1 co-decl cod
+  s" endian" 2 co-decl cod  s" prefix" 2 co-decl cod  s" secrel" 2 co-decl cod  s" file" 2 co-decl cod
+  dnl ;
+: cod-ctn ( n ka ku -- ) { n ka ku } n if ka ku cod-key n n>s ou then ;
+: cod-type1 ( na nu rec -- ) { na nu rec }
+  s" .cofftype " ou na nu ou s"  = " ou rec CT-NUM ct@ n>s ou
+  rec CT-WIDTH ct@ s" width" cod-ctn  rec CT-ADD ct@ s" add" cod-ctn
+  rec CT-MASK ct@ if s" mask" cod-key s" 0x" ou rec CT-MASK ct@ hexs ou then
+  rec CT-SHIFT ct@ s" shift" cod-ctn
+  rec CT-ENC ct-s@ nip if s" encode" cod-key rec CT-ENC ct-s@ dval then
+  rec CT-PAIR ct@ 0>= if
+    rec CT-PAIR ct@ n>s { pa pu }
+    rec CT-PFN ct-s@ nip if pa pu s" ," sconcat rec CT-PFN ct-s@ sconcat to pu to pa then
+    s" pair" cod-key pa pu dval
+  then
+  rec CT-NOADD ct@ if s"  noadd" ou then
+  rec CT-INDEX ct@ if s"  index" ou then
+  dnl ;
+: cod-select ( n -- a u )
+  case
+    1 of s" noduplicates" endof  2 of s" any" endof  3 of s" same_size" endof
+    4 of s" exact" endof  6 of s" largest" endof
+    drop s" newest" 0
+  endcase ;
+: cod-sec1 ( na nu om -- ) { na nu om }
+  s" .coffsection " ou na nu ou
+  s" flags" 0 om cod  s" set" 0 om cod  s" clear" 0 om cod  s" align" 1 om cod  s" comdat" 2 om cod
+  s" select" om om-find { sl }
+  sl if s" select" cod-key sl @ cod-select ou then
+  s" assoc" 2 om cod  s" name" 2 om cod
+  dnl ;
+: cod-sym1 ( na nu om -- ) { na nu om }
+  s" .coffsymbol " ou na nu ou
+  s" value" om om-find { sl }
+  sl if s"  = " ou sl @ n>s ou then
+  s" name" 2 om cod  s" class" 1 om cod  s" type" 1 om cod  s" section" 1 om cod  s" aux" 2 om cod
+  s" weak" 1 om cod  s" default" 2 om cod
+  dnl ;
+: coff-desc ( -- )
+  cod-head
+  co-types om-used 0 ?do i co-types om-live? if i co-types om-key i co-types om-val @ cod-type1 then loop
+  co-secs om-used 0 ?do i co-secs om-live? if i co-secs om-key i co-secs om-val @ cod-sec1 then loop
+  co-syms om-used 0 ?do i co-syms om-live? if i co-syms om-key i co-syms om-val @ cod-sym1 then loop ;
 : elf-desc-impl ( -- )
+  o-coff @ { cf }
+  cf if 0 o-coff ! elf-gen+ then                   \ ELF の宣言に COFF だけの型は出さない
   mach-table
-  desc-main desc-diff desc-hdr desc-types desc-nameless desc-cfi desc-sec desc-group ;
+  desc-main desc-diff desc-hdr desc-types desc-nameless desc-cfi desc-sec desc-group
+  cf if coff-desc then ;
 bind elf-desc-impl elf-desc-out
 
 \ ---- オプション (-m -f --osabi) ----

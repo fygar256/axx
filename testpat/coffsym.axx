@@ -1,0 +1,23 @@
+/* coffsym.axx -- the COFF declarations about names and symbols (--objfmt coff) on x86-64:
+   .coffsymbol, output names of sections, COMDAT by prefix, symbol table indexes, the .file
+   symbol and the alignment of .comm (manual 3.7.13). Test only.
+
+     axx coffsym.axx coffsym.s -o out.obj --objfmt coff                                    */
+.include "../patfile/x86_64.axx"
+
+.coff file=* aligncomm=1
+.cofftype symidx = 0 width=4 index                   /* no relocation: the symbol table index itself */
+.cofftype symidx2 = 0 width=4 index add=-1
+
+/* one section per function: .text$fn_NAME is written as .text$mn and is the COMDAT of NAME */
+.coffsection .text$fn_* name=.text$mn comdat=*
+.coffsection .rdata$fn_* name=.rdata assoc=.text$fn_*
+.coffsection .zeros flags=0xc0000080                 /* uninitialized data: no contents in the file */
+.coffsection .bss$init set=0x40 clear=0x80           /* the other way round: written out */
+
+.coffsymbol @feat.00 = 0x10                          /* absolute, static */
+.coffsymbol .dbg = 7 class=101 type=3 section=-2 aux=0102030405060708090a0b0c0d0e0f101112131415
+.coffsymbol imp_* name=__imp_*
+.coffsymbol cxx name=?cxx@@YAXXZ type=0x20
+.coffsymbol lab class=6
+.coffsymbol opt weak=1 default=opt_default

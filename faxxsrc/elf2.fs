@@ -51,6 +51,7 @@ s" elfmach.fs" included
 1 lazy-om mt-anchor
 1 lazy-om mt-resolve
 1 lazy-om mt-unal                           \ rt -> 代わりの rt
+2 lazy-om mt-coff                           \ rt -> .cofftype の記録 (CT-*)、幅 (--objfmt coff のとき)
 create mt-wg 9 cells allot
 variable mt-ext  variable mt-dwarf  variable mt-rela  variable mt-class  variable mt-pcg
 variable mt-name-a  variable mt-name-u
@@ -74,7 +75,7 @@ bind mt-named-find-impl mt-named-find
 : mt-clear ( -- )
   mt-named om-clear mt-bytes om-clear mt-rev om-clear mt-pc om-clear mt-field om-clear
   mt-extra om-clear mt-diff om-clear mt-diff-t om-clear mt-encode om-clear
-  mt-anchor om-clear mt-resolve om-clear mt-unal om-clear ;
+  mt-anchor om-clear mt-resolve om-clear mt-unal om-clear mt-coff om-clear ;
 
 : mt-merge-base ( -- )
   bs-named om-used 0 ?do
@@ -105,6 +106,35 @@ bind mt-named-find-impl mt-named-find
       i type-pcrel om-key elftypes om-find ?dup if @ rtk mt-pc om-put 1 swap ! then
     then
   loop ;
+: mt-coff-only ( -- )                              \ .cofftype の名前のうち ELF に無いものは、COFF だけの型
+  0 { only }
+  co-types om-used 0 ?do
+    i co-types om-live? if
+      i co-types om-key { na nu }
+      na nu decl-type if drop else
+        2130706433 only + { rt }  only 1+ to only
+        rt na nu mt-named om-put !
+        rt rtk mt-rev om-find 0= if na nu intern rt rtk mt-rev om-put s! then
+        rt rtk mt-bytes om-find 0= if
+          i co-types om-val @ CT-WIDTH ct@ { w }
+          w 0= if 4 to w then
+          w rt rtk mt-bytes om-put !
+        then
+      then
+    then
+  loop ;
+: mt-coff-fill ( -- )
+  co-types om-used 0 ?do
+    i co-types om-live? if
+      i co-types om-key decl-type if
+        { rt }
+        i co-types om-val @ { rec }
+        rec CT-WIDTH ct@ { w }
+        w 0= if rt rtk mt-bytes om-find { sl } sl if sl @ to w then then
+        rt rtk mt-coff om-put { ds }  rec ds !  w ds cell+ !
+      then
+    then
+  loop ;
 : mt-decl-scalars ( -- )
   d-width om-used 0 ?do
     i d-width om-live? if
@@ -115,6 +145,7 @@ bind mt-named-find-impl mt-named-find
   d-extern-u @ if d-extern-a @ d-extern-u @ decl-type if mt-ext ! then then
   d-dwarf-u @ if d-dwarf-a @ d-dwarf-u @ decl-type if mt-dwarf ! then then
   d-rela @ 0>= if d-rela @ 0<> if 1 else 0 then mt-rela ! then
+  o-coff @ if 0 mt-rela ! then                       \ COFF の加数は欄に置く
   d-class @ if d-class @ mt-class ! then
   d-pcguess @ 0>= if d-pcguess @ mt-pcg ! then
   bs-name-a @ bs-name-u @ mt-name-u ! mt-name-a !
@@ -235,7 +266,9 @@ bind mt-named-find-impl mt-named-find
   bs-pc om-used 0 ?do i bs-pc om-live? if i bs-pc om-key mt-pc om-put 1 swap ! then loop
   bs-ext @ mt-ext !  bs-dwarf @ mt-dwarf !  bs-rela @ mt-rela !  bs-class @ mt-class !  bs-pcg @ mt-pcg !
   mt-merge-base  mt-merge-decl
+  o-coff @ if mt-coff-only then
   mt-decl-scalars  mt-fields  mt-extras  mt-diffs  mt-misc
+  o-coff @ if mt-coff-fill then
   elf-machine @ mt-key-m !  decl-gen @ mt-key-g ! ;
 
 : mach-table ( -- ) elf-machine @ mt-key-m @ <> decl-gen @ mt-key-g @ <> or if mt-build then ;

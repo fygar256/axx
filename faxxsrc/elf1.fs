@@ -500,6 +500,8 @@ defer mt-named-find ( a u -- rt true | false )
   ka ku d-sec om-put { sl }
   fl sl !  ty sl cell+ !  al sl 2 cells + !  es sl 3 cells + !  elf-gen+ ;
 
+defer dir-coff ( row -- )                         \ .coff* の宣言 (coff1.fs)
+: dir-coff-nn79 drop ; bind dir-coff-nn79 dir-coff
 : dir-elf-impl ( row mode -- ) { r mode }
   r 0 rf slower { ka ku }
   ka ku s" .elf" str=cs if r de-elf exit then
@@ -529,5 +531,6 @@ defer mt-named-find ( a u -- rt true | false )
   ka ku s" .elfcfi" str=cs if r de-cfi exit then
   ka ku s" .elfcfi init" str=cs if r de-cfiinit exit then
   ka ku s" .elfcfi reg" str=cs if r de-cfireg exit then
-  ka ku s" .elftype unaligned" str=cs if r de-unaligned exit then ;
+  ka ku s" .elftype unaligned" str=cs if r de-unaligned exit then
+  ka ku s" .coff" starts? if r dir-coff then ;
 bind dir-elf-impl dir-elf

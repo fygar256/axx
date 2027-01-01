@@ -163,11 +163,11 @@ written.
   indices in `.symtab_shndx` (`SHT_SYMTAB_SHNDX`), `st_shndx` being `SHN_XINDEX`.
   There is no limit on the number of sections.
 
-**COFF.** With `--objfmt coff` (`caxx` and `axx.py`) everything up to the type and the addend
+**COFF.** With `--objfmt coff` everything up to the type and the addend
 (sections 1.1 to 1.4) is the same as for ELF; only the writing differs. The type
 is turned into a COFF number and the addend is stored in the field. As with ELF, the machine number
-and the mapping are declared in the pattern file, with `.coff`, `.cofftype` and `.coffsection`
-(`coff_generalization_en.md`).
+and the mapping are declared in the pattern file, with `.coff`, `.cofftype`, `.coffsection`
+and `.coffsymbol` (`coff_generalization_en.md`).
 
 ---
 

@@ -494,8 +494,8 @@ axx patfile/x86_64.axx asmsrc/hello_win.s -o hello_win.obj --objfmt coff
 lld-link /subsystem:console /entry:mainCRTStartup hello_win.obj kernel32.lib
 ```
 
-The machine number, the relocation types and the section attributes are declared in the pattern file
-with `.coff`, `.cofftype` and `.coffsection` (section 3.7.13). The core holds no per-machine table, so declarations are enough for
+The machine number, the relocation types and the attributes of sections and symbols are declared in the
+pattern file with `.coff`, `.cofftype`, `.coffsection` and `.coffsymbol` (section 3.7.13). The core holds no per-machine table, so declarations are enough for
 any machine. The bundled `x86_64.axx`, `x86_64m.axx` and `aarch64.axx` already declare them and give
 COFF as they are; the instruction lines are the ones used for ELF. Since a COFF relocation has no
 addend field, the addend is stored in the instruction or data field.
@@ -519,15 +519,16 @@ The last three names exist only for COFF and are written as `dd func@imgrel32`; 
   (section 3.7.7). Undeclared alignment is 16, except 4 for `.pdata`, `.xdata` and `.idata`, 8 for
   `.CRT$`, and 1 for `.drectve` and `.debug`. COFF allows at most 8192.
 - **Symbols.** `.global`, `.extern`, `.weak`, `.comm` and `.type name::func` take effect. COFF has
-  no field for `.size`, visibility or the alignment of `.comm` (the linker derives it from the
-  size). `.coff prefix=_` adds the leading `_` of i386 C names.
+  no field for `.size` or visibility. `.coff aligncomm=1` writes the alignment of `.comm` as a linker
+  option; otherwise the linker derives it from the size. `.coff prefix=_` adds the leading `_` of i386
+  C names, and `.coffsymbol name name=...` gives C++ names.
 - **COMDAT** comes from `comdat=` / `assoc=` of `.coffsection`, or from `.elfgroup` with `flags=1`.
 - **`-g` and `.cfi_*`** write DWARF and `.eh_frame`. `.cfi_*` is an error on machines where the linker
   shortens code.
 - The time stamp is 0 unless `.coff time=` is given, so the same input always gives the same file.
 
-`axx.py` and `caxx` support this and write the same bytes (`./testcoff` checks it). `faxx` does not
-support it yet. `coff_generalization_en.md` explains how it works, with examples.
+All three implementations (`axx.py`, `caxx` and `faxx`) support this and write the same bytes
+(`./testcoff` checks it). `coff_generalization_en.md` explains how it works, with examples.
 
 ### 2.3 Differences in the C version
 
@@ -2981,9 +2982,9 @@ The bundled `as.axx` / `as.s` (`-b` and `-m 62 -o`), `as_unord.axx` /
 `as_unord.s`, and `as_err.axx` and `as_uerr.axx` for the errors (both with the
 source `as_err.s`) are the tests of this section.
 
-#### 3.7.13 COFF — `.coff`, `.cofftype` and `.coffsection`
+#### 3.7.13 COFF — `.coff`, `.cofftype`, `.coffsection` and `.coffsymbol`
 
-The machine knowledge `--objfmt coff` (section 2.2.1) uses is written with these three declarations. When ELF is
+The machine knowledge `--objfmt coff` (section 2.2.1) uses is written with these four declarations. When ELF is
 written they are read and not used, so they can stand in the same pattern file.
 
 ```
@@ -3006,6 +3007,8 @@ written they are read and not used, so they can stand in the same pattern file.
 | `secrel=type` | type for the positions that link the `-g` tables | not used |
 | `bigobj=0` / `1` | whether to write the bigobj header | above 65,279 sections |
 | `builtin=0` / `1` | whether to use the built-in section rows | 1 |
+| `file=string` | name of a `.file` symbol put first (`*` is the name of the source file) | none |
+| `aligncomm=0` / `1` | whether to write the alignment of `.comm` in `.drectve` | 0 |
 
 `.cofftype type-name = COFF-number [attribute ...]` writes relocations of the type on the left with the
 number on the right. The left side is an ELF type name, built in or defined with `.elftype`. A name ELF
@@ -3021,6 +3024,7 @@ The value stored in the field is the addend plus `add`.
 | `encode=function` | the new field is what `function(field, value)` returns; the function reports a value out of range with `.raise 3` |
 | `noadd` | the type takes no addend; one that is not 0 is an error |
 | `pair=number[,function]` | adds a paired relocation at the same position, whose symbol field holds the addend (or `function(original field, addend)`) |
+| `index` | writes no relocation; the field gets the number of the symbol in the symbol table (`.gfids$y` and the like) |
 
 A value that does not fit the field is an error. Use `encode=` for instructions whose bits are scattered;
 `adr`/`adrp`, `add` and `ldr`/`str` in `aarch64.axx` are examples.
@@ -3036,12 +3040,38 @@ a longer prefix, which is stronger than a shorter one, and declared rows win ove
 | `comdat=symbol` | makes the section a COMDAT, led by this symbol |
 | `select=rule` | `any` (default), `noduplicates`, `same_size`, `exact`, `largest` or `newest` |
 | `assoc=section` | kept or dropped together with the named section |
+| `name=name` | the section name written; several sections may share one name |
 
 ```
 .coffsection .rdata* align=8
 .coffsection .text$pick comdat=pick
 .coffsection .xdata$pick assoc=.text$pick
+.coffsection .text$fn_* name=.text$mn comdat=*
 ```
+
+In a row with `*`, a `*` in the value of `comdat=`, `assoc=` or `name=` is replaced by the text the `*`
+of the row matched. The last row above writes `.text$fn_f1` under the name `.text$mn`, as the COMDAT of
+`f1`.
+
+`.coffsymbol name [attribute ...]` says how a symbol is written. As for sections, `prefix*` is allowed.
+
+| Attribute | Meaning |
+|---|---|
+| `name=name` | the name written |
+| `class=number`, `type=number` | storage class (0 to 255) and type (0 to 65535) |
+| `aux=hex` | contents of the auxiliary records |
+| `weak=number` | how this weak external is searched for (1 to 4) |
+| `default=symbol` | the symbol used in place of a weak symbol with no definition |
+
+`.coffsymbol name = value [class=] [type=] [section=] [aux=]` adds a symbol that is not in the source.
+
+```
+.coffsymbol f name=?f@@YAXXZ
+.coffsymbol @feat.00 = 0x800
+```
+
+`.coffsection` and `.coffsymbol` can be written the same way in the source file. A row of the source is
+stronger than the rows of the pattern file.
 
 The built-in rows, the order in which alignment is decided and examples are in
 `coff_generalization_en.md`.
@@ -3053,8 +3083,7 @@ follows (take the relocation numbers from the linker you use):
 .coff machine=0x5064
 ```
 
-When a type is declared twice the later line counts. The test is `./testcoff`. `faxx` skips all
-three declarations.
+When a type is declared twice the later line counts. The test is `./testcoff`.
 
 ### 3.8 Optional parts (`[[ ]]`)
 
@@ -7841,7 +7870,7 @@ reflects where the work has gone, not the limit of what axx can describe.
 | `MINI.md` / `mini_en.md` | Mini language reference (Japanese / English). Same material as section 3.15 |
 | `axx_introduction_paper.md` / `_en.md` | Introduction paper: the design rationale behind the free-syntax pattern language, the specificity score, and the separation of computational power from the declarative core |
 | `elf_generalization.md` / `_en.md` | The generalization of the ELF output (Japanese / English): how `-o` builds a linkable object for any CPU, the machine half declared in the pattern file and the symbol half declared in the source, with worked examples. Same material as sections 3.7.5-3.7.11 and 5.6 |
-| `coff_generalization.md` / `_en.md` | The generalization of the COFF output (Japanese / English): how `--objfmt coff` works, every attribute of `.coff`, `.cofftype` and `.coffsection`, and worked examples. A fuller version of sections 2.2.1 and 3.7.13 |
+| `coff_generalization.md` / `_en.md` | The generalization of the COFF output (Japanese / English): how `--objfmt coff` works, every attribute of `.coff`, `.cofftype`, `.coffsection` and `.coffsymbol`, and worked examples. A fuller version of sections 2.2.1 and 3.7.13 |
 | `axx_ai_pattern_guide_ja.md` / `_en.md` | Step-by-step guide to writing pattern files with AI (Japanese / English): AI does the copying of the instruction tables, people set the scope and check the result byte for byte against another assembler |
 | `axxsemantics` | A denotational-semantics formalization of axx, including relaxation read as a fixed point over the label environment. The formulas in it are that document's own construction, not an official specification |
 | `README.md` | Overview, quick start and demos |

@@ -1,16 +1,26 @@
 #!/bin/sh
-# testcoff -- `--objfmt coff` の試験。caxx と axx.py（paxx）が同じバイト列を出すことを確かめる。
+# testcoff -- `--objfmt coff` の試験。caxx・axx.py（paxx）・faxx が同じバイト列を出すことを確かめる
+# （./faxx が無ければ、ほかの 2 つだけを比べる）。
 # llvm-readobj と lld-link があれば、読めることとリンクできることも見る。リポジトリの直下で実行する。
 P=patfile; TS=testsrc; TP=testpat; [ -d "$TP" ] || TP
 W=`mktemp -d` || exit 1
 trap 'rm -rf "$W"' EXIT
 F=0
+[ -x ./faxx ] || echo "note: ./faxx がないので caxx と axx.py だけを比べます"
+# fx <出力> <標準エラー> <引数...> — faxx があれば走らせ、$? を返す。無ければ caxx の結果（$a）をそのまま使う
+fx() {
+    o=$1; r=$2; shift 2
+    if [ -x ./faxx ]; then ./faxx "$@" -o $o 2>$r; return $?; fi
+    cp $W/c.err $r; [ ! -f $W/c.obj ] || cp $W/c.obj $o
+    return $a
+}
 t() {   # t <名前> <パターン> <ソース> [オプション...]
     n=$1; p=$2; s=$3; shift 3
     ./caxx $p $s "$@" --objfmt coff -o $W/c.obj 2>$W/c.err; a=$?
     python3 ./axx.py $p $s "$@" --objfmt coff -o $W/p.obj 2>$W/p.err; b=$?
-    if [ $a = 0 ] && [ $b = 0 ] && cmp -s $W/c.obj $W/p.obj; then echo "ok   $n"
-    else echo "FAIL $n"; cat $W/c.err $W/p.err; F=1; return; fi
+    rm -f $W/f.obj; fx $W/f.obj $W/f.err $p $s "$@" --objfmt coff; c=$?
+    if [ $a = 0 ] && [ $b = 0 ] && [ $c = 0 ] && cmp -s $W/c.obj $W/p.obj && cmp -s $W/c.obj $W/f.obj; then echo "ok   $n"
+    else echo "FAIL $n"; cat $W/c.err $W/p.err $W/f.err; F=1; return; fi
     # llvm はビッグエンディアンのヘッダを読まない (be)
     if [ $n != be ] && command -v llvm-readobj >/dev/null; then
         llvm-readobj --sections --relocs --symbols $W/c.obj >/dev/null || { echo "FAIL $n (llvm-readobj)"; F=1; }
@@ -21,8 +31,10 @@ e() {   # e <名前> <期待する文> <パターン> <ソースの中身> [オ�
     n=$1; m=$2; p=$3; printf "$4" >$W/e.s; shift 4
     ./caxx $p $W/e.s "$@" --objfmt coff -o $W/x.obj 2>$W/c.err; a=$?
     python3 ./axx.py $p $W/e.s "$@" --objfmt coff -o $W/x.obj 2>$W/p.err; b=$?
-    if [ $a = 1 ] && [ $b = 1 ] && cmp -s $W/c.err $W/p.err && grep -qF -e "$m" $W/c.err && [ ! -f $W/x.obj ]
-    then echo "ok   $n"; else echo "FAIL $n"; cat $W/c.err $W/p.err; F=1; rm -f $W/x.obj; fi
+    rm -f $W/c.obj; fx $W/x.obj $W/f.err $p $W/e.s "$@" --objfmt coff; c=$?
+    if [ $a = 1 ] && [ $b = 1 ] && [ $c = 1 ] && cmp -s $W/c.err $W/p.err && cmp -s $W/c.err $W/f.err &&
+       grep -qF -e "$m" $W/c.err && [ ! -f $W/x.obj ]
+    then echo "ok   $n"; else echo "FAIL $n"; cat $W/c.err $W/p.err $W/f.err; F=1; rm -f $W/x.obj; fi
 }
 t hello   $P/x86_64.axx     asmsrc/hello_win.s
 t x86_64  $P/x86_64.axx     $TS/coff_x86_64.s
@@ -32,6 +44,11 @@ t debug   $P/x86_64.axx     $TS/coff_x86_64.s -g
 t gen     $TP/coffgen.axx   $TS/coffgen.s
 t gendbg  $TP/coffgen.axx   $TS/coffgen.s -g
 t be      $TP/coffbe.axx    $TS/coffbe.s
+# .coffsymbol・index・name=・`接頭辞*` の COMDAT・aligncomm・file（ソースの側の宣言も）
+t sym     $TP/coffsym.axx   $TS/coffsym.s
+t symdbg  $TP/coffsym.axx   $TS/coffsym.s -g
+{ echo ".include \"`pwd`/$TP/coffsym.axx\""; echo '.coff bigobj=1'; } >$W/symbig.axx
+t symbig  $W/symbig.axx     $TS/coffsym.s
 e abs8    'declare it with .cofftype' $P/x86_64.axx  '\t.extern ext\n\tdb ext\n'
 e gotpc   'declare it with .cofftype' $P/x86_64.axx  '\t.extern ext\n\tcall ext@gotpcrel\n'
 e absval  COFF $P/x86_64.axx  'big: .equ 0x123456789\n\t.global big\n\tnop\n'
@@ -54,7 +71,20 @@ d d-secrel "unknown relocation type 'nope'"         '.coff machine=1 secrel=nope
 d d-secname 'section name is not specified'         '.coffsection '
 d d-secattr "unknown or misplaced attribute 'foo=1'" '.coffsection .text foo=1'
 d d-select "unknown or misplaced attribute 'select=any'" '.coffsection .text select=any'
-d d-star   "unknown or misplaced attribute 'comdat=x'"  '.coffsection .t* comdat=x'
+d d-uninit 'is declared uninitialized but has contents' '.coff machine=1\n.coffsection .text flags=0x60000080'
+d d-symname 'symbol name is not specified'          '.coffsymbol '
+d d-symnone "no attribute is given to 'x'"          '.coffsymbol x'
+d d-symstar "a value cannot be given to 'x*'"       '.coffsymbol x* = 1'
+d d-symattr "unknown or misplaced attribute 'section=-1'" '.coffsymbol x section=-1'
+d d-symweak "unknown or misplaced attribute 'weak=1'" '.coffsymbol q = 1 weak=1'
+d d-symrange 'must be an integer in 0..255'         '.coffsymbol x class=256'
+d d-symaux 'aux must be pairs of hexadecimal digits' '.coffsymbol x aux=123'
+d d-symdup "has a value in .coffsymbol and is also in the source" '.coff machine=1\n.coffsymbol x = 1'
+d d-index  "unknown or misplaced attribute 'noadd'" '.cofftype abs32 = 2 index noadd'
+d d-indexp "unknown or misplaced attribute 'pair=3'" '.cofftype abs32 = 2 index pair=3'
+e s-default "the default 'nope' of weak symbol 'w' is not in the symbol table" $P/x86_64.axx '\t.coffsymbol w default=nope\n\t.weak w\n\tcall w\n'
+e s-defined "is defined here, so it cannot have default=" $P/x86_64.axx '\t.coffsymbol w default=y\n\t.weak w\nw:\tnop\ny:\tnop\n'
+e s-attr   "unknown or misplaced attribute 'foo=1'" $P/x86_64.axx '\t.coffsection .text foo=1\n\tnop\n'
 d d-comdat "COMDAT symbol 'nope' is not defined"    '.coff machine=1\n.coffsection .text comdat=nope'
 d d-assoc  "is associated with '.none'"             '.coff machine=1\n.coffsection .text assoc=.none'
 d d-bigobj 'must be an integer in 0..1'             '.coff bigobj=2'
@@ -62,10 +92,11 @@ d d-bigobj 'must be an integer in 0..1'             '.coff bigobj=2'
 case "`od -An -v -tx1 $W/be.obj | tr -d ' \n'`" in
 01f20003*0000000000002348001200000004*) ;; *) echo "FAIL be (bytes)"; F=1 ;; esac
 # `--elfdesc --objfmt coff` は両実装で同じ
-for n in coffgen coffbe; do
+for n in coffgen coffbe coffsym; do
     ./caxx $TP/$n.axx $TS/$n.s --elfdesc --objfmt coff >$W/c.d
     python3 ./axx.py $TP/$n.axx $TS/$n.s --elfdesc --objfmt coff >$W/p.d
-    if cmp -s $W/c.d $W/p.d && grep -q '^\.coff machine' $W/c.d; then echo "ok   desc-$n"
+    if [ -x ./faxx ]; then ./faxx $TP/$n.axx $TS/$n.s --elfdesc --objfmt coff >$W/f.d; else cp $W/c.d $W/f.d; fi
+    if cmp -s $W/c.d $W/p.d && cmp -s $W/c.d $W/f.d && grep -q '^\.coff machine' $W/c.d; then echo "ok   desc-$n"
     else echo "FAIL desc-$n"; F=1; fi
 done
 # 組み込みの行 (.debug* など) は、`.coff builtin=0` にして宣言で書いても同じになる
@@ -131,6 +162,69 @@ E
     if lld-link /debug:dwarf /subsystem:console /entry:main /nodefaultlib /out:$W/l.exe $W/link-main.obj $W/link-other.obj &&
        llvm-dwarfdump --verify $W/l.exe >/dev/null
     then echo "ok   link COMDAT, DWARF"; else echo "FAIL link COMDAT, DWARF"; F=1; fi
+fi
+# ソースの行はパターンファイルの行に勝ち、その中は完全な名前が長い接頭辞に勝つ
+cat >$W/pri.axx <<'E'
+.coff machine=0x8664
+.coffsection .text align=2
+.coffsymbol ab* class=103
+.coffsymbol ab class=104
+.coffsymbol s* name=pat_*
+NOP :: 0x90
+E
+printf '\t.coffsection .te* align=64\n\t.coffsymbol s1 name=src\nab:\tnop\nabc:\tnop\ns1:\tnop\ns2:\tnop\n' >$W/pri.s
+t pri $W/pri.axx $W/pri.s
+if command -v llvm-readobj >/dev/null; then
+    llvm-readobj --sections --symbols $W/pri.obj >$W/pri.txt
+    for m in 'IMAGE_SCN_ALIGN_64BYTES' 'Name: src' 'Name: pat_2' 'StorageClass: Section (0x68)' 'StorageClass: File (0x67)'; do
+        grep -qF "$m" $W/pri.txt || { echo "FAIL pri ($m)"; F=1; }
+    done
+fi
+if command -v lld-link >/dev/null; then
+    # 同じ名前で出すセクションの COMDAT、.comm の整列、弱いシンボルの default=、.gfids$y の番号
+    { echo ".include \"`pwd`/$P/x86_64.axx\""; cat <<'E'
+.coff aligncomm=1
+.cofftype gfid = 0 width=4 index
+.coffsection .text$* comdat=* name=.text$mn
+.coffsymbol @feat.00 = 0x800
+.coffsymbol opt default=fallback
+.reloc e = gfid
+GFID !e :: @@[4,*(e,%%)]
+E
+    } >$W/m.axx
+    cat >$W/m1.s <<'E'
+	.global main
+	.global pick
+	.extern other
+	.weak opt
+	.comm big::64::4096
+	.section .text
+main:	call pick
+	call other
+	call opt
+	lea rax,[rip+big]
+	ret
+fallback:	ret
+	.section .text$pick
+pick:	ret
+	.section .gfids$y
+	gfid main
+	gfid pick
+E
+    cat >$W/m2.s <<'E'
+	.global other
+	.global pick
+	.section .text
+other:	call pick
+	ret
+	.section .text$pick
+pick:	ret
+E
+    t link-m1 $W/m.axx $W/m1.s
+    t link-m2 $W/m.axx $W/m2.s
+    if lld-link /subsystem:console /entry:main /nodefaultlib /guard:cf /map:$W/m.map /out:$W/m.exe $W/link-m1.obj $W/link-m2.obj &&
+       [ "`grep -c ' pick  *' $W/m.map`" = 1 ] && grep -q '^ [0-9a-f]*:[0-9a-f]*000  *big ' $W/m.map
+    then echo "ok   link names, aligncomm, weak default"; else echo "FAIL link names"; cat $W/m.map; F=1; fi
 fi
 [ $F = 0 ] && echo "testcoff: all passed"
 exit $F

@@ -17,6 +17,7 @@ variable o-obj-a   variable o-obj-u
 variable o-osabi-a variable o-osabi-u
 variable o-fmt     variable o-machine  variable o-machine?
 variable o-nomacro variable o-elfdesc
+variable o-coff                     \ --objfmt coff
 variable o-mx-a     variable o-mx-u      variable o-mx?
 variable o-mp-a     variable o-mp-u      variable o-mp?
 variable o-help
@@ -27,6 +28,7 @@ variable o-npos
   0 o-exp-a ! 0 o-exp-u !  0 o-expe-a ! 0 o-expe-u !  0 o-imp-a ! 0 o-imp-u !
   0 o-obj-a ! 0 o-obj-u !  s" Linux" o-osabi-u ! o-osabi-a !
   0 o-fmt !  0 o-machine !  false o-machine? !
+  false o-coff !
   false o-nomacro !  false o-elfdesc !  false o-mx? !  false o-mp? !  false o-help !  0 o-npos !
   0 out-file-a !  0 out-file-u !  false has-outfile !
   false verbose !  false text-output !  false opt-debug !  false gen-debug ! ;
@@ -57,7 +59,7 @@ variable av-n
 : av@ ( i -- a u ) dup cells av-a + @ swap cells av-u + @ ;
 
 : with-arg? ( a u -- f )
-  2dup s" --osabi" str=cs >r 2dup s" -b" str=cs r> or >r 2dup s" -e" str=cs r> or >r
+  2dup s" --osabi" str=cs >r 2dup s" --objfmt" str=cs r> or >r 2dup s" -b" str=cs r> or >r 2dup s" -e" str=cs r> or >r
   2dup s" -E" str=cs r> or >r 2dup s" -f" str=cs r> or >r 2dup s" -i" str=cs r> or >r
   2dup s" -o" str=cs r> or >r s" -m" str=cs r> or ;
 
@@ -83,6 +85,13 @@ variable av-n
 : o-outfile-set ( a u -- ) hdup out-file-u ! out-file-a ! true has-outfile ! ;
 : set-str ( a u va vu -- ) { a u va vu } a u hdup vu ! va ! ;
 
+: set-objfmt ( a u -- ) { a u }
+  a u s" coff" str=cs { cf }
+  cf a u s" elf" str=cs or 0= if
+    mb-reset s" argument --objfmt: invalid choice: " mb+ a u repr1 mb+ s"  (choose from elf, coff)" mb+ mb-get arg-error
+  then
+  cf o-coff ! ;
+
 \ 引数 1 つぶん。i は添字。返り値は進めたあとの添字
 : parse-opt ( i -- i' ) { i }
   i av@ { a u }
@@ -99,6 +108,7 @@ variable av-n
   a u s" -i" str=cs if i s" -i" need-arg o-imp-a o-imp-u set-str i 2 + exit then
   a u s" -o" str=cs if i s" -o" need-arg o-obj-a o-obj-u set-str i 2 + exit then
   a u s" --osabi" str=cs if i s" --osabi" need-arg o-osabi-a o-osabi-u set-str i 2 + exit then
+  a u s" --objfmt" str=cs if i s" --objfmt" need-arg set-objfmt i 2 + exit then
   a u s" -f" str=cs if
     i s" -f" need-arg 2dup parse-int if
       dup 32 = over 64 = or if o-fmt ! 2drop i 2 + exit then
@@ -145,6 +155,7 @@ variable av-n
   eq u < a c@ 45 = and a 1+ c@ 45 = and if
     a eq s" --macro-expand" str=cs if true o-mx? ! a eq 1+ + u eq 1+ - hdup o-mx-u ! o-mx-a ! i 1+ exit then
     a eq s" --macro-expand-pattern" str=cs if true o-mp? ! a eq 1+ + u eq 1+ - hdup o-mp-u ! o-mp-a ! i 1+ exit then
+    a eq s" --objfmt" str=cs if a eq 1+ + u eq 1+ - set-objfmt i 1+ exit then
     a eq s" --osabi" str=cs if a eq 1+ + u eq 1+ - o-osabi-a o-osabi-u set-str i 1+ exit then
   then
   \ -bFILE のような結合形

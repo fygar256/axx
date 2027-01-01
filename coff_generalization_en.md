@@ -7,13 +7,18 @@ the **pattern file**.
 
 - `.coff` — the file header and the rules for the whole file (section 2.1)
 - `.cofftype` — relocation types and how an addend is stored in its field (section 2.2)
-- `.coffsection` — section attributes, alignment and COMDAT (section 2.3)
+- `.coffsection` — section attributes, alignment, COMDAT and output names (section 2.3)
+- `.coffsymbol` — output names, storage classes, types and auxiliary records of symbols
+  (section 2.5)
 
 Whatever differs between programs (symbol binding and type, `.cfi_*`) goes in the
 **source file**, written as for ELF. The instruction lines are also the ones used for ELF.
+`.coffsection` and `.coffsymbol` may also be written in the source file when they concern
+one program only (section 2.6).
 
 The code that writes COFF has no branches on the machine number. It exists in `axx.py`
-(Paxx) and `caxx.c` (Caxx), and both write the same bytes for the same input.
+(Paxx), `caxx.c` (Caxx) and `faxxsrc/coff*.fs` (Faxx), and all three write the same bytes
+for the same input.
 
 ---
 
@@ -36,7 +41,8 @@ These follow from the contents and need no declaration:
 - **Many relocations** — from 65,535 in one section, the first record holds the real count
   and `IMAGE_SCN_LNK_NRELOC_OVFL` is set.
 - **Many sections** — above 65,279 sections, the bigobj header is used.
-- **Long names** — names over 8 bytes go in the string table.
+- **Long names** — names over 8 bytes go in the string table. When the position of a
+  section name does not fit 7 digits, it is written as `//` and 6 base-64 digits.
 
 ---
 
@@ -60,11 +66,15 @@ These follow from the contents and need no declaration:
 | `secrel=type` | type for a position counted from the start of a section, used by `-g` | not used |
 | `bigobj=0` / `1` | whether to write the bigobj header | automatic |
 | `builtin=0` / `1` | whether to use the built-in section rows (section 2.4) | 1 |
+| `file=string` | name of a `.file` symbol put first; `*` becomes the name of the source file | none |
+| `aligncomm=0` / `1` | whether to write the alignment of `.comm` in `.drectve` | 0 |
 
 - With `prefix=_`, names given to `.global`, `.extern`, `.weak` and `.comm` come out as
   `_main` and so on. Names local to the file are left alone. This suits C names on i386.
 - The values of `weak=` mean: do not search libraries (1), search libraries (2), alias (3),
   anti-dependency (4).
+- `aligncomm=1` turns the alignment in `.comm name::size::align` into the linker option
+  ` -aligncomm:"name",5` (a power of two), because a COFF symbol has no alignment field.
 - `endian=` is the byte order of the headers and tables. Code and data follow `.bits`.
 - `.coff` may be split over several lines. If an attribute is repeated, the later one counts.
 
@@ -88,6 +98,7 @@ The value stored in the field is the addend plus `add`.
 | `encode=function` | the new field is what `function(field, value)` returns; the function reports a value out of range with `.raise 3` |
 | `noadd` | the type takes no addend; one that is not 0 is an error |
 | `pair=number[,function]` | writes a second, paired relocation at the same position |
+| `index` | writes no relocation; the field gets the number of the symbol in the symbol table |
 
 A value that does not fit its field is an error, and no file is written.
 
@@ -95,6 +106,11 @@ A value that does not fit its field is an error, and no file is written.
 lower part to work out the carry. COFF keeps it in the **symbol field** of a paired
 relocation (PAIR). `pair=18` stores the addend itself there; `pair=18,low16` stores
 `low16(original field, addend)`. The low 32 bits are written.
+
+**`index`.** This is for sections that list symbols by number instead of address, such as
+`.gfids$y` (the control flow guard table) and `.sxdata`. The value written is the number plus
+the addend plus `add`. As no relocation is written, the number of the `.cofftype` is not used
+(write 0). `index` cannot be combined with `noadd` or `pair=`.
 
 Types added with `extra=` in `.elftype`, and `diff=` pairs, are also written to COFF if they
 have a `.cofftype`.
@@ -115,6 +131,7 @@ have a `.cofftype`.
 | `comdat=symbol` | makes the section a COMDAT, led by this symbol |
 | `select=rule` | `any` (default), `noduplicates`, `same_size`, `exact`, `largest` or `newest` |
 | `assoc=section` | kept or dropped together with the named section (associative COMDAT) |
+| `name=name` | the section name written in the object |
 
 **Which row applies.** An exact name comes first, then longer prefixes, then shorter ones.
 Declared rows come before built-in ones. Upper and lower case are not distinguished. If a
@@ -133,8 +150,25 @@ ELF, `.elfsection` declarations included. Then the strongest row that has any of
 5. `align=` of `.coff` (16 if absent)
 
 **COMDAT.** The `comdat=` symbol must be defined in that section. The checksum that linkers
-compare is written too. `comdat=` and `assoc=` are for rows with a full name only, and one
-row cannot have both.
+compare is written too. One row cannot have both `comdat=` and `assoc=`.
+
+**Output names.** Inside axx a section is known by its name, but a COFF object may hold any
+number of sections with the same name. `name=` writes different sections under one name.
+
+**Rows with `*`.** A `*` in the value of `comdat=`, `assoc=` or `name=` is replaced by the
+text the `*` of the row matched. Two rows turn one section per function into COMDATs:
+
+```
+.coffsection .text$fn_*  name=.text$mn comdat=*
+.coffsection .rdata$fn_* name=.rdata assoc=.text$fn_*
+```
+
+`.text$fn_f1` is written as `.text$mn` and is the COMDAT of `f1`. In a row with `*`,
+`comdat=` takes effect only if the symbol is in that section, and `assoc=` only if the other
+section is a COMDAT. Otherwise the section is an ordinary one.
+
+**Contents.** A section whose only content kind in the Characteristics is uninitialized data
+(`0x80`) is written with its size and no contents. Contents that are not 0 are an error.
 
 An `.elfgroup` with `flags=1`, written for ELF, becomes a COMDAT as it is: the section with
 the signature symbol leads (`select=any`) and the other members are associative. COFF has
@@ -160,6 +194,58 @@ that is identical to the byte.
 
 The `set=` of a built-in row is not applied to a section whose attributes are declared with
 `.elfsection`.
+
+### 2.5 `.coffsymbol` — symbols
+
+```
+.coffsymbol name    [attribute ...]
+.coffsymbol prefix* [attribute ...]
+.coffsymbol name = value [attribute ...]
+```
+
+The first two forms say how symbols of the source are written.
+
+| Attribute | Meaning | Default |
+|---|---|---|
+| `name=name` | the name written; `*` is the text the `*` of the row matched | the name in the source (with `prefix=` if visible outside) |
+| `class=number` | storage class (0 to 255) | 2 if visible outside the file, 3 if local, 105 for a weak external |
+| `type=number` | type (0 to 65535) | 0x20 with `.type name::func`, otherwise 0 |
+| `aux=hex` | contents of the auxiliary records, filled with 0 to a whole record | none, except for weak externals |
+| `weak=number` | how this weak external is searched for (1 to 4) | `.coff weak=` |
+| `default=symbol` | the symbol used in place of a weak symbol with no definition | an absolute symbol of value 0 |
+
+- Upper and lower case are distinguished. Rows are ranked as for sections (exact name, longer
+  prefix, shorter prefix), and each attribute comes from the strongest row that has it.
+- `prefix=` is not added to a name given by `name=`. C++ names that cannot be axx labels
+  (`?f@@YAXXZ`) can be written this way.
+- The `default=` symbol must be in the symbol table of the same object.
+
+The third form adds a symbol that is not in the source.
+
+| Attribute | Meaning | Default |
+|---|---|---|
+| `class=number` | storage class | 3 |
+| `type=number` | type | 0 |
+| `section=number` | the section field: `-1` absolute, `-2` debug, `0` undefined | -1 |
+| `aux=hex` | contents of the auxiliary records | none |
+
+```
+.coffsymbol @feat.00 = 0x800
+```
+
+Spaces are needed around `=`. The added symbols come first in the table, after `.file`.
+
+### 2.6 In the source file
+
+`.coffsection` and `.coffsymbol` can be written the same way in the source file.
+
+```
+        .coffsection .pick$one comdat=one select=largest
+        .coffsymbol  f name=?f@@YAXXZ
+```
+
+A row of the source is stronger than every row of the pattern file. Its place does not
+matter. It is ignored when ELF is written.
 
 ---
 
@@ -278,8 +364,8 @@ tab:    dq 1
 However many objects containing `pick` are linked, one copy remains. `.rdata$pick` stays or
 goes with it.
 
-`testpat/coffgen.axx` (x86-64) and `testpat/coffbe.axx` (big-endian) between them use every
-part of these declarations.
+`testpat/coffgen.axx` (x86-64), `testpat/coffbe.axx` (big-endian) and `testpat/coffsym.axx`
+(symbols and names) between them use every part of these declarations.
 
 ---
 
@@ -295,17 +381,21 @@ These are errors, and no file is written:
 - the `secrel=` type, or an `encode=` or `pair=` function, does not exist
 - an alignment is not a power of two, or is above 8192
 - a section without contents (`.bss`) has relocations
+- a section declared uninitialized has contents that are not 0
+- a `default=` symbol is not in the symbol table, or the weak symbol with `default=` is
+  defined
+- the name of a `.coffsymbol` with a value is also in the source
 
 ---
 
 ## 7. Scope
 
-- `axx.py` and `caxx` support COFF. `faxx` skips the three declarations, so the same pattern
-  file still gives ELF and binary output there.
-- COFF has no field for `.size`, visibility or the alignment of `.comm`, so they are not
-  written. The linker derives the alignment of `.comm` from its size.
+- `axx.py`, `caxx` and `faxx` support COFF. `faxx` handles up to 4,096 sections.
+- COFF has no field for `.size` or visibility, so they are not written. The alignment of
+  `.comm` is written only with `aligncomm=1`; otherwise the linker derives it from the size.
 - axx writes object files. The linker makes the `.exe` or `.dll`.
-- CodeView (`.debug$S`, `.debug$T`) is not generated. It can be written as data in the source.
+- CodeView (`.debug$S`, `.debug$T`) and the SEH tables (`.pdata`, `.xdata`) are not generated.
+  They can be written as data in the source.
 - Take relocation numbers and their meaning from the specification of the linker you use.
 
 ---
@@ -314,11 +404,13 @@ These are errors, and no file is written:
 
 `./testcoff` checks that
 
-- `axx.py` and `caxx` write the same bytes
+- `axx.py`, `caxx` and `faxx` write the same bytes
 - `llvm-readobj` can read the objects (big-endian headers are checked byte by byte instead)
 - `lld-link` can link them, one copy of a COMDAT remains, and the DWARF is valid
+- the linker accepts COMDATs written under one name, the alignment of `.comm`, `default=` of a
+  weak symbol and `.gfids$y`
 - replacing the built-in rows with declarations gives the same file
-- a wrong declaration gives the same diagnostic in both implementations
+- a wrong declaration gives the same diagnostic in every implementation
 
 Where the LLVM tools are not installed, only the checks that need them are skipped.
 
@@ -326,11 +418,14 @@ Where the LLVM tools are not installed, only the checks that need them are skipp
 
 ## 9. Where it is implemented
 
-| Part | `axx.py` | `caxx.c` |
-|---|---|---|
-| reads `.coff` | `coff_processing` | `dir_coff` |
-| reads `.cofftype` | `cofftype_processing` | `dir_cofftype` |
-| reads `.coffsection` | `coffsection_processing` | `dir_coffsection` |
-| built-in rows | `_COFF_SECS` | `COFF_SECS` |
-| writes COFF | `_coff_write` | `coff_write` |
-| `--elfdesc` | `coff_desc_text` | `coff_desc_print` |
+| Part | `axx.py` | `caxx.c` | `faxxsrc/` |
+|---|---|---|---|
+| reads `.coff` | `coff_processing` | `dir_coff` | `de-coff` in `coff1.fs` |
+| reads `.cofftype` | `cofftype_processing` | `dir_cofftype` | `de-cofftype` |
+| reads `.coffsection` | `_coffsection_put` | `coffsection_put` | `co-sec-put` |
+| reads `.coffsymbol` | `_coffsymbol_put` | `coffsymbol_put` | `co-sym-put` |
+| rows of the source | `coffdecl_processing` | `adir_coffdecl` | `co-src-dir` |
+| built-in rows | `_COFF_SECS` | `COFF_SECS` | `co-builtin-rows` |
+| stores addends | `_coff_patch` | `coff_patch` | `co-patch` in `coff2.fs` |
+| writes COFF | `_coff_write` | `coff_write` | `co-write` in `coff3.fs` |
+| `--elfdesc` | `coff_desc_text` | `coff_desc_print` | `coff-desc` in `elf4.fs` |

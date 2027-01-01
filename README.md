@@ -34,7 +34,7 @@ The command line is `axx <pattern file> <source> [options]`. The main options:
 | --- | --- |
 | `-b FILE` | flat binary image |
 | `-o FILE` | ELF32/64 relocatable object (`-f 32` / `-f 64`, `-m` for the machine number) |
-| `-o FILE --objfmt coff` | Windows COFF object (`.obj`; machine, types and sections declared in the pattern file; `caxx` and `axx.py`) |
+| `-o FILE --objfmt coff` | Windows COFF object (`.obj`; machine, types and sections declared in the pattern file) |
 | `-g` | DWARF line information in the object |
 | `-v` | listing of addresses, source lines and output bytes |
 | `-V` | text output, for the translators (`.textmode`) |
@@ -121,9 +121,9 @@ axx has three independent implementations that produce byte-identical output for
 
 | Implementation | Source | Size | Notes |
 | --- | --- | --- | --- |
-| Paxx (Python) | `axx.py` | 16,914 lines | The reference implementation; new features land here first |
-| Caxx (C) | `caxx.c` | 28,850 lines | Fast: the x86\_64 hello world against about 24,000 patterns in about 0.1 s |
-| Faxx (Forth) | `faxx.fs`, `faxxsrc/` (70 files) | 19,002 lines | Runs on gforth, or compiles to an executable with ccforth |
+| Paxx (Python) | `axx.py` | 18,658 lines | The reference implementation; new features land here first |
+| Caxx (C) | `caxx.c` | 32,610 lines | Fast: the x86\_64 hello world against about 24,000 patterns in about 0.1 s |
+| Faxx (Forth) | `faxx.fs`, `faxxsrc/` (74 files) | 21,657 lines | Runs on gforth, or compiles to an executable with ccforth |
 
 The C and Forth versions carry their own 256-bit integer type, so expressions and the mini language wrap around exactly as the Python version does.
 
@@ -141,7 +141,7 @@ make faxx                                                # or build ./faxx with 
 
 `test1` assembles every pattern file / source pair with caxx and paxx, 415 runs on each side, and compares the results with `cmp`. Besides the `-b` images it compares ELF objects (`-o`, ELF64 and ELF32), DWARF (`-g`), listings (`-v`), translated text (`-V`) and the diagnostics on standard error, including the `_err.s` files of lines a pattern file must refuse and the `_edge.s` files of lines at the edges of the ranges.
 
-`testcoff` tests `--objfmt coff`: it compares the bytes of the two implementations and, where `llvm-readobj` and `lld-link` are installed, checks that the objects read and link.
+`testcoff` tests `--objfmt coff`: it compares the bytes of the three implementations and, where `llvm-readobj` and `lld-link` are installed, checks that the objects read and link.
 
 The two implementations are also checked against each other by differential fuzzing; the disagreements found that way are kept in `regress.axx` and `regress*.s`.
 

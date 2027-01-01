@@ -487,5 +487,7 @@ variable cfi-opa variable cfi-opu variable cfi-nv
   ua uu s" .INTERNAL" str=cs if l2a l2u 1 dir-vis true exit then
   ua uu s" .OTHER" str=cs if l2a l2u dir-other true exit then
   ua uu s" .COMM" str=cs if l2a l2u dir-comm true exit then
+  ua uu s" .COFFSECTION" str=cs if l2a l2u false co-src-dir true exit then
+  ua uu s" .COFFSYMBOL" str=cs if l2a l2u true co-src-dir true exit then
   false ;
 bind elf-src-dir-impl elf-src-dir

@@ -168,9 +168,11 @@ pattern :: value {, value}
 | `.elfgroup name sig=signature flags=number members=name,...` | a section group | 3.7.10 |
 | `.elfcfi ra=column code=number data=number [pad=number]` | the CIE of the CFI | 3.7.11 |
 | `.elfcfi init instruction`, `.elfcfi reg name=number ...` | initial instructions of the CIE, register names | 3.7.11 |
-| `.coff machine=number [flags=] [time=] [endian=] [align=] [prefix=] [weak=] [secrel=] [bigobj=] [builtin=]` | the COFF header and file-wide rules (`--objfmt coff`) | 3.7.13 |
-| `.cofftype type-name = number [width=width] [add=number] [mask=number shift=number] [encode=function] [noadd] [pair=number[,function]]` | maps a relocation type to a COFF type | 3.7.13 |
-| `.coffsection name-or-prefix* [flags=] [set=] [clear=] [align=] [comdat=symbol [select=rule]] [assoc=section]` | COFF section attributes and COMDAT | 3.7.13 |
+| `.coff machine=number [flags=] [time=] [endian=] [align=] [prefix=] [weak=] [secrel=] [bigobj=] [builtin=] [file=] [aligncomm=]` | the COFF header and file-wide rules (`--objfmt coff`) | 3.7.13 |
+| `.cofftype type-name = number [width=width] [add=number] [mask=number shift=number] [encode=function] [noadd] [pair=number[,function]] [index]` | maps a relocation type to a COFF type | 3.7.13 |
+| `.coffsection name-or-prefix* [flags=] [set=] [clear=] [align=] [comdat=symbol [select=rule]] [assoc=section] [name=name]` | COFF section attributes, COMDAT and output names; also allowed in the source | 3.7.13 |
+| `.coffsymbol name-or-prefix* [name=] [class=] [type=] [aux=] [weak=] [default=]` | how a COFF symbol is written; also allowed in the source | 3.7.13 |
+| `.coffsymbol name = value [class=] [type=] [section=] [aux=]` | adds a COFF symbol that is not in the source; also allowed in the source | 3.7.13 |
 
 ### VLIW and EPIC
 

@@ -268,6 +268,7 @@ variable L-eh-fl variable L-eh-ty variable L-eh-al variable L-eh-es
   bts @ e-bts !  bts @ mask-q e-mask q!
   build-csecs 0= if exit then
   build-relocs
+  o-coff @ if co-write exit then
   rel-patch-all
   wr-rela-order
   build-groups

@@ -456,8 +456,8 @@ axx patfile/x86_64.axx asmsrc/hello_win.s -o hello_win.obj --objfmt coff
 lld-link /subsystem:console /entry:mainCRTStartup hello_win.obj kernel32.lib
 ```
 
-機種の番号、リロケーションの型、セクションの属性は、パターンファイルの `.coff`・`.cofftype`・
-`.coffsection` で宣言します（3.7.13 節）。本体は機種ごとの表を持たないので、宣言を書けばどの機種にも使えます。同梱の
+機種の番号、リロケーションの型、セクションとシンボルの属性は、パターンファイルの `.coff`・
+`.cofftype`・`.coffsection`・`.coffsymbol` で宣言します（3.7.13 節）。本体は機種ごとの表を持たないので、宣言を書けばどの機種にも使えます。同梱の
 `x86_64.axx`・`x86_64m.axx`・`aarch64.axx` は宣言済みで、そのまま COFF を出せます。命令の行は
 ELF と同じものを使います。COFF に加数の欄は無いので、加数は命令やデータの欄へ書き込みます。
 
@@ -480,15 +480,16 @@ ELF と同じものを使います。COFF に加数の欄は無いので、加�
   整列を宣言しなければ 16 で、`.pdata`・`.xdata`・`.idata` は 4、`.CRT$` は 8、`.drectve` と
   `.debug` は 1 です。COFF の上限は 8192 です。
 - **シンボル。** `.global` / `.extern` / `.weak` / `.comm` / `.type 名前::func` が効きます。
-  `.size` と可視性は COFF に欄が無いので書きません。`.comm` の整列も書けず、リンカが大きさから
-  決めます。i386 の C の名前に付く先頭の `_` は、`.coff prefix=_` で付けられます。
+  `.size` と可視性は COFF に欄が無いので書きません。`.comm` の整列は `.coff aligncomm=1` で
+  リンカへの指示として書き、無ければリンカが大きさから決めます。i386 の C の名前に付く先頭の `_` は
+  `.coff prefix=_` で、C++ の名前は `.coffsymbol 名前 name=...` で出せます。
 - **COMDAT。** `.coffsection` の `comdat=`・`assoc=` か、`.elfgroup`（`flags=1`）で作ります。
 - **`-g` と `.cfi_*`。** DWARF と `.eh_frame` を書きます。リンカが命令を縮める機種の `.cfi_*` は
   エラーです。
 - 時刻の欄は `.coff time=` を書かなければ 0 なので、同じ入力からいつも同じファイルが出ます。
 
-`axx.py` と `caxx` が対応し、同じバイト列を書きます（`./testcoff` で確かめられます）。
-`faxx` はまだ対応していません。仕組みと例は `coff_generalization.md` にまとめてあります。
+3 つの実装（`axx.py`・`caxx`・`faxx`）が対応し、同じバイト列を書きます（`./testcoff` で
+確かめられます）。仕組みと例は `coff_generalization.md` にまとめてあります。
 
 ### 2.3 C 版との差異
 
@@ -2748,9 +2749,9 @@ ld a,l          -> 7d
 同梱の `as.axx` / `as.s`（`-b` と `-m 62 -o`）、`as_unord.axx` / `as_unord.s`、エラーを見る
 `as_err.axx` と `as_uerr.axx`（ソースはどちらも `as_err.s`）がこの節のテストです。
 
-#### 3.7.13 COFF — `.coff`・`.cofftype`・`.coffsection`
+#### 3.7.13 COFF — `.coff`・`.cofftype`・`.coffsection`・`.coffsymbol`
 
-`--objfmt coff`（2.2.1 節）が使う機種の知識は、この 3 つの宣言で書きます。ELF を書くときは読むだけで
+`--objfmt coff`（2.2.1 節）が使う機種の知識は、この 4 つの宣言で書きます。ELF を書くときは読むだけで
 使わないので、同じパターンファイルに並べて書けます。
 
 ```
@@ -2773,6 +2774,8 @@ ld a,l          -> 7d
 | `secrel=型` | `-g` の表どうしの位置を書く型 | 使わない |
 | `bigobj=0` / `1` | bigobj のヘッダにするか | 65,279 セクションを超えたとき |
 | `builtin=0` / `1` | 組み込みのセクションの行を使うか | 1 |
+| `file=文字列` | 先頭に置く `.file` シンボルの名前（`*` はソースファイルの名前） | 置かない |
+| `aligncomm=0` / `1` | `.comm` の整列を `.drectve` に書くか | 0 |
 
 `.cofftype 型の名前 = COFF の番号 [性質 ...]` は、左の型のリロケーションを右の番号で書き出します。
 左には ELF の型の名前（組み込みのものと `.elftype` で決めたもの）を書きます。ELF に無い名前を
@@ -2788,6 +2791,7 @@ ld a,l          -> 7d
 | `encode=関数` | `関数(欄, 値)` の返す値を新しい欄にする。範囲外は関数が `.raise 3` で知らせる |
 | `noadd` | 加数を書けない型。加数が 0 でなければエラー |
 | `pair=番号[,関数]` | 同じ位置に対の再配置を続け、シンボルの欄に加数（か `関数(元の欄, 加数)`）を置く |
+| `index` | 再配置を出さず、シンボル表での番号を欄へ書く（`.gfids$y` など） |
 
 値が欄に収まらなければエラーです。ビットが分かれて並ぶ命令は `encode=` で書きます。
 `aarch64.axx` の `adr`/`adrp`・`add`・`ldr`/`str` がその例です。
@@ -2803,12 +2807,37 @@ ld a,l          -> 7d
 | `comdat=シンボル` | COMDAT にする。代表のシンボルを書く |
 | `select=選び方` | `any`（既定）・`noduplicates`・`same_size`・`exact`・`largest`・`newest` |
 | `assoc=セクション` | 書いたセクションと残る・消えるを共にする |
+| `name=名前` | 書き出すセクション名。いくつものセクションを同じ名前で出せる |
 
 ```
 .coffsection .rdata* align=8
 .coffsection .text$pick comdat=pick
 .coffsection .xdata$pick assoc=.text$pick
+.coffsection .text$fn_* name=.text$mn comdat=*
 ```
+
+`*` の行では、`comdat=`・`assoc=`・`name=` の値の `*` が、行の `*` に当たった綴りになります。上の
+最後の行は、`.text$fn_f1` を `.text$mn` という名前の、`f1` の COMDAT にします。
+
+`.coffsymbol 名前 [性質 ...]` はシンボルの書き方です。セクションと同じく `接頭辞*` でも書けます。
+
+| 性質 | 意味 |
+|---|---|
+| `name=名前` | 書き出す名前 |
+| `class=数`、`type=数` | 記憶クラス（0〜255）と型（0〜65535） |
+| `aux=16 進` | 補助レコードの中身 |
+| `weak=数` | 弱い外部シンボルの探し方（1〜4） |
+| `default=シンボル` | 定義の無い弱いシンボルの、代わりに使うシンボル |
+
+`.coffsymbol 名前 = 値 [class=] [type=] [section=] [aux=]` は、ソースに無いシンボルを足します。
+
+```
+.coffsymbol f name=?f@@YAXXZ
+.coffsymbol @feat.00 = 0x800
+```
+
+`.coffsection` と `.coffsymbol` は、同じ書き方でソースファイルにも書けます。ソースの行は、
+パターンファイルの行より強く効きます。
 
 組み込みの行、整列の決まる順、例は `coff_generalization.md` にあります。
 
@@ -2819,8 +2848,7 @@ ld a,l          -> 7d
 .coff machine=0x5064
 ```
 
-同じ型を 2 度書くと、後の行が効きます。テストは `./testcoff` です。`faxx` は 3 つの宣言を
-読み飛ばします。
+同じ型を 2 度書くと、後の行が効きます。テストは `./testcoff` です。
 
 ### 3.8 省略可能部分 (`[[ ]]`)
 
@@ -7024,7 +7052,7 @@ NOP の命令（4.6 節）を `-b` の像で、`vliwpack.axx` では埋めた後
 | `MINI.md` / `mini_en.md` | ミニ言語リファレンス（日本語 / 英語）。3.15 節と同じ内容 |
 | `axx_introduction_paper.md` / `_en.md` | 紹介論文: 自由構文パターン言語の設計根拠、特異度スコア、宣言的コアからの計算能力の分離 |
 | `elf_generalization.md` / `_en.md` | ELF 出力の一般化（日本語 / 英語）: `-o` がどの CPU にもリンクできるオブジェクトを作る仕組み、パターンファイルで宣言するマシン側とソースで宣言するシンボル側、実例。3.7.5〜3.7.11 節と 5.6 節と同じ内容 |
-| `coff_generalization.md` / `_en.md` | COFF 出力の一般化（日本語 / 英語）: `--objfmt coff` の仕組み、`.coff`・`.cofftype`・`.coffsection` の全性質、実例。2.2.1 節と 3.7.13 節の詳しい版 |
+| `coff_generalization.md` / `_en.md` | COFF 出力の一般化（日本語 / 英語）: `--objfmt coff` の仕組み、`.coff`・`.cofftype`・`.coffsection`・`.coffsymbol` の全性質、実例。2.2.1 節と 3.7.13 節の詳しい版 |
 | `axx_ai_pattern_guide_ja.md` / `_en.md` | AI でパターンファイルを作る手順書（日本語 / 英語）: 命令表の書き写しは AI に任せ、人は範囲を決め、別のアセンブラとのバイト単位の照合で確かめる |
 | `axxsemantics` | axx の表示的意味論による形式化。ラベル環境上の不動点として読むリラクゼーションを含む。そこにある数式はその文書独自の構成であり、公式仕様ではない |
 | `README.md` | 概要、すぐ試す手順、デモ |

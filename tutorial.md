@@ -37,8 +37,7 @@ caxx パターンファイル ソース -o out.o      # ELF の再配置可能�
 caxx パターンファイル ソース -o out.obj --objfmt coff   # Windows の COFF オブジェクト
 ```
 
-以下では `caxx` を使いますが、`paxx`・`faxx` に読み替えても同じです
-（`--objfmt coff` は `caxx` と `paxx` だけが対応しています）。
+以下では `caxx` を使いますが、`paxx`・`faxx` に読み替えても同じです。
 
 ---
 

@@ -71,7 +71,8 @@ variable xr-n  variable xr-cap  variable xr-base
     si 0>= if
       si 1+ r 2 cells + @ r 3 cells + @ r 4 cells + @ r 5 cells + @ r 6 cells + r 10 cells + @ r 11 cells + @ xr-add
       r 12 cells + @ xr-n @ 1- xr@ 12 cells + !
-      r 5 cells + @ rtk mt-extra om-find ?dup if
+      \ COFF では、COFF の型があるものだけを co-relocs が添える
+      o-coff @ if 0 else r 5 cells + @ rtk mt-extra om-find then ?dup if
         @ { l }
         l ml-n 0 ?do
           l i ml-crt { crt }  l i ml-sym { cs }

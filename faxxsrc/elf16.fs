@@ -88,10 +88,9 @@ variable eh-data-sb  variable eh-rdata-sb  variable xidx-sb
   loop
   b ;
 
-: wr-dwarf ( -- )
-  0 ndbgp !  0 ndbgr !
-  gen-debug @ 0= lm-n @ 0= or if exit then
-  dw-check 0= if exit then
+: dw-build ( -- ok )                               \ -g の 3 つの表を dw-sb-abbrev・dw-sb-info・dw-sb-line に組む
+  gen-debug @ 0= lm-n @ 0= or if false exit then
+  dw-check 0= if false exit then
   dwr-init
   dw-collect-labels
   0 lm@ dup @ swap cell+ @ cs-find 1+ dup 0= if drop 1 then dw-prim-idx !
@@ -99,6 +98,10 @@ variable eh-data-sb  variable eh-rdata-sb  variable xidx-sb
   dw-nlab @ 0> dw-abbrev
   dw-build-info
   dw-build-line
+  true ;
+: wr-dwarf ( -- )
+  0 ndbgp !  0 ndbgr !
+  dw-build 0= if exit then
   3 ndbgp !
   dw-sb-abbrev @ 0 cells dpsb + !  dw-sb-info @ 1 cells dpsb + !  dw-sb-line @ 2 cells dpsb + !
   0 ndbgr !

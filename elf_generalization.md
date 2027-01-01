@@ -148,10 +148,10 @@ axx は 11 機種ぶんの組み込みの表を持っていますが、表はパ
   節番号を `.symtab_shndx`（`SHT_SYMTAB_SHNDX`）に書きます（`st_shndx` は
   `SHN_XINDEX`）。セクションの数に上限はありません。
 
-**COFF。** `--objfmt coff`（`caxx` と `axx.py`）では、参照を追跡して型と加数を決めるところまで
+**COFF。** `--objfmt coff`では、参照を追跡して型と加数を決めるところまで
 （1.1〜1.4 節）は ELF と同じで、書き出しだけが変わります。型を COFF の番号へ
 直し、加数を欄へ書き込みます。機種の番号と型の対応も、ELF と同じくパターンファイルの宣言
-（`.coff`・`.cofftype`・`.coffsection`）です（`coff_generalization.md`）。
+（`.coff`・`.cofftype`・`.coffsection`・`.coffsymbol`）です（`coff_generalization.md`）。
 
 ---
 

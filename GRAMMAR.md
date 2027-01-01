@@ -165,9 +165,11 @@ LD r,!n  ::  n>255;3  ::  0x06|(r<<3), n
 | `.elfgroup 名前 sig=署名 flags=数 members=名前,...` | セクショングループ | 3.7.10 |
 | `.elfcfi ra=列 code=数 data=数 [pad=数]` | CFI の CIE | 3.7.11 |
 | `.elfcfi init 命令` ／ `.elfcfi reg 名前=番号 ...` | CIE の初期命令 ／ レジスタ名 | 3.7.11 |
-| `.coff machine=番号 [flags=] [time=] [endian=] [align=] [prefix=] [weak=] [secrel=] [bigobj=] [builtin=]` | COFF のヘッダと全体の決まり（`--objfmt coff`） | 3.7.13 |
-| `.cofftype 型の名前 = 番号 [width=幅] [add=数] [mask=数 shift=数] [encode=関数] [noadd] [pair=番号[,関数]]` | リロケーションの型と COFF の型の対応 | 3.7.13 |
-| `.coffsection 名前か接頭辞* [flags=] [set=] [clear=] [align=] [comdat=シンボル [select=選び方]] [assoc=セクション]` | COFF のセクションの属性と COMDAT | 3.7.13 |
+| `.coff machine=番号 [flags=] [time=] [endian=] [align=] [prefix=] [weak=] [secrel=] [bigobj=] [builtin=] [file=] [aligncomm=]` | COFF のヘッダと全体の決まり（`--objfmt coff`） | 3.7.13 |
+| `.cofftype 型の名前 = 番号 [width=幅] [add=数] [mask=数 shift=数] [encode=関数] [noadd] [pair=番号[,関数]] [index]` | リロケーションの型と COFF の型の対応 | 3.7.13 |
+| `.coffsection 名前か接頭辞* [flags=] [set=] [clear=] [align=] [comdat=シンボル [select=選び方]] [assoc=セクション] [name=名前]` | COFF のセクションの属性、COMDAT、書き出す名前。ソースにも書ける | 3.7.13 |
+| `.coffsymbol 名前か接頭辞* [name=] [class=] [type=] [aux=] [weak=] [default=]` | COFF のシンボルの書き方。ソースにも書ける | 3.7.13 |
+| `.coffsymbol 名前 = 値 [class=] [type=] [section=] [aux=]` | ソースに無い COFF のシンボルを足す。ソースにも書ける | 3.7.13 |
 
 ### VLIW と EPIC
 

@@ -64,6 +64,8 @@ variable na-a  variable na-pos  variable na-ns  variable na-j  variable na-p
     then then
   loop
   true ;
+defer nest-fn ( iv -- iv' ok )                   \ na-op 3 の書き替え (coff2.fs)
+: nest-fn-nn80 true ; bind nest-fn-nn80 nest-fn
 : na-window ( -- ok )
   na-ns @ @ 1- { last }
   last na-ia { ins }  last na-ib@ { ibn }
@@ -71,13 +73,14 @@ variable na-a  variable na-pos  variable na-ns  variable na-j  variable na-p
   d0 0< d0 ibn >= or iw 1 < or iw 256 > or if false exit then
   iw 0 ?do d0 i + ibn < if ins d0 i + cells + @ else 0 then na-win i cells + ! loop
   na-win iw nb>q { iv }
+  na-op @ 3 = if iv nest-fn 0= if drop false exit then else
   na-op @ 2 = if
     s" .elftype encode" na-ea @ na-eu @ iv na-val elf-call-func 0= if false exit then
     qn
   else
     iv na-ns @ 3 cells + @ qun qnot qand
     na-op @ 1 = if na-ns @ 3 cells + @ na-sv field-deposit qun qor then
-  then
+  then then
   na-win iw q>nb
   iw 0 ?do d0 i + ibn < if na-win i cells + @ ins d0 i + cells + ! then loop
   true ;

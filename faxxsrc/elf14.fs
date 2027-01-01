@@ -124,6 +124,7 @@ variable dw-nlab  variable dwlab-base
 : lm-fname ( i -- a u ) lm@ { e } e 3 cells + @ e 4 cells + @ dup 0= if 2drop s" (source)" then ;
 
 variable dw-prim-idx  variable dw-prim-size
+variable dw-stmt-at                                \ .debug_info の中の、行表の位置の欄
 : dw-build-info ( -- )
   bb-new { die }
   1 die uleb
@@ -134,6 +135,7 @@ variable dw-prim-idx  variable dw-prim-size
   dw-prim-idx @ if die bb-len dw-prim-idx @ dw-abs @ 0 dwi-add then
   0 die put-addr
   dw-prim-size @ die put64
+  die bb-len 11 + dw-stmt-at !
   0 die put32
   dw-nlab @ 0 ?do
     i dwlab@ { e }

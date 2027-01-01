@@ -42,6 +42,7 @@ s" mini2.fs" included
 s" mini3.fs" included
 s" mini4.fs" included
 s" elf1.fs" included
+s" coff1.fs" included
 s" elf2.fs" included
 s" elf3.fs" included
 s" elf4.fs" included
@@ -57,6 +58,8 @@ s" elf13.fs" included
 s" elf14.fs" included
 s" elf15.fs" included
 s" elf16.fs" included
+s" coff2.fs" included
+s" coff3.fs" included
 s" elf17.fs" included
 s" float1.fs" included
 s" float2.fs" included

@@ -25,7 +25,7 @@ caxx.c                              axx in C, 'Caxx': the same output byte for
 faxx.fs                             axx in Forth, 'Faxx': the entry for gforth
                                     (gforth faxx.fs <pattern> <source> ...);
                                     loads faxxsrc/load.fs and runs main
-faxxsrc/                            the sources of Faxx (71 files, listed at
+faxxsrc/                            the sources of Faxx (74 files, listed at
                                     the end of this file)
 build_ccforth.sh                    compiles Faxx with ccforth (Forth -> C)
                                     and a C compiler into the executable faxx,
@@ -52,7 +52,8 @@ secsort.py                          rewrites a source so that its lines are
                                     .endsection), following .include
 axx.1.gz                            axx man page
 testcoff                            the test of --objfmt coff: compares the
-                                    objects of caxx and axx.py, checks the
+                                    objects of caxx, axx.py and faxx (when
+                                    ./faxx is there), checks the
                                     diagnostics, and links with lld-link if it
                                     is installed
 .gitignore                          the build products, test1's a<n> / b<n>
@@ -93,9 +94,9 @@ elf_generalization.md               the generalization of the ELF output, for
 elf_generalization_en.md            the same (English)
 coff_generalization.md              the generalization of the COFF output
                                     (--objfmt coff): the header, relocation
-                                    types, sections and COMDAT declared with
-                                    .coff, .cofftype and .coffsection, with
-                                    worked examples (Japanese)
+                                    types, sections, COMDAT and symbols declared
+                                    with .coff, .cofftype, .coffsection and
+                                    .coffsymbol, with worked examples (Japanese)
 coff_generalization_en.md           the same (English)
 vliw_epic_generalization.md         the generalization of VLIW and EPIC
                                     bundles: the steps that build a bundle,
@@ -734,6 +735,9 @@ coffgen.axx                         the COFF declarations on x86-64: header
 coffbe.axx                          COFF for an invented big-endian machine:
                                     paired relocations and no built-in section
                                     rows (testcoff)
+coffsym.axx                         .coffsymbol, output names of sections, COMDAT
+                                    by prefix, symbol table indexes, .file and
+                                    the alignment of .comm (testcoff)
 coff_i386.axx                       a few i386 instructions, to test
                                     --objfmt coff (testcoff)
 elfrel.axx                          a REL machine whose relocations live in
@@ -1143,7 +1147,8 @@ z80_err.s                           immediates, addresses and displacements
 coff_x86_64.s, coff_aarch64.s,      the relocations and symbols of
 coff_i386.s                         --objfmt coff on each machine; testcoff
                                     compares the objects
-coffgen.s, coffbe.s                 sources for coffgen.axx and coffbe.axx
+coffgen.s, coffbe.s, coffsym.s      sources for coffgen.axx, coffbe.axx and
+                                    coffsym.axx
 x86_64_reloc.s                      relocations of x86_64.axx / x86_64m.axx
                                     for -o: call / jmp / jcc near and short,
                                     RIP-relative operands, the
@@ -1813,6 +1818,9 @@ elf10.fs - elf17.fs                 writing the ELF object: line table,
                                     symbol table, CFI (.eh_frame), r_info,
                                     DWARF (-g), REL addends written back,
                                     header, name tables, layout and the file
+coff1.fs - coff3.fs                 the COFF output (--objfmt coff): reading
+                                    .coff*, rows and relocations, then the
+                                    COMDATs, symbols and the file (coff_write)
 elfexp.fs                           opens the ELF declarations (.elf
                                     and lines carrying attributes) into
                                     single-item ones while loading

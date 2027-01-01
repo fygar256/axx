@@ -242,6 +242,7 @@ lazy-sb gi-b
   2dup s" .coff" str=cs if 2drop s" .coff machine=N" exit then
   2dup s" .cofftype" str=cs if 2drop s" .cofftype NAME = NUMBER [width=N] ..." exit then
   2dup s" .coffsection" str=cs if 2drop s" .coffsection NAME NAME=VALUE ..." exit then
+  2dup s" .coffsymbol" str=cs if 2drop s" .coffsymbol NAME NAME=VALUE ..." exit then
   2dup s" .func" str=cs if 2drop s" .func NAME(ARG, ...)" exit then
   2dup s" .passthru" str=cs if 2drop s" .passthru [on|off]" exit then
   2dup s" .eol" str=cs if 2drop s" .eol [on|off]" exit then
@@ -389,6 +390,12 @@ lazy-sb gt-b
   ou if s" '" gn s" ' is the old notation; write '" sconcat oa ou sconcat s" '." g-err3 exit then
   gn old-decl? if s" '" gn s" ' is the old notation." g-err3 exit then
   s" unknown directive '" gn s" '." g-err3 ;
+\ .cofftype 名前 = 番号 性質 ...
+: g-cofftype ( -- )
+  gn gf  gr false g-assign
+  gerr-u @ if exit then
+  2 fld@ trim g-word1 { ha hu ra ru }
+  ha hu 2 fld!  ra ru gf ;
 : g-directive ( -- )                              \ gn の行を欄にする
   gn s" .passthru .eol .textmode" word-in? if
     gr-u @ if
@@ -417,8 +424,9 @@ lazy-sb gt-b
   s" .elfsection" gis if gn gf  gr g-word1 2swap gf gf exit then
   s" .elfgroup" gis if gn gf  gr g-word1 2swap gf  s" sig flags members" g-known exit then
   s" .elfcfi" gis if g-elfcfi exit then
-  \ COFF の宣言 (caxx・axx.py の --objfmt coff)。faxx は COFF を書かないので、欄に分けるだけで使わない
-  gn s" .coff .cofftype .coffsection" word-in? if gn gf gr gf exit then
+  s" .coff" gis if gn gf gr gf exit then
+  s" .cofftype" gis if g-cofftype exit then
+  gn s" .coffsection .coffsymbol" word-in? if gn gf  gr g-word1 2swap gf gf exit then
   g-unknown ;
 
 \ コメントを落とした 1 行を欄の並びにする。文字列の外に :: があればパターン行。誤りは gerr-a gerr-u に

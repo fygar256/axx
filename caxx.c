@@ -1289,7 +1289,7 @@ enum {
     PD_ELF_RINFO, PD_ELF_UNIT, PD_ELFSECTION_LINK, PD_ELFGROUP, PD_ELFCFI, PD_ELFCFI_INIT,
     PD_ELFCFI_REG, PD_UNORDERED, PD_ELF_RELAX, PD_ELFTYPE_ANCHOR, PD_ELFTYPE_RESOLVE,
     PD_ELFTYPE_UNALIGNED, PD_CLRMAP, PD_AS, PD_VLIW_SLOTS, PD_VLIW_NEST, PD_VLIW_RELOC, PD_ELF,
-    PD_COFF, PD_COFFTYPE, PD_COFFSECTION
+    PD_COFF, PD_COFFTYPE, PD_COFFSECTION, PD_COFFSYMBOL
 };
 
 /* パターン行がどのディレクティブか（種別の番号）。 */
@@ -1328,7 +1328,7 @@ static int pat_dir_kind_of(const char *n){
         { ".elfcfi reg", PD_ELFCFI_REG },
         { ".echo", PD_ECHO }, { ".unordered", PD_UNORDERED }, { ".as", PD_AS },
         { ".epic", PD_EPIC }, { ".coff", PD_COFF }, { ".cofftype", PD_COFFTYPE },
-        { ".coffsection", PD_COFFSECTION },
+        { ".coffsection", PD_COFFSECTION }, { ".coffsymbol", PD_COFFSYMBOL },
         { NULL, 0 } };
     for(int k=0; tbl[k].name; k++) if(strcmp(n, tbl[k].name) == 0) return tbl[k].kind;
     if(vliw_nest_level(n)) return PD_VLIW_NEST;
@@ -1349,7 +1349,7 @@ static int pat_is_directive(const PatEntry *e){
         ".elf pcguess", ".elf builtin", ".elftype extra", ".elf diff", ".elftype diff", ".elftype encode",
         ".elf relax", ".elftype anchor", ".elftype resolve", ".elf rinfo", ".elf unit", ".elfsection link", ".elfgroup", ".elfcfi", ".elfcfi init",
         ".elfcfi reg", ".elftype unaligned", ".unordered", ".as", ".vliw slots",
-        ".vliw reloc", ".epic", ".coff", ".cofftype", ".coffsection", NULL };
+        ".vliw reloc", ".epic", ".coff", ".cofftype", ".coffsection", ".coffsymbol", NULL };
     if(!e || !e->f[0] || !e->f[0][0]) return 0;
     const char *n = e->f[0];
     for(int k=0; tbl[k]; k++) if(strcmp(n, tbl[k]) == 0) return 1;
@@ -1894,12 +1894,13 @@ static int pat_dir_line_invariant(const PatEntry *e){
     case PD_ELFSECTION: case PD_ELFTYPE_MASK: case PD_ELF_PCGUESS: case PD_ELF_BUILTIN:
     case PD_ELF_RELAX: case PD_ELFTYPE_ANCHOR: case PD_ELFTYPE_RESOLVE: case PD_ELFTYPE_EXTRA: case PD_ELF_DIFF: case PD_ELFTYPE_ENCODE: case PD_ELF_RINFO:
     case PD_ELF_UNIT: case PD_ELFSECTION_LINK: case PD_ELFGROUP: case PD_ELFCFI:
-    case PD_ELFCFI_INIT: case PD_ELFCFI_REG: case PD_ELFTYPE_UNALIGNED: case PD_COFF: case PD_COFFTYPE:
-    case PD_COFFSECTION:
+    case PD_ELFCFI_INIT: case PD_ELFCFI_REG: case PD_ELFTYPE_UNALIGNED: case PD_COFFTYPE:
         for(int i=1;i<PAT_FIELDS;i++)
             for(const char *q=e->f[i]; *q; q++)
                 if(*q=='!' || *q=='$' || *q=='#' || *q=='@') return 0;
         return 1;
+    case PD_COFF: case PD_COFFSECTION: case PD_COFFSYMBOL:
+        return 1;       /* 名前の `$`・`@` は番地や長さの項ではない */
     case PD_BITS:
         for(int i=1;i<PAT_FIELDS;i++)
             if(e->f[i][0] && !pat_bits_field_static(e->f[i])) return 0;
@@ -3413,11 +3414,16 @@ static const VliwNest *vliw_nest_intern(const VliwNest *a, int n){
    動かした段。ints_intern() の表） */
 typedef struct { uint256_t sm; int sw, nb, wo; const vbig_t *bsm; const int *pos; } NestLv;
 /* `.coff` の数の性質（coff_num の添字。名前と範囲は dir_coff() の表）。 */
-enum { COFFN_MACHINE, COFFN_FLAGS, COFFN_TIME, COFFN_ALIGN, COFFN_BUILTIN, COFFN_BIGOBJ, COFFN_WEAK, COFFN_N };
+enum { COFFN_MACHINE, COFFN_FLAGS, COFFN_TIME, COFFN_ALIGN, COFFN_BUILTIN, COFFN_BIGOBJ, COFFN_WEAK, COFFN_ALIGNCOMM, COFFN_N };
 /* `.coffsection` の行: 名前（か `接頭辞*`）、書いた性質（COFFS_*）、Characteristics・足す・消すビット、整列、
-   COMDAT の代表のシンボルと選び方、道連れの相手。 */
+   COMDAT の代表のシンボルと選び方、道連れの相手、書き出す名前、ソースの行か。 */
 enum { COFFS_FLAGS = 1, COFFS_SET = 2, COFFS_CLEAR = 4, COFFS_ALIGN = 8 };
-struct CoffSec { const char *name; int has; uint32_t flags, set, clear; int align; char *comdat; int select; char *assoc; };
+struct CoffSec { const char *name; int has; uint32_t flags, set, clear; int align; char *comdat; int select; char *assoc, *out; int src; };
+/* `.coffsymbol` の行: 名前（か `接頭辞*`）、書いた性質（COFFY_*）、値、記憶クラス、型、セクション、弱い外部
+   シンボルの探し方、書き出す名前、補助レコード（16 進の綴り）、弱いシンボルの既定の相手、ソースの行か。 */
+enum { COFFY_VALUE = 1, COFFY_CLASS = 2, COFFY_TYPE = 4, COFFY_SECTION = 8, COFFY_WEAK = 16, COFFY_NAME = 32,
+       COFFY_AUX = 64, COFFY_DEFAULT = 128 };
+struct CoffSym { char *name; int has; long long value; int cls, type, section, weak; char *out, *aux, *dflt; int src; };
 static const char *const COFF_SELECT[8] = { NULL, "noduplicates", "any", "same_size", "exact", NULL, "largest", "newest" };
 /* 入れ子のバンドルの欄の関数（nest_apply() の op 2）の診断に出す名前と、読んだ欄の値。 */
 static const char *g_nest_enc_name = ".elftype encode";
@@ -3822,15 +3828,18 @@ typedef struct {
     const char *elf_objfile;
     int         objfmt_coff;      /* `--objfmt coff` */
     int64_t     coff_num[COFFN_N];       /* `.coff` の数の性質（COFFN_*。無ければ -1） */
-    char       *coff_prefix, *coff_secrel;   /* `.coff prefix=` / `secrel=` */
+    char       *coff_prefix, *coff_secrel, *coff_file;   /* `.coff prefix=` / `secrel=` / `file=` */
+    const char *coff_source;             /* ソースファイルの名前（`.coff file=*`） */
     int         coff_big;                /* `.coff endian=`（1 は big。書いたかは coff_end_set） */
     int         coff_end_set;
     /* `.cofftype`: 型の名前 → COFF の番号・幅（0 は書いていない）・加数に足す数・マスク・シフト・関数・
        加数を持てないか・対の型（無ければ -1）とその値の関数。axx.py の decl_cofftype と同じ。 */
-    struct CoffType { char *name; int type, width, add, shift, noadd; uint64_t mask; char *enc; int pair; char *pairfn; } *cofftypes;
+    struct CoffType { char *name; int type, width, add, shift, noadd; uint64_t mask; char *enc; int pair; char *pairfn; int index; } *cofftypes;
     int         cofftypes_len, cofftypes_cap;
     struct CoffSec *coffsecs;            /* `.coffsection` */
     int         coffsecs_len, coffsecs_cap;
+    struct CoffSym *coffsyms;            /* `.coffsymbol` */
+    int         coffsyms_len, coffsyms_cap;
     int        elf_machine;
     int        elf_class;
 
@@ -10880,7 +10889,7 @@ static int coff_same(const char *a, const char *b){ return a && b ? strcmp(a, b)
 /* `.coff` の数の性質の名前と範囲（COFFN_* の順。axx.py の _COFF_NUMS）。 */
 static const struct { const char *name; long long lo, hi; } COFF_NUMS[COFFN_N] = {
     {"machine", 0, 0xFFFF}, {"flags", 0, 0xFFFF}, {"time", 0, 0xFFFFFFFFll}, {"align", 1, 8192},
-    {"builtin", 0, 1}, {"bigobj", 0, 1}, {"weak", 1, 4} };
+    {"builtin", 0, 1}, {"bigobj", 0, 1}, {"weak", 1, 4}, {"aligncomm", 0, 1} };
 
 /* `.coff machine=<番号> ...` — COFF のヘッダの欄と、ファイル全体の決まり。axx.py の coff_processing()。 */
 static int dir_coff(Assembler *asmb, PatEntry *e){
@@ -10902,11 +10911,11 @@ static int dir_coff(Assembler *asmb, PatEntry *e){
         }
         int big = val && strcmp(k, "endian") == 0 ? (strcasecmp(val, "little") == 0 ? 0 : strcasecmp(val, "big") == 0 ? 1 : -1) : -1;
         char **slot = !val || !val[0] ? NULL : strcmp(k, "prefix") == 0 ? &st->coff_prefix
-                      : strcmp(k, "secrel") == 0 ? &st->coff_secrel : NULL;
+                      : strcmp(k, "secrel") == 0 ? &st->coff_secrel : strcmp(k, "file") == 0 ? &st->coff_file : NULL;
         if(big >= 0){ st->coff_big = big; st->coff_end_set = 1; st->elf_decl_gen++; }
         else if(slot){
             free(*slot);
-            *slot = slot == &st->coff_prefix ? elf_dupn(val, strlen(val)) : coff_lower_dup(val);
+            *slot = slot != &st->coff_secrel ? elf_dupn(val, strlen(val)) : coff_lower_dup(val);
             st->elf_decl_gen++;
         }
         else axx_diagf(1, 0, " error - .coff: unknown or misplaced attribute '%s'.\n", at.a[i].tok);
@@ -10915,23 +10924,23 @@ static int dir_coff(Assembler *asmb, PatEntry *e){
     return 1;
 }
 
-/* `.coffsection <名前か 接頭辞*> [flags=] [set=] [clear=] [align=] [comdat= [select=]] [assoc=]` — セクションの
-   Characteristics・整列・COMDAT。axx.py の coffsection_processing() と同じ規則である。 */
-static int dir_coffsection(Assembler *asmb, PatEntry *e){
-    if(!e || strcmp(e->f[0], ".coffsection") != 0) return 0;
+/* `.coffsection <名前か 接頭辞*> [flags=] [set=] [clear=] [align=] [comdat= [select=]] [assoc=] [name=]` — セクションの
+   Characteristics・整列・COMDAT・書き出す名前。src はソースの行か。axx.py の _coffsection_put() と同じ規則である。 */
+static void coffsection_put(Assembler *asmb, const char *name, const char *text, int src){
     AsmState *st = &asmb->st;
-    char *t = elf_decl_trim_dup(e->f[1]), *nm = coff_lower_dup(t);
+    char *t = elf_decl_trim_dup(name), *nm = coff_lower_dup(t);
     free(t);
     if(!nm[0]){
         axx_diagf(1, 0, " error - .coffsection: section name is not specified.\n");
         free(nm);
-        return 1;
+        return;
     }
-    int pfx = nm[strlen(nm) - 1] == '*', ok = 1;
+    int ok = 1;
     struct CoffSec d;
     memset(&d, 0, sizeof(d));
+    d.src = src;
     ElfAttrs at = { NULL, 0, 0 };
-    elf_attrs_read(&at, e->f[2]);
+    elf_attrs_read(&at, text);
     const char *cd = elf_attr_get(&at, "comdat");
     int has_cd = cd && cd[0];
     for(int i = 0; ok && i < at.n; i++){
@@ -10953,30 +10962,124 @@ static int dir_coffsection(Assembler *asmb, PatEntry *e){
         if(val && val[0] && strcmp(k, "select") == 0 && has_cd){
             for(int n = 1; n < 8; n++) if(COFF_SELECT[n] && strcasecmp(val, COFF_SELECT[n]) == 0){ d.select = n; good = 1; }
         }
-        else if(val && val[0] && !pfx && strcmp(k, "comdat") == 0){ free(d.comdat); d.comdat = elf_dupn(val, strlen(val)); good = 1; }
-        else if(val && val[0] && !pfx && strcmp(k, "assoc") == 0 && !has_cd){ free(d.assoc); d.assoc = elf_dupn(val, strlen(val)); good = 1; }
+        else if(val && val[0] && strcmp(k, "name") == 0){ free(d.out); d.out = elf_dupn(val, strlen(val)); good = 1; }
+        else if(val && val[0] && strcmp(k, "comdat") == 0){ free(d.comdat); d.comdat = elf_dupn(val, strlen(val)); good = 1; }
+        else if(val && val[0] && strcmp(k, "assoc") == 0 && !has_cd){ free(d.assoc); d.assoc = elf_dupn(val, strlen(val)); good = 1; }
         if(!good){
             axx_diagf(1, 0, " error - .coffsection: unknown or misplaced attribute '%s'.\n", at.a[i].tok);
             ok = 0;
         }
     }
     elf_attrs_free(&at);
-    if(!ok){ free(nm); free(d.comdat); free(d.assoc); return 1; }
+    if(!ok){ free(nm); free(d.comdat); free(d.assoc); free(d.out); return; }
     d.name = nm;
     struct CoffSec *o = NULL;
-    for(int i = 0; i < st->coffsecs_len; i++) if(strcmp(st->coffsecs[i].name, nm) == 0) o = &st->coffsecs[i];
-    if(o){ free((char*)o->name); free(o->comdat); free(o->assoc); *o = d; }
+    for(int i = 0; i < st->coffsecs_len; i++)
+        if(st->coffsecs[i].src == src && strcmp(st->coffsecs[i].name, nm) == 0) o = &st->coffsecs[i];
+    if(o){ free((char*)o->name); free(o->comdat); free(o->assoc); free(o->out); *o = d; }
     else {
         st->coffsecs = elf_decl_grow(st->coffsecs, &st->coffsecs_cap, st->coffsecs_len, sizeof(st->coffsecs[0]));
         st->coffsecs[st->coffsecs_len++] = d;
     }
+}
+static int dir_coffsection(Assembler *asmb, PatEntry *e){
+    if(!e || strcmp(e->f[0], ".coffsection") != 0) return 0;
+    coffsection_put(asmb, e->f[1], e->f[2], 0);
     return 1;
 }
 
-/* `.cofftype <型> = <番号> [width=] [add=] [mask= shift=] [encode=] [noadd] [pair=]` — ELF の型に当たる COFF の型。
+/* `.coffsymbol <名前か 接頭辞*> [name=] [class=] [type=] [aux=] [weak=] [default=]`、
+   `.coffsymbol <名前> = <値> [class=] [type=] [section=] [aux=]` — シンボルの書き出す名前・記憶クラス・型・補助
+   レコードと、ソースに無いシンボル。axx.py の _coffsymbol_put() と同じ規則である。 */
+static void coffsymbol_put(Assembler *asmb, const char *name, const char *text, int src){
+    AsmState *st = &asmb->st;
+    char *nm = elf_decl_trim_dup(name);
+    if(!nm[0]){
+        axx_diagf(1, 0, " error - .coffsymbol: symbol name is not specified.\n");
+        free(nm);
+        return;
+    }
+    struct CoffSym d;
+    memset(&d, 0, sizeof(d));
+    d.src = src;
+    long long v = 0;
+    int ok = 1;
+    while(*text == ' ' || *text == '\t') text++;
+    if(*text == '='){
+        text++;
+        while(*text == ' ' || *text == '\t') text++;
+        size_t n = strcspn(text, " \t");
+        char *num = elf_dupn(text, n);
+        text += n;
+        if(nm[strlen(nm) - 1] == '*'){
+            axx_diagf(1, 0, " error - .coffsymbol: a value cannot be given to '%s'.\n", nm);
+            ok = 0;
+        }
+        else ok = elf_decl_num(asmb, ".coffsymbol", num, -0x80000000ll, 0xFFFFFFFFll, &v);
+        free(num);
+        d.has = COFFY_VALUE;
+        d.value = v;
+    }
+    else if(!*text){
+        axx_diagf(1, 0, " error - .coffsymbol: no attribute is given to '%s'.\n", nm);
+        ok = 0;
+    }
+    int val_row = d.has;
+    static const struct { const char *name; long long lo, hi; int bit; } NUMS[] = {
+        {"class", 0, 255, COFFY_CLASS}, {"type", 0, 65535, COFFY_TYPE}, {"section", -2, 0, COFFY_SECTION},
+        {"weak", 1, 4, COFFY_WEAK} };
+    ElfAttrs at = { NULL, 0, 0 };
+    if(ok) elf_attrs_read(&at, text);
+    for(int i = 0; ok && i < at.n; i++){
+        const char *k = at.a[i].key, *val = at.a[i].val;
+        int n = 0, bit = 0;
+        while(n < 4 && strcmp(k, NUMS[n].name) != 0) n++;
+        if(n < 4) bit = NUMS[n].bit;
+        if(bit && val && !(bit == COFFY_SECTION && !val_row) && !(bit == COFFY_WEAK && val_row)){
+            char dn[32];
+            snprintf(dn, sizeof(dn), ".coffsymbol %s", k);
+            ok = elf_decl_num(asmb, dn, val, NUMS[n].lo, NUMS[n].hi, &v);
+            *(bit == COFFY_CLASS ? &d.cls : bit == COFFY_TYPE ? &d.type : bit == COFFY_SECTION ? &d.section : &d.weak) = (int)v;
+            d.has |= bit;
+        }
+        else if(val && val[0] && strcmp(k, "aux") == 0){
+            size_t L = strlen(val);
+            if(L % 2 || strspn(val, "0123456789abcdefABCDEF") != L){
+                axx_diagf(1, 0, " error - .coffsymbol: aux must be pairs of hexadecimal digits, got '%s'.\n", val);
+                ok = 0;
+            }
+            else { free(d.aux); d.aux = coff_lower_dup(val); d.has |= COFFY_AUX; }
+        }
+        else if(val && val[0] && !val_row && strcmp(k, "name") == 0){ free(d.out); d.out = elf_dupn(val, strlen(val)); d.has |= COFFY_NAME; }
+        else if(val && val[0] && !val_row && strcmp(k, "default") == 0){ free(d.dflt); d.dflt = elf_dupn(val, strlen(val)); d.has |= COFFY_DEFAULT; }
+        else {
+            axx_diagf(1, 0, " error - .coffsymbol: unknown or misplaced attribute '%s'.\n", at.a[i].tok);
+            ok = 0;
+        }
+    }
+    elf_attrs_free(&at);
+    if(!ok){ free(nm); free(d.out); free(d.aux); free(d.dflt); return; }
+    d.name = nm;
+    struct CoffSym *o = NULL;
+    for(int i = 0; i < st->coffsyms_len; i++)
+        if(st->coffsyms[i].src == src && strcmp(st->coffsyms[i].name, nm) == 0) o = &st->coffsyms[i];
+    if(o){ free(o->name); free(o->out); free(o->aux); free(o->dflt); *o = d; }
+    else {
+        st->coffsyms = elf_decl_grow(st->coffsyms, &st->coffsyms_cap, st->coffsyms_len, sizeof(st->coffsyms[0]));
+        st->coffsyms[st->coffsyms_len++] = d;
+    }
+}
+static int dir_coffsymbol(Assembler *asmb, PatEntry *e){
+    if(!e || strcmp(e->f[0], ".coffsymbol") != 0) return 0;
+    coffsymbol_put(asmb, e->f[1], e->f[2], 0);
+    return 1;
+}
+
+/* `.cofftype <型> = <番号> [width=] [add=] [mask= shift=] [encode=] [noadd] [pair=] [index]` — ELF の型に当たる COFF の型。
    COFF の再配置に加数の欄は無いので、加数（に add を足した値）を欄へ書く方法もここで決める。ELF に無い
    名前なら、COFF だけの型になる。`pair=<番号>[,<関数>]` は、すぐ後ろに続ける対の再配置（シンボルの欄に加数か
-   関数の値を置く）。axx.py の cofftype_processing() と同じ規則である。 */
+   関数の値を置く）。`index` の型は再配置を出さず、相手のシンボルの、シンボル表の番号を欄へ書く。
+   axx.py の cofftype_processing() と同じ規則である。 */
 static int dir_cofftype(Assembler *asmb, PatEntry *e){
     if(!e || strcmp(e->f[0], ".cofftype") != 0) return 0;
     AsmState *st = &asmb->st;
@@ -10995,11 +11098,13 @@ static int dir_cofftype(Assembler *asmb, PatEntry *e){
     d.type = (int)v;
     if(ok) elf_attrs_read(&at, e->f[3]);
     int has_mask = elf_attr_get(&at, "mask") != NULL;
+    for(int i = 0; i < at.n; i++) if(!at.a[i].val && strcmp(at.a[i].key, "index") == 0) d.index = 1;
     for(int i = 0; ok && i < at.n; i++){
         const char *k = at.a[i].key, *val = at.a[i].val;
-        if(!val && strcmp(k, "noadd") == 0) d.noadd = 1;
+        if(!val && strcmp(k, "index") == 0) continue;
+        if(!val && !d.index && strcmp(k, "noadd") == 0) d.noadd = 1;
         else if(val && val[0] && strcmp(k, "encode") == 0){ free(d.enc); d.enc = elf_dupn(val, strlen(val)); }
-        else if(val && val[0] && strcmp(k, "pair") == 0){
+        else if(val && val[0] && !d.index && strcmp(k, "pair") == 0){
             size_t n = strcspn(val, ",");
             char *num2 = elf_dupn(val, n);
             ok = elf_decl_num(asmb, ".cofftype pair", num2, 0, 65535, &v);
@@ -11024,7 +11129,7 @@ static int dir_cofftype(Assembler *asmb, PatEntry *e){
     for(int i = 0; i < st->cofftypes_len; i++) if(strcmp(st->cofftypes[i].name, nm) == 0) o = &st->cofftypes[i];
     if(o){
         int same = o->type == d.type && o->width == d.width && o->add == d.add && o->shift == d.shift
-                   && o->noadd == d.noadd && o->mask == d.mask && o->pair == d.pair && coff_same(o->pairfn, d.pairfn)
+                   && o->noadd == d.noadd && o->mask == d.mask && o->pair == d.pair && o->index == d.index && coff_same(o->pairfn, d.pairfn)
                    && strcmp(o->enc ? o->enc : "", d.enc ? d.enc : "") == 0;
         if(same){ free(nm); free(d.enc); free(d.pairfn); return 1; }
         /* 名前は実効の表（g_elf_mach_eff）が指しているので、そのまま使う。 */
@@ -17667,7 +17772,8 @@ static const char *g_old_form(const char *nm){
         { ".elfgroup", ".elfgroup NAME sig=SYMBOL flags=N members=NAME,..." },
         { ".elfcfi", ".elfcfi ra=N code=N data=N" }, { ".coff", ".coff machine=N" },
         { ".cofftype", ".cofftype NAME = NUMBER [width=N] ..." },
-        { ".coffsection", ".coffsection NAME NAME=VALUE ..." }, { ".func", ".func NAME(ARG, ...)" },
+        { ".coffsection", ".coffsection NAME NAME=VALUE ..." },
+        { ".coffsymbol", ".coffsymbol NAME NAME=VALUE ..." }, { ".func", ".func NAME(ARG, ...)" },
         { ".passthru", ".passthru [on|off]" }, { ".eol", ".eol [on|off]" }, { ".textmode", ".textmode [on|off]" },
     };
     for(size_t i = 0; i < sizeof(t)/sizeof(t[0]); i++) if(strcmp(nm, t[i][0]) == 0) return t[i][1];
@@ -18114,7 +18220,7 @@ static int g_directive(GLine *g, const char *t){
             free(v);
         }
     }
-    else if(IS(".elfsection") || IS(".coffsection")){ gl_lit(g, nm); gl_put(g, elf_dupn(r, w)); gl_lit(g, a); }
+    else if(IS(".elfsection") || IS(".coffsection") || IS(".coffsymbol")){ gl_lit(g, nm); gl_put(g, elf_dupn(r, w)); gl_lit(g, a); }
     else if(IS(".elfgroup")){ gl_lit(g, nm); gl_put(g, elf_dupn(r, w)); g_known(g, nm, a, group_keys); }
     else if(IS(".elfcfi")){
         gl_lit(g, nm);
@@ -23177,6 +23283,20 @@ static int adir_weak(Assembler *asmb, const char *l, const char *l2){
     return 1;
 }
 
+/* ソースの `.coffsection`・`.coffsymbol` — 書き方はパターンファイルと同じで、そちらの行に勝つ。 */
+static int adir_coffdecl(Assembler *asmb, const char *l, const char *l2){
+    char up[16]; axx_strupr_to(up,l,sizeof(up));
+    int sec = strcmp(up,".COFFSECTION")==0;
+    if(!sec && strcmp(up,".COFFSYMBOL")!=0) return 0;
+    if(!should_report_errors(&asmb->st)) return 1;
+    while(*l2==' '||*l2=='\t') l2++;
+    size_t n = strcspn(l2, " \t");
+    char *nm = elf_dupn(l2, n);
+    (sec ? coffsection_put : coffsymbol_put)(asmb, nm, l2 + n, 1);
+    free(nm);
+    return 1;
+}
+
 /* `.hidden` / `.protected` / `.internal` — 可視性を書く。 */
 static int adir_visibility(Assembler *asmb, const char *l, const char *l2){
     AsmState *st=&asmb->st;
@@ -23812,6 +23932,7 @@ static int pat_dir_exec(Assembler *asmb, PatEntry *i){
     case PD_COFF:     _dir_done = dir_coff(asmb,i);         break;
     case PD_COFFTYPE: _dir_done = dir_cofftype(asmb,i);     break;
     case PD_COFFSECTION: _dir_done = dir_coffsection(asmb,i); break;
+    case PD_COFFSYMBOL: _dir_done = dir_coffsymbol(asmb,i); break;
     case PD_UNORDERED:_dir_done = dir_unordered(asmb,i);    break;
     case PD_AS:       _dir_done = dir_as(asmb,i);           break;
     default: break;
@@ -24135,6 +24256,7 @@ static int lineassemble2_impl(Assembler *asmb, const char *line, int idx,
     if(adir_visibility(asmb,l,l2)) return adir_done(asmb,l,l2,objl_out,idx,idx_out);
     if(adir_other(asmb,l,l2)) return adir_done(asmb,l,l2,objl_out,idx,idx_out);
     if(adir_comm(asmb,l,l2)) return adir_done(asmb,l,l2,objl_out,idx,idx_out);
+    if(adir_coffdecl(asmb,l,l2)) return adir_done(asmb,l,l2,objl_out,idx,idx_out);
 
 
     if(!l[0]){
@@ -26603,18 +26725,21 @@ static int weo_nest_patch(AsmState *st, uint8_t *data, uint64_t bsz, int bpw, in
 
 /* ---- COFF オブジェクト出力（`--objfmt coff`）------------------------------
    セクションとリロケーションを集めるところまでは ELF と同じで、ここから先が COFF の形。
-   機種やリンカで変わることは、どれも `.coff`・`.cofftype`・`.coffsection` の宣言から取る。
+   機種やリンカで変わることは、どれも `.coff`・`.cofftype`・`.coffsection`・`.coffsymbol` の宣言から取る。
    決まりは Microsoft の PE/COFF 仕様。axx.py の _coff_write() と同じ規則で、同じ入力から
    同じバイト列を出す。
    ------------------------------------------------------------------------ */
 /* リロケーション 1 つ。相手は sym（名前）、sec（セクションの番号、1 から）、どちらも無ければ値 val。 */
 typedef struct { int64_t off; const char *sym; int sec; uint32_t val; int ctype; } CoffRel;
 typedef struct { CoffRel *d; int n, cap; } CoffRelV;
-typedef struct { WBB syms, str; int nsyms; WSNI *idx; int nidx, cidx; int le, big; } CoffTab;
+typedef struct { WBB syms, str; int nsyms; WSNI *idx; int nidx, cidx; int le, big, base; } CoffTab;   /* base: セクションのシンボルの始まり */
 /* セクションの COMDAT: 選び方（0 は無し）、代表のシンボル、代表のセクションの番号。 */
 typedef struct { int sel; const char *sig; int lead; } CoffComdat;
 /* 書き出しに共通の値。ncs はソースのセクションの数、nsec は -g・CFI のぶんを足した数。 */
-typedef struct { AsmState *st; WCS *secs; WRL *rels; int ncs, nsec, bpw, bpw_sym, is_le; CoffComdat *com; } CoffCtx;
+typedef struct { AsmState *st; WCS *secs; WRL *rels; int ncs, nsec, bpw, bpw_sym, is_le; CoffComdat *com;
+                 const uint8_t *nobits; } CoffCtx;      /* nobits: 中身を書かないセクションか（Characteristics から決める） */
+/* `index` の型の参照（シンボル表の番号が決まってから書く）: セクション（0 から）と、その項目、欄へ書く項目か。 */
+typedef struct { int sec, k, first; } CoffIdx;
 
 static int cmp_wsni(const void *a, const void *b){
     return strcmp(((const WSNI*)a)->name, ((const WSNI*)b)->name);
@@ -26622,45 +26747,103 @@ static int cmp_wsni(const void *a, const void *b){
 
 /* セクションの組み込みの行。`.coffsection` をあらかじめ書いておいたもの。axx.py の _COFF_SECS と同じ。 */
 static const struct CoffSec COFF_SECS[] = {
-    {".drectve", COFFS_FLAGS|COFFS_ALIGN, 0xa00, 0, 0, 1, NULL, 0, NULL},
-    {".debug*",  COFFS_SET|COFFS_ALIGN, 0, 0x02000000u, 0, 1, NULL, 0, NULL},
-    {".idata*",  COFFS_SET|COFFS_ALIGN, 0, 0x80000000u, 0, 4, NULL, 0, NULL},
-    {".tls*",    COFFS_SET, 0, 0x80000000u, 0, 0, NULL, 0, NULL},
-    {".pdata*",  COFFS_ALIGN, 0, 0, 0, 4, NULL, 0, NULL},
-    {".xdata*",  COFFS_ALIGN, 0, 0, 0, 4, NULL, 0, NULL},
-    {".crt$*",   COFFS_ALIGN, 0, 0, 0, 8, NULL, 0, NULL},
+    {".drectve", COFFS_FLAGS|COFFS_ALIGN, 0xa00, 0, 0, 1, NULL, 0, NULL, NULL, 0},
+    {".debug*",  COFFS_SET|COFFS_ALIGN, 0, 0x02000000u, 0, 1, NULL, 0, NULL, NULL, 0},
+    {".idata*",  COFFS_SET|COFFS_ALIGN, 0, 0x80000000u, 0, 4, NULL, 0, NULL, NULL, 0},
+    {".tls*",    COFFS_SET, 0, 0x80000000u, 0, 0, NULL, 0, NULL, NULL, 0},
+    {".pdata*",  COFFS_ALIGN, 0, 0, 0, 4, NULL, 0, NULL, NULL, 0},
+    {".xdata*",  COFFS_ALIGN, 0, 0, 0, 4, NULL, 0, NULL, NULL, 0},
+    {".crt$*",   COFFS_ALIGN, 0, 0, 0, 8, NULL, 0, NULL, NULL, 0},
 };
 
-/* name に当たる行のうち、性質 want のどれかを持つ、いちばん強い行（同じ名前、次に長い接頭辞）。無ければ NULL。 */
-static const struct CoffSec *coff_row_in(const struct CoffSec *t, int n, const char *name, int want){
+/* 行の名前 pat（`接頭辞*` も）が name に当たれば強さ（長い名前が強く、`*` の無い名前がいちばん強い）、違えば 0。 */
+static size_t coff_hit(const char *pat, const char *name, int nocase){
+    size_t L = strlen(pat);
+    if(L && pat[L-1] == '*') return (nocase ? strncasecmp(name, pat, L - 1) : strncmp(name, pat, L - 1)) ? 0 : L;
+    return (nocase ? strcasecmp(name, pat) : strcmp(name, pat)) ? 0 : (size_t)-1;
+}
+/* 性質の値の `*` を、行の名前 pat の `*` に当たった綴りに置き換える（pat に `*` が無ければそのまま）。malloc した綴り。 */
+static char *coff_star(const char *val, const char *pat, const char *name){
+    size_t P = strlen(pat), n = 0;
+    if(!P || pat[P-1] != '*') return elf_dupn(val, strlen(val));
+    const char *rest = name + P - 1;
+    for(const char *q = val; *q; q++) n += *q == '*' ? strlen(rest) : 1;
+    char *r = malloc(n + 1), *o = r;
+    if(!r){ perror("malloc"); exit(1); }
+    for(const char *q = val; *q; q++){
+        if(*q == '*'){ memcpy(o, rest, strlen(rest)); o += strlen(rest); }
+        else *o++ = *q;
+    }
+    *o = 0;
+    return r;
+}
+
+/* 行 d が性質 want（COFFS_* か COFFS_COMDAT・COFFS_NAME）のどれかを持つか。 */
+enum { COFFS_COMDAT = 16, COFFS_NAME = 32 };
+static int coff_sec_has(const struct CoffSec *d, int want){
+    return (d->has & want) || ((want & COFFS_COMDAT) && (d->comdat || d->assoc)) || ((want & COFFS_NAME) && d->out);
+}
+/* name に当たる行（src が一致するもの）のうち、性質 want のどれかを持つ、いちばん強い行。無ければ NULL。 */
+static const struct CoffSec *coff_row_in(const struct CoffSec *t, int n, const char *name, int want, int src){
     const struct CoffSec *best = NULL;
     size_t bl = 0;
     for(int i=0;i<n;i++){
-        size_t L = strlen(t[i].name);
-        int pfx = L && t[i].name[L-1] == '*';
-        if(!(t[i].has & want)) continue;
-        if(pfx ? strncasecmp(name, t[i].name, L - 1) != 0 : strcasecmp(name, t[i].name) != 0) continue;
-        if(!pfx) return &t[i];
-        if(L > bl){ best = &t[i]; bl = L; }
+        size_t h = t[i].src == src && coff_sec_has(&t[i], want) ? coff_hit(t[i].name, name, 1) : 0;
+        if(h > bl){ best = &t[i]; bl = h; }
     }
     return best;
 }
-/* 宣言の行が先、無ければ組み込みの行（`.coff builtin=0` なら使わない）。 */
+/* ソースの行、パターンファイルの行、組み込みの行（`.coff builtin=0` なら使わない）の順。 */
 static const struct CoffSec *coff_row(const AsmState *st, const char *name, int want, int *builtin){
-    const struct CoffSec *r = coff_row_in(st->coffsecs, st->coffsecs_len, name, want);
+    const struct CoffSec *r = coff_row_in(st->coffsecs, st->coffsecs_len, name, want, 1);
+    if(!r) r = coff_row_in(st->coffsecs, st->coffsecs_len, name, want, 0);
     *builtin = 0;
     if(r || st->coff_num[COFFN_BUILTIN] == 0) return r;
     *builtin = 1;
-    return coff_row_in(COFF_SECS, (int)(sizeof(COFF_SECS)/sizeof(COFF_SECS[0])), name, want);
+    return coff_row_in(COFF_SECS, (int)(sizeof(COFF_SECS)/sizeof(COFF_SECS[0])), name, want, 0);
+}
+/* シンボル name に当たる `.coffsymbol` の行のうち、性質 bit（COFFY_*）を持つ、いちばん強い行。無ければ NULL。 */
+static const struct CoffSym *coff_symrow(const AsmState *st, const char *name, int bit){
+    const struct CoffSym *best = NULL;
+    size_t bl = 0;
+    for(int src=1; src>=0 && !best; src--)
+        for(int i=0;i<st->coffsyms_len;i++){
+            const struct CoffSym *d = &st->coffsyms[i];
+            size_t h = d->src == src && (d->has & bit) ? coff_hit(d->name, name, 0) : 0;
+            if(h > bl){ best = d; bl = h; }
+        }
+    return best;
+}
+/* シンボル・セクションの書き出す名前（malloc した綴り）。`name=` の `*` が空に当たって何も残らなければ、元の名前。 */
+static char *coff_outname(const AsmState *st, const char *name, int external){
+    const struct CoffSym *d = coff_symrow(st, name, COFFY_NAME);
+    if(d){
+        char *o = coff_star(d->out, d->name, name);
+        if(*o) return o;
+        free(o);
+    }
+    const char *prefix = external && st->coff_prefix ? st->coff_prefix : "";
+    size_t P = strlen(prefix), N = strlen(name);
+    char *r = malloc(P + N + 1);
+    if(!r){ perror("malloc"); exit(1); }
+    memcpy(r, prefix, P); memcpy(r + P, name, N + 1);
+    return r;
+}
+static char *coff_outsec(const AsmState *st, const char *name){
+    int bi;
+    const struct CoffSec *d = coff_row(st, name, COFFS_NAME, &bi);
+    char *o = d ? coff_star(d->out, d->name, name) : NULL;
+    if(o && *o) return o;
+    free(o);
+    return elf_dupn(name, strlen(name));
 }
 
 /* セクションの Characteristics（整列を含む）。 */
 static uint32_t coff_section_flags(const AsmState *st, const WCS *s){
     int bi;
-    uint32_t fl = 0x40000000u;
-    if(s->fl & 0x4)        fl |= 0x20000020u;
-    else if(s->sht == 8u)  fl |= 0x00000080u;
-    else                   fl |= 0x00000040u;
+    /* MEM_READ と、中身の種類（CNT_UNINITIALIZED_DATA / CNT_CODE / CNT_INITIALIZED_DATA）。 */
+    uint32_t fl = 0x40000000u | (s->sht == 8u ? 0x80u : s->fl & 0x4 ? 0x20u : 0x40u);
+    if(s->fl & 0x4)        fl |= 0x20000000u;
     if(s->fl & 0x1)        fl |= 0x80000000u;
     if(!(s->fl & 0x2))     fl |= 0x02000000u;
     const struct CoffSec *r = coff_row(st, s->name, COFFS_FLAGS|COFFS_SET|COFFS_CLEAR, &bi);
@@ -26802,12 +26985,12 @@ static void coff_rel_add(CoffRelV *v, int64_t off, const char *sym, int sec, uin
 }
 
 /* セクション i（0 から）のリロケーションを COFF の形にする。 */
-static void coff_relocs(const CoffCtx *c, int i, CoffRelV *out){
+static void coff_relocs(const CoffCtx *c, int i, CoffRelV *out, CoffIdx **ix, int *nix, int *cix){
     WCS *s = &c->secs[i];
     int64_t prev = -1;
     for(int k=0;k<c->rels[i].len;k++){
         const WRE *e = &c->rels[i].data[k];
-        if(s->sht == 8u){
+        if(c->nobits[i]){
             axx_diagf(1, 0, " error - COFF: section '%s' has no contents but has relocations.\n", s->name);
             return;
         }
@@ -26818,9 +27001,15 @@ static void coff_relocs(const CoffCtx *c, int i, CoffRelV *out){
             continue;
         }
         /* 同じ位置に続く項目（`diff=` の対）は、最初の項目だけが欄へ書く。 */
-        int pair; uint32_t pval;
-        int ct = coff_patch(c, s, e, e->nest || k == 0 || e->off != prev, &pair, &pval);
+        int pair, first = e->nest || k == 0 || e->off != prev; uint32_t pval;
         prev = e->off;
+        const struct CoffType *ty = coff_type_of(c->st, e->rtype);
+        if(ty && ty->index && (e->sym || e->secsym)){
+            *ix = elf_decl_grow(*ix, cix, *nix, sizeof(CoffIdx));
+            (*ix)[(*nix)++] = (CoffIdx){i, k, first};       /* 番号が決まってから書く */
+            continue;
+        }
+        int ct = coff_patch(c, s, e, first, &pair, &pval);
         if(ct < 0) continue;
         coff_rel_add(out, e->off, e->sym, e->secsym, 0, ct);
         if(pair >= 0) coff_rel_add(out, e->off, NULL, 0, pval, pair);
@@ -26925,6 +27114,46 @@ static int coff_secnum(const CoffCtx *c, const char *name){
 
 static int cmp_strp(const void *a, const void *b){ return strcmp(*(const char *const *)a, *(const char *const *)b); }
 
+/* `.coff aligncomm=1`: `.comm` の整列を、リンカへの指示 `-aligncomm:"名前",<2 の何乗>` で `.drectve` に書く。 */
+static void coff_aligncomm(CoffCtx *c){
+    AsmState *st = c->st;
+    const char **nm = calloc((size_t)(st->labels.count + st->export_labels.count + 1), sizeof(char*));
+    if(!nm){ perror("calloc"); exit(1); }
+    int n = 0;
+    for(int bi=0;bi<st->labels.nbuckets;bi++)
+        for(LabelEntry *e=st->labels.buckets[bi];e;e=e->next) nm[n++] = e->key;
+    for(int bi=0;bi<st->export_labels.nbuckets;bi++)
+        for(LabelEntry *e=st->export_labels.buckets[bi];e;e=e->next) if(!lmap_find(&st->labels, e->key)) nm[n++] = e->key;
+    qsort(nm, (size_t)n, sizeof(char*), cmp_strp);
+    WBB t; wbb_init(&t); t.len = 0;
+    for(int i=0;i<n;i++){
+        SymAttrView a = sym_attr_get(st, nm[i]);
+        if(!a.common || a.calign <= 1) continue;
+        char *o = coff_outname(st, nm[i], 1), b[16];
+        int lg = 0;
+        while(a.calign >> (lg + 1)) lg++;
+        snprintf(b, sizeof(b), "\",%d", lg);
+        wbb_app(&t, " -aligncomm:\"", 13);
+        wbb_app(&t, o, strlen(o));
+        wbb_app(&t, b, strlen(b));
+        free(o);
+    }
+    free(nm);
+    if(!t.len){ free(t.b); return; }
+    int k = coff_secnum(c, ".drectve");
+    if(!k){
+        k = coff_add_section(c, ".drectve", NULL, 0, 0);
+        WCS *s = &c->secs[k-1];
+        elf_section_attrs(st, s->name, &s->fl, &s->sht, &s->al_set, &s->al, &s->es);
+    }
+    WCS *s = &c->secs[k-1];
+    s->data = realloc(s->data, (size_t)s->bsz + t.len);
+    if(!s->data){ perror("realloc"); exit(1); }
+    memcpy(s->data + s->bsz, t.b, t.len);
+    s->bsz += t.len;
+    free(t.b);
+}
+
 /* COMDAT を c->com に決める。 */
 static void coff_comdats(CoffCtx *c){
     AsmState *st = c->st;
@@ -26958,19 +27187,34 @@ static void coff_comdats(CoffCtx *c){
         }
         free(ks);
     }
-    for(int i=0;i<st->coffsecs_len;i++){
-        const struct CoffSec *d = &st->coffsecs[i];
-        int k = d->comdat || d->assoc ? coff_secnum(c, d->name) : 0;
-        if(!k) continue;
-        if(d->comdat){ c->com[k-1] = (CoffComdat){d->select ? d->select : 2, d->comdat, 0}; continue; }
-        int lead = coff_secnum(c, d->assoc);
-        if(!lead || lead == k){
-            axx_diagf(1, 0, " error - COFF: section '%s' is associated with '%s', which is not another section "
-                            "of the output.\n", c->secs[k-1].name, d->assoc);
-            continue;
+    /* `.coffsection` の行。`接頭辞*` の行は、`*` に当たった名前のシンボルやセクションがあるときだけ効く。 */
+    int *late = calloc((size_t)(c->nsec ? c->nsec : 1), sizeof(int));       /* 後で決める道連れの相手 */
+    if(!late){ perror("calloc"); exit(1); }
+    for(int i=0;i<c->nsec;i++){
+        int bi;
+        const char *name = c->secs[i].name;
+        const struct CoffSec *d = coff_row(st, name, COFFS_COMDAT, &bi);
+        if(!d) continue;
+        int star = d->name[strlen(d->name)-1] == '*';
+        char *to = coff_star(d->comdat ? d->comdat : d->assoc, d->name, name);
+        if(d->comdat){
+            if(!star || coff_symsec(c, to) == i + 1){
+                c->com[i] = (CoffComdat){d->select ? d->select : 2, to, 0};
+                to = NULL;      /* 名前は書き終わりまで使う */
+            }
+        } else {
+            int lead = coff_secnum(c, to);
+            if(star) late[i] = lead;
+            else if(!lead || lead == i + 1)
+                axx_diagf(1, 0, " error - COFF: section '%s' is associated with '%s', which is not another section "
+                                "of the output.\n", name, to);
+            else c->com[i] = (CoffComdat){5, NULL, lead};
         }
-        c->com[k-1] = (CoffComdat){5, NULL, lead};
+        free(to);
     }
+    for(int i=0;i<c->nsec;i++) if(late[i] && (!c->com[late[i]-1].sel || late[i] == i + 1)) late[i] = 0;
+    for(int i=0;i<c->nsec;i++) if(late[i]) c->com[i] = (CoffComdat){5, NULL, late[i]};
+    free(late);
     for(int k=0;k<c->nsec;k++){
         const char *sig = c->com[k].sig;
         if(!sig) continue;
@@ -26981,30 +27225,41 @@ static void coff_comdats(CoffCtx *c){
     }
 }
 
-/* シンボルを 1 つ足し、番号を返す。aux は補助レコード（無ければ NULL。20 バイトの入れ物で渡す）。 */
-static int coff_sym(CoffTab *t, const char *prefix, const char *name, uint64_t value, int sec, int typ, int cls,
-                    const uint8_t *aux){
+/* シンボルを 1 つ足し、番号を返す。aux（alen バイト）は補助レコードで、レコードの大きさの倍数まで 0 で詰める。 */
+static int coff_sym(CoffTab *t, const char *name, uint64_t value, int sec, int typ, int cls, const uint8_t *aux, size_t alen){
+    static const uint8_t z[20] = {0};
     uint8_t r[20] = {0};
-    int rsz = t->big ? 20 : 18, le = t->le;
-    size_t P = strlen(prefix), L = P + strlen(name);
-    char *b = malloc(L + 1);
-    if(!b){ perror("malloc"); exit(1); }
-    memcpy(b, prefix, P); memcpy(b + P, name, L - P + 1);
-    if(L <= 8) memcpy(r, b, L);
-    else weo_w4(r + 4, wbb_str(&t->str, b), le);
-    free(b);
+    size_t rsz = t->big ? 20 : 18, L = strlen(name), naux = (alen + rsz - 1) / rsz;
+    int le = t->le;
+    if(naux > 255){
+        axx_diagf(1, 0, " error - COFF: symbol '%s' has more than 255 auxiliary records.\n", name);
+        naux = 255; alen = naux * rsz;
+    }
+    if(L <= 8) memcpy(r, name, L);
+    else weo_w4(r + 4, wbb_str(&t->str, name), le);
     weo_w4(r + 8, (uint32_t)value, le);
     uint8_t *q = r + 12;
     if(t->big){ weo_w4(q, (uint32_t)sec, le); q += 4; }
     else      { weo_w2(q, (uint16_t)sec, le); q += 2; }
     weo_w2(q, (uint16_t)typ, le);
     q[2] = (uint8_t)cls;
-    q[3] = aux ? 1 : 0;
-    wbb_app(&t->syms, r, (size_t)rsz);
-    if(aux) wbb_app(&t->syms, aux, (size_t)rsz);
+    q[3] = (uint8_t)naux;
+    wbb_app(&t->syms, r, rsz);
+    if(alen){
+        wbb_app(&t->syms, aux, alen);
+        if(naux * rsz > alen) wbb_app(&t->syms, z, naux * rsz - alen);
+    }
     int n = t->nsyms;
-    t->nsyms += aux ? 2 : 1;
+    t->nsyms += 1 + (int)naux;
     return n;
+}
+/* 16 進の綴りをバイト列に（malloc。長さは *n）。 */
+static uint8_t *coff_unhex(const char *h, size_t *n){
+    *n = h ? strlen(h) / 2 : 0;
+    uint8_t *r = calloc(*n + 1, 1);
+    if(!r){ perror("calloc"); exit(1); }
+    for(size_t i=0;i<*n;i++){ unsigned x = 0; sscanf(h + 2*i, "%2x", &x); r[i] = (uint8_t)x; }
+    return r;
 }
 
 static void coff_idx_put(CoffTab *t, const char *name, int n){
@@ -27039,18 +27294,31 @@ static int coff_value(const CoffCtx *c, const WLK *l, int is_global, uint64_t *v
     return 1;
 }
 
-typedef struct { const char *name; uint64_t val; int sec; } CoffWeak;
+typedef struct { const char *name; uint64_t val; int sec, undef; } CoffWeak;
 
+static int coff_typ(const AsmState *st, const char *name){
+    const struct CoffSym *d = coff_symrow(st, name, COFFY_TYPE);
+    return d ? d->type : !sym_attr_get(st, name).common && (weo_sym_info(st, name, 0) & 0xf) == 2 ? 0x20 : 0;
+}
+/* ソースのシンボルを足して番号を返す。`.coffsymbol` の性質が勝つ。 */
+static int coff_put(const CoffCtx *c, CoffTab *t, const char *name, int external, uint64_t value, int sec, int cls,
+                    const uint8_t *aux, size_t alen){
+    const struct CoffSym *dc = coff_symrow(c->st, name, COFFY_CLASS), *da = coff_symrow(c->st, name, COFFY_AUX);
+    char *o = coff_outname(c->st, name, external);
+    uint8_t *x = NULL;
+    if(da) aux = x = coff_unhex(da->aux, &alen);
+    int n = coff_sym(t, o, value, sec, coff_typ(c->st, name), dc ? dc->cls : cls, aux, alen);
+    free(x); free(o);
+    coff_idx_put(t, name, n);
+    return n;
+}
 /* 共通シンボルなら足して真。 */
-static int coff_common(const CoffCtx *c, CoffTab *t, const char *prefix, const char *name, const SymAttrView *a){
+static int coff_common(const CoffCtx *c, CoffTab *t, const char *name, const SymAttrView *a){
     if(!a->common) return 0;
     uint32_t x = 0; uint64_t v = 0, z = 0;
     weo_sym_common(c->st, name, c->bpw_sym, &x, &v, &z);
-    coff_idx_put(t, name, coff_sym(t, prefix, name, z, 0, 0, 2, NULL));
+    coff_put(c, t, name, 1, z, 0, 2, NULL, 0);
     return 1;
-}
-static int coff_typ(const AsmState *st, const char *name){
-    return (weo_sym_info(st, name, 0) & 0xf) == 2 ? 0x20 : 0;
 }
 
 /* COMDAT のセクションの CheckSum（llvm-mc と同じ、0 から始めて反転しない CRC-32）。 */
@@ -27063,32 +27331,68 @@ static uint32_t coff_crc(const uint8_t *p, uint64_t n){
     return r;
 }
 
+static int coff_symof(const CoffTab *t, const char *name);
+
 static void coff_symbols(const CoffCtx *c, CoffTab *t, const CoffRelV *cr, uint8_t (*secname)[8]){
     AsmState *st = c->st;
-    const char *prefix = st->coff_prefix ? st->coff_prefix : "";
+    char **outsec = calloc((size_t)(c->nsec ? c->nsec : 1), sizeof(char*));
+    if(!outsec){ perror("calloc"); exit(1); }
     for(int i=0;i<c->nsec;i++){
-        const char *name = c->secs[i].name;
+        const char *name = outsec[i] = coff_outsec(st, c->secs[i].name);
         size_t L = strlen(name);
         memset(secname[i], 0, 8);
         if(L <= 8){ memcpy(secname[i], name, L); continue; }
+        /* 長いセクション名も文字列表に置く。7 桁に入らない位置は `//` と 64 進 6 桁で書く。 */
         uint32_t off = wbb_str(&t->str, name);
-        if(off > 9999999u)
-            axx_diagf(1, 0, " error - COFF: the string table is too large for section names.\n");
         char b[16]; int bl = snprintf(b, sizeof(b), "/%u", off);
-        memcpy(secname[i], b, (size_t)(bl < 8 ? bl : 8));
+        if(off > 9999999u){
+            static const char dg[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+            b[1] = '/';
+            for(int k=0;k<6;k++) b[2+k] = dg[((uint64_t)off >> (6 * (5 - k))) & 63];
+            bl = 8;
+        }
+        memcpy(secname[i], b, (size_t)bl);
     }
+    /* `.coff file=` の名前と、値を書いた `.coffsymbol` のシンボルが先頭。 */
+    if(st->coff_file){
+        const char *src = st->coff_source ? st->coff_source : "", *sl = strrchr(src, '/');
+        char *f = coff_star(st->coff_file, "*", sl ? sl + 1 : src);
+        coff_sym(t, ".file", 0, -2, 0, 103, (const uint8_t*)f, strlen(f));
+        free(f);
+    }
+    for(int i=0;i<st->coffsyms_len;i++){
+        /* 同じ名前をソースにも書いたら、そちらの行をパターンファイルの行の場所に置く。 */
+        const struct CoffSym *d = &st->coffsyms[i], *h = d;
+        int dup = 0;
+        for(int j=0;j<st->coffsyms_len;j++){
+            if(j == i || strcmp(st->coffsyms[j].name, d->name) != 0) continue;
+            if(d->src) dup = 1;
+            else h = &st->coffsyms[j];
+        }
+        if(dup || !(h->has & COFFY_VALUE)) continue;
+        if(lmap_find(&st->labels, d->name) || lmap_find(&st->export_labels, d->name))
+            axx_diagf(1, 0, " error - COFF: symbol '%s' has a value in .coffsymbol and is also in the source.\n", d->name);
+        size_t n;
+        uint8_t *x = coff_unhex(h->aux, &n);
+        coff_sym(t, d->name, (uint64_t)h->value, h->has & COFFY_SECTION ? h->section : -1, h->type,
+                 h->has & COFFY_CLASS ? h->cls : 3, x, n);
+        free(x);
+    }
+    t->base = t->nsyms;
     for(int i=0;i<c->nsec;i++){
         const WCS *s = &c->secs[i];
         const CoffComdat *m = &c->com[i];
         uint8_t aux[20] = {0};
         weo_w4(aux, (uint32_t)s->bsz, t->le);
         weo_w2(aux + 4, (uint16_t)(cr[i].n < 0xffff ? cr[i].n : 0xffff), t->le);
-        if(m->sel && s->sht != 8u) weo_w4(aux + 8, coff_crc(s->data, s->bsz), t->le);
+        /* CheckSum（aux + 8）は中身が決まってから coff_write() が書く。 */
         weo_w2(aux + 12, (uint16_t)(m->lead & 0xffff), t->le);
         aux[14] = (uint8_t)m->sel;
         weo_w2(aux + 16, (uint16_t)(m->lead >> 16), t->le);
-        coff_sym(t, "", s->name, 0, i + 1, 0, 3, aux);
+        coff_sym(t, outsec[i], 0, i + 1, 0, 3, aux, 18);
+        free(outsec[i]);
     }
+    free(outsec);
 
     int nl = 0, ne = 0, nw = 0, nlead = 0;
     WLK *larr = calloc((size_t)(st->labels.count ? st->labels.count : 1), sizeof(WLK));
@@ -27119,58 +27423,81 @@ static void coff_symbols(const CoffCtx *c, CoffTab *t, const CoffRelV *cr, uint8
         int ext = i >= nl;
         const WLK *l = ext ? &earr[i - nl] : &larr[i];
         if(!COFF_LEAD(l->name) || !coff_value(c, l, ext, &v, &sec)) continue;
-        coff_idx_put(t, l->name, coff_sym(t, ext ? prefix : "", l->name, v, sec, coff_typ(st, l->name), ext ? 2 : 3, NULL));
+        coff_put(c, t, l->name, ext, v, sec, ext ? 2 : 3, NULL, 0);
     }
     for(int i=0;i<nl;i++){
         if(larr[i].is_imported || COFF_LEAD(larr[i].name)) continue;
         SymAttrView a = sym_attr_get(st, larr[i].name);
-        if(coff_common(c, t, prefix, larr[i].name, &a) || !coff_value(c, &larr[i], 0, &v, &sec)) continue;
-        if(a.weak) weak[nw++] = (CoffWeak){larr[i].name, v, sec};
-        else coff_idx_put(t, larr[i].name, coff_sym(t, "", larr[i].name, v, sec, coff_typ(st, larr[i].name), 3, NULL));
+        if(coff_common(c, t, larr[i].name, &a) || !coff_value(c, &larr[i], 0, &v, &sec)) continue;
+        if(a.weak) weak[nw++] = (CoffWeak){larr[i].name, v, sec, 0};
+        else coff_put(c, t, larr[i].name, 0, v, sec, 3, NULL, 0);
     }
     for(int k=0;k<st->anchors_len;k++)
         for(int i=0;i<c->ncs;i++)
             if(strcmp(c->secs[i].name, st->anchors[k].section) == 0){
                 coff_idx_put(t, st->anchors[k].name,
-                             coff_sym(t, "", st->anchors[k].name, (uint64_t)st->anchors[k].off / (uint64_t)c->bpw
-                                      * (uint64_t)c->bpw_sym, i + 1, 0, 3, NULL));
+                             coff_sym(t, st->anchors[k].name, (uint64_t)st->anchors[k].off / (uint64_t)c->bpw
+                                      * (uint64_t)c->bpw_sym, i + 1, 0, 3, NULL, 0));
                 break;
             }
     for(int i=0;i<nl;i++){
         if(!larr[i].is_imported) continue;
         SymAttrView a = sym_attr_get(st, larr[i].name);
-        if(coff_common(c, t, prefix, larr[i].name, &a)) continue;
-        if(a.weak) weak[nw++] = (CoffWeak){larr[i].name, 0, -1};
-        else coff_idx_put(t, larr[i].name, coff_sym(t, prefix, larr[i].name, 0, 0, coff_typ(st, larr[i].name), 2, NULL));
+        if(coff_common(c, t, larr[i].name, &a)) continue;
+        if(a.weak) weak[nw++] = (CoffWeak){larr[i].name, 0, -1, 1};
+        else coff_put(c, t, larr[i].name, 1, 0, 0, 2, NULL, 0);
     }
     const char *uniq = NULL;
     for(int i=0;i<ne;i++){
         if(COFF_LEAD(earr[i].name)){ if(!uniq) uniq = earr[i].name; continue; }
         SymAttrView a = sym_attr_get(st, earr[i].name);
-        if(coff_common(c, t, prefix, earr[i].name, &a) || !coff_value(c, &earr[i], 1, &v, &sec)) continue;
-        if(a.weak){ weak[nw++] = (CoffWeak){earr[i].name, v, sec}; continue; }
+        if(coff_common(c, t, earr[i].name, &a) || !coff_value(c, &earr[i], 1, &v, &sec)) continue;
+        if(a.weak){ weak[nw++] = (CoffWeak){earr[i].name, v, sec, 0}; continue; }
         if(!uniq) uniq = earr[i].name;
-        coff_idx_put(t, earr[i].name, coff_sym(t, prefix, earr[i].name, v, sec, coff_typ(st, earr[i].name), 2, NULL));
+        coff_put(c, t, earr[i].name, 1, v, sec, 2, NULL, 0);
     }
     #undef COFF_LEAD
     /* 弱いシンボル。本体（または値 0 の絶対シンボル）を `.weak.<名前>.default` として置き、
-       弱い外部シンボルの補助レコードから指す（llvm-mc と同じ形）。 */
+       弱い外部シンボルの補助レコードから指す（llvm-mc と同じ形）。本体が無く `default=` があれば、そのシンボルを指す。 */
+    char *un = uniq ? coff_outname(st, uniq, 1) : NULL;
+    struct { char *to; size_t at; } *later = calloc((size_t)(nw ? nw : 1), sizeof(*later));
+    if(!later){ perror("calloc"); exit(1); }
     for(int i=0;i<nw;i++){
-        size_t L = strlen(weak[i].name) + (uniq ? strlen(uniq) : 0) + 2 * strlen(prefix) + 32;
-        char *b = malloc(L);
-        if(!b){ perror("malloc"); exit(1); }
-        snprintf(b, L, ".weak.%s%s.default%s%s%s", prefix, weak[i].name, uniq ? "." : "", uniq ? prefix : "",
-                 uniq ? uniq : "");
-        int typ = coff_typ(st, weak[i].name);
-        int d = coff_sym(t, "", b, weak[i].val, weak[i].sec, typ, 2, NULL);
-        free(b);
+        const char *name = weak[i].name;
+        const struct CoffSym *dd = coff_symrow(st, name, COFFY_DEFAULT), *dw = coff_symrow(st, name, COFFY_WEAK);
+        int d = 0;
+        if(dd && !weak[i].undef)
+            axx_diagf(1, 0, " error - COFF: weak symbol '%s' is defined here, so it cannot have default=.\n", name);
+        if(!dd){
+            char *on = coff_outname(st, name, 1);
+            size_t L = strlen(on) + (un ? strlen(un) : 0) + 32;
+            char *b = malloc(L);
+            if(!b){ perror("malloc"); exit(1); }
+            snprintf(b, L, ".weak.%s.default%s%s", on, un ? "." : "", un ? un : "");
+            d = coff_sym(t, b, weak[i].val, weak[i].sec, coff_typ(st, name), 2, NULL, 0);
+            free(b); free(on);
+        }
         uint8_t aux[20] = {0};
         weo_w4(aux, (uint32_t)d, t->le);
-        weo_w4(aux + 4, st->coff_num[COFFN_WEAK] >= 0 ? (uint32_t)st->coff_num[COFFN_WEAK] : 3u, t->le);
-        coff_idx_put(t, weak[i].name, coff_sym(t, prefix, weak[i].name, 0, 0, typ, 105, aux));
+        weo_w4(aux + 4, dw ? (uint32_t)dw->weak : st->coff_num[COFFN_WEAK] >= 0 ? (uint32_t)st->coff_num[COFFN_WEAK] : 3u, t->le);
+        int n = coff_put(c, t, name, 1, 0, 0, 105, aux, 18);
+        if(dd && !coff_symrow(st, name, COFFY_AUX)){
+            later[i].to = coff_star(dd->dflt, dd->name, name);
+            later[i].at = (size_t)(n + 1) * (t->big ? 20 : 18);
+        }
     }
-    free(larr); free(earr); free(weak); free(lead);
+    free(un);
     if(t->nidx) qsort(t->idx, (size_t)t->nidx, sizeof(WSNI), cmp_wsni);
+    for(int i=0;i<nw;i++){
+        if(!later[i].to) continue;
+        int k = coff_symof(t, later[i].to);
+        if(k < 0) axx_diagf(1, 0, " error - COFF: the default '%s' of weak symbol '%s' is not in the symbol table.\n",
+                            later[i].to, weak[i].name);
+        else weo_w4(t->syms.b + later[i].at, (uint32_t)k, t->le);
+        free(later[i].to);
+    }
+    free(later);
+    free(larr); free(earr); free(weak); free(lead);
     weo_w4(t->str.b, (uint32_t)t->str.len, t->le);
 }
 
@@ -27194,8 +27521,9 @@ static int coff_write(AsmState *st, const char *path, int machine, int bpw, int 
         axx_diagf(1, 0, " error - COFF: the pattern file does not declare a COFF machine (.coff machine=).\n");
         return ncs;
     }
-    CoffCtx c = {st, *pcsecs, *prels, ncs, ncs, bpw, st->elf_decl_unit == 1 ? 1 : bpw, !st->endian_big, NULL};
+    CoffCtx c = {st, *pcsecs, *prels, ncs, ncs, bpw, st->elf_decl_unit == 1 ? 1 : bpw, !st->endian_big, NULL, NULL};
     coff_extra_sections(&c, machine, is_elf64);
+    if(cn[COFFN_ALIGNCOMM] == 1) coff_aligncomm(&c);
     *pcsecs = c.secs; *prels = c.rels;
     int ns = c.nsec;
     int big = cn[COFFN_BIGOBJ] >= 0 ? (int)cn[COFFN_BIGOBJ] : ns > 0xfeff;
@@ -27208,10 +27536,23 @@ static int coff_write(AsmState *st, const char *path, int machine, int bpw, int 
     CoffRelV *cr = calloc((size_t)(ns ? ns : 1), sizeof(CoffRelV));
     uint32_t *fl = calloc((size_t)(ns ? ns : 1), sizeof(uint32_t));
     uint8_t (*secname)[8] = calloc((size_t)(ns ? ns : 1), 8);
-    if(!cr || !fl || !secname){ perror("calloc"); exit(1); }
+    uint8_t *nobits = calloc((size_t)(ns ? ns : 1), 1);
+    if(!cr || !fl || !secname || !nobits){ perror("calloc"); exit(1); }
+    c.nobits = nobits;
+    CoffIdx *ix = NULL; int nix = 0, cix = 0;
     for(int i=0;i<ns;i++){
-        coff_relocs(&c, i, &cr[i]);
-        fl[i] = coff_section_flags(st, &c.secs[i]) | (c.com[i].sel ? 0x1000u : 0u);      /* LNK_COMDAT */
+        WCS *s = &c.secs[i];
+        fl[i] = coff_section_flags(st, s);
+        /* 中身を書かないのは、中身の種類が CNT_UNINITIALIZED_DATA だけのセクション。 */
+        nobits[i] = (fl[i] & 0xe0u) == 0x80u;
+        if(c.com[i].sel) fl[i] |= 0x1000u;      /* LNK_COMDAT */
+        if(nobits[i] && s->sht != 8u)
+            for(uint64_t k=0;k<s->bsz;k++)
+                if(s->data[k]){
+                    axx_diagf(1, 0, " error - COFF: section '%s' is declared uninitialized but has contents.\n", s->name);
+                    break;
+                }
+        coff_relocs(&c, i, &cr[i], &ix, &nix, &cix);
     }
 
     CoffTab t; memset(&t, 0, sizeof(t));
@@ -27225,6 +27566,22 @@ static int coff_write(AsmState *st, const char *path, int machine, int bpw, int 
             if(cr[i].d[k].sym && coff_symof(&t, cr[i].d[k].sym) < 0)
                 axx_diagf(1, 0, " error - COFF: relocation against '%s', which is not in the "
                                 "symbol table.\n", cr[i].d[k].sym);
+    for(int j=0;j<nix;j++){
+        const char *sym = c.rels[ix[j].sec].data[ix[j].k].sym;
+        if(sym && coff_symof(&t, sym) < 0)
+            axx_diagf(1, 0, " error - COFF: relocation against '%s', which is not in the symbol table.\n", sym);
+    }
+    /* `index` の型の欄に、決まった番号（に参照の加数を足した値）を書く。 */
+    for(int j=0, go=!st->had_error; go && j<nix; j++){
+        WRE e = c.rels[ix[j].sec].data[ix[j].k];
+        int pair; uint32_t pval;
+        e.addend += e.sym ? coff_symof(&t, e.sym) : t.base + 2 * (e.secsym - 1);
+        coff_patch(&c, &c.secs[ix[j].sec], &e, ix[j].first, &pair, &pval);
+    }
+    free(ix);
+    for(int i=0;i<ns;i++)
+        if(c.com[i].sel && !nobits[i])
+            weo_w4(t.syms.b + (size_t)(t.base + 2 * i + 1) * (big ? 20 : 18) + 8, coff_crc(c.secs[i].data, c.secs[i].bsz), le);
 
     if(!st->had_error){
         /* 配置: ヘッダ、セクションヘッダ、(中身, 再配置) の並び、シンボル表、文字列表。 */
@@ -27238,7 +27595,7 @@ static int coff_write(AsmState *st, const char *path, int machine, int bpw, int 
             uint32_t dptr = 0, rptr = 0;
             int n = cr[i].n;
             total += n;
-            if(c.secs[i].bsz && c.secs[i].sht != 8u){
+            if(c.secs[i].bsz && !nobits[i]){
                 coff_align4(&o);
                 dptr = (uint32_t)o.len;
                 wbb_app(&o, c.secs[i].data, (size_t)c.secs[i].bsz);
@@ -27256,7 +27613,7 @@ static int coff_write(AsmState *st, const char *path, int machine, int bpw, int 
                 for(int k=0;k<n;k++){
                     const CoffRel *e = &cr[i].d[k];
                     weo_w4(r, (uint32_t)e->off, le);
-                    weo_w4(r + 4, e->sym ? (uint32_t)coff_symof(&t, e->sym) : e->sec ? 2u * (uint32_t)(e->sec - 1) : e->val, le);
+                    weo_w4(r + 4, e->sym ? (uint32_t)coff_symof(&t, e->sym) : e->sec ? (uint32_t)(t.base + 2 * (e->sec - 1)) : e->val, le);
                     weo_w2(r + 8, (uint16_t)e->ctype, le);
                     wbb_app(&o, r, 10);
                 }
@@ -27311,7 +27668,7 @@ static int coff_write(AsmState *st, const char *path, int machine, int bpw, int 
         free(o.b);
     }
     for(int i=0;i<ns;i++) free(cr[i].d);
-    free(cr); free(fl); free(secname); free(c.com);
+    free(cr); free(fl); free(secname); free(nobits); free(c.com);
     free(t.syms.b); free(t.str.b); free(t.idx);
     return ns;
 }
@@ -31074,7 +31431,7 @@ static void elf_desc_print(AsmState *st, FILE *fp){
 
 /* `--elfdesc --objfmt coff` — COFF の宣言を続けて書き出す。axx.py の coff_desc_text() と同じ並びと書式。 */
 static void coff_desc_print(const AsmState *st, FILE *fp){
-    int any = st->coff_end_set || st->coff_prefix || st->coff_secrel;
+    int any = st->coff_end_set || st->coff_prefix || st->coff_secrel || st->coff_file;
     for(int i = 0; i < COFFN_N; i++) any |= st->coff_num[i] >= 0;
     if(any){
         fprintf(fp, ".coff");
@@ -31084,6 +31441,7 @@ static void coff_desc_print(const AsmState *st, FILE *fp){
         if(st->coff_end_set) fprintf(fp, " endian=%s", st->coff_big ? "big" : "little");
         if(st->coff_prefix) elf_desc_val(fp, " prefix", st->coff_prefix);
         if(st->coff_secrel) elf_desc_val(fp, " secrel", st->coff_secrel);
+        if(st->coff_file) elf_desc_val(fp, " file", st->coff_file);
         fprintf(fp, "\n");
     }
     for(int i = 0; i < st->cofftypes_len; i++){
@@ -31095,7 +31453,7 @@ static void coff_desc_print(const AsmState *st, FILE *fp){
         if(d->shift) fprintf(fp, " shift=%d", d->shift);
         if(d->enc)   fprintf(fp, " encode=%s", d->enc);
         if(d->pair >= 0) fprintf(fp, " pair=%d%s%s", d->pair, d->pairfn ? "," : "", d->pairfn ? d->pairfn : "");
-        fprintf(fp, "%s\n", d->noadd ? " noadd" : "");
+        fprintf(fp, "%s%s\n", d->noadd ? " noadd" : "", d->index ? " index" : "");
     }
     for(int i = 0; i < st->coffsecs_len; i++){
         const struct CoffSec *d = &st->coffsecs[i];
@@ -31107,6 +31465,20 @@ static void coff_desc_print(const AsmState *st, FILE *fp){
         if(d->comdat) elf_desc_val(fp, " comdat", d->comdat);
         if(d->select) fprintf(fp, " select=%s", COFF_SELECT[d->select]);
         if(d->assoc)  elf_desc_val(fp, " assoc", d->assoc);
+        if(d->out)    elf_desc_val(fp, " name", d->out);
+        fprintf(fp, "\n");
+    }
+    for(int i = 0; i < st->coffsyms_len; i++){
+        const struct CoffSym *d = &st->coffsyms[i];
+        fprintf(fp, ".coffsymbol %s", d->name);
+        if(d->has & COFFY_VALUE)   fprintf(fp, " = %lld", d->value);
+        if(d->out)  elf_desc_val(fp, " name", d->out);
+        if(d->has & COFFY_CLASS)   fprintf(fp, " class=%d", d->cls);
+        if(d->has & COFFY_TYPE)    fprintf(fp, " type=%d", d->type);
+        if(d->has & COFFY_SECTION) fprintf(fp, " section=%d", d->section);
+        if(d->aux)  fprintf(fp, " aux=%s", d->aux);
+        if(d->has & COFFY_WEAK)    fprintf(fp, " weak=%d", d->weak);
+        if(d->dflt) elf_desc_val(fp, " default", d->dflt);
         fprintf(fp, "\n");
     }
 }
@@ -31147,6 +31519,7 @@ static void register_elfdecls(Assembler *asmb){
         case PD_COFF:        dir_coff(asmb, e);         break;
         case PD_COFFTYPE:    dir_cofftype(asmb, e);     break;
         case PD_COFFSECTION: dir_coffsection(asmb, e);  break;
+        case PD_COFFSYMBOL:  dir_coffsymbol(asmb, e);   break;
         default: break;
         }
     }
@@ -31377,7 +31750,7 @@ static void print_help(const char *prog){
            "                        by -f (default: ELF64)\n");
     printf("  --objfmt {elf,coff}   Object file format for -o: elf (default), or coff for a\n"
            "                        Windows .obj (the pattern file declares the types\n"
-           "                        with .coff, .cofftype and .coffsection)\n");
+           "                        with .coff, .cofftype, .coffsection and .coffsymbol)\n");
     printf("  -f {32,64}            ELF class for -o output (default: the pattern file's\n"
            "                        .elf class=, or the conventional class of the -m machine)\n");
     printf("  -m MACHINE            ELF e_machine value (default: the pattern file's\n"
@@ -31739,6 +32112,7 @@ int main(int argc, char *argv[]){
         sv_free(&_implines);
     }
 
+    asmb->st.coff_source = sourcefile ? sourcefile : "(stdin)";
     if(!sourcefile){
         st->pc=u256_zero(); st->pas=0; st->ln=1;
         mini_globals_copy(&g_mini_globals, &g_mini_let_init);
