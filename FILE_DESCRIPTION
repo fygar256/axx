@@ -723,7 +723,7 @@ elfsym.axx                          the pieces that make the output a linkable
                                     machine is EM_MN10300, which axx has no
                                     built-in table for
 coff_i386.axx                       a few i386 instructions, to test
-                                    --objfmt coff with -m 3 (testcoff)
+                                    --objfmt coff (testcoff)
 elfrel.axx                          a REL machine whose relocations live in
                                     instruction fields: ARM (EM_ARM) described
                                     with builtin=0, so no built-in table

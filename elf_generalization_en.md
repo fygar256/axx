@@ -164,9 +164,10 @@ written.
   There is no limit on the number of sections.
 
 **COFF.** With `--objfmt coff` (`caxx` and `axx.py`) everything up to the type and the addend
-(sections 1.1 to 1.4) is the same as for ELF; only the writing differs. A table in the core turns the
-ELF type number into a COFF type, and the addend is stored in the field. The machines are 62, 183 and
-3 (Technical Manual, section 2.2.1).
+(sections 1.1 to 1.4) is the same as for ELF; only the writing differs. The type
+is turned into a COFF number and the addend is stored in the field. As with ELF, the machine number
+and the mapping are declared in the pattern file, with `.coff` and `.cofftype` (Technical Manual,
+sections 2.2.1 and 3.7.12).
 
 ---
 

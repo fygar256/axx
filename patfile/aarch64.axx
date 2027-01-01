@@ -148,6 +148,53 @@
 .return (f & 0x9f00001f) | ((a & 3) << 29) | (((a >> 2) & 0x7ffff) << 5)
 .endfunc
 
+// COFF (--objfmt coff): the COFF type number of each relocation type. COFF has no
+// addend field, so the addend goes into the field itself. The linker does not read an
+// addend from a branch (noadd). The last three names exist only in COFF.
+.coff machine=0xaa64
+.cofftype abs64 = 14 width=8             /* IMAGE_REL_ARM64_ADDR64 */
+.cofftype abs32 = 1 width=4              /* IMAGE_REL_ARM64_ADDR32 */
+.cofftype pc32 = 17 width=4 add=4        /* IMAGE_REL_ARM64_REL32 */
+.cofftype call26 = 3 width=4 mask=0x3ffffff shift=2 noadd      /* IMAGE_REL_ARM64_BRANCH26 */
+.cofftype jump26 = 3 width=4 mask=0x3ffffff shift=2 noadd
+.cofftype condbr19 = 15 width=4 mask=0xffffe0 shift=2 noadd    /* IMAGE_REL_ARM64_BRANCH19 */
+.cofftype tstbr14 = 16 width=4 mask=0x7ffe0 shift=2 noadd      /* IMAGE_REL_ARM64_BRANCH14 */
+.cofftype adr_prel_lo21 = 5 width=4 encode=coffadr             /* IMAGE_REL_ARM64_REL21 */
+.cofftype adr_prel_pg_hi21 = 4 width=4 encode=coffadr          /* IMAGE_REL_ARM64_PAGEBASE_REL21 */
+.cofftype add_abs_lo12_nc = 6 width=4 encode=cofflo12          /* IMAGE_REL_ARM64_PAGEOFFSET_12A */
+.cofftype ldst8_abs_lo12_nc = 7 width=4 encode=coffldst        /* IMAGE_REL_ARM64_PAGEOFFSET_12L */
+.cofftype ldst16_abs_lo12_nc = 7 width=4 encode=coffldst
+.cofftype ldst32_abs_lo12_nc = 7 width=4 encode=coffldst
+.cofftype ldst64_abs_lo12_nc = 7 width=4 encode=coffldst
+.cofftype ldst128_abs_lo12_nc = 7 width=4 encode=coffldst
+.cofftype imgrel32 = 2 width=4           /* IMAGE_REL_ARM64_ADDR32NB */
+.cofftype secrel32 = 8 width=4           /* IMAGE_REL_ARM64_SECREL */
+.cofftype secidx = 13 width=2            /* IMAGE_REL_ARM64_SECTION */
+/* the addend of adr / adrp is a byte count, also for adrp */
+.func coffadr(f, a)
+.if a < -0x100000 || a > 0xfffff .then
+.raise 3
+.endif
+.return .call adrenc(f, a)
+.endfunc
+.func cofflo12(f, a)
+.if a < 0 || a > 0xfff .then
+.raise 3
+.endif
+.return (f & 0xffc003ff) | ((a & 0xfff) << 10)
+.endfunc
+/* ldr / str hold the offset in units of the access size (bits 30-31; the 128-bit form adds 4) */
+.func coffldst(f, a)
+s = f >> 30
+.if (f & 0x4800000) == 0x4800000 .then
+s = s + 4
+.endif
+.if a & ((1 << s) - 1) .then
+.raise 3
+.endif
+.return .call cofflo12(f, a >> s)
+.endfunc
+
 // ===================================================================
 // Registers
 /* =================================================================== */

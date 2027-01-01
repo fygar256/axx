@@ -88,6 +88,19 @@
 .elftype plt32 resolve
 .elftype pc32 resolve
 .elftype pc8 resolve
+
+// COFF (--objfmt coff): the COFF type number of each relocation type. COFF has no
+// addend field, so the addend goes into the field itself; REL32 counts from the end of
+/* its 4 bytes (add=4). The last three names exist only in COFF. */
+.coff machine=0x8664
+.cofftype abs64 = 1 width=8              /* IMAGE_REL_AMD64_ADDR64 */
+.cofftype abs32 = 2 width=4              /* IMAGE_REL_AMD64_ADDR32 */
+.cofftype abs32s = 2 width=4
+.cofftype pc32 = 4 width=4 add=4         /* IMAGE_REL_AMD64_REL32 */
+.cofftype plt32 = 4 width=4 add=4
+.cofftype imgrel32 = 3 width=4           /* IMAGE_REL_AMD64_ADDR32NB */
+.cofftype secrel32 = 11 width=4          /* IMAGE_REL_AMD64_SECREL */
+.cofftype secidx = 10 width=2            /* IMAGE_REL_AMD64_SECTION */
 // ---------------------------------------------------------------
 // ADD / OR / ADC / SBB / AND / SUB / XOR / CMP の「レジスタ, 即値」の形。
 // 即値が -128..127 の数なら 0x83 /r ib、それ以外の数は 0x81 /r iw / id（AX / EAX /

@@ -323,7 +323,8 @@ _HOIST_TEXT_ONLY = ('.check', '.clear check', '.reloc', '.clear reloc', '.as',
                     '.elftype mask', '.elf pcguess', '.elf relax', '.elftype anchor', '.elftype resolve',
                     '.elf builtin', '.elftype extra',
                     '.elf diff', '.elftype diff', '.elftype encode', '.elf rinfo', '.elf unit', '.elfsection link',
-                    '.elfgroup', '.elfcfi', '.elfcfi init', '.elfcfi reg', '.elftype unaligned')
+                    '.elfgroup', '.elfcfi', '.elfcfi init', '.elfcfi reg', '.elftype unaligned',
+                    '.coff', '.cofftype')
 def _pat_text_dynamic(t):
     """欄の中身がソース行ごとに変わりうるか（`!$#@'` か小文字を含む）。"""
     return any(ch in "!$#@'" or 'a' <= ch <= 'z' for ch in t)
@@ -1145,38 +1146,8 @@ def _build_elf_machine_tables(raw):
 
 ELF_MACHINES = _build_elf_machine_tables(_ELF_MACHINE_RAW)
 
-# `--objfmt coff` のときだけ増える型（ELF に対応する型が無いもの）。番号は axx の中だけのもの。
-#   imgrel32 イメージの先頭からの番地（.pdata / .xdata）/ secrel32 セクションの先頭からの
-#   位置 / secidx セクション番号（どちらもデバッグ情報）。caxx.c の COFF_T_* と同じ。
-_COFF_IMGREL, _COFF_SECREL, _COFF_SECIDX = 0x7f000001, 0x7f000002, 0x7f000003
-_COFF_NAMED = {'imgrel32': (_COFF_IMGREL, 4), 'secrel32': (_COFF_SECREL, 4),
-               'secidx': (_COFF_SECIDX, 2)}
-
-# COFF のマシン。e_machine → (Machine, 番地の幅, {ELF の型: (COFF の型, 欄の種類, 欄の幅)})。
-# COFF の再配置は加数の欄を持たないので、加数は種類に応じて命令やデータの欄へ書く。
-#   abs 加数そのまま / pc 欄の直後が基点なので加数＋幅 / br 分岐（加数は 0 だけ）/
-#   adr ADR・ADRP の 21 ビット（加数はバイト）/ lo12 12 ビット / lo12s 12 ビット（大きさで割る）
-# caxx.c の COFF_RELOCS と同じ中身。
-_COFF_MACHINES = {
-    62: (0x8664, 8, {
-        1: (1, 'abs', 8), 10: (2, 'abs', 4), 11: (2, 'abs', 4),
-        2: (4, 'pc', 4), 4: (4, 'pc', 4),
-        _COFF_IMGREL: (3, 'abs', 4), _COFF_SECREL: (11, 'abs', 4), _COFF_SECIDX: (10, 'abs', 2),
-    }),
-    3: (0x14c, 4, {
-        1: (6, 'abs', 4), 2: (20, 'pc', 4), 4: (20, 'pc', 4),
-        20: (1, 'abs', 2), 21: (2, 'pc', 2),
-        _COFF_IMGREL: (7, 'abs', 4), _COFF_SECREL: (11, 'abs', 4), _COFF_SECIDX: (10, 'abs', 2),
-    }),
-    183: (0xaa64, 8, {
-        257: (14, 'abs', 8), 258: (1, 'abs', 4), 261: (17, 'pc', 4),
-        282: (3, 'br', 4), 283: (3, 'br', 4), 280: (15, 'br', 4), 279: (16, 'br', 4),
-        274: (5, 'adr', 4), 275: (4, 'adr', 4), 277: (6, 'lo12', 4),
-        278: (7, 'lo12s', 4), 284: (7, 'lo12s', 4), 285: (7, 'lo12s', 4),
-        286: (7, 'lo12s', 4), 299: (7, 'lo12s', 4),
-        _COFF_IMGREL: (2, 'abs', 4), _COFF_SECREL: (8, 'abs', 4), _COFF_SECIDX: (13, 'abs', 2),
-    }),
-}
+# COFF にだけある型（`.cofftype` で名前を決めた、ELF に無い型）に axx の中で付ける番号の始まり。
+_COFF_ONLY_BASE = 0x7f000001
 
 # 整列を宣言していないときの既定値（ほかは 16）。表の形で連結されるセクションに詰め物を入れないため。
 _COFF_ALIGN = (('.pdata', 4), ('.xdata', 4), ('.idata', 4), ('.crt$', 8), ('.drectve', 1),
@@ -1236,11 +1207,15 @@ def elf_machine_table(state):
             reloc_bytes.setdefault(rt, w)
     pc_rel.update(rt for rt in map(state.elftypes.get, e.type_pcrel) if rt is not None)
     if e.coff:
-        for nm, (rt, w) in _COFF_NAMED.items():
-            if nm not in named:
+        # `.cofftype` の名前のうち ELF に無いもの（imgrel32 など）は、COFF だけの型として足す。
+        only = 0
+        for nm, d in e.decl_cofftype.items():
+            if _elf_decl_type(state, named, nm) is None:
+                rt = _COFF_ONLY_BASE + only
+                only += 1
                 named[nm] = rt
                 reverse.setdefault(rt, nm)
-                reloc_bytes.setdefault(rt, w)
+                reloc_bytes.setdefault(rt, d['width'] or 4)
 
     def ty(text):
         return _elf_decl_type(state, named, text)
@@ -1311,6 +1286,10 @@ def elf_machine_table(state):
                anchor={rt for rt in map(ty, e.decl_anchor) if rt is not None},
                resolve={rt for rt in map(ty, e.decl_resolve) if rt is not None},
                unaligned=unaligned, rinfo=e.decl_rinfo, unit=e.decl_unit or 'byte')
+    tbl['coff'] = {}
+    if e.coff:
+        for nm, d in e.decl_cofftype.items():
+            tbl['coff'][ty(nm)] = dict(d, width=d['width'] or reloc_bytes.get(ty(nm), 0) or 4)
     e.mach_cache_key = key
     e.mach_cache = tbl
     return tbl
@@ -2125,6 +2104,9 @@ class ElfState:
         self.osabi: int = 0
         self.objfile: str = ""
         self.coff: bool = False           # `--objfmt coff`
+        # `.coff machine=` と `.cofftype`（型の名前 → 番号・幅・加数に足す数・マスク・シフト・関数・加数の可否）
+        self.decl_coff_machine = None
+        self.decl_cofftype = {}
         self.machine: int = 62
         self.elf_class: int | None = None
 
@@ -5989,6 +5971,51 @@ class DirectiveProcessor:
             self._elf_decl_put(self.state.elf.decl_encode_rng, t, r == '1')
         return True
 
+    def coff_processing(self, i):
+        """`.coff machine=<番号>` — COFF ヘッダの Machine。caxx.c の dir_coff()。"""
+        for tok, k, v in _elf_attrs(i[1:]):
+            if k != 'machine' or v is None:
+                self._err(f".coff: unknown or misplaced attribute '{tok}'.")
+                continue
+            n = self._elf_decl_num('.coff machine', v, 0, 65535)
+            if n is not None:
+                self._elf_decl_set('decl_coff_machine', n)
+        return True
+
+    def cofftype_processing(self, i):
+        """`.cofftype <型> = <番号> [width=] [add=] [mask= shift=] [encode=] [noadd]` — ELF の型に当たる COFF の型。
+
+        COFF の再配置に加数の欄は無いので、加数（に add を足した値）を欄へ書く方法もここで決める。
+        ELF に無い名前なら、COFF だけの型になる。caxx.c の dir_cofftype() と同じ規則である。
+        """
+        nm = self._fld(i, 1).translate(_ALOWER)
+        if not nm:
+            return self._err(".cofftype: type name is not specified.")
+        if not self._fld(i, 2):
+            return self._err(f".cofftype: type number is not specified ('{nm}').")
+        n = self._elf_decl_num('.cofftype', i[2], 0, 65535)
+        if n is None:
+            return True
+        d = {'type': n, 'width': 0, 'add': 0, 'mask': 0, 'shift': 0, 'encode': '', 'noadd': False}
+        ranges = {'width': (1, 8), 'add': (-0x7FFFFFFF, 0x7FFFFFFF),
+                  'mask': (1, 0xFFFFFFFFFFFFFFFF), 'shift': (0, 63)}
+        attrs = _elf_attrs(i[3:4])
+        given = {k for _t, k, v in attrs if v is not None}
+        for tok, k, v in attrs:
+            if k == 'noadd' and v is None:
+                d[k] = True
+            elif k == 'encode' and v:
+                d[k] = v
+            elif k in ranges and v is not None and (k != 'shift' or 'mask' in given):
+                x = self._elf_decl_num('.cofftype ' + k, v, *ranges[k])
+                if x is None:
+                    return True
+                d[k] = x
+            else:
+                return self._err(f".cofftype: unknown or misplaced attribute '{tok}'.")
+        self._elf_decl_put(self.state.elf.decl_cofftype, nm, d)
+        return True
+
     def elfsection_link_processing(self, i):
         """`.elfsection link::<セクション>::<sh_link>[::<sh_info>]`（値は名前か数）。caxx.c の dir_elfsection_link()。"""
         nm = self._fld(i, 1)
@@ -6403,7 +6430,7 @@ _PAT_DIRECTIVE_HANDLERS = {
 _ELF_DECL_HANDLERS = {n: n[1:].replace(' ', '_') + '_processing' for n in (
     '.elf', '.elftype', '.elf machine', '.elf data', '.elf header', '.elfsection', '.elftype mask',
     '.elftype extra', '.elf diff', '.elftype encode', '.elfsection link', '.elfgroup', '.elfcfi',
-    '.elfcfi init', '.elfcfi reg', '.elftype unaligned')}
+    '.elfcfi init', '.elfcfi reg', '.elftype unaligned', '.coff', '.cofftype')}
 _ELF_DECL_HANDLERS['.elftype diff'] = 'elf_diff_processing'
 _ELF_DECL_HANDLERS.update(dict.fromkeys(DirectiveProcessor._ELF_CHOICES, 'elf_choice'))
 _ELF_DECL_HANDLERS.update(dict.fromkeys(DirectiveProcessor._ELF_NAMES, 'elf_name'))
@@ -7454,7 +7481,8 @@ class PatGrammar:
         '.epic': '.epic INDEX,... => TEMPLATE', '.elf': '.elf NAME=VALUE ...',
         '.elftype': '.elftype NAME = NUMBER [width=N] ...', '.elfsection': '.elfsection NAME NAME=VALUE ...',
         '.elfgroup': '.elfgroup NAME sig=SYMBOL flags=N members=NAME,...',
-        '.elfcfi': '.elfcfi ra=N code=N data=N', '.func': '.func NAME(ARG, ...)',
+        '.elfcfi': '.elfcfi ra=N code=N data=N', '.coff': '.coff machine=N',
+        '.cofftype': '.cofftype NAME = NUMBER [width=N] ...', '.func': '.func NAME(ARG, ...)',
         '.passthru': '.passthru [on|off]', '.eol': '.eol [on|off]', '.textmode': '.textmode [on|off]'}
 
     _TERM_RE = re.compile(r'\$(?:count|slot|order|stop)(?![A-Za-z0-9_])')
@@ -7805,6 +7833,16 @@ class PatGrammar:
             else:
                 rest.append(tok)
         return ['.elftype', m[1], num, width, ' '.join(rest)]
+
+    @classmethod
+    def d_coff(cls, r):
+        return ['.coff', r]
+
+    @classmethod
+    def d_cofftype(cls, r):
+        n, v = cls.assign('.cofftype', r)
+        num, a = cls.head_attrs(v)
+        return ['.cofftype', n, num, a]
 
     @classmethod
     def d_elfsection(cls, r):
@@ -15893,6 +15931,8 @@ class Assembler:
                 st.diag(f" warning - {dname}: unknown relocation type '{t}' "
                         f"for {tbl['name']}; ignored.", set_error=False)
         fchk = [('.elftype encode', fn) for fn in e.decl_encode.values()]
+        if e.coff:
+            fchk += [('.cofftype encode', d['encode']) for d in e.decl_cofftype.values() if d['encode']]
         if e.decl_rinfo:
             fchk.append(('.elf rinfo', e.decl_rinfo))
         for dname, fn in fchk:
@@ -16241,7 +16281,7 @@ class Assembler:
             # COFF の加数の書き込みは _coff_patch() が行うので、REL の書き戻しはしない。
             w.is_rela = True
             self._elf_relocs(w)
-            self._coff_write(w, path, machine)
+            self._coff_write(w, path)
             return
         self._elf_relocs(w)
         self._elf_groups(w)
@@ -16977,55 +17017,44 @@ class Assembler:
             return 0
         return al.bit_length() << 20
 
-    def _coff_patch(self, w, s, data, ent, rmap):
-        """リロケーション 1 つの加数を欄へ書き、COFF の型を返す（書けなければ診断して None）。"""
+    def _coff_patch(self, w, s, data, ent):
+        """リロケーション 1 つの加数を `.cofftype` のとおりに欄へ書き、COFF の型を返す（書けなければ None）。"""
         off, sym, rtype, addend, _nbytes, fmask = ent
         where = f"{s.name}+0x{off:x}"
         name = _reloc_reverse(self.state, w.mach, rtype) or str(rtype)
-        hit = rmap.get(rtype)
-        if hit is None or sym is None or isinstance(fmask, _Nest):
-            self._coff_err(f"{where}: relocation type '{name}' has no COFF equivalent.")
+        d = w.mach['coff'].get(rtype)
+        if d is None or sym is None or isinstance(fmask, _Nest):
+            self._coff_err(f"{where}: relocation type '{name}' has no COFF equivalent; declare it "
+                           f"with .cofftype.")
             return None
-        ctype, kind, nb = hit
+        nb = d['width']
         if off < 0 or off + nb > len(data):
             self._coff_err(f"{where}: relocation is outside the section.")
             return None
-
-        def bad():
+        v = addend + d['add']
+        bits = nb * 8
+        iv = int.from_bytes(data[off:off + nb], 'little')
+        mask = d['mask']
+        if d['encode']:
+            iv = self._elf_call_func(f'.cofftype encode ({where})', d['encode'], [iv, v])
+            if iv is None:
+                return None
+            ok = True
+        elif mask:
+            # 値をシフトしてマスクのビットへ下から詰める（欄の外はそのまま）。
+            sh = d['shift']
+            n = bin(mask).count('1')
+            ok = not v & ((1 << sh) - 1) and -(1 << (n - 1)) <= v >> sh < 1 << n
+            iv = (iv & ~mask) | _field_deposit(mask, v >> sh)
+        else:
+            ok = -(1 << (bits - 1)) <= v < 1 << (bits - 1 if rtype in w.mach['pc_rel'] else bits)
+            iv = v
+        if not ok or (d['noadd'] and addend):
             self._coff_err(f"{where}: addend {addend} of '{name}' against '{sym}' does not "
                            f"fit the field.")
-
-        if kind in ('abs', 'pc'):
-            v = addend + (nb if kind == 'pc' else 0)
-            bits = nb * 8
-            if not -(1 << (bits - 1)) <= v < (1 << (bits if kind == 'abs' else bits - 1)):
-                bad()
-                return None
-            data[off:off + nb] = (v & ((1 << bits) - 1)).to_bytes(nb, 'little')
-            return ctype
-        # AArch64 の命令欄。
-        iv = int.from_bytes(data[off:off + 4], 'little')
-        if kind == 'br':
-            mask, v = {3: 0x3ffffff, 15: 0x7ffff << 5, 16: 0x3fff << 5}[ctype], addend
-            ok = addend == 0
-        elif kind == 'adr':
-            # 値の下 2 ビットは immlo（29〜30）、残りは immhi（5〜23）。マスクへ下から詰める
-            # _field_deposit() とは並びが違うので、詰める順に並べ替えて渡す。
-            mask, v = _A64_ADR_MASK, ((addend >> 2) & 0x7ffff) | ((addend & 3) << 19)
-            ok = -(1 << 20) <= addend < (1 << 20)
-        else:
-            sh = 0
-            if kind == 'lo12s':
-                sh = iv >> 30
-                if iv & 0x4800000 == 0x4800000:     # 128 ビットのベクタ
-                    sh += 4
-            mask, v = _A64_LO12_MASK, addend >> sh
-            ok = 0 <= addend and v <= 0xfff and not addend & ((1 << sh) - 1)
-        if not ok:
-            bad()
             return None
-        data[off:off + 4] = ((iv & ~mask) | _field_deposit(mask, v)).to_bytes(4, 'little')
-        return ctype
+        data[off:off + nb] = (iv & ((1 << bits) - 1)).to_bytes(nb, 'little')
+        return d['type']
 
     def _coff_symbols(self, w, secinfo):
         """シンボル表と文字列表を組む。w.coff_idx に名前 → 番号を残す。"""
@@ -17138,13 +17167,12 @@ class Assembler:
         w.coff_syms = bytes(syms)
         w.coff_strtab = bytes(strtab)
 
-    def _coff_write(self, w, path, machine):
+    def _coff_write(self, w, path):
         """COFF オブジェクト（.obj）を書く。"""
         st = self.state
-        desc = _COFF_MACHINES.get(machine)
-        if desc is None:
-            self._coff_err(f"machine {machine} is not supported; COFF output is available for "
-                           f"62 (x86-64), 3 (i386) and 183 (AArch64).")
+        cmach = st.elf.decl_coff_machine
+        if cmach is None:
+            self._coff_err("the pattern file does not declare a COFF machine (.coff machine=).")
             return
         if not w.is_le or w.word_unit:
             self._coff_err("the target must be little-endian and byte-addressed.")
@@ -17157,8 +17185,6 @@ class Assembler:
                            (st.elf.decl_group, '.elfgroup section grouping')):
             if cond:
                 st.diag(f" warning - COFF: {what} is not written.", set_error=False)
-        cmach, _psize, rmap = desc
-
         secinfo = []
         for i, s in enumerate(w.csecs):
             data = bytearray(s.data)
@@ -17167,7 +17193,7 @@ class Assembler:
                 if s.sh_type == 8:
                     self._coff_err(f"section '{s.name}' has no contents but has relocations.")
                     break
-                ct = self._coff_patch(w, s, data, ent, rmap)
+                ct = self._coff_patch(w, s, data, ent)
                 if ct is not None:
                     rels.append((ent[0], ent[1], ct))
             s.data = bytes(data)
@@ -17256,7 +17282,8 @@ class Assembler:
         ap.add_argument('--objfmt', dest='objfmt', default='elf',
                         choices=('elf', 'coff'),
                         help='Object file format for -o: elf (default), or coff for '
-                             'a Windows .obj (-m 62=x86-64, 3=i386 or 183=AArch64)')
+                             'a Windows .obj (the pattern file declares the types '
+                             'with .coff and .cofftype)')
         ap.add_argument('-f', dest='elf_format', type=int, default=None,
                         choices=(32, 64), metavar='{32,64}',
                         help='ELF class for -o output: 64 for ELF64/ELFCLASS64, '
@@ -18023,6 +18050,8 @@ class Assembler:
             if not self._load_pattern(args.patternfile):
                 return False
             if args.elf_desc:
+                self.state.elf.coff = False
+                self.state.elf.decl_gen += 1
                 sys.stdout.write(self.elf_desc_text())
                 return True
             if self.state.impfile and not self._import_labels(self.state.impfile):

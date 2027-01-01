@@ -16,22 +16,48 @@ t() {   # t <名前> <パターン> <ソース> [オプション...]
     fi
     cp $W/c.obj $W/$n.obj
 }
-e() {   # e <名前> <パターン> <ソースの中身> [オプション...] — エラーで止まり、ファイルを書かないこと
-    n=$1; p=$2; printf "$3" >$W/e.s; shift 3
+e() {   # e <名前> <期待する文> <パターン> <ソースの中身> [オプション...] — エラーで止まり、ファイルを書かないこと
+    n=$1; m=$2; p=$3; printf "$4" >$W/e.s; shift 4
     ./caxx $p $W/e.s "$@" --objfmt coff -o $W/x.obj 2>$W/c.err; a=$?
     python3 ./axx.py $p $W/e.s "$@" --objfmt coff -o $W/x.obj 2>$W/p.err; b=$?
-    if [ $a = 1 ] && [ $b = 1 ] && cmp -s $W/c.err $W/p.err && grep -q COFF $W/c.err && [ ! -f $W/x.obj ]
+    if [ $a = 1 ] && [ $b = 1 ] && cmp -s $W/c.err $W/p.err && grep -qF -e "$m" $W/c.err && [ ! -f $W/x.obj ]
     then echo "ok   $n"; else echo "FAIL $n"; cat $W/c.err $W/p.err; F=1; rm -f $W/x.obj; fi
 }
 t hello   $P/x86_64.axx     asmsrc/hello_win.s
 t x86_64  $P/x86_64.axx     $TS/coff_x86_64.s
 t aarch64 $P/aarch64.axx    $TS/coff_aarch64.s -m 183
-t i386    $TP/coff_i386.axx $TS/coff_i386.s -m 3
-e abs8    $P/x86_64.axx  '\t.extern ext\n\tdb ext\n'
-e gotpc   $P/x86_64.axx  '\t.extern ext\n\tcall ext@gotpcrel\n'
-e absval  $P/x86_64.axx  'big: .equ 0x123456789\n\t.global big\n\tnop\n'
-e bladd   $P/aarch64.axx '\t.extern ext\n\tbl ext+8\n' -m 183
-e machine $P/riscv64.axx 'x:\tnop\n' -m 243
+t i386    $TP/coff_i386.axx $TS/coff_i386.s
+e abs8    'declare it with .cofftype' $P/x86_64.axx  '\t.extern ext\n\tdb ext\n'
+e gotpc   'declare it with .cofftype' $P/x86_64.axx  '\t.extern ext\n\tcall ext@gotpcrel\n'
+e absval  COFF $P/x86_64.axx  'big: .equ 0x123456789\n\t.global big\n\tnop\n'
+e bladd   COFF $P/aarch64.axx '\t.extern ext\n\tbl ext+8\n' -m 183
+e machine '(.coff machine=)' $P/riscv64.axx 'x:\tnop\n' -m 243
+e adrrange 'Error code 3' $P/aarch64.axx '\t.extern ext\n\tadr x0,ext+2000000\n' -m 183
+e ldalign 'Error code 3' $P/aarch64.axx '\t.extern ext\n\tldr x4,[x3,:lo12:ext+4]\n' -m 183
+d() {   # d <名前> <期待する文> <宣言> — 宣言の誤り
+    printf "$3\nNOP :: 0x90\n" >$W/d.axx; e "$1" "$2" $W/d.axx 'x:\tnop\n'
+}
+d d-attr   "unknown or misplaced attribute 'foo=2'" '.coff machine=1 foo=2'
+d d-range  'must be an integer in 0..65535'         '.coff machine=70000'
+d d-number 'type number is not specified'           '.cofftype abs32 = '
+d d-shift  "unknown or misplaced attribute 'shift=4'" '.cofftype abs32 = 2 shift=4'
+d d-func   "no function named 'nope'"               '.cofftype abs32 = 2 encode=nope'
+# 本体の知らない機種と型を、宣言だけで出せること（機種 0x1c4、型 7 と 9）
+cat >$W/new.axx <<'E'
+.elf machine=9999 class=64
+.elftype word = 1 width=4
+.elf data=,,word
+.coff machine=0x1c4
+.cofftype word = 7
+.cofftype only = 9 width=2
+.reloc e = word
+NOP :: 0x90
+DD !e :: @@[4,*(e,%%)]
+DW !e :: @@[2,*(e,%%)]
+E
+printf '\t.extern ext\n\tnop\n\tdd ext+5\n\tdw ext@only\n' >$W/new.s
+t newcpu $W/new.axx $W/new.s
+[ "`od -An -tx1 -N2 $W/newcpu.obj | tr -d ' '`" = c401 ] || { echo "FAIL newcpu (machine)"; F=1; }
 if command -v lld-link >/dev/null && command -v llvm-dlltool >/dev/null; then
     printf 'LIBRARY kernel32.dll\nEXPORTS\nGetStdHandle\nWriteFile\nExitProcess\n' >$W/k.def
     llvm-dlltool -m i386:x86-64 -d $W/k.def -l $W/kernel32.lib

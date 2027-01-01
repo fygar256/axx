@@ -494,11 +494,13 @@ axx patfile/x86_64.axx asmsrc/hello_win.s -o hello_win.obj --objfmt coff
 lld-link /subsystem:console /entry:mainCRTStartup hello_win.obj kernel32.lib
 ```
 
-The targets are x86-64 (`-m 62`, the default), AArch64 (`-m 183`) and i386 (`-m 3`). The same
-pattern files serve ELF and COFF. Relocation types are translated when the file is written, and
-since a COFF relocation has no addend field, the addend is stored in the instruction or data field.
+The machine number and the mapping of relocation types are declared in the pattern file with `.coff`
+and `.cofftype` (section 3.7.12). The core holds no per-machine table, so declarations are enough for
+any machine. The bundled `x86_64.axx`, `x86_64m.axx` and `aarch64.axx` already declare them and give
+COFF as they are; the instruction lines are the ones used for ELF. Since a COFF relocation has no
+addend field, the addend is stored in the instruction or data field.
 
-| ELF type name | COFF type on x86-64 |
+| Type name | COFF type declared by `x86_64.axx` |
 |---|---|
 | `abs64` | `IMAGE_REL_AMD64_ADDR64` |
 | `abs32`, `abs32s` | `IMAGE_REL_AMD64_ADDR32` |
@@ -510,9 +512,8 @@ since a COFF relocation has no addend field, the addend is stored in the instruc
 The last three names exist only for COFF and are written as `dd func@imgrel32`; with them the
 `.pdata` / `.xdata` unwind tables can be written in the source.
 
-- **The type mapping is a table in the core.** Unlike the ELF types it cannot be extended by
-  pattern-file declarations.
-- **A reference with no COFF equivalent is an error** (a one-byte `db ext`, `@gotpcrel`, an AArch64
+- **A pattern file without `.coff machine=` is an error**, and no file is written.
+- **A reference whose type has no `.cofftype` is an error** (a one-byte `db ext`, `@gotpcrel`, an AArch64
   branch with an addend such as `bl ext+8`), and no file is written.
 - **Sections.** Attributes follow the same rules as ELF, `.elfsection` declarations included
   (section 3.7.7). Undeclared alignment is 16, except 4 for `.pdata`, `.xdata` and `.idata`, 8 for
@@ -2977,6 +2978,46 @@ table built by `.map` is copied too. These are errors:
 The bundled `as.axx` / `as.s` (`-b` and `-m 62 -o`), `as_unord.axx` /
 `as_unord.s`, and `as_err.axx` and `as_uerr.axx` for the errors (both with the
 source `as_err.s`) are the tests of this section.
+
+#### 3.7.12 COFF — `.coff` and `.cofftype`
+
+These two declarations are all the machine knowledge `--objfmt coff` (section 2.2.1) uses. When ELF is
+written they are read and not used, so they can stand in the same pattern file.
+
+```
+.coff machine=0x8664
+.cofftype abs64 = 1 width=8
+.cofftype pc32 = 4 width=4 add=4
+.cofftype imgrel32 = 3 width=4
+```
+
+`.coff machine=number` is the machine number in the file header (0 to 65535).
+`.cofftype type-name = COFF-number [attribute ...]` writes relocations of the type on the left with the
+number on the right. The left side is an ELF type name, built in or defined with `.elftype`. A name ELF
+does not have becomes a COFF-only type, used in the source as `dd func@imgrel32`.
+
+The value stored in the field is the addend plus `add`.
+
+| Attribute | Meaning |
+|---|---|
+| `width=width` | bytes of the field (1 to 8). Without it, the width of the ELF type, and failing that 4 |
+| `add=number` | added to the value. `REL32` on x86-64 counts from the end of the field, hence `add=4` |
+| `mask=number shift=number` | shifts the value right by `shift` and puts it into the set bits of `mask`, lowest first |
+| `encode=function` | the new field is what `function(field, value)` returns; the function reports a value out of range with `.raise 3` |
+| `noadd` | the type takes no addend; one that is not 0 is an error |
+
+A value that does not fit the field is an error. Use `encode=` for instructions whose bits are scattered;
+`adr`/`adrp`, `add` and `ldr`/`str` in `aarch64.axx` are examples.
+
+A new machine needs only declarations and no change to the core. For RISC-V the machine number is as
+follows (take the relocation numbers from the linker you use):
+
+```
+.coff machine=0x5064
+```
+
+When a type is declared twice the later line counts. The test is `./testcoff`. `faxx` skips both
+declarations.
 
 ### 3.8 Optional parts (`[[ ]]`)
 

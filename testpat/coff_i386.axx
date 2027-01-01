@@ -1,4 +1,11 @@
-/* i386 の COFF 出力（--objfmt coff -m 3）の試験用の小さなパターン */
+/* i386 の COFF 出力（--objfmt coff）の試験用の小さなパターン */
+.elf machine=3
+.coff machine=0x14c
+.cofftype abs32 = 6 width=4              /* IMAGE_REL_I386_DIR32 */
+.cofftype pc32 = 20 width=4 add=4        /* IMAGE_REL_I386_REL32 */
+.cofftype imgrel32 = 7 width=4           /* IMAGE_REL_I386_DIR32NB */
+.cofftype secrel32 = 11 width=4          /* IMAGE_REL_I386_SECREL */
+.cofftype secidx = 10 width=2            /* IMAGE_REL_I386_SECTION */
 .reloc e = pc32
 CALL !e :: :: 0xe8,@@[4,*(e-$.,%%)]
 .clear reloc e

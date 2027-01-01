@@ -1288,7 +1288,8 @@ enum {
     PD_ELF_PCGUESS, PD_ELF_BUILTIN, PD_ELFTYPE_EXTRA, PD_ELF_DIFF, PD_ELFTYPE_ENCODE,
     PD_ELF_RINFO, PD_ELF_UNIT, PD_ELFSECTION_LINK, PD_ELFGROUP, PD_ELFCFI, PD_ELFCFI_INIT,
     PD_ELFCFI_REG, PD_UNORDERED, PD_ELF_RELAX, PD_ELFTYPE_ANCHOR, PD_ELFTYPE_RESOLVE,
-    PD_ELFTYPE_UNALIGNED, PD_CLRMAP, PD_AS, PD_VLIW_SLOTS, PD_VLIW_NEST, PD_VLIW_RELOC, PD_ELF
+    PD_ELFTYPE_UNALIGNED, PD_CLRMAP, PD_AS, PD_VLIW_SLOTS, PD_VLIW_NEST, PD_VLIW_RELOC, PD_ELF,
+    PD_COFF, PD_COFFTYPE
 };
 
 /* パターン行がどのディレクティブか（種別の番号）。 */
@@ -1326,7 +1327,7 @@ static int pat_dir_kind_of(const char *n){
         { ".elfcfi", PD_ELFCFI }, { ".elfcfi init", PD_ELFCFI_INIT },
         { ".elfcfi reg", PD_ELFCFI_REG },
         { ".echo", PD_ECHO }, { ".unordered", PD_UNORDERED }, { ".as", PD_AS },
-        { ".epic", PD_EPIC },
+        { ".epic", PD_EPIC }, { ".coff", PD_COFF }, { ".cofftype", PD_COFFTYPE },
         { NULL, 0 } };
     for(int k=0; tbl[k].name; k++) if(strcmp(n, tbl[k].name) == 0) return tbl[k].kind;
     if(vliw_nest_level(n)) return PD_VLIW_NEST;
@@ -1347,7 +1348,7 @@ static int pat_is_directive(const PatEntry *e){
         ".elf pcguess", ".elf builtin", ".elftype extra", ".elf diff", ".elftype diff", ".elftype encode",
         ".elf relax", ".elftype anchor", ".elftype resolve", ".elf rinfo", ".elf unit", ".elfsection link", ".elfgroup", ".elfcfi", ".elfcfi init",
         ".elfcfi reg", ".elftype unaligned", ".unordered", ".as", ".vliw slots",
-        ".vliw reloc", ".epic", NULL };
+        ".vliw reloc", ".epic", ".coff", ".cofftype", NULL };
     if(!e || !e->f[0] || !e->f[0][0]) return 0;
     const char *n = e->f[0];
     for(int k=0; tbl[k]; k++) if(strcmp(n, tbl[k]) == 0) return 1;
@@ -1892,7 +1893,7 @@ static int pat_dir_line_invariant(const PatEntry *e){
     case PD_ELFSECTION: case PD_ELFTYPE_MASK: case PD_ELF_PCGUESS: case PD_ELF_BUILTIN:
     case PD_ELF_RELAX: case PD_ELFTYPE_ANCHOR: case PD_ELFTYPE_RESOLVE: case PD_ELFTYPE_EXTRA: case PD_ELF_DIFF: case PD_ELFTYPE_ENCODE: case PD_ELF_RINFO:
     case PD_ELF_UNIT: case PD_ELFSECTION_LINK: case PD_ELFGROUP: case PD_ELFCFI:
-    case PD_ELFCFI_INIT: case PD_ELFCFI_REG: case PD_ELFTYPE_UNALIGNED:
+    case PD_ELFCFI_INIT: case PD_ELFCFI_REG: case PD_ELFTYPE_UNALIGNED: case PD_COFF: case PD_COFFTYPE:
         for(int i=1;i<PAT_FIELDS;i++)
             for(const char *q=e->f[i]; *q; q++)
                 if(*q=='!' || *q=='$' || *q=='#' || *q=='@') return 0;
@@ -3807,6 +3808,11 @@ typedef struct {
 
     const char *elf_objfile;
     int         objfmt_coff;      /* `--objfmt coff` */
+    int         coff_machine;     /* `.coff machine=`（無ければ -1） */
+    /* `.cofftype`: 型の名前 → COFF の番号・幅（0 は書いていない）・加数に足す数・マスク・シフト・関数・
+       加数を持てないか。axx.py の decl_cofftype と同じ。 */
+    struct CoffType { char *name; int type, width, add, shift, noadd; uint64_t mask; char *enc; } *cofftypes;
+    int         cofftypes_len, cofftypes_cap;
     int        elf_machine;
     int        elf_class;
 
@@ -4593,15 +4599,8 @@ static const ElfMachineInfo *elf_machine_base(const AsmState *st){
     return elf_machine_find(st->elf_machine);
 }
 
-/* `--objfmt coff` のときだけ増える型（ELF に対応する型が無いもの）。番号は axx の中だけのもの。
-   axx.py の _COFF_NAMED と同じ。 */
-#define COFF_T_IMGREL 0x7f000001
-#define COFF_T_SECREL 0x7f000002
-#define COFF_T_SECIDX 0x7f000003
-static const ElfNamedReloc COFF_NAMED[] = {
-    {"imgrel32", COFF_T_IMGREL, 4}, {"secrel32", COFF_T_SECREL, 4}, {"secidx", COFF_T_SECIDX, 2},
-};
-#define COFF_NAMED_N ((int)(sizeof(COFF_NAMED)/sizeof(COFF_NAMED[0])))
+/* COFF にだけある型（`.cofftype` で名前を決めた、ELF に無い型）に axx の中で付ける番号の始まり。 */
+#define COFF_ONLY_BASE 0x7f000001
 
 /* いま有効な ELF マシン記述を組み立てて返す。
    組み込みの表を土台に、パターンファイルの宣言をかぶせたものがここで出来る。
@@ -4618,7 +4617,7 @@ static const ElfMachineInfo *elf_machine_effective(const AsmState *st){
     if(base) while(base->named[base_n].name) base_n++;
 
     ElfNamedReloc *nm = (ElfNamedReloc*)malloc(sizeof(*nm) *
-                            (size_t)(base_n + st->elftypes_len + COFF_NAMED_N + 1));
+                            (size_t)(base_n + st->elftypes_len + st->cofftypes_len + 1));
     if(!nm){ perror("malloc"); exit(1); }
     int n = 0;
     for(int i=0;i<base_n;i++){
@@ -4633,12 +4632,18 @@ static const ElfMachineInfo *elf_machine_effective(const AsmState *st){
         nm[n].width = st->elftypes[k].width;
         n++;
     }
-    if(st->objfmt_coff)
-        for(int k=0;k<COFF_NAMED_N;k++){
-            int dup = 0;
-            for(int i=0;i<n;i++) if(strcasecmp(nm[i].name, COFF_NAMED[k].name)==0){ dup = 1; break; }
-            if(!dup) nm[n++] = COFF_NAMED[k];
+    if(st->objfmt_coff){
+        /* `.cofftype` の名前のうち ELF に無いもの（imgrel32 など）は、COFF だけの型として足す。 */
+        int only = 0;
+        for(int k=0;k<st->cofftypes_len;k++){
+            nm[n].name = NULL; nm[n].rtype = 0; nm[n].width = 0;
+            if(elf_decl_type_in(nm, st->cofftypes[k].name) >= 0) continue;
+            nm[n].name  = st->cofftypes[k].name;
+            nm[n].rtype = COFF_ONLY_BASE + only++;
+            nm[n].width = st->cofftypes[k].width ? st->cofftypes[k].width : 4;
+            n++;
         }
+    }
     nm[n].name = NULL; nm[n].rtype = 0; nm[n].width = 0;
 
     int base_pr = base ? base->pc_rel_n : 0;
@@ -5399,6 +5404,7 @@ static void state_init(AsmState *st) {
     st->expfile_elf = "";
     st->impfile = "";
     st->elf_objfile = "";
+    st->coff_machine = -1;
     st->elf_machine = 62;
     st->elf_class = 0;
     st->gen_debug = 0;
@@ -10825,6 +10831,83 @@ static int dir_elftype_encode(Assembler *asmb, PatEntry *e){
     st->elf_encodes[st->elf_encodes_len].fn   = f;
     st->elf_encodes[st->elf_encodes_len].rng  = rng;
     st->elf_encodes_len++;
+    st->elf_decl_gen++;
+    return 1;
+}
+
+/* `.coff machine=<番号>` — COFF ヘッダの Machine。axx.py の coff_processing()。 */
+static int dir_coff(Assembler *asmb, PatEntry *e){
+    if(!e || strcmp(e->f[0], ".coff") != 0) return 0;
+    AsmState *st = &asmb->st;
+    ElfAttrs at = { NULL, 0, 0 };
+    for(int i = 1; i < PAT_FIELDS; i++) elf_attrs_read(&at, e->f[i]);
+    for(int i = 0; i < at.n; i++){
+        if(!at.a[i].val || strcmp(at.a[i].key, "machine") != 0){
+            axx_diagf(1, 0, " error - .coff: unknown or misplaced attribute '%s'.\n", at.a[i].tok);
+            continue;
+        }
+        long long v;
+        if(elf_decl_num(asmb, ".coff machine", at.a[i].val, 0, 65535, &v) && st->coff_machine != (int)v){
+            st->coff_machine = (int)v;
+            st->elf_decl_gen++;
+        }
+    }
+    elf_attrs_free(&at);
+    return 1;
+}
+
+/* `.cofftype <型> = <番号> [width=] [add=] [mask= shift=] [encode=] [noadd]` — ELF の型に当たる COFF の型。
+   COFF の再配置に加数の欄は無いので、加数（に add を足した値）を欄へ書く方法もここで決める。ELF に無い
+   名前なら、COFF だけの型になる。axx.py の cofftype_processing() と同じ規則である。 */
+static int dir_cofftype(Assembler *asmb, PatEntry *e){
+    if(!e || strcmp(e->f[0], ".cofftype") != 0) return 0;
+    AsmState *st = &asmb->st;
+    char *nm = elf_decl_trim_dup(e->f[1]);
+    for(char *q = nm; *q; q++) if(*q >= 'A' && *q <= 'Z') *q += 'a' - 'A';
+    char *num = elf_decl_trim_dup(e->f[2]);
+    struct CoffType d;
+    memset(&d, 0, sizeof(d));
+    ElfAttrs at = { NULL, 0, 0 };
+    long long v = 0;
+    int ok = 0;
+    if(!nm[0]) axx_diagf(1, 0, " error - .cofftype: type name is not specified.\n");
+    else if(!num[0]) axx_diagf(1, 0, " error - .cofftype: type number is not specified ('%s').\n", nm);
+    else ok = elf_decl_num(asmb, ".cofftype", num, 0, 65535, &v);
+    d.type = (int)v;
+    if(ok) elf_attrs_read(&at, e->f[3]);
+    int has_mask = elf_attr_get(&at, "mask") != NULL;
+    for(int i = 0; ok && i < at.n; i++){
+        const char *k = at.a[i].key, *val = at.a[i].val;
+        if(!val && strcmp(k, "noadd") == 0) d.noadd = 1;
+        else if(val && val[0] && strcmp(k, "encode") == 0){ free(d.enc); d.enc = elf_dupn(val, strlen(val)); }
+        else if(val && strcmp(k, "width") == 0){ ok = elf_decl_num(asmb, ".cofftype width", val, 1, 8, &v); d.width = (int)v; }
+        else if(val && strcmp(k, "add") == 0){ ok = elf_decl_num(asmb, ".cofftype add", val, -0x7FFFFFFFll, 0x7FFFFFFFll, &v); d.add = (int)v; }
+        else if(val && strcmp(k, "mask") == 0) ok = elf_decl_u64(asmb, ".cofftype mask", val, 1, 0xFFFFFFFFFFFFFFFFull, &d.mask);
+        else if(val && has_mask && strcmp(k, "shift") == 0){ ok = elf_decl_num(asmb, ".cofftype shift", val, 0, 63, &v); d.shift = (int)v; }
+        else {
+            axx_diagf(1, 0, " error - .cofftype: unknown or misplaced attribute '%s'.\n", at.a[i].tok);
+            ok = 0;
+        }
+    }
+    elf_attrs_free(&at);
+    free(num);
+    if(!ok){ free(nm); free(d.enc); return 1; }
+    d.name = nm;
+    struct CoffType *o = NULL;
+    for(int i = 0; i < st->cofftypes_len; i++) if(strcmp(st->cofftypes[i].name, nm) == 0) o = &st->cofftypes[i];
+    if(o){
+        int same = o->type == d.type && o->width == d.width && o->add == d.add && o->shift == d.shift
+                   && o->noadd == d.noadd && o->mask == d.mask
+                   && strcmp(o->enc ? o->enc : "", d.enc ? d.enc : "") == 0;
+        if(same){ free(nm); free(d.enc); return 1; }
+        /* 名前は実効の表（g_elf_mach_eff）が指しているので、そのまま使う。 */
+        free(o->enc); free(nm);
+        d.name = o->name;
+        *o = d;
+    } else {
+        st->cofftypes = elf_decl_grow(st->cofftypes, &st->cofftypes_cap, st->cofftypes_len, sizeof(st->cofftypes[0]));
+        st->cofftypes[st->cofftypes_len++] = d;
+    }
     st->elf_decl_gen++;
     return 1;
 }
@@ -17455,7 +17538,8 @@ static const char *g_old_form(const char *nm){
         { ".elftype", ".elftype NAME = NUMBER [width=N] ..." },
         { ".elfsection", ".elfsection NAME NAME=VALUE ..." },
         { ".elfgroup", ".elfgroup NAME sig=SYMBOL flags=N members=NAME,..." },
-        { ".elfcfi", ".elfcfi ra=N code=N data=N" }, { ".func", ".func NAME(ARG, ...)" },
+        { ".elfcfi", ".elfcfi ra=N code=N data=N" }, { ".coff", ".coff machine=N" },
+        { ".cofftype", ".cofftype NAME = NUMBER [width=N] ..." }, { ".func", ".func NAME(ARG, ...)" },
         { ".passthru", ".passthru [on|off]" }, { ".eol", ".eol [on|off]" }, { ".textmode", ".textmode [on|off]" },
     };
     for(size_t i = 0; i < sizeof(t)/sizeof(t[0]); i++) if(strcmp(nm, t[i][0]) == 0) return t[i][1];
@@ -17890,6 +17974,18 @@ static int g_directive(GLine *g, const char *t){
     else if(IS(".vliw")){ gl_lit(g, nm); g_vliw(g, r); }
     else if(IS(".epic")){ gl_lit(g, nm); g_epic(g, r); }
     else if(IS(".elftype")){ gl_lit(g, nm); g_elftype(g, r); }
+    else if(IS(".coff")){ gl_lit(g, nm); gl_lit(g, r); }
+    else if(IS(".cofftype")){
+        gl_lit(g, nm);
+        g_assign(g, nm, r, 0);
+        if(!g->err){
+            char *v = g->f[2];
+            size_t k = strcspn(v, " ");
+            g->f[2] = elf_dupn(v, k);
+            gl_put(g, g_strip(v + k, strlen(v + k)));
+            free(v);
+        }
+    }
     else if(IS(".elfsection")){ gl_lit(g, nm); gl_put(g, elf_dupn(r, w)); gl_lit(g, a); }
     else if(IS(".elfgroup")){ gl_lit(g, nm); gl_put(g, elf_dupn(r, w)); g_known(g, nm, a, group_keys); }
     else if(IS(".elfcfi")){
@@ -23585,6 +23681,8 @@ static int pat_dir_exec(Assembler *asmb, PatEntry *i){
     case PD_ELFCFI:   _dir_done = dir_elfcfi(asmb,i);        break;
     case PD_ELFCFI_INIT:_dir_done = dir_elfcfi_init(asmb,i);   break;
     case PD_ELFCFI_REG:_dir_done = dir_elfcfi_reg(asmb,i);     break;
+    case PD_COFF:     _dir_done = dir_coff(asmb,i);         break;
+    case PD_COFFTYPE: _dir_done = dir_cofftype(asmb,i);     break;
     case PD_UNORDERED:_dir_done = dir_unordered(asmb,i);    break;
     case PD_AS:       _dir_done = dir_as(asmb,i);           break;
     default: break;
@@ -26194,29 +26292,6 @@ static uint32_t weo_shidx_of(AsmState *st, const char *text, const char *sname, 
    決まりは Microsoft の PE/COFF 仕様。axx.py の _coff_write() と同じ規則で、同じ入力から
    同じバイト列を出す。
    ------------------------------------------------------------------------ */
-/* 加数の書き方。CK_ABS 加数そのまま / CK_PC 欄の直後が基点なので加数＋幅 / CK_BR 分岐（加数は 0
-   だけ）/ CK_ADR ADR・ADRP の 21 ビット / CK_LO12 12 ビット / CK_LO12S 12 ビット（大きさで割る） */
-enum { CK_ABS, CK_PC, CK_BR, CK_ADR, CK_LO12, CK_LO12S };
-typedef struct { int machine, rtype, ctype, kind, nb; } CoffReloc;
-static const CoffReloc COFF_RELOCS[] = {
-    {62, 1, 1, CK_ABS, 8}, {62, 10, 2, CK_ABS, 4}, {62, 11, 2, CK_ABS, 4},
-    {62, 2, 4, CK_PC, 4}, {62, 4, 4, CK_PC, 4},
-    {62, COFF_T_IMGREL, 3, CK_ABS, 4}, {62, COFF_T_SECREL, 11, CK_ABS, 4},
-    {62, COFF_T_SECIDX, 10, CK_ABS, 2},
-    {3, 1, 6, CK_ABS, 4}, {3, 2, 20, CK_PC, 4}, {3, 4, 20, CK_PC, 4},
-    {3, 20, 1, CK_ABS, 2}, {3, 21, 2, CK_PC, 2},
-    {3, COFF_T_IMGREL, 7, CK_ABS, 4}, {3, COFF_T_SECREL, 11, CK_ABS, 4},
-    {3, COFF_T_SECIDX, 10, CK_ABS, 2},
-    {183, 257, 14, CK_ABS, 8}, {183, 258, 1, CK_ABS, 4}, {183, 261, 17, CK_PC, 4},
-    {183, 282, 3, CK_BR, 4}, {183, 283, 3, CK_BR, 4}, {183, 280, 15, CK_BR, 4},
-    {183, 279, 16, CK_BR, 4}, {183, 274, 5, CK_ADR, 4}, {183, 275, 4, CK_ADR, 4},
-    {183, 277, 6, CK_LO12, 4}, {183, 278, 7, CK_LO12S, 4}, {183, 284, 7, CK_LO12S, 4},
-    {183, 285, 7, CK_LO12S, 4}, {183, 286, 7, CK_LO12S, 4}, {183, 299, 7, CK_LO12S, 4},
-    {183, COFF_T_IMGREL, 2, CK_ABS, 4}, {183, COFF_T_SECREL, 8, CK_ABS, 4},
-    {183, COFF_T_SECIDX, 13, CK_ABS, 2},
-};
-#define COFF_RELOCS_N ((int)(sizeof(COFF_RELOCS)/sizeof(COFF_RELOCS[0])))
-
 typedef struct { int64_t off; const char *sym; int ctype; } CoffRel;
 typedef struct { WBB syms, str; int nsyms; WSNI *idx; int nidx, cidx; } CoffTab;
 
@@ -26257,69 +26332,60 @@ static uint32_t coff_section_align(const WCS *s){
     return n << 20;
 }
 
-/* リロケーション 1 つの加数を欄へ書き、COFF の型を返す（書けなければ診断して -1）。 */
-static int coff_patch(AsmState *st, int machine, WCS *s, const WRE *e){
-    const CoffReloc *r = NULL;
-    for(int i=0;i<COFF_RELOCS_N;i++)
-        if(COFF_RELOCS[i].machine == machine && COFF_RELOCS[i].rtype == e->rtype){ r = &COFF_RELOCS[i]; break; }
+/* リロケーション 1 つの加数を `.cofftype` のとおりに欄へ書き、COFF の型を返す（書けなければ -1）。 */
+static int coff_patch(AsmState *st, WCS *s, const WRE *e){
+    const ElfMachineInfo *m = elf_machine_effective(st);
+    const struct CoffType *d = NULL;
+    for(int i=st->cofftypes_len-1;i>=0 && !d;i--)          /* 同じ型なら後の宣言が勝つ */
+        if(elf_decl_type_in(m->named, st->cofftypes[i].name) == e->rtype) d = &st->cofftypes[i];
     char nbuf[32];
-    const char *nm = elf_reloc_reverse(st, elf_machine_effective(st), e->rtype);
+    const char *nm = elf_reloc_reverse(st, m, e->rtype);
     if(!nm || !nm[0]){ snprintf(nbuf, sizeof(nbuf), "%d", e->rtype); nm = nbuf; }
     unsigned long long uoff = (unsigned long long)e->off;
-    if(!r || !e->sym || e->nest){
-        axx_diagf(1, 0, " error - COFF: %s+0x%llx: relocation type '%s' has no COFF equivalent.\n",
-                  s->name, uoff, nm);
+    if(!d || !e->sym || e->nest){
+        axx_diagf(1, 0, " error - COFF: %s+0x%llx: relocation type '%s' has no COFF equivalent; declare it "
+                        "with .cofftype.\n", s->name, uoff, nm);
         return -1;
     }
-    if(e->off < 0 || (uint64_t)(e->off + r->nb) > s->bsz){
+    int nb = d->width ? d->width : elf_machine_reloc_bytes(m, e->rtype);
+    if(nb < 1 || nb > 8) nb = 4;
+    if(e->off < 0 || (uint64_t)(e->off + nb) > s->bsz){
         axx_diagf(1, 0, " error - COFF: %s+0x%llx: relocation is outside the section.\n", s->name, uoff);
         return -1;
     }
     uint8_t *dp = s->data + e->off;
-    int64_t ad = e->addend;
-    int ok = 1;
-    if(r->kind == CK_ABS || r->kind == CK_PC){
-        __int128 v = (__int128)ad + (r->kind == CK_PC ? r->nb : 0);
-        int bits = r->nb * 8;
-        __int128 lo = -((__int128)1 << (bits - 1));
-        __int128 hi = (__int128)1 << (r->kind == CK_ABS ? bits : bits - 1);
-        ok = v >= lo && v < hi;
-        if(ok){
-            uint64_t u = (uint64_t)v;
-            for(int j=0;j<r->nb;j++){ dp[j] = (uint8_t)(u & 0xff); u >>= 8; }
-            return r->ctype;
-        }
+    uint64_t iv = 0;
+    for(int j=nb-1;j>=0;j--) iv = iv << 8 | dp[j];
+    __int128 v = (__int128)e->addend + d->add;
+    int bits = nb * 8, ok = 1;
+    if(d->enc){
+        size_t L = strlen(s->name) + 64;
+        char *dn = malloc(L);
+        if(!dn){ perror("malloc"); exit(1); }
+        snprintf(dn, L, ".cofftype encode (%s+0x%llx)", s->name, uoff);
+        uint256_t a[2] = { u256_from_u64(iv), u256_from_i64((int64_t)v) }, r;
+        int done = elf_call_func(st, dn, d->enc, a, 2, &r);
+        free(dn);
+        if(!done) return -1;
+        iv = u256_to_u64(r);
+    } else if(d->mask){
+        /* 値をシフトしてマスクのビットへ下から詰める（欄の外はそのまま）。 */
+        int n = __builtin_popcountll(d->mask);
+        __int128 q = v >> d->shift;
+        ok = !(v & (((__int128)1 << d->shift) - 1)) && q >= -((__int128)1 << (n - 1)) && q < (__int128)1 << n;
+        iv = (iv & ~d->mask) | field_deposit(d->mask, (int64_t)q);
     } else {
-        uint32_t iv = (uint32_t)dp[0] | (uint32_t)dp[1]<<8 | (uint32_t)dp[2]<<16 | (uint32_t)dp[3]<<24;
-        uint64_t mask; int64_t v = ad;
-        if(r->kind == CK_BR){
-            mask = r->ctype == 3 ? 0x3ffffffu : r->ctype == 15 ? 0x7ffffu << 5 : 0x3fffu << 5;
-            ok = ad == 0;
-        } else if(r->kind == CK_ADR){
-            mask = (0x3u << 29) | (0x7ffffu << 5);
-            ok = ad >= -(1 << 20) && ad < (1 << 20);
-            /* 値の下 2 ビットは immlo（29〜30）、残りは immhi（5〜23）。マスクへ下から詰める
-               field_deposit() とは並びが違うので、詰める順に並べ替えて渡す。 */
-            v = ((ad >> 2) & 0x7ffff) | ((ad & 3) << 19);
-        } else {
-            int sh = 0;
-            if(r->kind == CK_LO12S){
-                sh = (int)(iv >> 30);
-                if((iv & 0x4800000u) == 0x4800000u) sh += 4;   /* 128 ビットのベクタ */
-            }
-            mask = 0xfffu << 10;
-            v = ad >> sh;
-            ok = ad >= 0 && v <= 0xfff && !(ad & (((int64_t)1 << sh) - 1));
-        }
-        if(ok){
-            iv = (uint32_t)((iv & ~mask) | field_deposit(mask, v));
-            weo_w4(dp, iv, 1);
-            return r->ctype;
-        }
+        ok = v >= -((__int128)1 << (bits - 1))
+             && v < (__int128)1 << (elf_machine_is_pcrel(m, e->rtype) ? bits - 1 : bits);
+        iv = (uint64_t)v;
     }
-    axx_diagf(1, 0, " error - COFF: %s+0x%llx: addend %lld of '%s' against '%s' does not fit the field.\n",
-              s->name, uoff, (long long)ad, nm, e->sym);
-    return -1;
+    if(!ok || (d->noadd && e->addend)){
+        axx_diagf(1, 0, " error - COFF: %s+0x%llx: addend %lld of '%s' against '%s' does not fit the field.\n",
+                  s->name, uoff, (long long)e->addend, nm, e->sym);
+        return -1;
+    }
+    for(int j=0;j<nb;j++){ dp[j] = (uint8_t)(iv & 0xff); iv >>= 8; }
+    return d->type;
 }
 
 /* シンボルを 1 つ足し、番号を返す。aux は 18 バイトの補助レコード（無ければ NULL）。 */
@@ -26490,12 +26556,11 @@ static void coff_align4(WBB *o){
 }
 
 /* COFF オブジェクト（.obj）を書く。 */
-static void coff_write(AsmState *st, const char *path, int machine, int bpw,
+static void coff_write(AsmState *st, const char *path, int bpw,
                        WCS *csecs, int ncs, WRL *rels){
-    int cmach = machine == 62 ? 0x8664 : machine == 3 ? 0x14c : machine == 183 ? 0xaa64 : 0;
-    if(!cmach){
-        axx_diagf(1, 0, " error - COFF: machine %d is not supported; COFF output is available for "
-                        "62 (x86-64), 3 (i386) and 183 (AArch64).\n", machine);
+    int cmach = st->coff_machine;
+    if(cmach < 0){
+        axx_diagf(1, 0, " error - COFF: the pattern file does not declare a COFF machine (.coff machine=).\n");
         return;
     }
     if(st->endian_big || st->elf_decl_unit == 1){
@@ -26527,7 +26592,7 @@ static void coff_write(AsmState *st, const char *path, int machine, int bpw,
                           csecs[i].name);
                 break;
             }
-            int ct = coff_patch(st, machine, &csecs[i], &rels[i].data[k]);
+            int ct = coff_patch(st, &csecs[i], &rels[i].data[k]);
             if(ct >= 0) cr[i][nr[i]++] = (CoffRel){rels[i].data[k].off, rels[i].data[k].sym, ct};
         }
         fl[i] = coff_section_flags(st, &csecs[i]) | coff_section_align(&csecs[i]);
@@ -26749,7 +26814,7 @@ static void write_elf_obj(AsmState *st, const char *path, int machine){
     }
 
     if(st->objfmt_coff){
-        coff_write(st, path, machine, bpw, csecs, ncs, rela_lists);
+        coff_write(st, path, bpw, csecs, ncs, rela_lists);
         for(int i=0;i<ncs;i++){ free(csecs[i].data); free(rela_lists[i].data); }
         free(csecs); free(rela_lists);
         g_weo_st = NULL;
@@ -30343,6 +30408,14 @@ static void check_elfdecls(Assembler *asmb){
         else if(f->nparams != 2)
             axx_diagf(1, 0, " error - %s: function '%s' must take 2 arguments.\n", dn, fn);
     }
+    for(int i = 0; st->objfmt_coff && i < st->cofftypes_len; i++){
+        const char *fn = st->cofftypes[i].enc;
+        MiniFunc *f = fn ? mfv_find(&st->funcs, fn) : NULL;
+        if(fn && !f)
+            axx_diagf(1, 0, " error - .cofftype encode: no function named '%s'.\n", fn);
+        else if(fn && f->nparams != 2)
+            axx_diagf(1, 0, " error - .cofftype encode: function '%s' must take 2 arguments.\n", fn);
+    }
 }
 
 static int elf_sec_name_cmp(const void *a, const void *b){
@@ -30565,6 +30638,8 @@ static void register_elfdecls(Assembler *asmb){
         case PD_ELFCFI:     dir_elfcfi(asmb, e);      break;
         case PD_ELFCFI_INIT: dir_elfcfi_init(asmb, e);  break;
         case PD_ELFCFI_REG:  dir_elfcfi_reg(asmb, e);   break;
+        case PD_COFF:        dir_coff(asmb, e);         break;
+        case PD_COFFTYPE:    dir_cofftype(asmb, e);     break;
         default: break;
         }
     }
@@ -30794,7 +30869,8 @@ static void print_help(const char *prog){
     printf("  -o OBJ_FILE           Write ELF relocatable object file (.o); class selected\n"
            "                        by -f (default: ELF64)\n");
     printf("  --objfmt {elf,coff}   Object file format for -o: elf (default), or coff for a\n"
-           "                        Windows .obj (-m 62=x86-64, 3=i386 or 183=AArch64)\n");
+           "                        Windows .obj (the pattern file declares the types\n"
+           "                        with .coff and .cofftype)\n");
     printf("  -f {32,64}            ELF class for -o output (default: the pattern file's\n"
            "                        .elf class=, or the conventional class of the -m machine)\n");
     printf("  -m MACHINE            ELF e_machine value (default: the pattern file's\n"
@@ -31127,6 +31203,7 @@ int main(int argc, char *argv[]){
         exit_code=1; goto cleanup;
     }
     if(elf_desc_only){
+        if(st->objfmt_coff){ st->objfmt_coff = 0; st->elf_decl_gen++; }   /* COFF だけの型は出さない */
         elf_desc_print(st, stdout);
         goto cleanup;
     }

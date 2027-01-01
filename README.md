@@ -34,7 +34,7 @@ The command line is `axx <pattern file> <source> [options]`. The main options:
 | --- | --- |
 | `-b FILE` | flat binary image |
 | `-o FILE` | ELF32/64 relocatable object (`-f 32` / `-f 64`, `-m` for the machine number) |
-| `-o FILE --objfmt coff` | Windows COFF object (`.obj`; x86-64 / AArch64 / i386; `caxx` and `axx.py`) |
+| `-o FILE --objfmt coff` | Windows COFF object (`.obj`; machine and types declared in the pattern file; `caxx` and `axx.py`) |
 | `-g` | DWARF line information in the object |
 | `-v` | listing of addresses, source lines and output bytes |
 | `-V` | text output, for the translators (`.textmode`) |

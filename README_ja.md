@@ -34,7 +34,7 @@ make                                                   # caxx・paxx・axx を�
 | --- | --- |
 | `-b FILE` | フラットなバイナリイメージ |
 | `-o FILE` | ELF32/64 の再配置可能オブジェクト（`-f 32` / `-f 64`、機種番号は `-m`） |
-| `-o FILE --objfmt coff` | Windows の COFF オブジェクト（`.obj`、x86-64 / AArch64 / i386。`caxx` と `axx.py`） |
+| `-o FILE --objfmt coff` | Windows の COFF オブジェクト（`.obj`、機種と型はパターンファイルの宣言。`caxx` と `axx.py`） |
 | `-g` | オブジェクトに DWARF の行情報を入れる |
 | `-v` | アドレス・ソース行・出力バイトのリスティング |
 | `-V` | 翻訳器（`.textmode`）向けのテキスト出力 |
