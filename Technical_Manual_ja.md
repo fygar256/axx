@@ -457,7 +457,7 @@ lld-link /subsystem:console /entry:mainCRTStartup hello_win.obj kernel32.lib
 ```
 
 機種の番号とリロケーションの型の対応は、パターンファイルの `.coff` と `.cofftype` で宣言します
-（3.7.12 節）。本体は機種ごとの表を持たないので、宣言を書けばどの機種にも使えます。同梱の
+（3.7.13 節）。本体は機種ごとの表を持たないので、宣言を書けばどの機種にも使えます。同梱の
 `x86_64.axx`・`x86_64m.axx`・`aarch64.axx` は宣言済みで、そのまま COFF を出せます。命令の行は
 ELF と同じものを使います。COFF に加数の欄は無いので、加数は命令やデータの欄へ書き込みます。
 
@@ -2746,7 +2746,7 @@ ld a,l          -> 7d
 同梱の `as.axx` / `as.s`（`-b` と `-m 62 -o`）、`as_unord.axx` / `as_unord.s`、エラーを見る
 `as_err.axx` と `as_uerr.axx`（ソースはどちらも `as_err.s`）がこの節のテストです。
 
-#### 3.7.12 COFF — `.coff` と `.cofftype`
+#### 3.7.13 COFF — `.coff` と `.cofftype`
 
 `--objfmt coff`（2.2.1 節）が使う機種の知識は、この 2 つの宣言だけです。ELF を書くときは読むだけで
 使わないので、同じパターンファイルに並べて書けます。

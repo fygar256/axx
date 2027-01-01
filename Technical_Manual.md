@@ -495,7 +495,7 @@ lld-link /subsystem:console /entry:mainCRTStartup hello_win.obj kernel32.lib
 ```
 
 The machine number and the mapping of relocation types are declared in the pattern file with `.coff`
-and `.cofftype` (section 3.7.12). The core holds no per-machine table, so declarations are enough for
+and `.cofftype` (section 3.7.13). The core holds no per-machine table, so declarations are enough for
 any machine. The bundled `x86_64.axx`, `x86_64m.axx` and `aarch64.axx` already declare them and give
 COFF as they are; the instruction lines are the ones used for ELF. Since a COFF relocation has no
 addend field, the addend is stored in the instruction or data field.
@@ -2979,7 +2979,7 @@ The bundled `as.axx` / `as.s` (`-b` and `-m 62 -o`), `as_unord.axx` /
 `as_unord.s`, and `as_err.axx` and `as_uerr.axx` for the errors (both with the
 source `as_err.s`) are the tests of this section.
 
-#### 3.7.12 COFF — `.coff` and `.cofftype`
+#### 3.7.13 COFF — `.coff` and `.cofftype`
 
 These two declarations are all the machine knowledge `--objfmt coff` (section 2.2.1) uses. When ELF is
 written they are read and not used, so they can stand in the same pattern file.

@@ -167,7 +167,7 @@ written.
 (sections 1.1 to 1.4) is the same as for ELF; only the writing differs. The type
 is turned into a COFF number and the addend is stored in the field. As with ELF, the machine number
 and the mapping are declared in the pattern file, with `.coff` and `.cofftype` (Technical Manual,
-sections 2.2.1 and 3.7.12).
+sections 2.2.1 and 3.7.13).
 
 ---
 

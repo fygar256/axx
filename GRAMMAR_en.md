@@ -168,8 +168,8 @@ pattern :: value {, value}
 | `.elfgroup name sig=signature flags=number members=name,...` | a section group | 3.7.10 |
 | `.elfcfi ra=column code=number data=number [pad=number]` | the CIE of the CFI | 3.7.11 |
 | `.elfcfi init instruction`, `.elfcfi reg name=number ...` | initial instructions of the CIE, register names | 3.7.11 |
-| `.coff machine=number` | the COFF machine number (`--objfmt coff`) | 3.7.12 |
-| `.cofftype type-name = number [width=width] [add=number] [mask=number shift=number] [encode=function] [noadd]` | maps a relocation type to a COFF type | 3.7.12 |
+| `.coff machine=number` | the COFF machine number (`--objfmt coff`) | 3.7.13 |
+| `.cofftype type-name = number [width=width] [add=number] [mask=number shift=number] [encode=function] [noadd]` | maps a relocation type to a COFF type | 3.7.13 |
 
 ### VLIW and EPIC
 

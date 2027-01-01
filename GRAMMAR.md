@@ -165,8 +165,8 @@ LD r,!n  ::  n>255;3  ::  0x06|(r<<3), n
 | `.elfgroup 名前 sig=署名 flags=数 members=名前,...` | セクショングループ | 3.7.10 |
 | `.elfcfi ra=列 code=数 data=数 [pad=数]` | CFI の CIE | 3.7.11 |
 | `.elfcfi init 命令` ／ `.elfcfi reg 名前=番号 ...` | CIE の初期命令 ／ レジスタ名 | 3.7.11 |
-| `.coff machine=番号` | COFF の機種の番号（`--objfmt coff`） | 3.7.12 |
-| `.cofftype 型の名前 = 番号 [width=幅] [add=数] [mask=数 shift=数] [encode=関数] [noadd]` | リロケーションの型と COFF の型の対応 | 3.7.12 |
+| `.coff machine=番号` | COFF の機種の番号（`--objfmt coff`） | 3.7.13 |
+| `.cofftype 型の名前 = 番号 [width=幅] [add=数] [mask=数 shift=数] [encode=関数] [noadd]` | リロケーションの型と COFF の型の対応 | 3.7.13 |
 
 ### VLIW と EPIC
 
