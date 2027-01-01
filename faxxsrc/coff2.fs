@@ -107,12 +107,16 @@ lazy-sb stb
       leave
     then
   loop fl ;
+: co-secval ( n ka ku def -- v ) { n ka ku def }          \ セクションの数の性質
+  n cs-name sec-rows
+  ka ku rw-get if drop @ else def then ;
 : sec-chars ( n -- fl ) { n }
   n cs-name sec-rows
   n n sec-chars0 sec-chars1 { fl }
   \ 整列: 宣言の行、`flags=` の中の整列の欄、`.elfsection`、組み込みの行、`.coff align=` の順
   -1 { al }
   s" align" rw-get if { sl e } e 3 cells + @ 0= if sl @ to al then then
+  al 0= if fl 15728640 invert and exit then              \ align=0 は整列の欄を書かない
   al 0< fl 15728640 and 0<> and if fl exit then
   al 0< if n cells cs-al + @ to al then
   al 0< if s" align" rw-get if drop @ to al then then
@@ -262,6 +266,12 @@ variable ci-cnt  variable ci-cap  variable ci-tab
   n ci-tab @ ci-cnt @ 2* cells + !  first ci-tab @ ci-cnt @ 2* 1+ cells + !
   1 ci-cnt +! ;
 : cr-sym ( -- kd a u ) 3 cp@ -1 = if 1 4 cp@ 0 else 0 3 cp@ 4 cp@ then ;   \ 項目のシンボル
+variable cr-va                              \ いまのセクションの vaddr=
+\ いまの項目の、型の記録 rec の位置の欄 (vaddr= の番地から数え、offset= だけずらす)。外なら false
+: co-rel-at ( rec -- at true | false ) { rec }
+  2 cp@ rec CT-OFF ct@ + { at }
+  at 0< at cp-e @ @ sec-len > or if cp-out-of-sec false exit then
+  at cr-va @ + 4294967295 and true ;
 : co-rel-extras ( -- )                      \ `extra=` は COFF の型があるものだけを添える
   5 cp@ rtk mt-extra om-find { sl }
   sl 0= if exit then
@@ -269,7 +279,7 @@ variable ci-cnt  variable ci-cap  variable ci-tab
   l ml-n 0 ?do
     l i ml-crt rtk mt-coff om-find { md }
     md if
-      2 cp@  l i ml-sym if cr-sym else 2 0 0 then  md @ CT-NUM ct@ cr-add
+      md @ co-rel-at if l i ml-sym if cr-sym else 2 0 0 then  md @ CT-NUM ct@ cr-add then
     then
   loop ;
 : co-rel1 ( n first -- ) { n first }        \ 項目 n
@@ -277,12 +287,14 @@ variable ci-cnt  variable ci-cap  variable ci-tab
   e 5 cells + @ rtk mt-coff om-find { md }
   md if md @ CT-INDEX ct@ 0<> else false then e 4 cells + @ 0<> and if n first ci-add exit then
   e first 0 co-patch 0= if exit then { ty }
-  2 cp@ cr-sym ty cr-add
-  cp-pair @ 0>= if 2 cp@ 2 cp-pv @ 0 cp-pair @ cr-add then
+  cp-d @ co-rel-at 0= if exit then { at }
+  at cr-sym ty cr-add
+  cp-pair @ 0>= if at 2 cp-pv @ 0 cp-pair @ cr-add then
   co-rel-extras ;
 variable cr-prev
 : co-relocs ( n -- ) { n }                  \ セクション n (0 から)
   cr-n @ n cells cr-from + !
+  n s" vaddr" 0 co-secval cr-va !
   false { any }
   xr-n @ 0 ?do
     i xr@ @ n 1+ = if

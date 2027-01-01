@@ -5996,7 +5996,7 @@ class DirectiveProcessor:
 
     # `.coff` の数の性質: 名前 → (下限, 上限)
     _COFF_NUMS = {'machine': (0, 0xFFFF), 'flags': (0, 0xFFFF), 'time': (0, 0xFFFFFFFF), 'align': (1, 8192),
-                  'builtin': (0, 1), 'bigobj': (0, 1), 'weak': (1, 4), 'aligncomm': (0, 1)}
+                  'builtin': (0, 1), 'bigobj': (0, 1), 'weak': (1, 4), 'aligncomm': (0, 1), 'filealign': (1, 8192)}
 
     def coff_processing(self, i):
         """`.coff machine=<番号> ...` — COFF のヘッダの欄と、ファイル全体の決まり。caxx.c の dir_coff()。"""
@@ -6005,11 +6005,16 @@ class DirectiveProcessor:
                 v = self._coff_num('.coff', k, v, self._COFF_NUMS[k])
                 if v is None:
                     continue
-            elif not (v and (k in ('prefix', 'secrel', 'file')
+            elif k == 'opthdr' and v:
+                if not re.fullmatch('(?:[0-9A-Fa-f]{2})+', v):
+                    self._err(f".coff: opthdr must be pairs of hexadecimal digits, got '{v}'.")
+                    continue
+                v = v.translate(_ALOWER)
+            elif not (v and (k in ('prefix', 'secrel', 'file', 'weakname')
                              or k == 'endian' and v.translate(_ALOWER) in ('little', 'big'))):
                 self._err(f".coff: unknown or misplaced attribute '{tok}'.")
                 continue
-            elif k not in ('prefix', 'file'):
+            elif k not in ('prefix', 'file', 'weakname'):
                 v = v.translate(_ALOWER)
             self._elf_decl_put(self.state.elf.decl_coff, k, v)
         return True
@@ -6017,15 +6022,21 @@ class DirectiveProcessor:
     def _coff_num(self, name, k, v, rng):
         """`.coff` / `.coffsection` の数の性質を読む（整列は 2 の冪）。誤りは診断して None。"""
         n = self._elf_decl_num(f'{name} {k}', v, *rng)
-        if n is not None and k == 'align' and n & (n - 1):
+        if n is not None and k in ('align', 'filealign') and n & (n - 1):
             self._err(f"{name}: alignment must be a power of two up to 8192, got '{n}'.")
             return None
         return n
 
-    def coffsection_processing(self, i):
-        """`.coffsection <名前か 接頭辞*> [flags=] [set=] [clear=] [align=] [comdat= [select=]] [assoc=] [name=]`。
+    # `.coffsection` の数の性質: 名前 → (下限, 上限)
+    _COFFSEC_NUMS = {'flags': (0, 0xFFFFFFFF), 'set': (0, 0xFFFFFFFF), 'clear': (0, 0xFFFFFFFF), 'align': (0, 8192),
+                     'vaddr': (0, 0xFFFFFFFF), 'vsize': (0, 0xFFFFFFFF), 'checksum': (0, 0xFFFFFFFF),
+                     'symclass': (0, 255)}
 
-        セクションの Characteristics・整列・COMDAT・書き出す名前。caxx.c の coffsection_put() と同じ規則である。
+    def coffsection_processing(self, i):
+        """`.coffsection <名前か 接頭辞*> [flags=] [set=] [clear=] [align=] [vaddr=] [vsize=] [checksum=] [symclass=]
+        [comdat= [select=]] [assoc=] [name=]`。
+
+        セクションの Characteristics・整列・ヘッダの番地と大きさの欄・シンボルの欄・COMDAT・書き出す名前。caxx.c の coffsection_put() と同じ規則である。
         """
         self._coffsection_put(self.state.elf.decl_coffsec, self._fld(i, 1), i[2] if len(i) > 2 else '')
         return True
@@ -6038,8 +6049,8 @@ class DirectiveProcessor:
         given = {k for _t, k, v in attrs if v}
         d = {}
         for tok, k, v in attrs:
-            if k in ('flags', 'set', 'clear', 'align') and v is not None:
-                v = self._coff_num('.coffsection', k, v, (1, 8192) if k == 'align' else (0, 0xFFFFFFFF))
+            if k in self._COFFSEC_NUMS and v is not None:
+                v = self._coff_num('.coffsection', k, v, self._COFFSEC_NUMS[k])
                 if v is None:
                     return True
             elif k == 'select' and v and 'comdat' in given:
@@ -6052,11 +6063,14 @@ class DirectiveProcessor:
         self._elf_decl_put(tbl, nm, d)
         return True
 
-    _COFFSYM_NUMS = {'class': (0, 255), 'type': (0, 65535), 'section': (-2, 0), 'weak': (1, 4)}
+    _COFFSYM_NUMS = {'class': (0, 255), 'type': (0, 65535), 'section': (-2, 0), 'weak': (1, 4),
+                     'omit': (0, 1)}
+    # 補助レコードの綴り: 16 進 2 桁のバイトか、4 バイトの `{シンボル}`（番号）・`{ラベル-ラベル}`（差）
+    _COFF_AUX_RE = re.compile(r'[0-9A-Fa-f]{2}|\{[^{}]+\}')
 
     def coffsymbol_processing(self, i):
-        """`.coffsymbol <名前か 接頭辞*> [name=] [class=] [type=] [aux=] [weak=] [default=]`、
-        `.coffsymbol <名前> = <値> [class=] [type=] [section=] [aux=]`。
+        """`.coffsymbol <名前か 接頭辞*> [name=] [class=] [type=] [aux=] [weak=] [omit=] [default=]`、
+        `.coffsymbol <名前> = <値> [name=] [class=] [type=] [section=] [aux=]`。
 
         シンボルの書き出す名前・記憶クラス・型・補助レコードと、ソースに無いシンボル。caxx.c の
         coffsymbol_put() と同じ規則である。
@@ -6081,27 +6095,27 @@ class DirectiveProcessor:
             return self._err(f".coffsymbol: no attribute is given to '{nm}'.")
         for tok, k, v in _elf_attrs([text]):
             if k in self._COFFSYM_NUMS and v is not None and not (
-                    k == 'section' and 'value' not in d or k == 'weak' and 'value' in d):
+                    k == 'section' and 'value' not in d or k in ('weak', 'omit') and 'value' in d):
                 v = self._elf_decl_num('.coffsymbol ' + k, v, *self._COFFSYM_NUMS[k])
                 if v is None:
                     return True
             elif k == 'aux' and v:
-                if not re.fullmatch('(?:[0-9A-Fa-f]{2})+', v):
+                if self._COFF_AUX_RE.sub('', v):
                     return self._err(f".coffsymbol: aux must be pairs of hexadecimal digits, got '{v}'.")
-                v = v.translate(_ALOWER)
-            elif not (v and k in ('name', 'default') and 'value' not in d):
+                v = self._COFF_AUX_RE.sub(lambda m: m[0] if m[0][0] == '{' else m[0].translate(_ALOWER), v)
+            elif not (v and (k == 'name' or k == 'default' and 'value' not in d)):
                 return self._err(f".coffsymbol: unknown or misplaced attribute '{tok}'.")
             d[k] = v
         self._elf_decl_put(tbl, nm, d)
         return True
 
     def cofftype_processing(self, i):
-        """`.cofftype <型> = <番号> [width=] [add=] [mask= shift=] [encode=] [noadd] [pair=] [index]` — ELF の型に当たる COFF の型。
+        """`.cofftype <型> = <番号> [width=] [add=] [mask= shift=] [offset=] [encode=] [noadd] [pair=] [index]` — ELF の型に当たる COFF の型。
 
         COFF の再配置に加数の欄は無いので、加数（に add を足した値）を欄へ書く方法もここで決める。
         ELF に無い名前なら、COFF だけの型になる。`pair=<番号>[,<関数>]` は、すぐ後ろに続ける対の再配置
         （シンボルの欄に加数か関数の値を置く）。`index` の型は再配置を出さず、相手のシンボルの、シンボル表の
-        番号を欄へ書く。caxx.c の dir_cofftype() と同じ規則である。
+        番号を欄へ書く。`offset=` は、再配置の位置の欄を、値を書く欄の位置からずらす数。caxx.c の dir_cofftype() と同じ規則である。
         """
         nm = self._fld(i, 1).translate(_ALOWER)
         if not nm:
@@ -6112,8 +6126,8 @@ class DirectiveProcessor:
         if n is None:
             return True
         d = {'type': n, 'width': 0, 'add': 0, 'mask': 0, 'shift': 0, 'encode': '', 'noadd': False,
-             'pair': None, 'pairfn': '', 'index': False}
-        ranges = {'width': (1, 8), 'add': (-0x7FFFFFFF, 0x7FFFFFFF),
+             'pair': None, 'pairfn': '', 'index': False, 'offset': 0}
+        ranges = {'width': (1, 8), 'add': (-0x7FFFFFFF, 0x7FFFFFFF), 'offset': (-0x7FFFFFFF, 0x7FFFFFFF),
                   'mask': (1, 0xFFFFFFFFFFFFFFFF), 'shift': (0, 63)}
         attrs = _elf_attrs(i[3:4])
         given = {k for _t, k, v in attrs if v is not None}
@@ -6128,7 +6142,7 @@ class DirectiveProcessor:
                 d[k] = self._elf_decl_num('.cofftype pair', num, 0, 65535)
                 if d[k] is None:
                     return True
-            elif k in ranges and v is not None and (k != 'shift' or 'mask' in given):
+            elif k in ranges and v is not None and (k != 'shift' or 'mask' in given) and not (k == 'offset' and index):
                 x = self._elf_decl_num('.cofftype ' + k, v, *ranges[k])
                 if x is None:
                     return True
@@ -16078,23 +16092,26 @@ class Assembler:
         if e.decl_coff:
             line('.coff', e.decl_coff, (
                 ('machine', '0x%x'), ('flags', '0x%x'), ('time', '%d'), ('align', '%d'), ('builtin', '%d'),
-                ('bigobj', '%d'), ('weak', '%d'), ('aligncomm', '%d'), ('endian', '%s'), ('prefix', '%s'),
-                ('secrel', '%s'), ('file', '%s')))
+                ('bigobj', '%d'), ('weak', '%d'), ('aligncomm', '%d'), ('filealign', '%d'),
+                ('endian', '%s'), ('prefix', '%s'), ('secrel', '%s'), ('file', '%s'), ('weakname', '%s'),
+                ('opthdr', '%s')))
         for nm, d in e.decl_cofftype.items():
             line('.cofftype %s = %d' % (nm, d['type']), {
                 **{k: v or None for k, v in d.items()},
                 'pair': None if d['pair'] is None else str(d['pair']) + (d['pairfn'] and ',' + d['pairfn'])}, (
-                ('width', '%d'), ('add', '%d'), ('mask', '0x%x'), ('shift', '%d'), ('encode', '%s'), ('pair', '%s')))
+                ('width', '%d'), ('add', '%d'), ('mask', '0x%x'), ('shift', '%d'), ('offset', '%d'), ('encode', '%s'),
+                ('pair', '%s')))
             out[-1] += (' noadd' if d['noadd'] else '') + (' index' if d['index'] else '')
         sel = {v: k for k, v in _COFF_SELECT.items()}
         for nm, d in e.decl_coffsec.items():
             line('.coffsection ' + nm, {**d, 'select': sel.get(d.get('select'))}, (
-                ('flags', '0x%x'), ('set', '0x%x'), ('clear', '0x%x'), ('align', '%d'), ('comdat', '%s'),
+                ('flags', '0x%x'), ('set', '0x%x'), ('clear', '0x%x'), ('align', '%d'), ('vaddr', '0x%x'),
+                ('vsize', '0x%x'), ('checksum', '0x%x'), ('symclass', '%d'), ('comdat', '%s'),
                 ('select', '%s'), ('assoc', '%s'), ('name', '%s')))
         for nm, d in e.decl_coffsym.items():
             line('.coffsymbol ' + nm + (' = %d' % d['value'] if 'value' in d else ''), d, (
                 ('name', '%s'), ('class', '%d'), ('type', '%d'), ('section', '%d'), ('aux', '%s'), ('weak', '%d'),
-                ('default', '%s')))
+                ('omit', '%d'), ('default', '%s')))
         return ''.join(l + '\n' for l in out)
 
     def check_elfdecls(self):
@@ -17221,7 +17238,7 @@ class Assembler:
         for tbl in (e.decl_coffsym_src, e.decl_coffsym):
             for d, rest in self._coff_hits(tbl, name, name) if tbl else ():
                 if key in d:
-                    return self._coff_star(d[key], rest) if key in ('name', 'default') else d[key]
+                    return self._coff_star(d[key], rest) if key in ('name', 'default', 'aux') else d[key]
         return default
 
     def _coff_outname(self, name, external):
@@ -17232,6 +17249,10 @@ class Assembler:
     def _coff_secname(self, name):
         """セクション name の書き出す名前。"""
         return next((self._coff_star(d['name'], rest) for d, rest, _b in self._coff_rows(name) if 'name' in d), '') or name
+
+    def _coff_secnum(self, name, key, default):
+        """セクション name の数の性質 key（それを持つ、いちばん強い行の値）。"""
+        return next((d[key] for d, _r, _b in self._coff_rows(name) if key in d), default)
 
     def _coff_section_flags(self, s):
         """セクションの Characteristics（整列を含む）。"""
@@ -17252,6 +17273,8 @@ class Assembler:
                 break
         # 整列: 宣言の行、`flags=` の中の整列の欄、`.elfsection`、組み込みの行、`.coff align=` の順。
         al = next((d['align'] for d, _r, builtin in rows if not builtin and 'align' in d), None)
+        if al == 0:
+            return fl & ~0x00F00000                 # `align=0` は整列の欄を書かない
         if al is None and fl & 0x00F00000:
             return fl
         if al is None:
@@ -17346,6 +17369,16 @@ class Assembler:
         """セクション n（1 から）の再配置を [(位置, シンボルの名前・セクションの番号・('v', 値), 型)] にする。"""
         rels = []
         prev = None
+        va = self._coff_secnum(s.name, 'vaddr', 0)
+
+        def put(off, d, *recs):
+            # 位置の欄は、`vaddr=` の番地から数え、`offset=` だけずらす。
+            at = off + d['offset']
+            if not 0 <= at <= len(s.data):
+                self._coff_err(f"{s.name}+0x{off:x}: relocation is outside the section.")
+                return
+            rels.extend([(at + va & 0xffffffff, sym, typ) for sym, typ in recs])
+
         for ent in w.rela_entries.get(n, ()):
             off, sym, rtype, nest = ent[0], ent[1], ent[2], isinstance(ent[5], _Nest)
             if s.nobits:
@@ -17360,12 +17393,10 @@ class Assembler:
             r = self._coff_patch(w, s, data, ent, first)
             if r is None:
                 continue
-            rels.append((off, sym, r[0]))
-            if r[1]:
-                rels.append((off, ('v', r[1][1]), r[1][0]))
+            put(off, w.mach['coff'][rtype], (sym, r[0]), *([(('v', r[1][1]), r[1][0])] if r[1] else ()))
             for crt, csym in w.extra.get(rtype, ()):
                 if crt in w.mach['coff']:
-                    rels.append((off, sym if csym else ('v', 0), w.mach['coff'][crt]['type']))
+                    put(off, w.mach['coff'][crt], (sym if csym else ('v', 0), w.mach['coff'][crt]['type']))
         return rels
 
     def _coff_extra_sections(self, w, machine):
@@ -17503,6 +17534,9 @@ class Assembler:
         syms = bytearray()
         strtab = bytearray(b'\x00' * 4)
         w.coff_idx = idx = {}
+        absidx = {}                                 # 値を書いた `.coffsymbol` のシンボル → 番号
+        fixups = []                                 # 補助レコードの `{...}`: (位置, 中の綴り, シンボルの名前)
+        used = {r[1] for rels, _fl in secinfo for r in rels} | {e[1] for _n, e, _f in w.coff_index}
 
         def _long(nb):
             off = len(strtab)
@@ -17523,12 +17557,21 @@ class Assembler:
             syms.extend(aux.ljust(naux * rsz, b'\x00')[:naux * rsz])
             return n
 
+        def _aux(name, text):
+            # 補助レコードの綴りをバイト列に。`{...}` の 4 バイトは番号が決まってから書く。
+            out = bytearray()
+            for t in self.directive_proc._COFF_AUX_RE.findall(text):
+                if t[0] == '{':
+                    fixups.append(((len(syms) // rsz + 1) * rsz + len(out), t[1:-1], name))
+                out += bytes(4) if t[0] == '{' else bytes.fromhex(t)
+            return bytes(out)
+
         def _put(name, external, value, sec, cls, aux=b''):
             # ソースのシンボル。`.coffsymbol` の性質が勝つ。
             typ = 0x20 if _sym_attr(st, name)[_SA_TYPE] == 2 and not _sym_attr(st, name)[_SA_COMMON] else 0
             at = self._coff_symattr
             idx[name] = n = _add(self._coff_outname(name, external), value, sec, at(name, 'type', typ),
-                                 at(name, 'class', cls), bytes.fromhex(at(name, 'aux', '')) or aux)
+                                 at(name, 'class', cls), _aux(name, at(name, 'aux', '')) or aux)
             return n
 
         # 長いセクション名も同じ文字列表に置く。7 桁に入らない位置は `//` と 64 進 6 桁で書く。
@@ -17552,16 +17595,18 @@ class Assembler:
             if 'value' in d:
                 if name in st.labels or name in st.export_labels:
                     self._coff_err(f"symbol '{name}' has a value in .coffsymbol and is also in the source.")
-                _add(name, d['value'], d.get('section', -1), d.get('type', 0), d.get('class', 3),
-                     bytes.fromhex(d.get('aux', '')))
+                absidx[name] = _add(d.get('name', name), d['value'], d.get('section', -1), d.get('type', 0),
+                                    d.get('class', 3), _aux(name, d.get('aux', '')))
         w.coff_base = len(syms) // rsz
 
         w.coff_crcs = {}
         for k, (s, name, (rels, _fl)) in enumerate(zip(w.secs, secnames, secinfo), 1):
             sel, _sig, lead = w.comdat.get(k, (0, None, 0))
-            n = _add(name, 0, k, 0, 3, struct.pack(pk + 'IHHIHBBH', s.byte_size, min(len(rels), 0xffff), 0, 0,
-                                                   lead & 0xffff, sel, 0, lead >> 16))
-            if sel and not s.nobits:
+            crc = self._coff_secnum(s.name, 'checksum', None)
+            n = _add(name, 0, k, 0, self._coff_secnum(s.name, 'symclass', 3),
+                     struct.pack(pk + 'IHHIHBBH', s.byte_size, min(len(rels), 0xffff), 0, crc or 0,
+                                 lead & 0xffff, sel, 0, lead >> 16))
+            if sel and not s.nobits and crc is None:
                 w.coff_crcs[k] = (n + 1) * rsz + 8          # CheckSum の位置（中身が決まってから書く）
 
         exports = {n: e for n, e in st.export_labels.items() if not _is_undef_derived(e[0])}
@@ -17604,7 +17649,7 @@ class Assembler:
                 continue
             if a[_SA_WEAK]:
                 weak.append((name, v))
-            else:
+            elif name in used or not self._coff_symattr(name, 'omit'):
                 _put(name, False, *v, 3)
         for nm, sec, off in st.elf.anchors:
             if sec in w.sec_name_to_idx:
@@ -17648,7 +17693,8 @@ class Assembler:
             d = 0
             if not to:
                 typ = self._coff_symattr(name, 'type', 0x20 if _sym_attr(st, name)[_SA_TYPE] == 2 else 0)
-                d = _add(f".weak.{self._coff_outname(name, True)}.default{uniq}", *(v or (0, -1)), typ, 2)
+                wn = st.elf.decl_coff.get('weakname', f'.weak.*.default{uniq}')
+                d = _add(wn.replace('*', self._coff_outname(name, True)), *(v or (0, -1)), typ, 2)
             n = _put(name, True, 0, 0, 105,
                      struct.pack(pk + 'II10x', d, self._coff_symattr(name, 'weak', st.elf.decl_coff.get('weak', 3))))
             if to and not self._coff_symattr(name, 'aux'):
@@ -17658,6 +17704,23 @@ class Assembler:
                 self._coff_err(f"the default '{to}' of weak symbol '{name}' is not in the symbol table.")
                 continue
             syms[at:at + 4] = struct.pack(pk + 'I', idx[to])
+        for at, ref, name in fixups:
+            a, minus, b = ref.partition('-')
+            if minus:
+                # 同じセクションの 2 つのラベルの差（バイト）。
+                ka, kb = self._coff_symsec(w, a), self._coff_symsec(w, b)
+                if ka is None or ka != kb:
+                    self._coff_err(f"aux of symbol '{name}': '{ref}' is not the difference of two labels of one section.")
+                    continue
+                va, vb = ((st.export_labels.get(x) or st.labels[x])[0] for x in (a, b))
+                n = (va - vb) * bpw
+            else:
+                sec = next((k for k, s in enumerate(w.secs) if s.name.translate(_ALOWER) == ref.translate(_ALOWER)), None)
+                n = idx.get(ref, absidx.get(ref, None if sec is None else w.coff_base + 2 * sec))
+                if n is None:
+                    self._coff_err(f"aux of symbol '{name}': '{ref}' is not in the symbol table.")
+                    continue
+            syms[at:at + 4] = struct.pack(pk + 'I', n & 0xffffffff)
 
         strtab[0:4] = struct.pack(pk + 'I', len(strtab))
         w.coff_syms = syms
@@ -17680,6 +17743,11 @@ class Assembler:
         if nsec > 0xfeff and not w.bigobj:
             self._coff_err(f"{nsec} sections do not fit (at most 65279).")
             return
+        opthdr = bytes.fromhex(cd.get('opthdr', ''))
+        if opthdr and w.bigobj or len(opthdr) > 0xffff:
+            self._coff_err("the optional header does not fit (at most 65535 bytes, and none with bigobj).")
+            return
+        fal = cd.get('filealign', 4)
         w.hpk = pk = '>' if cd.get('endian') == 'big' else '<'
         w.comdat = self._coff_comdats(w)
         w.coff_index = []
@@ -17713,13 +17781,13 @@ class Assembler:
             return
 
         # 配置: ヘッダ、セクションヘッダ、(中身, 再配置) の並び、シンボル表、文字列表。
-        pos = (56 if w.bigobj else 20) + 40 * nsec
+        pos = (56 if w.bigobj else 20) + len(opthdr) + 40 * nsec
         heads, body = [], []
         nrel = 0
         for s, nm, (rels, fl) in zip(w.secs, w.coff_secname, secinfo):
             dptr = rptr = 0
             if s.byte_size and not s.nobits:
-                pos = self._align_up(pos, 4)
+                pos = self._align_up(pos, fal)
                 dptr = pos
                 body.append((pos, s.data))
                 pos += len(s.data)
@@ -17732,22 +17800,23 @@ class Assembler:
                     fl |= 0x01000000
                     recs.insert(0, (nr + 1, 0, 0))
                     nr = 0xffff
-                pos = self._align_up(pos, 4)
+                pos = self._align_up(pos, fal)
                 rptr = pos
                 rb = b''.join(struct.pack(pk + 'IIH', *r) for r in recs)
                 body.append((pos, rb))
                 pos += len(rb)
-            heads.append(nm + struct.pack(pk + 'IIIIIIHHI', 0, 0, s.byte_size, dptr, rptr, 0, nr, 0, fl))
-        pos = self._align_up(pos, 4)
+            heads.append(nm + struct.pack(pk + 'IIIIIIHHI', self._coff_secnum(s.name, 'vsize', 0),
+                                          self._coff_secnum(s.name, 'vaddr', 0), s.byte_size, dptr, rptr, 0, nr, 0, fl))
+        pos = self._align_up(pos, fal)
         # 時刻は宣言が無ければ 0 にして、同じ入力から同じファイルが出るようにする。
         time = cd.get('time', 0)
         if w.bigobj:
             out = bytearray(struct.pack(pk + 'HHHHI16sIIIIIII', 0, 0xffff, 2, cmach, time, _COFF_BIGOBJ_ID,
-                                        0, 0, 0, 0, nsec, pos, len(w.coff_syms) // 20))
+                                        0, cd.get('flags', 0), 0, 0, nsec, pos, len(w.coff_syms) // 20))
         else:
-            out = bytearray(struct.pack(pk + 'HHIIIHH', cmach, nsec, time, pos, len(w.coff_syms) // 18, 0,
+            out = bytearray(struct.pack(pk + 'HHIIIHH', cmach, nsec, time, pos, len(w.coff_syms) // 18, len(opthdr),
                                         cd.get('flags', 0)))
-        out += b''.join(heads)
+        out += opthdr + b''.join(heads)
         for at, data in body + [(pos, w.coff_syms + w.coff_strtab)]:
             out += b'\x00' * (at - len(out)) + data
         try:

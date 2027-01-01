@@ -264,14 +264,16 @@ variable dlead-a  variable dlead-u
   s" .coff" ou
   s" machine" 0 co-decl cod  s" flags" 0 co-decl cod  s" time" 1 co-decl cod  s" align" 1 co-decl cod
   s" builtin" 1 co-decl cod  s" bigobj" 1 co-decl cod  s" weak" 1 co-decl cod  s" aligncomm" 1 co-decl cod
+  s" filealign" 1 co-decl cod
   s" endian" 2 co-decl cod  s" prefix" 2 co-decl cod  s" secrel" 2 co-decl cod  s" file" 2 co-decl cod
+  s" weakname" 2 co-decl cod  s" opthdr" 2 co-decl cod
   dnl ;
 : cod-ctn ( n ka ku -- ) { n ka ku } n if ka ku cod-key n n>s ou then ;
 : cod-type1 ( na nu rec -- ) { na nu rec }
   s" .cofftype " ou na nu ou s"  = " ou rec CT-NUM ct@ n>s ou
   rec CT-WIDTH ct@ s" width" cod-ctn  rec CT-ADD ct@ s" add" cod-ctn
   rec CT-MASK ct@ if s" mask" cod-key s" 0x" ou rec CT-MASK ct@ hexs ou then
-  rec CT-SHIFT ct@ s" shift" cod-ctn
+  rec CT-SHIFT ct@ s" shift" cod-ctn  rec CT-OFF ct@ s" offset" cod-ctn
   rec CT-ENC ct-s@ nip if s" encode" cod-key rec CT-ENC ct-s@ dval then
   rec CT-PAIR ct@ 0>= if
     rec CT-PAIR ct@ n>s { pa pu }
@@ -289,7 +291,8 @@ variable dlead-a  variable dlead-u
   endcase ;
 : cod-sec1 ( na nu om -- ) { na nu om }
   s" .coffsection " ou na nu ou
-  s" flags" 0 om cod  s" set" 0 om cod  s" clear" 0 om cod  s" align" 1 om cod  s" comdat" 2 om cod
+  s" flags" 0 om cod  s" set" 0 om cod  s" clear" 0 om cod  s" align" 1 om cod
+  s" vaddr" 0 om cod  s" vsize" 0 om cod  s" checksum" 0 om cod  s" symclass" 1 om cod  s" comdat" 2 om cod
   s" select" om om-find { sl }
   sl if s" select" cod-key sl @ cod-select ou then
   s" assoc" 2 om cod  s" name" 2 om cod
@@ -299,7 +302,7 @@ variable dlead-a  variable dlead-u
   s" value" om om-find { sl }
   sl if s"  = " ou sl @ n>s ou then
   s" name" 2 om cod  s" class" 1 om cod  s" type" 1 om cod  s" section" 1 om cod  s" aux" 2 om cod
-  s" weak" 1 om cod  s" default" 2 om cod
+  s" weak" 1 om cod  s" omit" 1 om cod  s" default" 2 om cod
   dnl ;
 : coff-desc ( -- )
   cod-head

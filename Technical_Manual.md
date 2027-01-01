@@ -3009,6 +3009,9 @@ written they are read and not used, so they can stand in the same pattern file.
 | `builtin=0` / `1` | whether to use the built-in section rows | 1 |
 | `file=string` | name of a `.file` symbol put first (`*` is the name of the source file) | none |
 | `aligncomm=0` / `1` | whether to write the alignment of `.comm` in `.drectve` | 0 |
+| `filealign=number` | alignment of contents and tables within the file | 4 |
+| `weakname=text` | name given to the body of a weak symbol (`*` is the name of the symbol) | `.weak.*.default` and the name of a global symbol |
+| `opthdr=hex` | contents of an optional header | none |
 
 `.cofftype type-name = COFF-number [attribute ...]` writes relocations of the type on the left with the
 number on the right. The left side is an ELF type name, built in or defined with `.elftype`. A name ELF
@@ -3021,6 +3024,7 @@ The value stored in the field is the addend plus `add`.
 | `width=width` | bytes of the field (1 to 8). Without it, the width of the ELF type, and failing that the width of the reference |
 | `add=number` | added to the value. `REL32` on x86-64 counts from the end of the field, hence `add=4` |
 | `mask=number shift=number` | shifts the value right by `shift` and puts it into the set bits of `mask`, lowest first |
+| `offset=number` | moves the position recorded in the relocation away from the field that holds the value |
 | `encode=function` | the new field is what `function(field, value)` returns; the function reports a value out of range with `.raise 3` |
 | `noadd` | the type takes no addend; one that is not 0 is an error |
 | `pair=number[,function]` | adds a paired relocation at the same position, whose symbol field holds the addend (or `function(original field, addend)`) |
@@ -3036,7 +3040,9 @@ a longer prefix, which is stronger than a shorter one, and declared rows win ove
 | Attribute | Meaning |
 |---|---|
 | `flags=number`, `set=number`, `clear=number` | the Characteristics, bits to set, bits to clear |
-| `align=number` | alignment (a power of two up to 8192) |
+| `align=number` | alignment (a power of two up to 8192; `0` leaves the alignment field empty) |
+| `vaddr=number`, `vsize=number` | the VirtualAddress and VirtualSize fields of the header |
+| `checksum=number`, `symclass=number` | the CheckSum field and the storage class of the section symbol |
 | `comdat=symbol` | makes the section a COMDAT, led by this symbol |
 | `select=rule` | `any` (default), `noduplicates`, `same_size`, `exact`, `largest` or `newest` |
 | `assoc=section` | kept or dropped together with the named section |
@@ -3059,11 +3065,12 @@ of the row matched. The last row above writes `.text$fn_f1` under the name `.tex
 |---|---|
 | `name=name` | the name written |
 | `class=number`, `type=number` | storage class (0 to 255) and type (0 to 65535) |
-| `aux=hex` | contents of the auxiliary records |
+| `aux=contents` | contents of the auxiliary records, in hexadecimal. `{symbol}` is a number in the symbol table and `{label-label}` the distance between two labels (4 bytes each) |
+| `omit=1` | leave out a symbol local to the file when no relocation refers to it |
 | `weak=number` | how this weak external is searched for (1 to 4) |
 | `default=symbol` | the symbol used in place of a weak symbol with no definition |
 
-`.coffsymbol name = value [class=] [type=] [section=] [aux=]` adds a symbol that is not in the source.
+`.coffsymbol name = value [name=] [class=] [type=] [section=] [aux=]` adds a symbol that is not in the source.
 
 ```
 .coffsymbol f name=?f@@YAXXZ

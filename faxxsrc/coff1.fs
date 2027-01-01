@@ -31,7 +31,7 @@ variable co-at                              \ 組み立てている行の性質�
 : co-num ( ix da du lo hi -- n ok ) { ix da du lo hi }
   ix eat-val  da du s"  " sconcat ix eat-key sconcat  lo hi elf-num { n ok }
   ok 0= if 0 false exit then
-  ix s" align" eat-is?  n n 1- and 0<> and if
+  ix s" align filealign" eat-word?  n n 1- and 0<> and if
     da du co-mb s" alignment must be a power of two up to 8192, got '" mb+ n mb-n s" '." mb+ mb-get diag-e
     0 false exit
   then
@@ -42,7 +42,7 @@ variable co-at                              \ 組み立てている行の性質�
 : co-range ( ix -- lo hi true | false ) { ix }
   ix s" machine flags" eat-word? if 0 65535 true exit then
   ix s" time" eat-word? if 0 4294967295 true exit then
-  ix s" align" eat-word? if 1 8192 true exit then
+  ix s" align filealign" eat-word? if 1 8192 true exit then
   ix s" builtin bigobj aligncomm" eat-word? if 0 1 true exit then
   ix s" weak" eat-word? if 1 4 true exit then
   false ;
@@ -56,11 +56,47 @@ variable co-at                              \ 組み立てている行の性質�
   ix eat-key co-decl om-find { sl }
   sl if sl @ n = if exit then then
   n ix eat-key co-decl om-put !  elf-gen+ ;
+\ 16 進 2 桁のバイトと (br なら) 4 バイトの `{...}` の並びか
+: co-hex-len ( a u br -- n ) { a u br }           \ 先頭の 1 つの長さ (読めなければ 0)
+  a c@ 123 = br and if
+    1 { k }
+    begin k u < if a k + c@ dup 123 <> swap 125 <> and else false then while k 1+ to k repeat
+    k 1 > k u < and if a k + c@ 125 = if k 1+ exit then then
+    0 exit
+  then
+  u 2 < if 0 exit then
+  a c@ xdig? a 1+ c@ xdig? and if 2 exit then
+  0 ;
+: co-hex? ( a u br -- f ) { a u br }
+  begin u 0> while
+    a u br co-hex-len { n }
+    n 0= if false exit then
+    a n + to a  u n - to u
+  repeat
+  true ;
+\ その綴りを、`{...}` の中のほかは小文字にしたもの
+: co-hex-low ( a u -- a' u' ) { a u }
+  u 1+ ar-alloc { d }  a d u move
+  false { br }
+  u 0 ?do
+    d i + c@ { ch }
+    ch 123 = if true to br then
+    ch 125 = if false to br then
+    br 0= ch 65 >= and ch 90 <= and if ch 32 + d i + c! then
+  loop
+  d u ;
+: co-bad-hex ( va vu da du ka ku -- ) { va vu da du ka ku }
+  da du co-mb ka ku mb+ s"  must be pairs of hexadecimal digits, got '" mb+ va vu mb+ s" '." mb+ mb-get diag-e ;
 : co-attr1 ( ix -- ) { ix }
   ix eat-val? if
     ix co-range if { lo hi } ix lo hi co-attr-n exit then
   then
-  ix co-val?  ix s" prefix secrel file" eat-word?  ix co-endian? or and 0= if ix s" .coff" co-bad exit then
+  ix co-val? ix s" opthdr" eat-is? and if
+    ix eat-val { ha hu }
+    ha hu false co-hex? 0= if ha hu s" .coff" s" opthdr" co-bad-hex exit then
+    ha hu co-hex-low  ix eat-key co-decl om-put  dstr exit
+  then
+  ix co-val?  ix s" prefix secrel file weakname" eat-word?  ix co-endian? or and 0= if ix s" .coff" co-bad exit then
   ix eat-val { va vu }
   ix s" secrel endian" eat-word? if va vu slower to vu to va then
   va vu  ix eat-key co-decl om-put  dstr ;
@@ -76,7 +112,8 @@ variable co-at                              \ 組み立てている行の性質�
 \ ---- .cofftype ----
 0 constant CT-NUM   1 constant CT-WIDTH  2 constant CT-ADD   3 constant CT-MASK  4 constant CT-SHIFT
 5 constant CT-ENC   7 constant CT-NOADD  8 constant CT-PAIR  9 constant CT-PFN  11 constant CT-INDEX
-12 constant CTSZ
+12 constant CT-OFF                                \ 再配置の位置の欄を、値を書く欄の位置からずらす数
+13 constant CTSZ
 : ct@ ( rec k -- n ) cells + @ ;
 : ct! ( n rec k -- ) cells + ! ;
 : ct-s@ ( rec k -- a u ) cells + dstr@ ;
@@ -84,6 +121,7 @@ variable co-at                              \ 組み立てている行の性質�
 : co-type-range ( ix mk -- k lo hi true | false ) { ix mk }
   ix s" width" eat-word? if CT-WIDTH 1 8 true exit then
   ix s" add" eat-word? if CT-ADD -2147483647 2147483647 true exit then
+  ix s" offset" eat-word? if CT-OFF -2147483647 2147483647 true exit then
   ix s" mask" eat-word? if CT-MASK 1 -1 true exit then
   ix s" shift" eat-word? mk and if CT-SHIFT 0 63 true exit then
   false ;
@@ -99,7 +137,7 @@ variable co-at                              \ 組み立てている行の性質�
   ix s" noadd" eat-flag? ixf 0= and if true rec CT-NOADD ct! true exit then
   ix co-val? ix s" encode" eat-is? and if ix eat-val rec CT-ENC ct-s! true exit then
   ix co-val? ix s" pair" eat-is? and ixf 0= and if ix rec co-type-pair exit then
-  ix eat-val? if
+  ix eat-val?  ix s" offset" eat-is? ixf and 0= and if
     ix mk co-type-range if
       { k lo hi }
       ix s" .cofftype" lo hi co-num { n ok }
@@ -134,9 +172,10 @@ variable co-at                              \ 組み立てている行の性質�
   a u s" newest" str=cs if 7 exit then
   0 ;
 : co-sec-attr ( ix cm -- ok ) { ix cm }
-  ix eat-val? ix s" flags set clear align" eat-word? and if
+  ix eat-val? ix s" flags set clear align vaddr vsize checksum symclass" eat-word? and if
     0 4294967295 { lo hi }
-    ix s" align" eat-is? if 1 to lo 8192 to hi then
+    ix s" align" eat-is? if 8192 to hi then
+    ix s" symclass" eat-is? if 255 to hi then
     ix s" .coffsection" lo hi co-num { n ok }
     ok if n ix eat-key co-n! then
     ok exit
@@ -181,10 +220,8 @@ variable co-at                              \ 組み立てている行の性質�
   ix s" type" eat-word? if 0 65535 true exit then
   ix s" section" eat-word? hv and if -2 0 true exit then
   ix s" weak" eat-word? hv 0= and if 1 4 true exit then
+  ix s" omit" eat-word? hv 0= and if 0 1 true exit then
   false ;
-: co-hex? ( a u -- f ) { a u }                    \ 16 進 2 桁ずつの並びか
-  u 0= u 1 and or if false exit then
-  true  u 0 ?do a i + c@ xdig? 0= if drop false leave then loop ;
 : co-sym-attr ( ix hv -- ok ) { ix hv }
   ix eat-val? if
     ix hv co-sym-range if
@@ -197,11 +234,11 @@ variable co-at                              \ 組み立てている行の性質�
   ix co-val? { ne }
   ix s" aux" eat-is? ne and if
     ix eat-val { va vu }
-    va vu co-hex? if va vu slower ix eat-key co-s! true exit then
-    s" .coffsymbol" co-mb s" aux must be pairs of hexadecimal digits, got '" mb+ va vu mb+ s" '." mb+ mb-get diag-e
+    va vu true co-hex? if va vu co-hex-low ix eat-key co-s! true exit then
+    va vu s" .coffsymbol" s" aux" co-bad-hex
     false exit
   then
-  ix s" name default" eat-word? ne and hv 0= and 0= if ix s" .coffsymbol" co-bad false exit then
+  ix s" name" eat-is?  ix s" default" eat-is? hv 0= and  or ne and 0= if ix s" .coffsymbol" co-bad false exit then
   ix eat-val ix eat-key co-s! true ;
 \ `= 値` を読み、残りの綴りを返す
 : co-sym-value ( ta tu -- ra ru ok ) { ta tu }

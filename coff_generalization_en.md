@@ -57,7 +57,7 @@ These follow from the contents and need no declaration:
 | Attribute | Meaning | Default |
 |---|---|---|
 | `machine=number` | machine number (0 to 65535) | none: required |
-| `flags=number` | Characteristics of the file header (0 to 65535) | 0 |
+| `flags=number` | Characteristics of the file header (0 to 65535); the Flags field with bigobj | 0 |
 | `time=number` | time stamp (32 bits) | 0 |
 | `endian=little` / `big` | byte order of the headers, relocations and symbol table | `little` |
 | `align=number` | alignment of sections that declare none (a power of two up to 8192) | 16 |
@@ -68,6 +68,9 @@ These follow from the contents and need no declaration:
 | `builtin=0` / `1` | whether to use the built-in section rows (section 2.4) | 1 |
 | `file=string` | name of a `.file` symbol put first; `*` becomes the name of the source file | none |
 | `aligncomm=0` / `1` | whether to write the alignment of `.comm` in `.drectve` | 0 |
+| `filealign=number` | alignment, within the file, of contents, relocations and the symbol table (a power of two up to 8192) | 4 |
+| `weakname=text` | name given to the body of a weak symbol; `*` becomes the name of the symbol | `.weak.*.default` and the name of the first global symbol of the file |
+| `opthdr=hex` | contents of an optional header after the file header; its size field is set too | none |
 
 - With `prefix=_`, names given to `.global`, `.extern`, `.weak` and `.comm` come out as
   `_main` and so on. Names local to the file are left alone. This suits C names on i386.
@@ -95,6 +98,7 @@ The value stored in the field is the addend plus `add`.
 | `width=width` | bytes of the field (1 to 8). Without it, the width of the ELF type, and failing that the width of the reference |
 | `add=number` | added to the value. `REL32` on x86-64 counts from the end of the field, hence `add=4` |
 | `mask=number shift=number` | shifts the value right by `shift` and puts it into the set bits of `mask`, lowest first |
+| `offset=number` | moves the position recorded in the relocation away from the field that holds the value (may be negative) |
 | `encode=function` | the new field is what `function(field, value)` returns; the function reports a value out of range with `.raise 3` |
 | `noadd` | the type takes no addend; one that is not 0 is an error |
 | `pair=number[,function]` | writes a second, paired relocation at the same position |
@@ -110,7 +114,11 @@ relocation (PAIR). `pair=18` stores the addend itself there; `pair=18,low16` sto
 **`index`.** This is for sections that list symbols by number instead of address, such as
 `.gfids$y` (the control flow guard table) and `.sxdata`. The value written is the number plus
 the addend plus `add`. As no relocation is written, the number of the `.cofftype` is not used
-(write 0). `index` cannot be combined with `noadd` or `pair=`.
+(write 0). `index` cannot be combined with `noadd`, `pair=` or `offset=`.
+
+**`offset=`.** This is for machines whose relocations point at the start of the instruction, or
+anywhere else than the field. If the field begins at the third byte of the instruction and the
+COFF relocation points at the first, write `offset=-2`. A paired relocation gets the same position.
 
 Types added with `extra=` in `.elftype`, and `diff=` pairs, are also written to COFF if they
 have a `.cofftype`.
@@ -127,7 +135,10 @@ have a `.cofftype`.
 | `flags=number` | sets the Characteristics to this value |
 | `set=number` | bits to set |
 | `clear=number` | bits to clear |
-| `align=number` | alignment (a power of two up to 8192) |
+| `align=number` | alignment (a power of two up to 8192); `0` leaves the alignment field empty |
+| `vaddr=number`, `vsize=number` | the VirtualAddress and VirtualSize fields of the section header (0 if not given) |
+| `checksum=number` | the CheckSum field of the auxiliary record. Without it, a COMDAT gets one computed from its contents and other sections get 0 |
+| `symclass=number` | storage class of the section symbol (3 if not given) |
 | `comdat=symbol` | makes the section a COMDAT, led by this symbol |
 | `select=rule` | `any` (default), `noduplicates`, `same_size`, `exact`, `largest` or `newest` |
 | `assoc=section` | kept or dropped together with the named section (associative COMDAT) |
@@ -148,6 +159,10 @@ ELF, `.elfsection` declarations included. Then the strongest row that has any of
 3. `align=` of `.elfsection`
 4. the built-in row
 5. `align=` of `.coff` (16 if absent)
+
+**Address.** With `vaddr=`, the positions of the relocations of the section are also counted from
+that address. The Microsoft specification gives 0 as the address in an object, and the LLVM tools
+do not read a section that has relocations and another address.
 
 **COMDAT.** The `comdat=` symbol must be defined in that section. The checksum that linkers
 compare is written too. One row cannot have both `comdat=` and `assoc=`.
@@ -210,8 +225,9 @@ The first two forms say how symbols of the source are written.
 | `name=name` | the name written; `*` is the text the `*` of the row matched | the name in the source (with `prefix=` if visible outside) |
 | `class=number` | storage class (0 to 255) | 2 if visible outside the file, 3 if local, 105 for a weak external |
 | `type=number` | type (0 to 65535) | 0x20 with `.type name::func`, otherwise 0 |
-| `aux=hex` | contents of the auxiliary records, filled with 0 to a whole record | none, except for weak externals |
+| `aux=contents` | contents of the auxiliary records (hexadecimal and `{...}`), filled with 0 to a whole record | none, except for weak externals |
 | `weak=number` | how this weak external is searched for (1 to 4) | `.coff weak=` |
+| `omit=0` / `1` | leave out a symbol local to the file when no relocation refers to it | 0 |
 | `default=symbol` | the symbol used in place of a weak symbol with no definition | an absolute symbol of value 0 |
 
 - Upper and lower case are distinguished. Rows are ranked as for sections (exact name, longer
@@ -219,15 +235,36 @@ The first two forms say how symbols of the source are written.
 - `prefix=` is not added to a name given by `name=`. C++ names that cannot be axx labels
   (`?f@@YAXXZ`) can be written this way.
 - The `default=` symbol must be in the symbol table of the same object.
+- `omit=1` has no effect on symbols visible outside the file, weak symbols and the leading
+  symbol of a COMDAT. `.coffsymbol * omit=1` removes every label that no relocation
+  refers to. Write `omit=0` for a label named only in `default=` or `aux={symbol}`.
+
+**`{...}` in `aux=`.** Some fields of an auxiliary record hold numbers that are not known until
+the file is assembled. Written in their place, `{...}` becomes a 4-byte number.
+
+| Form | Value |
+|---|---|
+| `{symbol}` | its number in the symbol table. Names of the source are tried first, then names added with `.coffsymbol`, then section names |
+| `{label-label}` | the distance in bytes between two labels of one section |
+
+In a `prefix*` row, a `*` inside `{...}` is also replaced by the text the `*` of the row matched.
+These rows give every function whose name begins with `fn_` a function-definition record that
+holds the number of its `.bf` symbol and the size of the function.
+
+```
+.coffsymbol fn_* type=0x20 aux={bf_*}{end_*-fn_*}
+.coffsymbol bf_* name=.bf class=101
+```
 
 The third form adds a symbol that is not in the source.
 
 | Attribute | Meaning | Default |
 |---|---|---|
+| `name=name` | the name written; any number of added symbols may share one | the name of the row |
 | `class=number` | storage class | 3 |
 | `type=number` | type | 0 |
 | `section=number` | the section field: `-1` absolute, `-2` debug, `0` undefined | -1 |
-| `aux=hex` | contents of the auxiliary records | none |
+| `aux=contents` | contents of the auxiliary records, written as above | none |
 
 ```
 .coffsymbol @feat.00 = 0x800
@@ -364,8 +401,9 @@ tab:    dq 1
 However many objects containing `pick` are linked, one copy remains. `.rdata$pick` stays or
 goes with it.
 
-`testpat/coffgen.axx` (x86-64), `testpat/coffbe.axx` (big-endian) and `testpat/coffsym.axx`
-(symbols and names) between them use every part of these declarations.
+`testpat/coffgen.axx` (x86-64), `testpat/coffbe.axx` (big-endian), `testpat/coffsym.axx`
+(symbols and names) and `testpat/coffraw.axx` (the optional header, addresses, numbers in
+auxiliary records and so on) between them use every part of these declarations.
 
 ---
 
@@ -385,6 +423,10 @@ These are errors, and no file is written:
 - a `default=` symbol is not in the symbol table, or the weak symbol with `default=` is
   defined
 - the name of a `.coffsymbol` with a value is also in the source
+- `offset=` moves a relocation outside its section
+- a `{symbol}` in `aux=` is not in the table, or the labels of `{label-label}` are not two
+  labels of one section
+- `opthdr=` is given for a bigobj file, whose header has no field for its size
 
 ---
 
@@ -393,6 +435,8 @@ These are errors, and no file is written:
 - `axx.py`, `caxx` and `faxx` support COFF. `faxx` handles up to 4,096 sections.
 - COFF has no field for `.size` or visibility, so they are not written. The alignment of
   `.comm` is written only with `aligncomm=1`; otherwise the linker derives it from the size.
+- The obsolete COFF line-number table (PointerToLinenumbers) is not written; its fields are 0.
+- The order of the symbol table is fixed: `.file`, added symbols, sections, symbols of the source.
 - axx writes object files. The linker makes the `.exe` or `.dll`.
 - CodeView (`.debug$S`, `.debug$T`) and the SEH tables (`.pdata`, `.xdata`) are not generated.
   They can be written as data in the source.
@@ -410,6 +454,7 @@ These are errors, and no file is written:
 - the linker accepts COMDATs written under one name, the alignment of `.comm`, `default=` of a
   weak symbol and `.gfids$y`
 - replacing the built-in rows with declarations gives the same file
+- the header, address and auxiliary-record fields hold the declared values (read byte by byte)
 - a wrong declaration gives the same diagnostic in every implementation
 
 Where the LLVM tools are not installed, only the checks that need them are skipped.

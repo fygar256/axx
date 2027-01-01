@@ -138,15 +138,35 @@ variable ca-aux-a  variable ca-aux-u
   naux rsz @ * m - sb put-zero
   0 0 co-aux!
   n ;
-: co-unhex ( a u -- a' u' ) { a u }
-  u 2/ { n }  n 1+ ar-alloc { d }
-  n 0 ?do a i 2* + c@ hexv 16 * a i 2* + 1+ c@ hexv + d i + c! loop
-  d n ;
+\ 補助レコードの `{...}`: [0]=cs-syms の中の位置 [1][2]=中の綴り [3][4]=シンボルの名前
+variable fx-n  variable fx-cap  variable fx-tab
+: fx@ ( n -- e ) 5 cells * fx-tab @ + ;
+: fx-init ( -- ) 16 fx-cap !  fx-cap @ 5 cells * allocate throw fx-tab !  0 fx-n ! ;
+: fx-add ( at ra ru na nu -- ) { at ra ru na nu }
+  fx-n @ fx-cap @ >= if fx-cap @ 2* fx-cap !  fx-tab @ fx-cap @ 5 cells * resize throw fx-tab ! then
+  fx-n @ fx@ { e }
+  at e !  ra ru intern e 2 cells + ! e cell+ !  na nu intern e 4 cells + ! e 3 cells + !
+  1 fx-n +! ;
+\ 補助レコードの綴りをバイト列に。`{...}` の 4 バイトは 0 にして、次に足すシンボル na nu のものとして残す
+: co-unhex ( na nu a u -- a' u' ) { na nu a u }
+  u 2* 4 + ar-alloc { d }
+  0 { m }
+  begin u 0> while
+    a u true co-hex-len { k }
+    a c@ 123 = if
+      cs-syms @ bb-len rsz @ / 1+ rsz @ * m +  a 1+ k 2 -  na nu fx-add
+      d m + 4 erase  m 4 + to m
+    else
+      a c@ hexv 16 * a 1+ c@ hexv + d m + c!  m 1+ to m
+    then
+    a k + to a  u k - to u
+  repeat
+  d m ;
 \ ソースのシンボル。`.coffsymbol` の性質が勝つ。補助レコードの既定は co-aux! で渡す
 : co-put ( na nu ext val sec cls -- n ) { na nu ext val sec cls }
   na nu SA-TYPE sym-attr@ 2 = na nu SA-COMMON sym-attr@ 0= and 32 and { typ }
   na nu s" aux" sat-s { xa xu }
-  xu if xa xu co-unhex co-aux! then
+  xu if na nu xa xu co-unhex co-aux! then
   na nu s" type" typ sat-n to typ
   na nu s" class" cls sat-n to cls
   na nu ext co-outname val sec typ cls co-add { n }
@@ -194,11 +214,24 @@ variable gl-arr  variable gl-n                           \ 名前順の大域の
     gl-arr @ i cells + @ { ix }
     ix export-labels om-val qundef-derived? 0= if ix export-labels om-key ix export-labels om-val true co-lead1 then
   loop ;
+1 lazy-om co-refs                                        \ 再配置の相手のシンボル
+: co-refs-init ( -- )
+  co-refs om-clear
+  cr-n @ 0 ?do i cr@ { e } e cell+ @ 0= if e 2 cells + @ e 3 cells + @ co-refs om-put drop then loop
+  ci-cnt @ 0 ?do
+    i 2* cells ci-tab @ + @ xr@ { e }
+    e 3 cells + @ -1 <> if e 3 cells + @ e 4 cells + @ co-refs om-put drop then
+  loop ;
+: co-omit? ( na nu -- f ) { na nu }                      \ omit=1 で、再配置から参照されないか
+  na nu s" omit" 0 sat-n 0= if false exit then
+  na nu co-refs om-find 0= ;
 : co-local1 ( na nu sl -- ) { na nu sl }
   na nu co-exported? sl lab-imported? or na nu co-lead? or if exit then
   na nu SA-COMMON sym-attr@ if na nu co-common exit then
   na nu sl false co-value 0= if exit then { val sec }
-  na nu SA-WEAK sym-attr@ if na nu val sec true wk-add else na nu false val sec 3 co-put drop then ;
+  na nu SA-WEAK sym-attr@ if na nu val sec true wk-add exit then
+  na nu co-omit? if exit then
+  na nu false val sec 3 co-put drop ;
 : co-anchors ( -- )
   an-n @ 0 ?do
     i cells an-sa + @ i cells an-su + @ cs-find { sx }
@@ -226,6 +259,11 @@ create wk-aux 16 allot
 variable wk-sb
 variable wl-n  variable wl-tab                           \ 番号をあとで書くもの: 名前、default=、位置
 : wl@ ( n -- e ) 5 cells * wl-tab @ + ;
+: co-weakname ( na nu -- a u ) { na nu }                 \ 本体のシンボルの名前
+  na nu true co-outname { oa ou }
+  s" weakname" co-s@ { wa wu }
+  wu if wa wu oa ou co-replace exit then
+  s" .weak." oa ou sconcat s" .default" sconcat uq-a @ if uq-a @ uq-u @ sconcat then ;
 : co-weak1 ( e -- ) { e }
   e @ e cell+ @ { na nu }
   na nu s" default" sat-s { ta tu }
@@ -235,7 +273,7 @@ variable wl-n  variable wl-tab                           \ 番号をあとで書
   0 { d }
   tu 0= if
     na nu s" type" na nu SA-TYPE sym-attr@ 2 = 32 and sat-n { typ }
-    s" .weak." na nu true co-outname sconcat s" .default" sconcat uq-a @ if uq-a @ uq-u @ sconcat then
+    na nu co-weakname
     e 2 cells + @ e 3 cells + @ typ 2 co-add to d
   then
   bb-new { ab }
@@ -286,6 +324,7 @@ create sn-a MAXSEC cells allot  create sn-u MAXSEC cells allot
   u { k }
   begin k 0> if a k 1- + c@ 47 <> else false then while k 1- to k repeat
   a k + u k - ;
+1 lazy-om co-absidx                                      \ 値を書いた .coffsymbol のシンボル -> 番号
 : co-abs1 ( na nu at -- ) { na nu at }                   \ 値を書いた .coffsymbol のシンボル
   s" value" at om-find { vl }
   vl 0= if exit then
@@ -293,9 +332,11 @@ create sn-a MAXSEC cells allot  create sn-u MAXSEC cells allot
     cof-mb s" symbol '" mb+ na nu mb+ s" ' has a value in .coffsymbol and is also in the source." mb+ mb-get diag-e
   then
   s" aux" at om-find { sl }
-  sl if sl dstr@ co-unhex co-aux! then
+  sl if na nu sl dstr@ co-unhex co-aux! then
+  s" name" at om-find { s0 }
   s" section" at om-find { s1 }  s" type" at om-find { s2 }  s" class" at om-find { s3 }
-  na nu vl @  s1 if s1 @ else -1 then  s2 if s2 @ else 0 then  s3 if s3 @ else 3 then co-add drop ;
+  s0 if s0 dstr@ else na nu then  vl @  s1 if s1 @ else -1 then  s2 if s2 @ else 0 then  s3 if s3 @ else 3 then co-add
+  na nu co-absidx om-put ! ;
 \ パターンファイルの行、ソースの行の順。同じ名前はソースの行が、パターンファイルの行の位置で勝つ
 : co-abs-syms ( -- )
   co-syms om-used 0 ?do
@@ -314,17 +355,52 @@ create sn-a MAXSEC cells allot  create sn-u MAXSEC cells allot
   ncs @ 1+ 1 ?do
     bb-new { ab }
     i 1- cells cs-sz + @ ab h32
-    i 1- cells cr-cnt + @ 65535 min ab h16  0 ab h16  0 ab h32
+    i 1- s" checksum" -1 co-secval { ck }
+    i 1- cells cr-cnt + @ 65535 min ab h16  0 ab h16  ck 0 max ab h32
     i cells cm-sel + @ { sel }
     sel if i cells cm-lead + @ else 0 then { ld }
     ld ab h16  sel ab h8  0 ab h8  ld 16 rshift ab h16
     ab sb$ co-aux!
-    i 1- cells sn-a + @ i 1- cells sn-u + @ 0 i 0 3 co-add { n }
+    i 1- cells sn-a + @ i 1- cells sn-u + @ 0 i 0  i 1- s" symclass" 3 co-secval  co-add { n }
     0 i cells cs-crc + !
-    sel if i 1- cells cs-nb + @ 0= if n 1+ rsz @ * 8 + i cells cs-crc + ! then then
+    sel 0<> ck 0< and if i 1- cells cs-nb + @ 0= if n 1+ rsz @ * 8 + i cells cs-crc + ! then then
     ab sb-free
   loop ;
+\ 補助レコードの `{...}` に、シンボルの番号か、同じセクションの 2 つのラベルの差 (バイト) を書く
+: co-labval ( na nu -- n ) { na nu }
+  na nu export-labels om-find { le }
+  le 0= if na nu lab-find to le then
+  le q>n ;
+: fx-mb ( e -- ) { e }
+  cof-mb s" aux of symbol '" mb+ e 3 cells + @ e 4 cells + @ mb+ s" ': '" mb+ e cell+ @ e 2 cells + @ mb+ ;
+: fx-diff ( e mi -- n true | false ) { e mi }
+  e cell+ @ mi { aa au }
+  e cell+ @ mi + 1+ e 2 cells + @ mi - 1- { ba bu }
+  aa au co-symsec { ka }
+  ka 0<> ka ba bu co-symsec = and 0= if
+    e fx-mb s" ' is not the difference of two labels of one section." mb+ mb-get diag-e false exit
+  then
+  aa au co-labval ba bu co-labval - e-bpw @ * true ;
+: fx-index ( e -- n true | false ) { e }
+  e cell+ @ e 2 cells + @ { ra ru }
+  ra ru symidx om-find { sl }
+  sl 0= if ra ru co-absidx om-find to sl then
+  sl if sl @ true exit then
+  ra ru cs-find-ci { k }
+  k 0>= if k 2* co-sec0 @ + true exit then
+  e fx-mb s" ' is not in the symbol table." mb+ mb-get diag-e false ;
+: co-fixups ( -- )
+  fx-n @ 0 ?do
+    i fx@ { e }
+    e cell+ @ e 2 cells + @ { ra ru }
+    ra ru 45 find-ch { mi }
+    mi ru < if e mi fx-diff else e fx-index then
+    if { v }
+      e @ 4 + cs-syms @ bb-len <= if v e @ cs-syms @ co-patch32 then
+    then
+  loop ;
 : co-symbols ( -- )
+  fx-init  co-absidx om-clear  co-refs-init
   bb-new cs-syms !  bb-new cs-strs !  4 cs-strs @ put-zero
   co-big @ if 20 else 18 then rsz !
   symidx om-clear  0 sr-a !  0 0 co-aux!
@@ -348,7 +424,7 @@ create sn-a MAXSEC cells allot  create sn-u MAXSEC cells allot
   lo-n @ 0 ?do lo-arr @ i cells + @ { ix } ix labels om-key ix labels om-val co-extern1 loop
   gl-n @ 0 ?do gl-arr @ i cells + @ { ix } ix export-labels om-key ix export-labels om-val co-global1 loop
   wk-n @ 0 ?do i wk@ co-weak1 loop
-  co-later
+  co-later  co-fixups
   cs-strs @ bb-len 0 cs-strs @ co-patch32 ;
 
 \ ---- 番号の決まったあと ----
@@ -386,19 +462,20 @@ create co-chars MAXSEC cells allot                       \ Characteristics
 variable co-hs  variable co-bd                           \ セクションヘッダの並びと、その後ろの中身
 variable co-pos0                                         \ co-bd の始まりのファイルの中の位置
 : co-pos ( -- n ) co-pos0 @ co-bd @ bb-len + ;
-: co-align4 ( -- ) co-pos negate 3 and co-bd @ put-zero ;
+variable co-opt-a  variable co-opt-u                     \ .coff opthdr= のバイト列
+: co-falign ( -- ) co-pos negate s" filealign" 4 co-n@ 1- and co-bd @ put-zero ;
 : co-rel-out ( off n ty -- ) { off n ty } off co-bd @ h32 n co-bd @ h32 ty co-bd @ h16 ;
 : co-body1 ( n -- ) { n }
   0 0 { dptr rptr }
   n cells co-chars + @ { fl }
   n cells cs-sz + @ { sz }
   sz 0<> n cells cs-nb + @ 0= and if
-    co-align4  co-pos to dptr  n cells cs-data + @ sb$ co-bd @ put-bytes
+    co-falign  co-pos to dptr  n cells cs-data + @ sb$ co-bd @ put-bytes
   then
   n cells cr-cnt + @ { nr }
   nr { nr16 }
   nr if
-    co-align4  co-pos to rptr
+    co-falign  co-pos to rptr
     nr 65535 >= if
       \ 数が 16 ビットに入らないときは、先頭の項目に本当の数 (自分を含む) を置く
       fl 16777216 or to fl  65535 to nr16
@@ -411,17 +488,17 @@ variable co-pos0                                         \ co-bd の始まりの
     loop
   then
   n 8 * sn-tab + 8 co-hs @ put-bytes
-  0 co-hs @ h32  0 co-hs @ h32  sz co-hs @ h32  dptr co-hs @ h32  rptr co-hs @ h32  0 co-hs @ h32
+  n s" vsize" 0 co-secval co-hs @ h32  n s" vaddr" 0 co-secval co-hs @ h32  sz co-hs @ h32  dptr co-hs @ h32  rptr co-hs @ h32  0 co-hs @ h32
   nr16 co-hs @ h16  0 co-hs @ h16  fl co-hs @ h32 ;
 : co-header ( out symptr -- ) { out sp }
   cs-syms @ bb-len rsz @ / { ns }
   s" machine" 0 co-n@ { mac }  s" time" 0 co-n@ { tm }
   co-big @ if
     0 out h16  65535 out h16  2 out h16  mac out h16  tm out h32
-    s" c7a1bad1eebaa94baf20faf66aa4dcb8" co-unhex out put-bytes
-    16 out put-zero  ncs @ out h32  sp out h32  ns out h32
+    0 0 s" c7a1bad1eebaa94baf20faf66aa4dcb8" co-unhex out put-bytes
+    4 out put-zero  s" flags" 0 co-n@ out h32  8 out put-zero  ncs @ out h32  sp out h32  ns out h32
   else
-    mac out h16  ncs @ out h16  tm out h32  sp out h32  ns out h32  0 out h16  s" flags" 0 co-n@ out h16
+    mac out h16  ncs @ out h16  tm out h32  sp out h32  ns out h32  co-opt-u @ out h16  s" flags" 0 co-n@ out h16
   then ;
 : co-nonzero? ( a u -- f ) { a u } false u 0 ?do a i + c@ if drop true leave then loop ;
 : co-sections ( -- )                                     \ 属性と再配置
@@ -451,6 +528,14 @@ variable co-pos0                                         \ co-bd の始まりの
   co-dwarf  co-ehframe
   s" aligncomm" 0 co-n@ if co-aligncomm then
   s" bigobj" 0 co-n@ 0<> co-big !
+  0 co-opt-u !
+  s" opthdr" co-s@ nip if
+    bb-new cs-syms !  18 rsz !
+    0 0 s" opthdr" co-s@ co-unhex co-opt-u ! co-opt-a !
+  then
+  co-opt-u @ 0<> co-big @ and co-opt-u @ 65535 > or if
+    cof-mb s" the optional header does not fit (at most 65535 bytes, and none with bigobj)." mb+ mb-get diag-e exit
+  then
   co-comdats
   co-rel-init
   co-sections
@@ -460,11 +545,12 @@ variable co-pos0                                         \ co-bd の始まりの
   co-crcs
   had-error @ if exit then
   bb-new co-hs !  bb-new co-bd !
-  co-big @ if 56 else 20 then ncs @ 40 * + co-pos0 !
+  co-big @ if 56 else 20 then co-opt-u @ + ncs @ 40 * + co-pos0 !
   ncs @ 0 ?do i co-body1 loop
-  co-align4
+  co-falign
   bb-new { out }
   out co-pos co-header
+  co-opt-u @ if co-opt-a @ co-opt-u @ out put-bytes then
   co-hs @ sb$ out put-bytes  co-bd @ sb$ out put-bytes
   cs-syms @ sb$ out put-bytes  cs-strs @ sb$ out put-bytes
   o-obj-a @ o-obj-u @ w/o create-file ?dup if

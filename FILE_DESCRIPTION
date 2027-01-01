@@ -738,6 +738,10 @@ coffbe.axx                          COFF for an invented big-endian machine:
 coffsym.axx                         .coffsymbol, output names of sections, COMDAT
                                     by prefix, symbol table indexes, .file and
                                     the alignment of .comm (testcoff)
+coffraw.axx                         the COFF fields that are normally 0 or fixed:
+                                    the optional header, alignment in the file,
+                                    addresses, CheckSum, offset=, symbol numbers
+                                    in auxiliary records, omit= (testcoff)
 coff_i386.axx                       a few i386 instructions, to test
                                     --objfmt coff (testcoff)
 elfrel.axx                          a REL machine whose relocations live in
@@ -1151,8 +1155,8 @@ z80_err.s                           immediates, addresses and displacements
 coff_x86_64.s, coff_aarch64.s,      the relocations and symbols of
 coff_i386.s                         --objfmt coff on each machine; testcoff
                                     compares the objects
-coffgen.s, coffbe.s, coffsym.s      sources for coffgen.axx, coffbe.axx and
-                                    coffsym.axx
+coffgen.s, coffbe.s, coffsym.s,     sources for coffgen.axx, coffbe.axx,
+coffraw.s                           coffsym.axx and coffraw.axx
 x86_64_reloc.s                      relocations of x86_64.axx / x86_64m.axx
                                     for -o: call / jmp / jcc near and short,
                                     RIP-relative operands, the

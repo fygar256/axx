@@ -1,0 +1,27 @@
+/* coffraw.axx -- the COFF declarations that reach the remaining fields of the file
+   (--objfmt coff, manual 3.7.13): the optional header, the alignment in the file, VirtualAddress,
+   VirtualSize, CheckSum, the class of a section symbol, the position of a relocation, symbol
+   numbers and sizes in auxiliary records, and symbols left out. Test only.
+
+     axx coffraw.axx coffraw.s -o out.obj --objfmt coff                                    */
+.include "../patfile/x86_64.axx"
+
+.coff opthdr=0B010102aabbccdd filealign=64 weakname=.weak.*.main flags=4
+.cofftype abs16at = 0x21 width=2 offset=-2               /* the relocation points at the instruction */
+.cofftype hi16at = 0x22 width=2 offset=2 pair=0x25 encode=hi16
+.func hi16(f, v)
+    .return v >> 16 & 0xffff
+.endfunc
+
+.coffsection .text vaddr=0x1000 vsize=0x234
+.coffsection .rdata* align=0 symclass=104 checksum=0xdeadbeef
+.coffsection .text$one comdat=one checksum=0x11223344    /* not computed */
+.coffsection .text$two comdat=two
+
+/* a function definition with its .bf and .ef, as the old symbolic debug format has them */
+.coffsymbol fn_* type=0x20 aux={bf_*}{end_*-fn_*}00000000{next}0000
+.coffsymbol bf_* name=.bf class=101 aux=000000000A00
+.coffsymbol ef_* name=.ef class=101
+.coffsymbol tmp* omit=1
+.coffsymbol next = 0 name=.next section=-2
+.coffsymbol tok = 1 name=.next class=107 aux=0100{fn_a}{.DATA}{tok}
