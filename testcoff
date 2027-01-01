@@ -11,7 +11,8 @@ t() {   # t <名前> <パターン> <ソース> [オプション...]
     python3 ./axx.py $p $s "$@" --objfmt coff -o $W/p.obj 2>$W/p.err; b=$?
     if [ $a = 0 ] && [ $b = 0 ] && cmp -s $W/c.obj $W/p.obj; then echo "ok   $n"
     else echo "FAIL $n"; cat $W/c.err $W/p.err; F=1; return; fi
-    if command -v llvm-readobj >/dev/null; then
+    # llvm はビッグエンディアンのヘッダを読まない (be)
+    if [ $n != be ] && command -v llvm-readobj >/dev/null; then
         llvm-readobj --sections --relocs --symbols $W/c.obj >/dev/null || { echo "FAIL $n (llvm-readobj)"; F=1; }
     fi
     cp $W/c.obj $W/$n.obj
@@ -27,6 +28,10 @@ t hello   $P/x86_64.axx     asmsrc/hello_win.s
 t x86_64  $P/x86_64.axx     $TS/coff_x86_64.s
 t aarch64 $P/aarch64.axx    $TS/coff_aarch64.s -m 183
 t i386    $TP/coff_i386.axx $TS/coff_i386.s
+t debug   $P/x86_64.axx     $TS/coff_x86_64.s -g
+t gen     $TP/coffgen.axx   $TS/coffgen.s
+t gendbg  $TP/coffgen.axx   $TS/coffgen.s -g
+t be      $TP/coffbe.axx    $TS/coffbe.s
 e abs8    'declare it with .cofftype' $P/x86_64.axx  '\t.extern ext\n\tdb ext\n'
 e gotpc   'declare it with .cofftype' $P/x86_64.axx  '\t.extern ext\n\tcall ext@gotpcrel\n'
 e absval  COFF $P/x86_64.axx  'big: .equ 0x123456789\n\t.global big\n\tnop\n'
@@ -42,6 +47,50 @@ d d-range  'must be an integer in 0..65535'         '.coff machine=70000'
 d d-number 'type number is not specified'           '.cofftype abs32 = '
 d d-shift  "unknown or misplaced attribute 'shift=4'" '.cofftype abs32 = 2 shift=4'
 d d-func   "no function named 'nope'"               '.cofftype abs32 = 2 encode=nope'
+d d-align  'alignment must be a power of two up to 8192' '.coff align=3'
+d d-endian "unknown or misplaced attribute 'endian=mid'" '.coff endian=mid'
+d d-pair   "no function named 'nope'"               '.cofftype abs32 = 2 pair=3,nope'
+d d-secrel "unknown relocation type 'nope'"         '.coff machine=1 secrel=nope'
+d d-secname 'section name is not specified'         '.coffsection '
+d d-secattr "unknown or misplaced attribute 'foo=1'" '.coffsection .text foo=1'
+d d-select "unknown or misplaced attribute 'select=any'" '.coffsection .text select=any'
+d d-star   "unknown or misplaced attribute 'comdat=x'"  '.coffsection .t* comdat=x'
+d d-comdat "COMDAT symbol 'nope' is not defined"    '.coff machine=1\n.coffsection .text comdat=nope'
+d d-assoc  "is associated with '.none'"             '.coff machine=1\n.coffsection .text assoc=.none'
+d d-bigobj 'must be an integer in 0..1'             '.coff bigobj=2'
+# ビッグエンディアンのヘッダと、値を持つ対の再配置 (値 0x2348、型 0x12)
+case "`od -An -v -tx1 $W/be.obj | tr -d ' \n'`" in
+01f20003*0000000000002348001200000004*) ;; *) echo "FAIL be (bytes)"; F=1 ;; esac
+# `--elfdesc --objfmt coff` は両実装で同じ
+for n in coffgen coffbe; do
+    ./caxx $TP/$n.axx $TS/$n.s --elfdesc --objfmt coff >$W/c.d
+    python3 ./axx.py $TP/$n.axx $TS/$n.s --elfdesc --objfmt coff >$W/p.d
+    if cmp -s $W/c.d $W/p.d && grep -q '^\.coff machine' $W/c.d; then echo "ok   desc-$n"
+    else echo "FAIL desc-$n"; F=1; fi
+done
+# 組み込みの行 (.debug* など) は、`.coff builtin=0` にして宣言で書いても同じになる
+for n in .text .drectve '.idata$5' '.tls$a' '.CRT$XCU' .pdata '.xdata$q' '.debug$S'; do
+    printf '\t.section %s\n\tnop\n' "$n"
+done >$W/rows.s
+printf '.coff machine=0x8664\nNOP :: 0x90\n' >$W/rows.axx
+{ cat $W/rows.axx; cat <<'E'
+.coff builtin=0
+.coffsection .drectve flags=0xa00 align=1
+.coffsection .debug* set=0x02000000 align=1
+.coffsection .idata* set=0x80000000 align=4
+.coffsection .tls* set=0x80000000
+.coffsection .pdata* align=4
+.coffsection .xdata* align=4
+.coffsection .crt$* align=8
+E
+} >$W/rows0.axx
+t rows  $W/rows.axx  $W/rows.s
+t rows0 $W/rows0.axx $W/rows.s
+cmp -s $W/rows.obj $W/rows0.obj || { echo "FAIL rows (builtin=0 differs)"; F=1; }
+# bigobj のヘッダ
+{ cat $W/rows.axx; echo '.coff bigobj=1'; } >$W/big.axx
+t bigobj $W/big.axx $W/rows.s
+[ "`od -An -tx1 -N8 $W/bigobj.obj | tr -d ' '`" = 0000ffff02006486 ] || { echo "FAIL bigobj (header)"; F=1; }
 # 本体の知らない機種と型を、宣言だけで出せること（機種 0x1c4、型 7 と 9）
 cat >$W/new.axx <<'E'
 .elf machine=9999 class=64
@@ -63,6 +112,25 @@ if command -v lld-link >/dev/null && command -v llvm-dlltool >/dev/null; then
     llvm-dlltool -m i386:x86-64 -d $W/k.def -l $W/kernel32.lib
     if lld-link /subsystem:console /entry:mainCRTStartup /nodefaultlib /out:$W/hello.exe $W/hello.obj $W/kernel32.lib
     then echo "ok   link (lld-link)"; else echo "FAIL link"; F=1; fi
+fi
+if command -v lld-link >/dev/null && command -v llvm-dwarfdump >/dev/null; then
+    # 同じ COMDAT を持つ 2 つのオブジェクトと、その -g がリンクできること
+    { echo ".include \"`pwd`/$P/x86_64.axx\""; cat <<'E'
+.coffsection .text$pick comdat=pick
+.coffsection .rdata$pick assoc=.text$pick
+E
+    } >$W/l.axx
+    for o in main other; do
+        { [ $o = main ] && printf '\t.extern other\n'
+          printf '\t.global %s\n\t.global pick\n\t.section .text\n%s:\tcall pick\n' $o $o
+          [ $o = main ] && printf '\tcall other\n'
+          printf '\tret\n\t.section .text$pick\npick:\tlea rax,[rip+tab]\n\tret\n'
+          printf '\t.section .rdata$pick\ntab:\tdq 1\n'; } >$W/$o.s
+        t link-$o $W/l.axx $W/$o.s -g
+    done
+    if lld-link /debug:dwarf /subsystem:console /entry:main /nodefaultlib /out:$W/l.exe $W/link-main.obj $W/link-other.obj &&
+       llvm-dwarfdump --verify $W/l.exe >/dev/null
+    then echo "ok   link COMDAT, DWARF"; else echo "FAIL link COMDAT, DWARF"; F=1; fi
 fi
 [ $F = 0 ] && echo "testcoff: all passed"
 exit $F

@@ -494,8 +494,8 @@ axx patfile/x86_64.axx asmsrc/hello_win.s -o hello_win.obj --objfmt coff
 lld-link /subsystem:console /entry:mainCRTStartup hello_win.obj kernel32.lib
 ```
 
-The machine number and the mapping of relocation types are declared in the pattern file with `.coff`
-and `.cofftype` (section 3.7.13). The core holds no per-machine table, so declarations are enough for
+The machine number, the relocation types and the section attributes are declared in the pattern file
+with `.coff`, `.cofftype` and `.coffsection` (section 3.7.13). The core holds no per-machine table, so declarations are enough for
 any machine. The bundled `x86_64.axx`, `x86_64m.axx` and `aarch64.axx` already declare them and give
 COFF as they are; the instruction lines are the ones used for ELF. Since a COFF relocation has no
 addend field, the addend is stored in the instruction or data field.
@@ -520,12 +520,14 @@ The last three names exist only for COFF and are written as `dd func@imgrel32`; 
   `.CRT$`, and 1 for `.drectve` and `.debug`. COFF allows at most 8192.
 - **Symbols.** `.global`, `.extern`, `.weak`, `.comm` and `.type name::func` take effect. COFF has
   no field for `.size`, visibility or the alignment of `.comm` (the linker derives it from the
-  size). Write the leading `_` of i386 C names yourself.
-- **Not written:** `-g` DWARF, `.cfi_*` and `.elfgroup`, each with a warning.
-- The time stamp is 0, so the same input always gives the same file.
+  size). `.coff prefix=_` adds the leading `_` of i386 C names.
+- **COMDAT** comes from `comdat=` / `assoc=` of `.coffsection`, or from `.elfgroup` with `flags=1`.
+- **`-g` and `.cfi_*`** write DWARF and `.eh_frame`. `.cfi_*` is an error on machines where the linker
+  shortens code.
+- The time stamp is 0 unless `.coff time=` is given, so the same input always gives the same file.
 
 `axx.py` and `caxx` support this and write the same bytes (`./testcoff` checks it). `faxx` does not
-support it yet.
+support it yet. `coff_generalization_en.md` explains how it works, with examples.
 
 ### 2.3 Differences in the C version
 
@@ -2979,9 +2981,9 @@ The bundled `as.axx` / `as.s` (`-b` and `-m 62 -o`), `as_unord.axx` /
 `as_unord.s`, and `as_err.axx` and `as_uerr.axx` for the errors (both with the
 source `as_err.s`) are the tests of this section.
 
-#### 3.7.13 COFF — `.coff` and `.cofftype`
+#### 3.7.13 COFF — `.coff`, `.cofftype` and `.coffsection`
 
-These two declarations are all the machine knowledge `--objfmt coff` (section 2.2.1) uses. When ELF is
+The machine knowledge `--objfmt coff` (section 2.2.1) uses is written with these three declarations. When ELF is
 written they are read and not used, so they can stand in the same pattern file.
 
 ```
@@ -2991,7 +2993,20 @@ written they are read and not used, so they can stand in the same pattern file.
 .cofftype imgrel32 = 3 width=4
 ```
 
-`.coff machine=number` is the machine number in the file header (0 to 65535).
+`.coff` sets the header fields and the rules for the whole file. Only `machine=` is required.
+
+| Attribute | Meaning | Default |
+|---|---|---|
+| `machine=number` | machine number (0 to 65535) | none: required |
+| `flags=number`, `time=number` | Characteristics and time stamp of the file header | 0 |
+| `endian=little` / `big` | byte order of the headers and tables | `little` |
+| `align=number` | alignment of sections that declare none | 16 |
+| `prefix=string` | put in front of the names of symbols visible outside the file | nothing |
+| `weak=number` | how a weak external is searched for (1 to 4) | 3 |
+| `secrel=type` | type for the positions that link the `-g` tables | not used |
+| `bigobj=0` / `1` | whether to write the bigobj header | above 65,279 sections |
+| `builtin=0` / `1` | whether to use the built-in section rows | 1 |
+
 `.cofftype type-name = COFF-number [attribute ...]` writes relocations of the type on the left with the
 number on the right. The left side is an ELF type name, built in or defined with `.elftype`. A name ELF
 does not have becomes a COFF-only type, used in the source as `dd func@imgrel32`.
@@ -3000,14 +3015,36 @@ The value stored in the field is the addend plus `add`.
 
 | Attribute | Meaning |
 |---|---|
-| `width=width` | bytes of the field (1 to 8). Without it, the width of the ELF type, and failing that 4 |
+| `width=width` | bytes of the field (1 to 8). Without it, the width of the ELF type, and failing that the width of the reference |
 | `add=number` | added to the value. `REL32` on x86-64 counts from the end of the field, hence `add=4` |
 | `mask=number shift=number` | shifts the value right by `shift` and puts it into the set bits of `mask`, lowest first |
 | `encode=function` | the new field is what `function(field, value)` returns; the function reports a value out of range with `.raise 3` |
 | `noadd` | the type takes no addend; one that is not 0 is an error |
+| `pair=number[,function]` | adds a paired relocation at the same position, whose symbol field holds the addend (or `function(original field, addend)`) |
 
 A value that does not fit the field is an error. Use `encode=` for instructions whose bits are scattered;
 `adr`/`adrp`, `add` and `ldr`/`str` in `aarch64.axx` are examples.
+
+`.coffsection name [attribute ...]` sets the attributes of a section. A name ending in `*`, as in
+`.coffsection .rdata* ...`, applies to every section that begins with it. An exact name is stronger than
+a longer prefix, which is stronger than a shorter one, and declared rows win over built-in ones.
+
+| Attribute | Meaning |
+|---|---|
+| `flags=number`, `set=number`, `clear=number` | the Characteristics, bits to set, bits to clear |
+| `align=number` | alignment (a power of two up to 8192) |
+| `comdat=symbol` | makes the section a COMDAT, led by this symbol |
+| `select=rule` | `any` (default), `noduplicates`, `same_size`, `exact`, `largest` or `newest` |
+| `assoc=section` | kept or dropped together with the named section |
+
+```
+.coffsection .rdata* align=8
+.coffsection .text$pick comdat=pick
+.coffsection .xdata$pick assoc=.text$pick
+```
+
+The built-in rows, the order in which alignment is decided and examples are in
+`coff_generalization_en.md`.
 
 A new machine needs only declarations and no change to the core. For RISC-V the machine number is as
 follows (take the relocation numbers from the linker you use):
@@ -3016,8 +3053,8 @@ follows (take the relocation numbers from the linker you use):
 .coff machine=0x5064
 ```
 
-When a type is declared twice the later line counts. The test is `./testcoff`. `faxx` skips both
-declarations.
+When a type is declared twice the later line counts. The test is `./testcoff`. `faxx` skips all
+three declarations.
 
 ### 3.8 Optional parts (`[[ ]]`)
 
@@ -7804,6 +7841,7 @@ reflects where the work has gone, not the limit of what axx can describe.
 | `MINI.md` / `mini_en.md` | Mini language reference (Japanese / English). Same material as section 3.15 |
 | `axx_introduction_paper.md` / `_en.md` | Introduction paper: the design rationale behind the free-syntax pattern language, the specificity score, and the separation of computational power from the declarative core |
 | `elf_generalization.md` / `_en.md` | The generalization of the ELF output (Japanese / English): how `-o` builds a linkable object for any CPU, the machine half declared in the pattern file and the symbol half declared in the source, with worked examples. Same material as sections 3.7.5-3.7.11 and 5.6 |
+| `coff_generalization.md` / `_en.md` | The generalization of the COFF output (Japanese / English): how `--objfmt coff` works, every attribute of `.coff`, `.cofftype` and `.coffsection`, and worked examples. A fuller version of sections 2.2.1 and 3.7.13 |
 | `axx_ai_pattern_guide_ja.md` / `_en.md` | Step-by-step guide to writing pattern files with AI (Japanese / English): AI does the copying of the instruction tables, people set the scope and check the result byte for byte against another assembler |
 | `axxsemantics` | A denotational-semantics formalization of axx, including relaxation read as a fixed point over the label environment. The formulas in it are that document's own construction, not an official specification |
 | `README.md` | Overview, quick start and demos |

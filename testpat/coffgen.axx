@@ -1,0 +1,27 @@
+/* coffgen.axx -- the COFF declarations (--objfmt coff) on x86-64: header fields, section
+   attributes, COMDAT, symbol prefix, -g and .cfi_* (manual 3.7.13). Test only.
+
+     axx coffgen.axx coffgen.s -o out.obj --objfmt coff                                    */
+.include "elfcfi.axx"
+
+.coff machine=0x8664 time=0x12345678 flags=4 align=4 weak=2 prefix=_ secrel=secrel32
+.cofftype abs64 = 1 width=8
+.cofftype abs32 = 2 width=4
+.cofftype pc32 = 4 width=4 add=4
+.cofftype plt32 = 4 width=4 add=4
+.cofftype imgrel32 = 3 width=4
+.cofftype secrel32 = 11 width=4
+
+.coffsection .text align=16                                /* this section only */
+.coffsection .rdata* clear=0x80000000 align=8              /* every section whose name begins with .rdata */
+.coffsection .rdata$wr set=0x80000000                      /* the longer name wins */
+.coffsection .shared flags=0xd0000040                      /* all the bits: MEM_SHARED, read, write, data */
+.coffsection .text$one comdat=one select=exact
+.coffsection .xdata$one assoc=.text$one
+.elfgroup .g sig=two flags=1 members=.text$two,.rdata$two  /* the ELF COMDAT group, unchanged */
+
+.reloc e = pc32
+JMPF !e :: :: 0xe9,@@[4,*(e-$.,%%)]
+.clear reloc e
+DQ !e :: :: @@[8,*(e,%%)]
+DD !e :: :: @@[4,*(e,%%)]

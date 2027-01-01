@@ -34,7 +34,7 @@ make                                                   # caxx・paxx・axx を�
 | --- | --- |
 | `-b FILE` | フラットなバイナリイメージ |
 | `-o FILE` | ELF32/64 の再配置可能オブジェクト（`-f 32` / `-f 64`、機種番号は `-m`） |
-| `-o FILE --objfmt coff` | Windows の COFF オブジェクト（`.obj`、機種と型はパターンファイルの宣言。`caxx` と `axx.py`） |
+| `-o FILE --objfmt coff` | Windows の COFF オブジェクト（`.obj`、機種・型・セクションはパターンファイルの宣言。`caxx` と `axx.py`） |
 | `-g` | オブジェクトに DWARF の行情報を入れる |
 | `-v` | アドレス・ソース行・出力バイトのリスティング |
 | `-V` | 翻訳器（`.textmode`）向けのテキスト出力 |
@@ -211,6 +211,7 @@ LLVM の AsmMatcher は、Hexagon のニーモニックのない `r0 = r1` と�
 | 技術マニュアル（完全なリファレンス） | `Technical_Manual.md` | `Technical_Manual_ja.md` |
 | 紹介論文 | `axx_introduction_paper_en.md` | `axx_introduction_paper.md` |
 | ELF の一般化 | `elf_generalization_en.md` | `elf_generalization.md` |
+| COFF の一般化 | `coff_generalization_en.md` | `coff_generalization.md` |
 | VLIW・EPIC の一般化 | `vliw_epic_generalization_en.md` | `vliw_epic_generalization.md` |
 | パターンファイルの文法 | `GRAMMAR_en.md` | `GRAMMAR.md` |
 | マクロ層のリファレンス | `macro_en.md` | `MACRO.md` |

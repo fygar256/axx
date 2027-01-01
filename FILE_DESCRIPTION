@@ -91,6 +91,12 @@ elf_generalization.md               the generalization of the ELF output, for
                                     PowerPC64, ARM, RISC-V, MIPS, x86-64 and a
                                     16-bit-word machine (Japanese)
 elf_generalization_en.md            the same (English)
+coff_generalization.md              the generalization of the COFF output
+                                    (--objfmt coff): the header, relocation
+                                    types, sections and COMDAT declared with
+                                    .coff, .cofftype and .coffsection, with
+                                    worked examples (Japanese)
+coff_generalization_en.md           the same (English)
 vliw_epic_generalization.md         the generalization of VLIW and EPIC
                                     bundles: the steps that build a bundle,
                                     the two declarations .vliw and .epic,
@@ -722,6 +728,12 @@ elfsym.axx                          the pieces that make the output a linkable
                                     (entsize= of .elfsection). the
                                     machine is EM_MN10300, which axx has no
                                     built-in table for
+coffgen.axx                         the COFF declarations on x86-64: header
+                                    fields, section attributes, COMDAT, symbol
+                                    prefix, -g and .cfi_* (testcoff)
+coffbe.axx                          COFF for an invented big-endian machine:
+                                    paired relocations and no built-in section
+                                    rows (testcoff)
 coff_i386.axx                       a few i386 instructions, to test
                                     --objfmt coff (testcoff)
 elfrel.axx                          a REL machine whose relocations live in
@@ -1131,6 +1143,7 @@ z80_err.s                           immediates, addresses and displacements
 coff_x86_64.s, coff_aarch64.s,      the relocations and symbols of
 coff_i386.s                         --objfmt coff on each machine; testcoff
                                     compares the objects
+coffgen.s, coffbe.s                 sources for coffgen.axx and coffbe.axx
 x86_64_reloc.s                      relocations of x86_64.axx / x86_64m.axx
                                     for -o: call / jmp / jcc near and short,
                                     RIP-relative operands, the

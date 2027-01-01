@@ -1,0 +1,42 @@
+/* coffbe.axx -- COFF declarations of an invented big-endian machine (manual 3.7.13): a
+   big-endian header, relocations that come in pairs, and no built-in section rows.
+   HI16 takes the high half of an address and needs the low half to carry into it, so its
+   PAIR record holds the low 16 bits where the symbol index would be.  Test only.
+
+     axx coffbe.axx coffbe.s -o out.obj --objfmt coff                                     */
+.bits 8 big
+.elf builtin=0 machine=40000 name=BE class=32 data=,,w32 extern=w32
+.elftype w32 = 1 width=4
+.elftype hi16 = 2 width=4 mask=0xffff shift=16
+.elftype lo16 = 3 width=4 mask=0xffff
+.elftype br24 = 4 width=4 pc mask=0xffffff shift=2
+
+.coff machine=0x01f2 endian=big builtin=0 align=8
+.cofftype w32 = 2
+.cofftype hi16 = 16 width=4 encode=put_hi pair=18,low16
+.cofftype lo16 = 17 width=4 encode=put_lo
+.cofftype br24 = 6 width=4 mask=0xffffff shift=2
+
+.func put_hi(f, v)
+    .return (f & 0xffff0000) | (((v + 0x8000) >> 16) & 0xffff)
+.endfunc
+.func put_lo(f, v)
+    .return (f & 0xffff0000) | (v & 0xffff)
+.endfunc
+.func low16(f, a)
+    .return a & 0xffff
+.endfunc
+
+.set R0 = 0
+.set R1 = 1
+.check r = R0,R1
+.reloc e = hi16
+LUI r,!e :: :: @@[4,(0x3c000000|r<<16|(e>>16&0xffff))>>(8*(3-%%))]
+.clear reloc e
+.reloc e = lo16
+ORI r,!e :: :: @@[4,(0x34000000|r<<16|(e&0xffff))>>(8*(3-%%))]
+.clear reloc e
+.reloc e = br24
+BR !e :: :: @@[4,(0x48000000|((e-$.)>>2&0xffffff))>>(8*(3-%%))]
+.clear reloc e
+DW !e :: :: @@[4,(e>>(8*(3-%%)))]

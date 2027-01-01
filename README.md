@@ -34,7 +34,7 @@ The command line is `axx <pattern file> <source> [options]`. The main options:
 | --- | --- |
 | `-b FILE` | flat binary image |
 | `-o FILE` | ELF32/64 relocatable object (`-f 32` / `-f 64`, `-m` for the machine number) |
-| `-o FILE --objfmt coff` | Windows COFF object (`.obj`; machine and types declared in the pattern file; `caxx` and `axx.py`) |
+| `-o FILE --objfmt coff` | Windows COFF object (`.obj`; machine, types and sections declared in the pattern file; `caxx` and `axx.py`) |
 | `-g` | DWARF line information in the object |
 | `-v` | listing of addresses, source lines and output bytes |
 | `-V` | text output, for the translators (`.textmode`) |
@@ -211,6 +211,7 @@ LLVM's AsmMatcher needed dedicated handling for Hexagon's mnemonic-less `r0 = r1
 | Technical manual (full reference) | `Technical_Manual.md` | `Technical_Manual_ja.md` |
 | Introduction paper | `axx_introduction_paper_en.md` | `axx_introduction_paper.md` |
 | ELF generalization | `elf_generalization_en.md` | `elf_generalization.md` |
+| COFF generalization | `coff_generalization_en.md` | `coff_generalization.md` |
 | VLIW / EPIC generalization | `vliw_epic_generalization_en.md` | `vliw_epic_generalization.md` |
 | Pattern-file grammar | `GRAMMAR_en.md` | `GRAMMAR.md` |
 | Macro layer reference | `macro_en.md` | `MACRO.md` |

@@ -241,6 +241,7 @@ lazy-sb gi-b
   2dup s" .elfcfi" str=cs if 2drop s" .elfcfi ra=N code=N data=N" exit then
   2dup s" .coff" str=cs if 2drop s" .coff machine=N" exit then
   2dup s" .cofftype" str=cs if 2drop s" .cofftype NAME = NUMBER [width=N] ..." exit then
+  2dup s" .coffsection" str=cs if 2drop s" .coffsection NAME NAME=VALUE ..." exit then
   2dup s" .func" str=cs if 2drop s" .func NAME(ARG, ...)" exit then
   2dup s" .passthru" str=cs if 2drop s" .passthru [on|off]" exit then
   2dup s" .eol" str=cs if 2drop s" .eol [on|off]" exit then
@@ -417,7 +418,7 @@ lazy-sb gt-b
   s" .elfgroup" gis if gn gf  gr g-word1 2swap gf  s" sig flags members" g-known exit then
   s" .elfcfi" gis if g-elfcfi exit then
   \ COFF の宣言 (caxx・axx.py の --objfmt coff)。faxx は COFF を書かないので、欄に分けるだけで使わない
-  gn s" .coff .cofftype" word-in? if gn gf gr gf exit then
+  gn s" .coff .cofftype .coffsection" word-in? if gn gf gr gf exit then
   g-unknown ;
 
 \ コメントを落とした 1 行を欄の並びにする。文字列の外に :: があればパターン行。誤りは gerr-a gerr-u に

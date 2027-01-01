@@ -587,6 +587,7 @@ ADD !a :: :: 0x20|(a&15) :: 2
 | マクロ | `MACRO.md` |
 | VLIW / EPIC | `vliw_epic_generalization.md` |
 | ELF の出力の仕組み | `elf_generalization.md` |
+| COFF の出力の仕組み | `coff_generalization.md` |
 | AI にパターンファイルを書かせるための手引き | `axx_ai_pattern_guide_ja.md` |
 
 実際のプロセッサのパターンファイルは `patfile/` に、そのソースは `asmsrc/` にあります。

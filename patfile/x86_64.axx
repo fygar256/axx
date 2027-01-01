@@ -92,7 +92,7 @@
 // COFF (--objfmt coff): the COFF type number of each relocation type. COFF has no
 // addend field, so the addend goes into the field itself; REL32 counts from the end of
 /* its 4 bytes (add=4). The last three names exist only in COFF. */
-.coff machine=0x8664
+.coff machine=0x8664 secrel=secrel32
 .cofftype abs64 = 1 width=8              /* IMAGE_REL_AMD64_ADDR64 */
 .cofftype abs32 = 2 width=4              /* IMAGE_REL_AMD64_ADDR32 */
 .cofftype abs32s = 2 width=4

@@ -625,6 +625,7 @@ look-ahead are declarations too, such as attributes of `.vliw`; see
 | Macros | `macro_en.md` |
 | VLIW / EPIC | `vliw_epic_generalization_en.md` |
 | How ELF output works | `elf_generalization_en.md` |
+| How COFF output works | `coff_generalization_en.md` |
 | A guide for having an AI write pattern files | `axx_ai_pattern_guide_en.md` |
 
 Pattern files of real processors are in `patfile/`, and their sources in

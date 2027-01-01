@@ -151,7 +151,7 @@
 // COFF (--objfmt coff): the COFF type number of each relocation type. COFF has no
 // addend field, so the addend goes into the field itself. The linker does not read an
 // addend from a branch (noadd). The last three names exist only in COFF.
-.coff machine=0xaa64
+.coff machine=0xaa64 secrel=secrel32
 .cofftype abs64 = 14 width=8             /* IMAGE_REL_ARM64_ADDR64 */
 .cofftype abs32 = 1 width=4              /* IMAGE_REL_ARM64_ADDR32 */
 .cofftype pc32 = 17 width=4 add=4        /* IMAGE_REL_ARM64_REL32 */
