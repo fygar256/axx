@@ -1078,9 +1078,13 @@ bf_x86_64.s                         brainfuck interpreter for FreeBSD / Linux
                                     macro layer (!set OS = "freebsd" /
                                     "linux"). assembles with x86_64.axx -o,
                                     links with ld
-bfi.s                               the same source as bf_x86_64.s under its
-                                    earlier name; bf_sparc.s was ported from
-                                    it
+bfi.s                               bf_x86_64.s under its earlier name, with a
+                                    Windows x64 version added (!set OS =
+                                    "freebsd" / "linux" / "windows"). for
+                                    Windows assemble with --objfmt coff and
+                                    link with lld-link and kernel32.lib (the
+                                    commands are at the top of the file);
+                                    bf_sparc.s was ported from it
 bf_mips.s                           brainfuck interpreter for Linux / MIPS32
                                     o32, ported from bf_ppc64.s. the same
                                     source assembles with mips.axx
